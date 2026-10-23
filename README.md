@@ -1,2 +1,88 @@
 # Windlet.Api
-BAAS Api for the Windlet platform
+
+The API of **Windlet**, the platform of Amarcode-Studios that sells GPU workloads by the second: a job is ordered by a
+size from the menu, runs on a machine the person is told nothing about, scales to zero and is billed for the seconds it
+ran. Agent-first, exposed through the [BEST protocol](https://behavioralstate.io/) in the shape of Sudio's and
+DotQuant's `Api.Baas` (behavioralstate/spec#55, decisions 7 and 8): one entry point for commands as CloudEvents, a JSON
+schema per command validated before ingestion, the host allow-list and the schema's `x-scope` as the two gates, the
+principal from an API key or a Hanko session. The surface is BEST's only: queries, commands, workflows and the event
+stream, by name through the catalogues; there is no resource-style route.
+
+This is the API spike (behavioralstate/spec#121): it serves everything the UI spike (Windlet.Ui, spec#120) shows from an
+**in-memory platform** that stands in for the components and projections of a real one, and it serves the nodes
+(Windlet.Node, built on best-peer) the same way: a node is an agent of the platform with a `node`-scoped key.
+
+```text
+Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node key)  ·  the platform's own credential
+        │  BEST: GET /.well-known/best · /api/best/tenants/{account}/{commands,queries,workflows,events}
+        ▼
+┌───────────────────────────────────────────────────────────────────────┐
+│ Api        the one host: manifests, the two gates, the device flow,    │
+│            the token endpoint, the Hanko session, the event stream     │
+│ Services   the plumbing (validator, schema catalogue, ingestion) and   │
+│            the in-memory platform: accounts, registrations, orders,    │
+│            nodes, the market's clock, the per-account event log        │
+│ Contracts  the seams: IDataReader, IEventFeed, the models              │
+│ FakeNode   a node in the small, for the end-to-end run                 │
+│ Tests      NUnit over the real pipeline                                │
+└───────────────────────────────────────────────────────────────────────┘
+```
+
+## The spaces
+
+**The public space** (no credential): the root manifest at `/.well-known/best`, the public surface at
+`/api/best/public` with `get-menu` (the sizes, their floors and prices, from `src/Api/menu.json`) and
+`get-onboarding-info`, and sign-in: a person signs in with Hanko on the site; an agent registers by the device flow
+(`POST /api/best/auth/device`, the person approves on the site, the key from `POST /api/best/auth/token`).
+
+**The authenticated space** (`/api/best/tenants/{account}`; the account is the person's tenant, the Hanko user id):
+
+| Kind | Name | Who sends it |
+|---|---|---|
+| query | `get-account`, `get-orders`, `get-workloads`, `get-usage`, `get-nodes`, `get-node` (`node=`), `get-menu`, `get-registration` (`userCode=`) | the account's key, the person's session |
+| command | `run-job`, `stop-job`, `revoke-api-key` | the account's key, the person's session |
+| command | `approve-registration`, `deny-registration`, `generate-api-key`, `register-node`, `revoke-node-key` | the person's session only (`x-sender: person`) |
+| command | `report-readings`, `report-facts` | a node's key only (`x-scope: node`) |
+| events | `GET /events/stream` (SSE, `id` on every event, `Last-Event-ID` resumes), `GET /events` (the newest) | all of them; a node reads the stream filtered to itself |
+
+The stream tells `JobQueued, JobPlaced, ImagePulling, ImagePulled, JobStarted, JobFinished, JobFailed, JobStopped`
+under the order's correlation, with best-peer's data (`peer` is the node's name), `JobStopping` when the platform asks a
+node to stop a job, and `NodeStateChanged { node, state }` for the account's nodes. An order with no real node to take
+it runs on the platform's simulated capacity (`windlet-sim`) and advances on a timer; an order a registered node took is
+advanced by the facts the node reports. A node silent past the bound is lost and its orders end with `JobFailed`.
+
+Nothing of Windlet is a workspace, and nothing an account reads names the hardware: an order names a size, and the
+receipt names the size and its price.
+
+## Run it on the fakes
+
+```bash
+cd src
+dotnet build Windlet.Api.slnx
+dotnet test Windlet.Api.slnx
+dotnet run --project Api        # http://localhost:5180 — GET /.well-known/best
+```
+
+Nothing else is needed: no database, no broker. The Development settings hold placeholders for Hanko
+(`JwtSettings`: the project's issuer, audience and JWKS endpoint; fill them from your Hanko project, or set them as
+environment variables `JwtSettings__Issuer` and so on) and a dev-only platform credential (`PlatformApiKey`). Without
+Hanko settings the host has no sessions; keys and the device flow work regardless. No secret is ever committed:
+production gets its values from the environment.
+
+The fake node, end to end (starts the API if none answers, registers a node on a dev account with the platform's dev
+credential, orders a small job as the account, runs it on the node through the real entry point):
+
+```bash
+pwsh scripts/fake-node.ps1
+```
+
+The local gate, the one CI runs: build, test, best-validate on the manifest of a host it starts, ending in `GATE GREEN`:
+
+```bash
+pwsh scripts/gate.ps1        # or scripts/gate.sh
+```
+
+## How it is built and shipped
+
+[`SDLC.md`](SDLC.md) is the one place the lifecycle is written down: every change on `main` after the local gate and the
+review, no pull request. [`CLAUDE.md`](CLAUDE.md) is the assistant's reading of it.
