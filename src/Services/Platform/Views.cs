@@ -1,0 +1,143 @@
+using System.Text.Json.Nodes;
+using Windlet.Contracts.Model.Platform;
+
+namespace Windlet.Services.Platform;
+
+/// <summary>
+/// The wire shapes the UI and the agents read (Windlet.Ui's apiTypes, best-peer's where they match): snake_case, the
+/// hardware never on an order, the holder of a workload opaque to another account.
+/// </summary>
+public static class Views
+{
+    public static object Order(Order o) => new
+    {
+        job = o.Job ?? o.Id,
+        order = o.Id,
+        cloud = o.Cloud,
+        size = o.Size,
+        phase = o.Phase,
+        attempt = o.Attempt,
+        queued_at = o.QueuedAt,
+        started_at = o.StartedAt,
+        ended_at = o.EndedAt,
+        outcome = o.Outcome,
+        reason = o.Reason,
+        deadline_seconds = o.DeadlineSeconds,
+        receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency }
+    };
+
+    /// <summary>An order as the node's operator sees it: with the node, the device and who holds it (self, or an opaque handle).</summary>
+    public static object Workload(Order o, string viewerAccount) => new
+    {
+        job = o.Job ?? o.Id,
+        order = o.Id,
+        cloud = o.Cloud,
+        size = o.Size,
+        phase = o.Phase,
+        attempt = o.Attempt,
+        queued_at = o.QueuedAt,
+        started_at = o.StartedAt,
+        ended_at = o.EndedAt,
+        outcome = o.Outcome,
+        reason = o.Reason,
+        deadline_seconds = o.DeadlineSeconds,
+        receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency },
+        node = o.Node,
+        device = o.Device,
+        holder = string.Equals(o.AccountId, viewerAccount, StringComparison.Ordinal) ? "self" : Opaque(o.AccountId)
+    };
+
+    public static object Node(NodeRecord n) => new
+    {
+        name = n.Name,
+        state = n.State,
+        driver = n.Driver,
+        registered_at = n.RegisteredAt,
+        observed_at = n.ObservedAt,
+        devices = n.Devices.DeepClone()
+    };
+
+    public static object Account(Account a)
+    {
+        var keys = new List<object>();
+        if (a.KeyHash is { Length: > 0 })
+            keys.Add(new { label = a.KeyLabel, kind = "agent", created_at = a.KeyCreatedAt, last_used_at = a.KeyLastUsedAt });
+        foreach (var n in a.Nodes.Where(n => n.KeyHash is { Length: > 0 }))
+            keys.Add(new { label = n.Name, kind = "node", node = n.Name, created_at = (DateTime?)n.RegisteredAt, last_used_at = n.KeyLastUsedAt });
+        return new { account_id = a.Id, created_at = a.CreatedAt, email = a.Email, keys };
+    }
+
+    /// <summary>get-usage: each job from its start to its end (or now), at its receipt's price, factor 1; totals by currency; the cap.</summary>
+    public static object Usage(IEnumerable<Order> orders, DateTime? from, DateTime to, double capAmount, string currency)
+    {
+        var jobs = new List<object>();
+        var totalSeconds = 0d;
+        var totalCost = 0d;
+        var spent = 0d;
+        var held = 0d;
+        foreach (var o in orders)
+        {
+            if (o.StartedAt is not { } started)
+            {
+                if (o.IsLive && o.DeadlineSeconds is { } d) held += d * o.PricePerSecond;
+                continue;
+            }
+            var ended = o.EndedAt ?? to;
+            var wholeSeconds = Math.Max(0, (ended - started).TotalSeconds);
+            spent += wholeSeconds * o.PricePerSecond;
+            if (o.IsLive && o.DeadlineSeconds is { } deadline) held += Math.Max(0, deadline - wholeSeconds) * o.PricePerSecond;
+
+            var clipFrom = from is { } f && f > started ? f : started;
+            var clipTo = ended < to ? ended : to;
+            if (clipTo <= clipFrom) continue;
+            var seconds = (clipTo - clipFrom).TotalSeconds;
+            var cost = Math.Round(seconds * o.PricePerSecond, 6);
+            totalSeconds += seconds;
+            totalCost += cost;
+            jobs.Add(new
+            {
+                job = o.Job ?? o.Id,
+                order = o.Id,
+                cloud = o.Cloud,
+                peer = (string?)null,
+                size = o.Size,
+                currency = o.Currency,
+                started = clipFrom,
+                ended = o.EndedAt is null ? null : (DateTime?)clipTo,
+                running = o.IsLive,
+                end_inferred = o.Outcome == OrderOutcomes.Lost,
+                seconds,
+                factor = 1,
+                cost,
+                intervals = new[] { new { from = clipFrom, to = clipTo, seconds, price_per_second = o.PricePerSecond, factor = 1, cost } }
+            });
+        }
+        return new
+        {
+            from,
+            to,
+            jobs,
+            totals = new[] { new { currency, seconds = totalSeconds, cost = Math.Round(totalCost, 6) } },
+            cap = new { amount = capAmount, currency, spent = Math.Round(spent, 6), held = Math.Round(held, 6) }
+        };
+    }
+
+    /// <summary>Another account's handle on a shared node: eight characters of a hash, never the account id.</summary>
+    public static string Opaque(string accountId) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("holder:" + accountId)))[..8].ToLowerInvariant();
+
+    /// <summary>The menu as get-menu answers it: each size, whether some device could hold it, whether one has room now.</summary>
+    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow)> room) => new
+    {
+        cloud = "windlet",
+        currency = menu.Sizes.Count == 0 ? null : menu.Currency,
+        sizes = menu.Sizes.Select(s =>
+        {
+            var (offered, available) = room(s);
+            var view = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(s, Menu.Json)) as JsonObject ?? new JsonObject();
+            view["offered"] = offered;
+            view["available_now"] = available;
+            return view;
+        }).ToArray()
+    };
+}

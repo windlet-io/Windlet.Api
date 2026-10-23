@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RunJob",
+  "description": "Orders a GPU workload by size: the container image to run, its arguments, and a size from the menu (get-menu) whose floors fit it. The platform places it on a machine the account is told nothing about, pulls the image, runs it and bills the seconds it ran at the receipt's price per second. The 201 acknowledges; the facts follow on the account's event stream under the CorrelationId (JobQueued, JobPlaced, ImagePulling, ImagePulled, JobStarted, then JobFinished, JobFailed or JobStopped), and get-orders shows the phase. Refused (400) when the size is not on the menu or the id is an order's already.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "A fresh UUID: the order's id, the correlation of every fact about it." },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The ordering account: the route binds it to the caller." },
+    "Size": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$", "description": "A size's name from the menu." },
+    "Image": { "type": "string", "minLength": 1, "maxLength": 512, "description": "The container image to run, as a registry names it." },
+    "Args": { "type": "array", "items": { "type": "string", "maxLength": 1024 }, "maxItems": 64, "description": "The command's arguments, in order." },
+    "DeadlineSeconds": { "type": "integer", "minimum": 1, "maximum": 604800, "description": "How long the job may run before the platform stops it; what the cap holds for it." }
+  },
+  "required": ["CorrelationId", "TenantId", "Size", "Image"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant",
+  "impact": {
+    "categories": ["financial"],
+    "confirmation": "recommended",
+    "warning": "The job is billed by the second at the size's price until it ends; tell the person the price before ordering."
+  }
+}

@@ -1,0 +1,242 @@
+using Windlet.Contracts;
+using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
+using Windlet.Services.Platform;
+
+namespace Windlet.Services.Queries;
+
+/// <summary>The account's reads: itself, its orders and workloads, its usage, its nodes. Every one partitioned by the route's tenant.</summary>
+public static class AccountQueries
+{
+    private const string OrderSchema = """
+        {
+          "type": "object",
+          "required": ["job", "order", "cloud", "size", "phase", "attempt", "queued_at", "receipt"],
+          "properties": {
+            "job": { "type": ["string", "null"] },
+            "order": { "type": "string" },
+            "cloud": { "type": "string" },
+            "size": { "type": ["string", "null"] },
+            "phase": { "type": "string", "enum": ["queued", "pulling", "running", "ended"] },
+            "attempt": { "type": "integer" },
+            "queued_at": { "type": "string", "format": "date-time" },
+            "started_at": { "type": ["string", "null"], "format": "date-time" },
+            "ended_at": { "type": ["string", "null"], "format": "date-time" },
+            "outcome": { "type": ["string", "null"], "enum": ["finished", "failed", "stopped", "lost", null] },
+            "reason": { "type": ["string", "null"] },
+            "deadline_seconds": { "type": ["integer", "null"] },
+            "receipt": { "type": ["object", "null"], "properties": { "size": { "type": "string" }, "price_per_second": { "type": "number" }, "currency": { "type": "string" } } }
+          }
+        }
+        """;
+
+    private const string DeviceSchema = """
+        {
+          "type": "object",
+          "description": "best-peer's get-hardware-state device, as the node reported it, with its availability",
+          "properties": {
+            "id": { "type": "string" }, "vendor": { "type": "string" }, "name": { "type": "string" },
+            "memory": { "type": "object", "properties": { "total_bytes": { "type": "integer" }, "free_bytes": { "type": "integer" } } },
+            "compute": { "type": "array", "items": { "type": "object", "properties": { "api": { "type": "string" }, "version": { "type": "string" } } } },
+            "temperature_c": { "type": ["number", "null"] }, "power_w": { "type": ["number", "null"] }, "utilisation_pct": { "type": ["number", "null"] },
+            "slicing": { "type": "string" }, "isolation": { "type": "string" },
+            "availability": { "type": "object", "properties": { "state": { "type": "string", "enum": ["free", "busy"] }, "until": { "type": "string" }, "reason": { "type": "string" } } }
+          }
+        }
+        """;
+
+    private static string NodeSchema => $$"""
+        {
+          "type": "object",
+          "required": ["name", "state", "registered_at", "devices"],
+          "properties": {
+            "name": { "type": "string" },
+            "state": { "type": "string", "enum": ["registered", "up", "lost"] },
+            "driver": { "type": ["string", "null"] },
+            "registered_at": { "type": "string", "format": "date-time" },
+            "observed_at": { "type": ["string", "null"], "format": "date-time" },
+            "devices": { "type": "array", "items": {{DeviceSchema}} }
+          }
+        }
+        """;
+
+    private static string WorkloadSchema => $$"""
+        {
+          "type": "object",
+          "required": ["job", "order", "cloud", "size", "phase", "node", "holder"],
+          "properties": {
+            "job": { "type": ["string", "null"] }, "order": { "type": "string" }, "cloud": { "type": "string" }, "size": { "type": ["string", "null"] },
+            "phase": { "type": "string" }, "attempt": { "type": "integer" },
+            "queued_at": { "type": "string" }, "started_at": { "type": ["string", "null"] }, "ended_at": { "type": ["string", "null"] },
+            "outcome": { "type": ["string", "null"] }, "reason": { "type": ["string", "null"] }, "deadline_seconds": { "type": ["integer", "null"] },
+            "receipt": { "type": ["object", "null"] },
+            "node": { "type": ["string", "null"] }, "device": { "type": ["string", "null"] },
+            "holder": { "type": ["string", "null"], "description": "self for this account's own order; an opaque handle for another account's" }
+          }
+        }
+        """;
+
+    public static void RegisterWith(QueryEndpoint endpoint, InMemoryPlatform platform, AppSettings settings)
+    {
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-account",
+            Version: "1.0",
+            Description: "The account itself: its id (the tenant), when it was created, the email its sign-in verified, and the keys it holds: the one agent key (label, when it was issued, when it was last used) and one per registered node. Never the keys themselves. Takes no parameters.",
+            ParametersSchema: """
+                {
+                  "description": "The account. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["account_id", "created_at", "keys"],
+                    "properties": {
+                      "account_id": { "type": "string" },
+                      "created_at": { "type": "string", "format": "date-time" },
+                      "email": { "type": ["string", "null"] },
+                      "keys": { "type": "array", "items": { "type": "object", "properties": {
+                        "label": { "type": "string" }, "kind": { "type": "string", "enum": ["agent", "node"] }, "node": { "type": "string" },
+                        "created_at": { "type": ["string", "null"], "format": "date-time" }, "last_used_at": { "type": ["string", "null"], "format": "date-time" } } } }
+                    }
+                  }
+                }
+                """,
+            Execute: (tenant, _) => Task.FromResult(platform.Locked(() =>
+                platform.Account(tenant) is { } a ? QueryResult.Ok(Views.Account(a)) : QueryResult.Missing("ACCOUNT_NOT_FOUND", "No account with this id.")))));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-orders",
+            Version: "1.0",
+            Description: "Every order the account placed, newest first, the ended ones included: its phase (queued, pulling, running, ended), its outcome and reason once ended, the size it was ordered by and the receipt (the size and the price per second). The hardware that served it is never named. Parameters: phase narrows to one phase; limit caps the list (default 100, at most 500).",
+            ParametersSchema: $$"""
+                {
+                  "description": "The account's orders, newest first.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "phase": { "type": "string", "enum": ["queued", "pulling", "running", "ended"] },
+                      "limit": { "type": "integer", "minimum": 1, "maximum": 500 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "response": { "type": "object", "required": ["orders"], "properties": { "orders": { "type": "array", "items": {{OrderSchema}} } } }
+                }
+                """,
+            Execute: (tenant, p) =>
+            {
+                var phase = QueryParameters.Get(p, "phase");
+                if (phase is not null && phase is not (OrderPhases.Queued or OrderPhases.Pulling or OrderPhases.Running or OrderPhases.Ended))
+                    return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "phase: one of queued, pulling, running, ended."));
+                var limit = QueryParameters.GetInt(p, "limit", 100, 1, 500);
+                return Task.FromResult(platform.Locked(() => QueryResult.Ok(new
+                {
+                    orders = platform.OrdersOf(tenant).Where(o => phase is null || o.Phase == phase).Reverse().Take(limit).Select(Views.Order).ToArray()
+                })));
+            }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-workloads",
+            Version: "1.0",
+            Description: "The account's live orders: those queued, pulling or running now, newest first, in the order's shape. What has ended is on get-orders. Takes no parameters.",
+            ParametersSchema: $$"""
+                {
+                  "description": "The live orders. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": { "type": "object", "required": ["workloads"], "properties": { "workloads": { "type": "array", "items": {{OrderSchema}} } } }
+                }
+                """,
+            Execute: (tenant, _) => Task.FromResult(platform.Locked(() => QueryResult.Ok(new
+            {
+                workloads = platform.OrdersOf(tenant).Where(o => o.IsLive).Reverse().Select(Views.Order).ToArray()
+            })))));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-usage",
+            Version: "1.0",
+            Description: "What the account's orders by size used and what they cost: each job from its start to its end (a running one up to now), the seconds and the cost at the receipt's price with factor 1 (a job has its device to itself), the totals by currency, and the spending cap: its amount, what was spent, what the open orders may still spend. from and to bound the window (RFC 3339; to is now when not said) and each job is clipped to it; a from after to is refused.",
+            ParametersSchema: """
+                {
+                  "description": "The account's usage over a window.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "from": { "type": "string", "maxLength": 64, "description": "The window's start, RFC 3339; every job since the first when not said" },
+                      "to": { "type": "string", "maxLength": 64, "description": "The window's end, RFC 3339; now when not said" }
+                    },
+                    "additionalProperties": false
+                  },
+                  "response": {
+                    "type": "object",
+                    "required": ["to", "jobs", "totals", "cap"],
+                    "properties": {
+                      "from": { "type": ["string", "null"] },
+                      "to": { "type": "string" },
+                      "jobs": { "type": "array", "items": { "type": "object", "properties": {
+                        "job": { "type": "string" }, "order": { "type": ["string", "null"] }, "cloud": { "type": "string" }, "peer": { "type": ["string", "null"] },
+                        "size": { "type": "string" }, "currency": { "type": "string" }, "started": { "type": "string" }, "ended": { "type": ["string", "null"] },
+                        "running": { "type": "boolean" }, "end_inferred": { "type": "boolean" }, "seconds": { "type": "number" }, "factor": { "type": "number" }, "cost": { "type": "number" },
+                        "intervals": { "type": "array", "items": { "type": "object", "properties": {
+                          "from": { "type": "string" }, "to": { "type": "string" }, "seconds": { "type": "number" }, "price_per_second": { "type": "number" }, "factor": { "type": "number" }, "cost": { "type": "number" } } } }
+                      } } },
+                      "totals": { "type": "array", "items": { "type": "object", "properties": { "currency": { "type": "string" }, "seconds": { "type": "number" }, "cost": { "type": "number" } } } },
+                      "cap": { "type": "object", "properties": { "amount": { "type": "number" }, "currency": { "type": "string" }, "spent": { "type": "number" }, "held": { "type": "number" } } }
+                    }
+                  }
+                }
+                """,
+            Execute: (tenant, p) =>
+            {
+                if (!QueryParameters.TryGetTime(p, "from", out var from)) return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "from: an RFC 3339 instant, such as 2026-10-23T08:00:00Z."));
+                if (!QueryParameters.TryGetTime(p, "to", out var to)) return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "to: an RFC 3339 instant, such as 2026-10-23T08:00:00Z."));
+                var end = to ?? DateTime.UtcNow;
+                if (from is { } f && f > end) return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "from: after to; the window is empty."));
+                return Task.FromResult(platform.Locked(() => QueryResult.Ok(Views.Usage(platform.OrdersOf(tenant), from, end, settings.Fake.CapAmount, platform.Menu.Currency))));
+            }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-nodes",
+            Version: "1.0",
+            Description: "The account's nodes: the machines its operator registered (register-node), each with its state (registered: never heard yet; up: its readings are recent; lost: silent past the bound), its driver, when it was registered and last heard, and its devices as it last reported them. Takes no parameters.",
+            ParametersSchema: $$"""
+                {
+                  "description": "The account's nodes. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": { "type": "object", "required": ["nodes"], "properties": { "nodes": { "type": "array", "items": {{NodeSchema}} } } }
+                }
+                """,
+            Execute: (tenant, _) => Task.FromResult(platform.Locked(() => QueryResult.Ok(new
+            {
+                nodes = (platform.Account(tenant)?.Nodes ?? []).Select(Views.Node).ToArray()
+            })))));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-node",
+            Version: "1.0",
+            Description: "One node of the account by name, with the workloads on it whoever holds them: this account's own say holder self, another account's an opaque handle. Parameter: node, the name given on register-node.",
+            ParametersSchema: $$"""
+                {
+                  "description": "One node and its workloads.",
+                  "parameters": { "type": "object", "required": ["node"], "properties": { "node": { "type": "string", "maxLength": 64 } }, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["node", "workloads"],
+                    "properties": { "node": {{NodeSchema}}, "workloads": { "type": "array", "items": {{WorkloadSchema}} } }
+                  }
+                }
+                """,
+            Execute: (tenant, p) =>
+            {
+                var name = QueryParameters.Get(p, "node");
+                if (name is null) return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "node is required: the name given on register-node (get-nodes lists them)."));
+                return Task.FromResult(platform.Locked(() =>
+                {
+                    var node = platform.Node(tenant, name);
+                    if (node is null) return QueryResult.Missing("NODE_NOT_FOUND", $"No node '{name}' on this account. get-nodes lists them.");
+                    return QueryResult.Ok(new
+                    {
+                        node = Views.Node(node),
+                        workloads = platform.OrdersOn(node.Name).Reverse().Take(200).Select(o => Views.Workload(o, tenant)).ToArray()
+                    });
+                }));
+            }));
+    }
+}

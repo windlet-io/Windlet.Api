@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StopJob",
+  "description": "Stops one of the account's orders: a queued one ends at once, a running one is told to stop on its node and ends with JobStopped (reason: stopped by its client). Refused (400) when the order is not this account's or has ended already.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, the CorrelationId of its run-job." },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 }
+  },
+  "required": ["CorrelationId", "TenantId"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant"
+}
