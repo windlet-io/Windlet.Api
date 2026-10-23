@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RemoveVoiceProfile",
+  "description": "Removes a voice profile from the account. Narrations already made with it are untouched (an asset records the provider, voice and model it spoke with); new takes can no longer name it. Produces: VoiceProfileRemovedV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Key": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"
+    }
+  },
+  "required": [
+    "TenantId",
+    "Key"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "owner"
+}

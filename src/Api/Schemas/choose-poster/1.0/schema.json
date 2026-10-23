@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ChoosePoster",
+  "description": "Choose the moment of a render's POSTER: the one still a video link's preview, its embed and the players show before the video plays. Every ready render gets one by itself, at 1 s (its opening card when it has one); this cuts it again at AtSeconds from the render and REPLACES it under the same asset (asset://image/{render uuid}), so get-asset on the render then reads posterAtSeconds and its posterUrl serves the new still. A poster belongs to its render: the production's video link shows it while that render is the newest ready one (choose that one, which get-production's render action names), and a new render starts at 1 s again. A site that cached the old preview (a chat app, a social card) may keep it for a while. Refused by name when the render is not this tenant's, not ready, removed, or the moment is not inside it; the moment the poster shows already changes nothing. Produces: PosterChosenV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The render's uuid: the part after asset://render/. get-production's actions name the newest ready render (section render, choose-poster: its inputs carry the render's uuid), the one its video link plays; list-assets kind=render status=ready productionId=… lists them all."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "AtSeconds": {
+      "type": "number",
+      "minimum": 0,
+      "description": "The moment the poster shows, in seconds from the start of the video, to the millisecond: from 0 to half a second before the render's end (durationSeconds on get-asset; its length is rounded, so its last half second is kept clear)."
+    },
+    "ProjectId": {
+      "type": "string",
+      "description": "FILLED IN BY SUDIO from the render (do not send; always overwritten): the project it belongs to."
+    },
+    "ProductionId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "FILLED IN BY SUDIO from the render (do not send; always overwritten): the production it is a cut of, if any."
+    },
+    "RenderAssetId": {
+      "type": "string",
+      "description": "FILLED IN BY SUDIO from the render (do not send; always overwritten): asset://render/{CorrelationId}."
+    },
+    "StorageKey": {
+      "type": "string",
+      "description": "FILLED IN BY SUDIO from the render (do not send; always overwritten): the video the still is cut from."
+    },
+    "DurationSeconds": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "FILLED IN BY SUDIO from the render (do not send; always overwritten): its length in seconds."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId",
+    "AtSeconds"
+  ],
+  "additionalProperties": false,
+  "x-source": "renderer",
+  "x-scope": "tenant"
+}

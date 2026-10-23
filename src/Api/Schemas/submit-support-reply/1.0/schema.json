@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SubmitSupportReply",
+  "description": "Answer a person on their support thread as the administrator you are: on the admin lane, sent with the administrator's own session or their agent's admin key on the platform tenant's route. AuthorId and AuthorEmail are the administrator, set by the edge from the credential; the payload never chooses them. The reply lands on that account's stream beside their own message and is pushed to their open drawer; the person sees it as Sudio's answer, the record keeps who wrote it. Read who is waiting with list-open-support-threads and the whole conversation with get-account-support-thread first. Produces: SupportReplyPostedV2.",
+  "type": "object",
+  "properties": {
+    "ReplyId": { "type": "string", "format": "uuid", "description": "A UUID v4 minted for this reply; re-sending the same id posts nothing twice." },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The account being answered (tenantId on list-open-support-threads)." },
+    "Message": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "The answer, as the person will read it." },
+    "AuthorId": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The answering administrator: the edge binds it to the credential." },
+    "AuthorEmail": { "type": ["string", "null"], "maxLength": 256, "description": "Their email, from the credential. For the record: the person is answered by Sudio, not by a name." }
+  },
+  "required": ["ReplyId", "TenantId", "Message", "AuthorId"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "admin",
+  "impact": {
+    "categories": ["communication"],
+    "confirmation": "required",
+    "warning": "Sends words to a person on their support thread, in Sudio's name, at once."
+  }
+}

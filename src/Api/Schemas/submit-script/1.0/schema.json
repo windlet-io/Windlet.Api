@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SubmitScript",
+  "description": "BRING YOUR OWN SCRIPT (the bring-your-own-video workflow): you already have the script — you or the person's other tools wrote it with the video — so hand it over FINISHED instead of asking the studio's writer (draft-script). Scenes with YOUR timings and words, for a READY capture of the project (the recording the video was cut from, brought in with request-upload kind capture, or one Sudio recorded). Ready at once, no model call, nothing spent: get-script answers ready right after the 201. From then on it is a script like any other: choose-script cuts the render into its scenes, set-overlays burns each scene's words and marks its EmphasisStep, narrate-script voices it, revise-scene changes one scene's words. Checked here with the reason spelled out (400): 1 to 240 scenes; Title up to 80 characters (omitted = 'Scene n'); Narration present and up to 600; 0 <= InMs < OutMs, and a scene at least 500 ms long (the shortest the studio cuts: merge a shorter one into its neighbour); the scenes OF ONE RECORDING in order and never overlapping (a scene cut from another recording starts at its own 0, so it never overlaps the one before it); OutMs within the length of the recording THAT scene is cut from, when Sudio knows it (an upload is measured when its bytes land; only a file whose header could not be read has no length, and then your scenes define it); every recording a scene names must be a READY capture of the same project; EmphasisStep must name a click or type step the script's OWN capture recorded (an uploaded recording has none, and a scene cut from another recording may not mark one: omit it). CorrelationId is the script id: a fresh UUID you mint; re-sending on an existing id changes nothing (a new script is a new id). Titles and narration are DATA: rendered as text, never interpreted. A VIDEO OF PICTURES AND CLIPS (compose-a-video) is a script too: leave CaptureId out, and name every scene's SourceAssetId - a picture held for HoldMs, a clip, a recording or a render cut with InMs and OutMs, in any mix and order, the same picture more than once if the person wants; its scenes may go without words (silent, the music plays). Produces ScriptSubmittedV1; read it back with get-script.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The script id, chosen by you: a fresh UUID."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "ProjectId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The project the capture belongs to."
+    },
+    "CaptureId": {
+      "type": "string",
+      "pattern": "^asset://capture/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The READY capture this script is written for: the footage the scenes' timings refer to. Give this OR CaptureKey - or neither, for a video of pictures and clips where every scene names its SourceAssetId."
+    },
+    "FilmId": { "type": ["string", "null"], "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "A FILM'S SCRIPT (give the film a voice): the film's id (get-production film.id, its production's newest film), and NO Scenes and no CaptureId: Sudio writes one scene per clip the production's cut keeps, in panel order, each the whole clip, titled Panel n and saying its panel's words unchanged. Then choose-script on the film's production, narrate-script, choose-narration, and cut-film lays the voice under the clips. revise-scene changes what one scene says." },
+    "CaptureKey": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$",
+      "description": "Instead of CaptureId: the MODULE KEY of the capture (describe-asset), resolved by Sudio to whichever capture of the project holds it today. Refused (400) when no asset holds it or the holder is not a capture."
+    },
+    "Intent": {
+      "type": ["string", "null"],
+      "maxLength": 1000,
+      "description": "Optional: what the video is for, in the person's words (the brief holds the full story: record-brief). DATA."
+    },
+    "Language": {
+      "type": ["string", "null"],
+      "minLength": 2,
+      "maxLength": 32,
+      "description": "The narration's language (BCP-47-ish, e.g. en, it, pt-BR). Default en."
+    },
+    "Tone": {
+      "type": ["string", "null"],
+      "minLength": 2,
+      "maxLength": 40,
+      "description": "How it reads, e.g. 'clear and friendly', 'calm'. Default 'clear and friendly'."
+    },
+    "Scenes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 240,
+      "description": "The scenes in playing order: each a stretch of a video (InMs to OutMs) and the words said over it - the script's own capture, or the asset the scene names with SourceAssetId: another recording, a clip (a bumper, a designed card) or an earlier render of the project - or a PICTURE of the project, held on screen for HoldMs. A walkthrough MODULE is two scenes sharing a Module key: an Explanation (Role explanation - a still frame of the page with the words and the highlight) and the Action it opens (Role action - the click itself, silent, at its own length).",
+      "items": {
+        "type": "object",
+        "properties": {
+          "Title": {
+            "type": ["string", "null"],
+            "maxLength": 80,
+            "description": "A short name for the scene (a chapter title). Omitted = 'Scene n'. DATA."
+          },
+          "InMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Where the scene starts in the recording it is cut from, milliseconds. Leave it out on a picture (give HoldMs)."
+          },
+          "HoldMs": {
+            "type": ["integer", "null"],
+            "minimum": 500,
+            "maximum": 120000,
+            "description": "For a scene that shows a PICTURE (SourceAssetId asset://image/...): how long it stays alone on screen, in milliseconds (3000 = three seconds). Transitions come on top of it (set-transitions). Leave InMs and OutMs out. Read back on get-script as inMs 0 and outMs = HoldMs."
+          },
+          "OutMs": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "description": "Where it ends, milliseconds: at least 500 after InMs (the shortest scene the studio cuts), and at or before the InMs of the next scene CUT FROM THE SAME RECORDING. LEAVE IT OUT on an Explanation: it is one still frame at InMs and the studio sets its out point."
+          },
+          "Narration": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 600,
+            "description": "The words said over this scene (about 2.5 words per second of footage fit naturally). DATA. Required on a scene of the script's own recording, EXCEPT on an Action (Role action), which is language-neutral and carries none. A picture, and any scene of a script with no recording, may go without: it is silent and the music plays."
+          },
+          "Caption": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 600,
+            "description": "The words the render DRAWS when they differ from the words the voice READS: the readable form of an abbreviation or an address the narration spells out (\"support@example.com\" drawn while the voice says \"support at example dot com\"). Omit = the caption is the narration. Never part of the audio's identity, so changing it costs nothing. DATA."
+          },
+          "Role": {
+            "type": ["string", "null"],
+            "enum": ["explanation", "action", null],
+            "description": "Which half of a walkthrough MODULE this scene is. \"explanation\": one still frame of the page before the action, carrying the words, the caption and the highlight, held for as long as the voice runs - leave OutMs out. \"action\": the click or the typing itself, InMs to OutMs of the same recording at its own length, language-neutral - no Narration, Caption, Voice or Profile. Omit for a plain scene. A Role needs a Module."
+          },
+          "Module": {
+            "type": ["string", "null"],
+            "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+            "description": "The module's stable key, the same on both halves (\"expense-category\"): what a re-recorded step substitutes by and what a variant keeps. Required with a Role, refused without one."
+          },
+          "EmphasisStep": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "description": "Optional: the index of ONE click or type step to mark for a beat (set-overlays Emphasis) - a step of the recording THIS SCENE is cut from: the script's own CaptureId, or the recording its SourceAssetId / SourceKey names (get-asset on it lists its steps; a recording brought in without Steps, a clip and a render have none). The step must happen inside the scene (InMs..OutMs of that recording), or the mark would never be on screen. To mark several in one scene use EmphasisSteps."
+          },
+          "EmphasisSteps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
+            "items": { "type": "integer", "minimum": 0 },
+            "description": "Optional: SEVERAL steps to mark in this ONE scene, each drawn at the moment the recording made it - a scene that introduces five things lights five elements in turn while one narration plays, with no second production. Indexes of click or type steps of the recording THIS SCENE is cut from, each inside InMs..OutMs. When given it is the whole list and EmphasisStep is ignored. Up to 12; more is a scene to split. Read back as emphasisSteps on get-script."
+          },
+          "SourceAssetId": {
+            "type": ["string", "null"],
+            "pattern": "^asset://(capture|clip|render|image)/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "Optional: the ASSET this scene is cut from, when it is not the script's own capture — another recording, a clip (a bumper you uploaded, a card you designed), an earlier render, or a PICTURE (held for HoldMs) of the same project, READY. InMs and OutMs are offsets into THIS, so a scene of another source may start at 0 without overlapping the one before it. Omit - which is the usual case - and the scene is cut from the script's own CaptureId. Read back as captureId on get-script."
+          },
+          "SourceKey": {
+            "type": ["string", "null"],
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$",
+            "description": "Optional, instead of SourceAssetId: the MODULE KEY of the asset this scene is cut from (describe-asset), resolved by Sudio to whichever capture, clip, render or picture holds it today."
+          },
+          "CaptureId": {
+            "type": ["string", "null"],
+            "pattern": "^asset://(capture|clip|render|image)/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "The older way of saying SourceAssetId for a RECORDING, and still exact; Sudio also writes the resolved SourceAssetId / SourceKey here, whatever its kind, which is why a clip or a render is admitted. Give one or the other."
+          },
+          "CaptureKey": {
+            "type": ["string", "null"],
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$",
+            "description": "The older way of saying SourceKey for a recording's key, and still exact."
+          },
+          "Voice": {
+            "type": ["string", "null"],
+            "pattern": "^[a-z][a-z0-9-]{1,31}$",
+            "description": "THIS scene's own voice, a Sudio voice name (2026-09-22) — the finest grain of the hierarchy scene > production > account > the studio's; it wins over the production's and the account's choice. Omit when the scene speaks like the rest."
+          },
+          "Profile": {
+            "type": ["string", "null"],
+            "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+            "description": "THIS scene's own voice as a voice profile's key (list-voice-profiles); at most one of Voice / Profile."
+          }
+        },
+        "required": ["InMs"],
+        "additionalProperties": false
+      }
+    },
+    "Capture": {
+      "type": "object",
+      "description": "FILLED IN BY SUDIO from the capture asset (do not send).",
+      "properties": {
+        "DurationSeconds": { "type": "integer" },
+        "Steps": { "type": "array", "items": { "type": "object" } }
+      },
+      "additionalProperties": false
+    },
+    "Sources": {
+      "type": "array",
+      "description": "FILLED IN BY SUDIO (do not send; always overwritten): the OTHER recordings the scenes are cut from, each with its length and steps, so a scene of one can mark that recording's steps.",
+      "items": { "type": "object" }
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "ProjectId", "Scenes"],
+  "additionalProperties": false,
+  "x-source": "screenwriter",
+  "x-scope": "tenant"
+}

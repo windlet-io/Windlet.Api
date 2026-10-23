@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ChooseClips",
+  "description": "Chooses which clips of the production's film go into its cut (2026-10-08): when the person wants clips left out ('drop clip 2', 'only the ones that work'). Send the production id as CorrelationId, TenantId and Clips: the indexes of the clips to KEEP (get-asset on the film: film.clips[].index), at least one, each a clip that was shot. FilmId is the film they belong to; leave it out for the production's newest film, the one cut-film cuts. The order stays the storyboard's: whatever order they are named in, they play in panel order. One element of the composition: send it again to change it; the same choice again is a no-op. A choice holds for its own film: a new film is cut whole until it is chosen too. Read it back as cut on get-production. Produces FilmClipsChosenV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production id (start-production's CorrelationId): the video this element belongs to."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The authenticated tenant's id, from get-tenant-profile."
+    },
+    "FilmId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The film the clips belong to (get-production film.id); left out = the production's newest film."
+    },
+    "Clips": {
+      "type": "array",
+      "description": "The clips to keep in the cut, by their index in the film (0 = the first panel's).",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId",
+    "Clips"
+  ],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

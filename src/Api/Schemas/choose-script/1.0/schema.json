@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ChooseScript",
+  "description": "Chooses which script cuts the production's render into scenes (each scene's in/out on the footage comes from the script, written by write-a-script from the chosen capture's marks). One element of the composition: send it again with another script to change it; a repeat is a no-op. Choosing a script CLEARS the chosen narration (a take belongs to one script) - send choose-narration again after it. The script must be READY and written for the project's chosen footage; that is checked when you render (400 says what to fix). Produces ScriptChosenV1; read it back as scriptId on get-production.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production id (start-production's CorrelationId): the video this element belongs to."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "ScriptId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The script id: the CorrelationId you minted for draft-script (list-scripts shows them)."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId",
+    "ScriptId"
+  ],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

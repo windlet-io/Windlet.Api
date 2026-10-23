@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetMotion",
+  "description": "Sets how the PICTURES of this production move while they are held: a slow zoom or pan across each one (the look of a documentary on still photographs), for every picture, or for a particular one when the person asks. Only for scenes that show a picture: a clip or a recording plays as it is. Send it only when the person asked for movement on their pictures; until set, a picture stays still. MERGE, like set-overlays: Motion you give replaces, omitted keeps; Scenes given replaces the scenes' own motion (an empty list clears them), omitted keeps them. Produces MotionSetV1; read it back as motion and sceneMotions on get-production, then render-production.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production id (start-production's CorrelationId)."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Motion": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": ["none", "zoom-in", "zoom-out", "pan-left", "pan-right", null],
+      "description": "How every picture moves: zoom-in (slowly closer), zoom-out (slowly away), pan-left / pan-right (slowly across), or none (still). Omit to keep the current one."
+    },
+    "Scenes": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "maxItems": 240,
+      "description": "A picture's OWN motion, when the person asked for a particular one to move differently (\"none\" holds that one still). Index is the scene's index in the chosen script. The whole list replaces the scenes' own motion: send them all, or [] to clear them. Omit to keep them.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "Index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 239
+          },
+          "Motion": {
+            "type": "string",
+            "enum": ["none", "zoom-in", "zoom-out", "pan-left", "pan-right"]
+          }
+        },
+        "required": [
+          "Index",
+          "Motion"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId"
+  ],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

@@ -1,0 +1,7 @@
+{
+  "//": "HOW LONG THE STUDIO KEEPS WHAT NOTHING POINTS AT — one document for the whole platform. In production this file is ONE ConfigMap (synion-retention) mounted into the janitor, the BaaS and the Api; the copies in the repos are the development default. The janitor ACTS on these numbers and the edge SHOWS them, so they are written once: a second copy would put a countdown on a page that the sweep then ignores.",
+  "Retention": {
+    "SweepUnused": true,
+    "UnusedAfterDays": 7
+  }
+}

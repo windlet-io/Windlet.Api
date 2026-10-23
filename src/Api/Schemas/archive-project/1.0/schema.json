@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ArchiveProject",
+  "description": "Closes the WHOLE project: every production of it takes no more changes, no more assets can be added, and every asset of its library is scheduled to expire 30 days later. To close one video only, use archive-production. Soft; the caller cannot bring it back. Produces: ProjectArchivedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The project id (list-projects shows them). An id that is no project of this account (in the case it was started in) is refused 400."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId"
+  ],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant",
+  "impact": {
+    "categories": [
+      "compliance"
+    ],
+    "confirmation": "required",
+    "warning": "The project closes and its assets expire after 30 days; this cannot be undone by the caller."
+  }
+}

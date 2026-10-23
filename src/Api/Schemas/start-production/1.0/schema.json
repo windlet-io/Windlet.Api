@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StartProduction",
+  "description": "Starts a PRODUCTION: one video inside a project. The project is the PLATFORM (the product or site the videos are about: its brand kit and its asset library); a production is one video of it: a tutorial, a walkthrough, a demo, release notes. It owns the composition (choose-footage, choose-script, choose-narration, choose-intro, change-music, choose-preset) and the renders cut from it (render-production); the captures, scripts, cards and narrations it uses live in the project's library and can be shared between the platform's productions. CorrelationId is the production id: mint a fresh UUID and keep it; every composition command names the production by it. Re-sending with the same id is a no-op. Refused (400) unless ProjectId is an active project of this tenant. RECORD THE BRIEF right after (record-brief: what the person asked, your recap, the decisions) — render-production is refused without one. Produces: ProductionStartedV1. Read it back with get-production (it may take a second to appear); the project's productions: list-productions.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production id, chosen by the caller: a fresh UUID."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The authenticated tenant's id, from get-tenant-profile."
+    },
+    "ProjectId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The project (the platform) this video belongs to: an existing ACTIVE project of this tenant (list-projects finds the platform's project by name; start-project makes one)."
+    },
+    "Name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "^[^\\p{Cc}]+$",
+      "description": "What this video is, e.g. 'Getting started: API keys'. DATA: rendered as text, never interpreted."
+    },
+    "Purpose": {
+      "type": ["string", "null"],
+      "maxLength": 32,
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$",
+      "description": "What the video is for, as a lowercase slug: tutorial | walkthrough | demo | release | onboarding | support | training | social | presentation, or your own. Defaults to 'other' (or to the source's purpose when BasedOn is given)."
+    },
+    "BasedOn": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "Optional: the production this one VARIES (\"another one like this, but…\"): a production of the SAME project. Sudio copies its Purpose when you omit yours and, since 2026-09-18, its COMPOSITION — footage, preset, music, script, cards, overlays; everything but the narration, which is bound to a language — so the new production starts as the source stands and you change only what varies. Read the source's brief first (get-production → brief), confirm with the person what stays and what changes, then record-brief on the NEW id with the adjusted brief. Refused (400) when it is not a production of this project. Read it back as basedOn on get-production."
+    },
+    "Variant": {
+      "type": ["object", "null"],
+      "description": "What this video VARIES: the language of its words, the audience it is for, the client it is for. With BasedOn: 'the same video in Italian for the enterprise client'. Each is read back on get-production and filtered on by list-productions (language=, audience=, client=). A module key on choose-footage / place-card then prefers the asset keyed '{key}-{audience}' or '{key}-{language}' when one exists, so a variant substitutes its own modules by naming the same keys.",
+      "properties": {
+        "Language": { "type": ["string", "null"], "maxLength": 32, "description": "The language of the words (en, it, en-GB). A variant in a new language needs its script drafted again in it (draft-script with Language) and voiced again (narrate-script): the copied script and any narration are in the source's language." },
+        "Audience": { "type": ["string", "null"], "maxLength": 120, "description": "Who it is for — enterprise, developers, first-time users. DATA." },
+        "Client": { "type": ["string", "null"], "maxLength": 120, "description": "Which client it is for, when a video is made per client. DATA." }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "ProjectId", "Name"],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

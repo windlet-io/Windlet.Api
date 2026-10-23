@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SendShare",
+  "description": "Emails a share's link to ONE address, in the account's name (the share-a-video workflow, GET /workflows/io.synion.workflows.share-a-video). The person names who gets it and may add a line of their own; Sudio writes the rest: the link as list-shares answers it, what it opens by name, and the account's email as the sender. The email says who shared what, carries the one link and the person's line, and nothing else; it is sent from Sudio's own address and cannot be unsent. Works for any LIVE share of this account: a video link (share-production), a storyboard link (share-storyboard) or a project's guest link (share-project); a revoked or expired share is refused by name. ONLY to an address the person gave you, and only when they asked for the link to be sent: the link is public already, the email is a message in their name. One command is one email: to reach two people send it twice, each with its own id in the CloudEvent. Asynchronous: get-share (or list-shares) lists sentTo with each address the mail provider took, a few seconds later; lastSendError names the last send that did not reach its address (REFUSED: the provider refused that address; NOT_SENT: the provider could not be reached, send it again). An account emails share links at most 20 times a day. Produces: ShareSentV1 or ShareSendRejectedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The share whose link to send: the share id (list-shares)."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The authenticated tenant's id, from get-tenant-profile."
+    },
+    "To": {
+      "type": "string",
+      "format": "email",
+      "minLength": 3,
+      "maxLength": 254,
+      "description": "The one address the email goes to, as the person gave it: a bare address (no display name)."
+    },
+    "Message": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Optional: a line from the person, shown as their words (\"They wrote: ...\"), line breaks kept, up to 500 characters; a blank one is refused. Never write one they did not say."
+    },
+    "FromEmail": {
+      "type": "string",
+      "description": "Written by Sudio at the edge: the account's email, named as the sender in the email; anything sent here is replaced."
+    },
+    "Link": {
+      "type": "string",
+      "description": "Written by Sudio at the edge: the share's link, as list-shares answers it; anything sent here is replaced."
+    },
+    "Title": {
+      "type": "string",
+      "description": "Written by Sudio at the edge: what the link opens, by name (the production's, or the project's); anything sent here is replaced."
+    },
+    "Kind": {
+      "type": "string",
+      "description": "Written by Sudio at the edge: video | storyboard | project; anything sent here is replaced."
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "To"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "personal",
+  "impact": {
+    "categories": ["irreversible"],
+    "confirmation": "recommended",
+    "warning": "Sends an email in your name, from Sudio's address, to the address given, with the link and the line you wrote; an email cannot be unsent."
+  }
+}

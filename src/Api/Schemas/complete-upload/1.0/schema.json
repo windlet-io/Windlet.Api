@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CompleteUpload",
+  "description": "Step 3 of 3 of add-a-capture (and of adopt-render, bring-your-own-video): tell Sudio the PUT is done. It checks the stored object against what request-upload declared (exists, same size, same Content-Type). Match → the asset is ready (AssetUploadedV1) and usable in scenes. Mismatch → the asset stays pending with the reason on get-asset's lastError (UploadRejectedV1): fix the file or the declaration, PUT again to the same URL while it is valid, and send this again.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The project id (list-projects shows them). An id that is no project of this account (in the case it was started in), or an archived project, is refused 400."
+    },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "AssetId": {
+      "type": "string",
+      "pattern": "^asset://(capture|image|audio|clip|render|file|captions)/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The AssetId you declared in request-upload (or in adopt-render, for a video brought in as a production's render; or in attach-captions, for its subtitle track)."
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "AssetId"],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RequestAdminRegistration",
+  "description": "An ADMINISTRATOR'S agent asks for an admin key. Never sent by a caller: the admin device authorization endpoint (the admin manifest's authentication.deviceAuthorizationUrl) sends it for the agent and answers the device code and the user code. The administrator approves on the admin site. Produces: AdminRegistrationRequestedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The registration id."
+    },
+    "AgentLabel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "What the administrator reads when asked to approve."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "AgentLabel"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "platform"
+}

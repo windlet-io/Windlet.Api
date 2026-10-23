@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GenerateApiKey",
+  "description": "Records the SHA-256 hash of a freshly minted tenant API key. Sent by the Api host when the user generates a key in their account; the plaintext key is returned to them once and never stored. Produces: ApiKeyGeneratedV1.",
+  "type": "object",
+  "properties": {
+    "Hash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 }
+  },
+  "required": ["Hash", "TenantId"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "platform"
+}

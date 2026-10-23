@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AcceptInvitation",
+  "description": "Joins a shared workspace this person was invited to: from then on its route opens to their session and to this key, with its projects, productions and the keys and settings its owner set. Only the account whose email address was invited answers; send it on the person's OWN account's route, with the invitationId from list-invitations, on the person's word. Refused, in words: an invitation that expired, was withdrawn or answered, or was sent to another address. Produces: MemberJoinedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by Sudio at the edge: the invitation's workspace. Anything sent here is replaced."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Your OWN account's id (get-tenant-profile on your own route)."
+    },
+    "InvitationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The invitation, as list-invitations names it."
+    },
+    "MemberId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by Sudio at the edge from your credential; anything sent here is replaced."
+    },
+    "MemberEmail": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by Sudio at the edge from your credential; anything sent here is replaced."
+    }
+  },
+  "required": [
+    "TenantId",
+    "InvitationId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "personal",
+  "impact": {
+    "categories": [
+      "commitment"
+    ],
+    "confirmation": "recommended",
+    "warning": "Joins the workspace: its owner and members will see this person's email address and work beside them."
+  }
+}

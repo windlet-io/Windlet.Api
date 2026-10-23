@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MakeFilm",
+  "description": "MAKE THE FILM OF THE STORYBOARD, BY ITSELF (2026-10-22): when the person wants the film of an IMAGINED board they have ('make the film', 'turn the storyboard into a film', 'make it a real video'). Send TenantId and the ProductionId, NOTHING ELSE: Sudio makes the board's keyframes (each panel redrawn as a photograph), shoots the film from them on the studio's GPU (one clip per keyframe, on the account's films model), and cuts it into one video, each step sent by itself as the one before lands. Nothing more is sent for it and nothing is polled: get-production's flow (lane film) says how it stands, the production page shows its steps, and the console tells the person when the film is cut or a step stopped. Asking for it is the person's consent: say first, in one sentence, that it runs for several minutes on the studio's GPU and counts toward the account's storyboards and films a day. While it runs, derive-keyframes, shoot-film and cut-film are refused FLOW_UNDER_WAY; stop-film stops the film being shot, and then nothing is cut by itself. A NEW story the person wants as a film from the start is design-storyboard with Imagined true and Film true instead. Refused in words: BRIEF_REQUIRED, NO_READY_BOARD (no finished board yet), BOARD_OF_PAGES (a board of a site's pages is real already: record the site instead), FILM_ASKED (its film was asked for already), DAILY_LIMIT (the keyframes are a storyboard of their own; the film counts toward filmsPerDay), FILM_TOO_LONG (the panels' timing added up past the account's secondsPerFilm). Produces StoryboardFilmWantedV1 on the board.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "FILLED IN BY SUDIO: the production's ready storyboard, whose film it is (do not send); anything sent here is replaced."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The authenticated tenant's id, from get-tenant-profile."
+    },
+    "ProductionId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production whose ready storyboard is made into a film: the page the person is on, or list-productions."
+    }
+  },
+  "required": ["TenantId", "ProductionId"],
+  "additionalProperties": false,
+  "impact": {
+    "categories": ["financial"],
+    "confirmation": "required",
+    "warning": "Makes the film by itself on the studio's GPU, for several minutes: the storyboard's keyframes, the film shot from them and its cut. It counts toward the account's storyboards and films a day; stop-film stops the shooting."
+  },
+  "x-source": "generator",
+  "x-scope": "tenant"
+}

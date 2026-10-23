@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RevokeApiKey",
+  "description": "USE THIS WHEN THE PERSON SAYS sign out, log out or disconnect (the revoke-this-agent workflow walks it): what ends is the AGENT's key, not the person's session on the website. Drops the account's current API key: it stops authenticating as soon as the account read model lands (seconds). Callable by the account owner from the web UI and by the agent holding the key — an agent may revoke its own key, it may never mint one: a new key always needs a human (registering again, approved on the activation page, or the account page). Idempotent: no key, no change. Produces: ApiKeyRevokedV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The account — the API binds it to the caller (session or key)."
+    }
+  },
+  "required": ["TenantId"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "personal",
+  "impact": {
+    "categories": ["compliance"],
+    "confirmation": "required",
+    "warning": "The account's API key stops working at once and cannot be recovered; only a person can issue a new one."
+  }
+}

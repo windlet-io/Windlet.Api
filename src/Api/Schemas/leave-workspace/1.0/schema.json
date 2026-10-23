@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LeaveWorkspace",
+  "description": "Leaves THIS shared workspace on the person's word: from the next call, its route no longer opens to their session or this key; their own account is untouched. Send it on the WORKSPACE's route. The owner does not leave: they hand it to a member (hand-over-workspace) or close it for everyone (close-workspace, which is asked for first). Produces: MemberLeftV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by Sudio at the edge: the workspace (the route). Anything sent here is replaced."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The workspace's id: the {tenantId} of the route you send this on (list-workspaces names your workspaces)."
+    },
+    "MemberId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by Sudio at the edge from your credential; anything sent here is replaced."
+    }
+  },
+  "required": [
+    "TenantId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "workspace",
+  "impact": {
+    "categories": [
+      "access"
+    ],
+    "confirmation": "recommended",
+    "warning": "The person loses access to this workspace; only a new invitation brings them back."
+  }
+}

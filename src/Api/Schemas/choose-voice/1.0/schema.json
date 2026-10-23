@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ChooseVoice",
+  "description": "The voice THIS PRODUCTION speaks with, in the hierarchy scene > production > account > the studio's: ONE of Profile (a voice profile's key) or Voice (a Sudio voice name); neither = clears it (the account's default, then the studio's, speaks). A scene that says its own voice still wins over this. Applies to every take asked for this production (narrate-script with ProductionId); a variant starts with its source's choice. Whether the profile is approved and keyed is checked when the take is asked for, naming this level. Produces: VoiceChosenV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production id."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Profile": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"
+    },
+    "Voice": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId"
+  ],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ImportAsset",
+  "description": "GUIDED SEQUENCE — the import-an-asset workflow (GET /workflows/io.synion.workflows.import-an-asset). For a file you already host on a PUBLIC https URL: Sudio fetches it into the project (max 500 MB, Content-Type must belong to Kind; an image is read from its bytes instead, whatever it was served as). One command instead of the three-step upload. Asynchronous: read get-asset until status is ready (AssetImportedV1) or failed (ImportFailedV1, reason in lastError — a failed asset is final; retry with a NEW AssetId). Private, loopback and credentialed URLs are refused, and so is a redirect to one; up to five redirects are followed. A recording (Kind capture) may bring the STEPS your own recorder took (Steps), so it works like one Sudio recorded.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The project id (list-projects shows them). An id that is no project of this account (in the case it was started in), or an archived project, is refused 400."
+    },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "AssetId": {
+      "type": "string",
+      "pattern": "^asset://(capture|image|audio|clip)/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "asset://{kind}/{fresh uuid}. The kind segment must equal Kind."
+    },
+    "Kind": { "type": "string", "enum": ["capture", "image", "audio", "clip"], "description": "capture = footage (video/mp4, video/webm); image (png or jpeg kept as they are; a gif, webp, svg or ico, such as a site's favicon, is drawn into a png on the way in, an svg at 1024 px on its longer side); audio (mpeg, wav); clip = a short finished video of your own — a bumper, a logo sting, an outro — placed with place-card or choose-intro like a designed card (video/mp4, video/webm)." },
+    "SourceUrl": {
+      "type": "string",
+      "pattern": "^https://[^\\s@/]+(/[^\\s]*)?$",
+      "maxLength": 2048,
+      "description": "A public https URL with no credentials in it."
+    },
+    "Steps": {
+      "type": "array",
+      "maxItems": 60,
+      "description": "Kind capture ONLY (refused on any other kind): the click/action steps YOUR OWN recorder took while making this recording, so that a recording you bring in works exactly like one Sudio recorded — a scene can name a step (submit-script EmphasisStep), the render can mark the clicked element (set-overlays Emphasis), and draft-script can write from them. The same words as a Sudio recording's steps: Kind; AtMs = milliseconds from the start of the video, in the order of the video; for a click or a type the element's Box in the video's own pixels; the page it was on. No frames: Sudio keeps none for an upload. A step whose AtMs is past the length Sudio measures when the bytes land is DROPPED, not refused — get-asset says how many in stepsDropped.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "Kind": { "type": "string", "enum": ["navigate", "click", "type", "scroll", "wait", "pause", "upload"] },
+          "AtMs": { "type": "integer", "minimum": 0, "maximum": 14400000, "description": "When the step happened: milliseconds from the start of the video, not before the previous step's." },
+          "Text": { "type": "string", "minLength": 1, "maxLength": 500, "description": "click / wait: the visible text of the element; type: the text entered." },
+          "Label": { "type": "string", "minLength": 1, "maxLength": 120, "description": "type: the field's label, placeholder or accessible name." },
+          "Url": { "type": "string", "pattern": "^https://[^\\s@/]+(/[^\\s]*)?$", "maxLength": 2048, "description": "navigate: the https URL opened." },
+          "Box": {
+            "type": "object",
+            "description": "click / type: the element's rectangle in the video's own pixels — the render maps it into the frame it measured and draws the mark there.",
+            "properties": {
+              "X": { "type": "integer", "minimum": 0, "maximum": 10000 },
+              "Y": { "type": "integer", "minimum": 0, "maximum": 10000 },
+              "Width": { "type": "integer", "minimum": 1, "maximum": 10000 },
+              "Height": { "type": "integer", "minimum": 1, "maximum": 10000 }
+            },
+            "required": ["X", "Y", "Width", "Height"],
+            "additionalProperties": false
+          },
+          "PageTitle": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The page's title after the step, if your recorder kept it." },
+          "PageUrl": { "type": "string", "pattern": "^https://[^\\s@/]+(/[^\\s]*)?$", "maxLength": 2048, "description": "The page's https URL after the step, if your recorder kept it." }
+        },
+        "required": ["Kind", "AtMs"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "AssetId", "Kind", "SourceUrl"],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

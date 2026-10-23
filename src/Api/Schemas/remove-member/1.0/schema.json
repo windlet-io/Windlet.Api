@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RemoveMember",
+  "description": "Takes a person out of THIS shared workspace: from their next call, its route no longer opens to their session or their key; their own account is untouched, and what they made in the workspace stays the workspace's. Only the workspace's OWNER sends it, on the WORKSPACE's route, with the memberId from list-workspace-members; the owner never removes themselves (hand-over-workspace hands it to a member, close-workspace closes it). Produces: MemberRemovedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by Sudio at the edge: the workspace (the route). Anything sent here is replaced."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The workspace's id: the {tenantId} of the route you send this on (list-workspaces names your workspaces)."
+    },
+    "MemberId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The person to remove, as list-workspace-members names them."
+    },
+    "RemovedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by Sudio at the edge from your credential; anything sent here is replaced."
+    }
+  },
+  "required": [
+    "TenantId",
+    "MemberId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "workspace-owner",
+  "impact": {
+    "categories": [
+      "access"
+    ],
+    "confirmation": "recommended",
+    "warning": "This person loses access to the workspace, its projects and its keys at their next call."
+  }
+}

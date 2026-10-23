@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DenyRegistration",
+  "description": "The human's refusal of an agent's self-onboarding request, sent by the web UI's activation page on behalf of the signed-in account owner. The agent's next poll reports 'denied' and its device code can never be exchanged. Produces: RegistrationDeniedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "UserCode": {
+      "type": "string",
+      "pattern": "^[CDFGHJKMNPQRTVWXY34679]{4}-?[CDFGHJKMNPQRTVWXY34679]{4}$"
+    },
+    "Reason": {
+      "type": ["string", "null"],
+      "maxLength": 500,
+      "description": "Optional — in the human's words. Recorded, never shown to the agent."
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "UserCode"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "personal"
+}

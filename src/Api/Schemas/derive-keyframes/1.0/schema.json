@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeriveKeyframes",
+  "description": "A FILM'S KEYFRAMES FROM THE STORYBOARD (2026-10-08): when the person wants their storyboard made real ('make it realistic', 'as photographs', 'the keyframes of a film'). Send ONLY a fresh CorrelationId, TenantId and the ProductionId: Sudio takes the production's READY storyboard (get-production storyboard.readyId) and redraws every drawn panel as a photograph with the same composition, the people as the picture the person gave of them shows them (the board's CastSheetAssetId), or as a photograph made first from the board's own cast sheet. The keyframes are a board of their own (asset://storyboard/{CorrelationId}, get-asset): get-production names it as keyframes, never as the storyboard, so a change to the plan still follows the pencil board. Drawn by the studio's own GPU whatever the account's storyboards model is, with no key of the account's, and counted by its storyboards boardsPerDay. It takes a few minutes: get-asset shows each keyframe as it lands, and its handling says what it is doing (tell the person in those words while it runs). Refused in words: NO_READY_BOARD (no storyboard of this production has finished: design one first, or wait for the one being drawn), BOARD_OF_PAGES (the ready board was drawn from a site's pages, which are real already), KEYFRAMES_DRAWING (this production's keyframes are being made now: wait for them), DAILY_LIMIT. Produces: StoryboardDesignToBeSupervisedStartedV1 and StoryboardKeyframesDerivedV1, then the panels as any storyboard's.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "A fresh uuid YOU mint: the keyframe board's id. It is asset://storyboard/{CorrelationId} (get-asset). Made once under its id: a used one is refused."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The authenticated tenant's id, from get-tenant-profile."
+    },
+    "ProductionId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production whose ready storyboard is made real: the page the person is on, or list-productions."
+    },
+    "ProjectId": { "type": "string", "description": "FILLED IN BY SUDIO from the production (do not send); anything sent here is replaced." },
+    "FromStoryboardId": { "type": "string", "description": "FILLED IN BY SUDIO: the ready storyboard the keyframes are made from (do not send)." },
+    "Title": { "type": "string", "maxLength": 120, "description": "FILLED IN BY SUDIO: that board's title (do not send)." },
+    "Cast": { "type": "string", "maxLength": 1200, "description": "FILLED IN BY SUDIO: that board's cast (do not send)." },
+    "CastPicture": {
+      "type": "object",
+      "description": "FILLED IN BY SUDIO: the picture of that board's people, when it has one (do not send). Given = the person's own picture, which is who they are as it is; otherwise the board's own drawn sheet, made into a photograph first.",
+      "properties": {
+        "StorageKey": { "type": "string", "maxLength": 1024 },
+        "ContentType": { "type": "string", "maxLength": 100 },
+        "AssetId": { "type": "string", "maxLength": 200 },
+        "Given": { "type": "boolean" }
+      },
+      "required": ["StorageKey", "ContentType", "Given"],
+      "additionalProperties": false
+    },
+    "Panels": {
+      "type": "array",
+      "maxItems": 120,
+      "description": "FILLED IN BY SUDIO: that board's DRAWN panels in order, each with its words and its picture (do not send).",
+      "items": {
+        "type": "object",
+        "properties": {
+          "Shows": { "type": "string", "maxLength": 600 },
+          "Words": { "type": "string", "maxLength": 600 },
+          "Camera": { "type": "string", "maxLength": 200 },
+          "Timing": { "type": "string", "maxLength": 100 },
+          "Picture": {
+            "type": "object",
+            "properties": {
+              "StorageKey": { "type": "string", "maxLength": 1024 },
+              "ContentType": { "type": "string", "maxLength": 100 },
+              "Bytes": { "type": "integer", "minimum": 0 },
+              "Width": { "type": "integer", "minimum": 0 },
+              "Height": { "type": "integer", "minimum": 0 }
+            },
+            "required": ["StorageKey", "ContentType"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["Shows", "Picture"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "ProductionId"],
+  "additionalProperties": false,
+  "x-source": "generator",
+  "x-scope": "tenant"
+}

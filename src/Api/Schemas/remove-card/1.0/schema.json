@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RemoveCard",
+  "description": "Takes the card out of one place in this video's cut. The clip stays in the project's library, so you can place it somewhere else or in another video; only this production stops carrying it there. Naming a place that holds no card changes nothing. To SWAP a card, place the new one at the same place instead — that replaces it in one command. Produces CardsPlacedV1; read the result back as placements on get-production.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production id."
+    },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "At": { "type": "string", "enum": ["start", "end", "before-scene", "after-scene"] },
+    "SceneIndex": { "type": ["integer", "null"], "minimum": 0, "description": "Required for before-scene / after-scene." }
+  },
+  "required": ["CorrelationId", "TenantId", "At"],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

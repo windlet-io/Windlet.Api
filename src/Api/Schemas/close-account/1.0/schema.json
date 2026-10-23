@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CloseAccount",
+  "description": "Closes this account for good. The API key stops working immediately, every project and video closes, and EVERY FILE the account holds becomes due for removal at once — not on the thirty-day clock an archive starts, because closing is a deliberate act. The account stops appearing to the studio's administrators. IRREVERSIBLE: there is no reopening, and the recordings, takes, cards and renders cannot be brought back. Ask the person plainly and get their explicit agreement before sending it; if they only want to stop an agent, revoke-api-key does that and keeps everything. IF YOU ARE A TEST OR A DEMO, this is how you leave nothing behind: close the account you created when you are finished with it. Produces: AccountClosedV1. Before sending: say in those words that the account is closed and every file it holds is deleted for good, and get the person's explicit agreement.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The tenant id (the account is its own stream)." },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "Reason": { "type": "string", "maxLength": 200, "description": "For the record: why it was closed." }
+  },
+  "required": ["CorrelationId", "TenantId"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "personal",
+  "impact": {
+    "categories": ["destructive", "irreversible", "compliance"],
+    "confirmation": "required",
+    "warning": "The account is closed and every file it holds is deleted. This cannot be undone."
+  }
+}

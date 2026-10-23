@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConnectYouTube",
+  "description": "Records the account's YouTube channel and the refresh token Google issued after the person's consent. Sent by the Api host from the OAuth callback only; the token is stored encrypted on the account and never served. Produces: YouTubeConnectedV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "ChannelId": { "type": "string", "pattern": "^UC[0-9A-Za-z_-]{22}$" },
+    "ChannelTitle": { "type": "string", "maxLength": 100 },
+    "RefreshToken": { "type": "string", "minLength": 1, "maxLength": 2048 },
+    "Scope": { "type": "string", "maxLength": 500 }
+  },
+  "required": ["TenantId", "ChannelId", "RefreshToken"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "platform"
+}

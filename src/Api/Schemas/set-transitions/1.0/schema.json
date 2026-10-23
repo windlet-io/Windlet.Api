@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetTransitions",
+  "description": "Sets how this production goes from one scene to the next: the transition between EVERY two scenes (what a person usually asks for: \"the same transition between every photo\"), and, when they ask for one, a different transition into a particular scene. A transition is drawn over its DurationMs: a picture is held whole between its transitions (3 s pictures with 1 s crossfades show each picture alone for 3 s), while a clip's transition overlaps it, bounded to half the clip. MERGE, like set-overlays: Transition or DurationMs you give replaces, one you OMIT keeps; Scenes given replaces the scenes' own transitions (an empty list clears them), omitted keeps them. Until set, scenes are joined by a short crossfade, as every video before. Produces TransitionsSetV1; read it back as transition, transitionMs and sceneTransitions on get-production, then render-production.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production id (start-production's CorrelationId)."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Transition": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": ["cut", "crossfade", "fade-black", "fade-white", "wipe-left", "wipe-right", "slide-left", "slide-right", "circle-open", "dissolve", null],
+      "description": "The transition between every two scenes: cut (straight from one to the next), crossfade (one dissolves into the next), fade-black or fade-white (through black or white), wipe-left / wipe-right, slide-left / slide-right, circle-open, dissolve (a grainy dissolve). Omit to keep the current one."
+    },
+    "DurationMs": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 100,
+      "maximum": 3000,
+      "description": "How long each transition runs, in milliseconds (1000 when never said). Ignored for cut. Omit to keep the current length."
+    },
+    "Scenes": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "maxItems": 240,
+      "description": "A scene's OWN transition, only when the person asked for a different one on a particular scene: the transition that scene ARRIVES on, from the scene before it. Index is the scene's index in the chosen script (get-script scenes[].index). The whole list replaces the scenes' own transitions: send them all, or [] to clear them. Omit to keep them.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "Index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 239
+          },
+          "Transition": {
+            "type": "string",
+            "enum": ["cut", "crossfade", "fade-black", "fade-white", "wipe-left", "wipe-right", "slide-left", "slide-right", "circle-open", "dissolve"]
+          },
+          "DurationMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 100,
+            "maximum": 3000,
+            "description": "Omit for the production's length."
+          }
+        },
+        "required": [
+          "Index",
+          "Transition"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId"
+  ],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

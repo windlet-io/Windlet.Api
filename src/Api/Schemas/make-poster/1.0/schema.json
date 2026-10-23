@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MakePoster",
+  "description": "Internal: the janitor asks the Renderer for a render's poster — one JPEG still (at 1 s, half the length of a shorter video) that a video link's preview and the players show. The Renderer cuts one at the end of every local render; this covers every other render (list-renders-without-poster). Made once per render: a second ask adds nothing. A still that cannot be made records nothing, and the next pass asks again. Produces: PosterMadeV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The render's uuid: the poster is asset://image/{this uuid}."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "ProjectId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "ProductionId": {
+      "type": ["string", "null"],
+      "maxLength": 64
+    },
+    "RenderAssetId": {
+      "type": "string",
+      "pattern": "^asset://render/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "StorageKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "DurationSeconds": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "description": "The render's length in seconds when known, fractions kept: a cut shorter than 2 s is stilled at half its length."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId",
+    "ProjectId",
+    "RenderAssetId",
+    "StorageKey"
+  ],
+  "additionalProperties": false,
+  "x-source": "renderer",
+  "x-scope": "platform"
+}

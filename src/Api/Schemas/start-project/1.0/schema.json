@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StartProject",
+  "description": "GUIDED SEQUENCE: the start-a-project workflow (GET /workflows/io.synion.workflows.start-a-project) walks this end to end. Starts a PROJECT: the PLATFORM (the product or site) your videos are about. RIGHT AFTER IT, for a platform with a site: set its brand from what the site shows (set-brand: base URL, colour, tagline, contact lines; import-asset its logo when it is easy to get) WITHOUT asking the person anything about it, say in one line what you set and that it can be changed any time, and go straight on to what they asked for: never a menu of what to do next. One project per platform: it holds the brand kit (set-brand: base URL, colour, logo, tagline, contacts, so every video opens and closes the same way) and the asset library (captures, images, audio, and what the lanes produce) that all its videos share. The videos themselves are PRODUCTIONS (start-production): one project, many tutorials. Before starting one, list-projects: if the platform already has a project, use it. You are the director: you decide what goes in; Sudio produces the media. CorrelationId is the project id: mint a fresh UUID and keep it. Re-sending with the same id is a no-op. Produces: ProjectStartedV1. Read it back with get-project (it may take a second to appear).",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The project id, chosen by the caller: a fresh UUID."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The authenticated tenant's id, from get-tenant-profile."
+    },
+    "Name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "^[^\\p{Cc}]+$",
+      "description": "The platform's name, as the product calls itself, e.g. 'Acme Cloud'. DATA: rendered as text, never interpreted."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId",
+    "Name"
+  ],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ShareStoryboard",
+  "description": "GUIDED SEQUENCE: the design-a-storyboard workflow (GET /workflows/io.synion.workflows.design-a-storyboard) ends here. Creates a STORYBOARD LINK for one production: a permanent URL that always shows the production's NEWEST ready storyboard, so designing the board again updates every place the link went. Whoever opens it, with no Sudio account, sees a plain page with the storyboard's title and every drawn panel, its picture and the words under it, and the project's logo, and, as they are made, what was made from the board (2026-10-08): its keyframes (the panels as photographs, the people as the photo the person gave shows them), the film's clips and its final cut, which plays first: never the account, the project, the scripts or anything else. The embed (embedHtml) is the storyboard alone. It has no expiry: it works until revoke-share names it or the production (or its project) is archived. The link is NOT returned here: read it from list-shares (productionId = this production, kind storyboard) a few seconds later, then hand it, or embedHtml for a web page, to the person who asked. A production has ONE live storyboard link (its video link, share-production, is another kind): sharing it again is refused naming the link that exists. Refused, with what to do, when the production has no ready storyboard yet or is archived. CorrelationId is the share id: mint a fresh UUID and keep it. Only share a storyboard the person you work for asked you to share. Produces: StoryboardSharedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The share id, chosen by the caller: a fresh UUID."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The authenticated tenant's id, from get-tenant-profile."
+    },
+    "ProductionId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production whose storyboard to share (list-productions): one with a ready storyboard, of an active project, not archived."
+    },
+    "ProjectId": {
+      "type": "string",
+      "description": "Written by Sudio at the edge from the production; anything sent here is replaced."
+    },
+    "LinkId": {
+      "type": "string",
+      "description": "Written by Sudio at the edge; anything sent here is replaced."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId",
+    "ProductionId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "impact": {
+    "categories": ["access"],
+    "confirmation": "recommended",
+    "warning": "Anyone who has the link — or sees it embedded on another site — can view this production's storyboard, its pictures and its words, until it is revoked."
+  }
+}

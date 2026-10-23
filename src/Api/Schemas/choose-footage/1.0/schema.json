@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ChooseFootage",
+  "description": "NOT FOR A FILM FROM KEYFRAMES: when the person asks to shoot, make or render the film from a production's keyframes, that is shoot-film, and cutting its clips into one video is cut-film (get-production filmAction says which), never this. Chooses which capture the production's render is cut from (the production's current footage). One element of the composition: send it again with another capture to change it; a repeat of the current value is a no-op. Produces FootageChosenV1; read it back as footageAssetId on get-production.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production id (start-production's CorrelationId): the video this element belongs to."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "CaptureId": {
+      "type": "string",
+      "pattern": "^asset://capture/[0-9a-fA-F-]{36}$",
+      "description": "A READY capture asset of the production's project (recorded by record-walkthrough or uploaded). Give this OR CaptureKey."
+    },
+    "CaptureKey": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$",
+      "description": "Instead of CaptureId: the MODULE KEY of the capture (describe-asset), resolved by Sudio to whichever capture of the production's project holds it today — so re-recording a step and keying the new recording the same changes nothing here. Refused (400) when no asset of the project holds it, or the holder is not a capture."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId"
+  ],
+  "anyOf": [
+    { "required": ["CaptureId"] },
+    { "required": ["CaptureKey"] }
+  ],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

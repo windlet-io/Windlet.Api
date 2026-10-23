@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ClearModelProviderKey",
+  "description": "The person drops their own key for a model provider (the account page only): the platform's key stands in again from then on. Idempotent: no key for that provider, no change. Produces: ModelProviderKeyClearedV1. Sent by the person's agent on their word, or from the account page.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Provider": {
+      "type": "string",
+      "enum": [
+        "openai",
+        "elevenlabs"
+      ]
+    }
+  },
+  "required": [
+    "TenantId",
+    "Provider"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "owner"
+}

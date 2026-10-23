@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DisconnectYouTube",
+  "description": "Drops the YouTube channel connected to this account: publish-to-youtube is refused from then on until the person connects a channel again (only they can; Google's consent screen). The stored token is discarded; the person may also remove Sudio at https://myaccount.google.com/permissions. Idempotent: no channel, no change. Produces: YouTubeDisconnectedV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The account — the API binds it to the caller (session or key)." }
+  },
+  "required": ["TenantId"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "owner",
+  "impact": {
+    "categories": ["compliance"],
+    "confirmation": "required",
+    "warning": "Publishing stops working until a human connects the channel again."
+  }
+}

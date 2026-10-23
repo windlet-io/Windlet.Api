@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StopFilm",
+  "description": "STOP A FILM BEING SHOT (2026-10-08): when the person no longer wants the film that is being shot ('stop it', 'cancel the film'). Send the film's id as CorrelationId and TenantId: Sudio stops the studio's job straight away; every clip already shot stays, every clip not shot yet ends as stopped, and the film ends (ready when a clip landed, failed when none did). The missing clips can be shot later with shoot-film and BasedOnFilmId. Refused in words: FILM_NOT_SHOOTING (no film of this id is being shot: it is finished, or unknown). Produces: FilmClipFailedV1 for each clip not shot, then FilmCompletedV1 | FilmFailedV1. Before sending: say which film you are stopping and get the person's explicit agreement.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The film's id: shoot-film's CorrelationId (get-production film.id)."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The authenticated tenant's id, from get-tenant-profile."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId"
+  ],
+  "additionalProperties": false,
+  "x-source": "generator",
+  "x-scope": "tenant",
+  "impact": {
+    "categories": [
+      "irreversible"
+    ],
+    "confirmation": "required",
+    "warning": "Stops the film being shot straight away, and it cannot be resumed: the clips already shot stay, and the rest can be shot later as a new film."
+  }
+}

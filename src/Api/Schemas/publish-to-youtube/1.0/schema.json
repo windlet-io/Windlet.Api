@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PublishToYouTube",
+  "description": "GUIDED SEQUENCE: the publish-a-video workflow (GET /workflows/io.synion.workflows.publish-a-video). Puts a READY render of a production on the YouTube channel connected to this account, with the listing you give (title, description, tags, privacy, category, an optional schedule). Asynchronous: get-publication reads pending while the file streams to YouTube (tens of seconds to minutes), then published with url, or failed with lastError (final: read the reason, fix, publish again with a NEW CorrelationId). Refused with 400, saying what to fix, when the render is not ready or gone, the production archived, or NO CHANNEL IS CONNECTED: only the person you work for can connect one (get-tenant-profile's integrations.youtube.connectUrl; they sign in and approve Google's consent screen once) - hand them the link, never ask for their password. Until Google's compliance audit of Sudio passes, EVERY upload lands private whatever privacy you ask; say so, and that they can make it public in YouTube Studio. Produces: PublicationRequestedV1, then PublicationCompletedV1 | PublicationFailedV1. Before sending: confirm the title, the privacy and that the person wants it on their channel.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "A fresh uuid YOU mint: the publication id (get-publication reads it)."
+    },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "ProductionId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production the render is of (start-production's CorrelationId)."
+    },
+    "RenderAssetId": {
+      "type": "string",
+      "pattern": "^asset://render/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "A READY render of that production (list-assets kind=render with productionId; get-asset says ready)."
+    },
+    "Title": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The video's title on YouTube (up to 100 characters): what the viewer will learn, in the platform's words. Prefill from the production's name; confirm it with the person." },
+    "Description": { "type": ["string", "null"], "maxLength": 5000, "description": "The description under the video: what it shows, for whom, a link to the platform. Line breaks allowed." },
+    "Tags": { "type": ["array", "null"], "items": { "type": "string", "minLength": 1, "maxLength": 100 }, "maxItems": 30, "description": "Up to 30 tags (480 characters in all)." },
+    "Privacy": { "type": ["string", "null"], "enum": ["private", "unlisted", "public", null], "description": "Unsaid = the account's default (set-youtube-defaults; private until set). A scheduled video (PublishAt) is private until its instant." },
+    "CategoryId": { "type": ["string", "null"], "pattern": "^[0-9]{1,3}$", "description": "A YouTube category id; unsaid = the account's default (28 = Science & Technology; 27 = Education; 26 = Howto & Style)." },
+    "PublishAt": { "type": ["string", "null"], "format": "date-time", "description": "Optional schedule (UTC, in the future): the video stays private until then, then goes public." },
+    "ProjectId": { "type": "string", "description": "FILLED IN BY SUDIO from the render (do not send)." },
+    "Connection": {
+      "type": "object",
+      "description": "FILLED IN BY SUDIO from the account's connected channel (do not send).",
+      "properties": { "ChannelId": { "type": "string" }, "TokenCiphertext": { "type": "string" } },
+      "additionalProperties": false
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "ProductionId", "RenderAssetId", "Title"],
+  "additionalProperties": false,
+  "x-source": "publisher",
+  "x-scope": "tenant",
+  "impact": {
+    "categories": ["compliance"],
+    "confirmation": "required",
+    "warning": "The video appears on the person's own YouTube channel under this title; a public one is visible to everyone at once, and every upload counts against the channel's quota at Google."
+  }
+}

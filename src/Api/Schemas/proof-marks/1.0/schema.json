@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ProofMarks",
+  "description": "GUIDED SEQUENCE — record-a-walkthrough and add-a-capture (GET /workflows). Makes the PROOF SHEET of a recording's marks, so a highlight is LOOKED AT before a render is spent on it. A highlight (set-overlays Emphasis; a scene's EmphasisStep / EmphasisSteps) is a box and a moment the recording kept for a step; the render draws the box where and when the recording said, and until you look you do not know whether that is ON the element. The sheet is ONE image cut from the recording itself, two tiles per step that has a box: LEFT the frame when the render puts the mark ON (it leads into a click: about a second before it) with the box drawn exactly as the render draws it — is the element already there, in the box, and is it the element you mean? RIGHT the frame when the render takes the mark OFF (two frames before the click itself: a click is what moves a page, so the mark never outlives it) with the same box — is the element still under it, the cursor on it? Right in both, it is right in between. Free and quick (no model; seconds). Asynchronous: the asset asset://image/{CorrelationId} appears pending, then ready (downloadUrl is the JPEG, 1280 px wide, 360 px per step) or failed (final; ask again with a NEW CorrelationId). get-asset on the CAPTURE then carries proofAssetId, the newest sheet made. The sheet is made FROM the recording and is removed with it. Read it: if a box is off, mark another step, re-record with text that names the element itself, or leave that scene unmarked.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "A fresh uuid YOU mint: the proof id. The sheet is asset://image/{CorrelationId}."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "ProjectId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The project the recording belongs to."
+    },
+    "CaptureId": {
+      "type": "string",
+      "pattern": "^asset://capture/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "A READY recording of the project whose steps carry boxes: one Sudio recorded (its clicks and types), or one you uploaded with Steps. Give this or CaptureKey."
+    },
+    "CaptureKey": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$",
+      "description": "Instead of CaptureId: the recording's module key (describe-asset), resolved to whichever capture holds it today."
+    },
+    "Capture": {
+      "type": "object",
+      "description": "FILLED IN BY SUDIO from the capture asset (do not send; always overwritten): its frame and every step that recorded a box."
+    },
+    "Accent": {
+      "type": ["string", "null"],
+      "description": "FILLED IN BY SUDIO from the project's brand kit (do not send): the colour the marks are drawn in, as the render draws them."
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "ProjectId"],
+  "anyOf": [
+    { "required": ["CaptureId"] },
+    { "required": ["CaptureKey"] }
+  ],
+  "additionalProperties": false,
+  "x-source": "renderer",
+  "x-scope": "tenant"
+}

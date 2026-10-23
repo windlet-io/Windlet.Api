@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PostSupportReply",
+  "description": "Answer a person on their support thread. Platform-scope: the people who run Sudio, from the admin surface — never a tenant, not even about itself. The reply lands on that account's stream beside their own message and is pushed to their open drawer. Produces: SupportReplyPostedV1.",
+  "type": "object",
+  "properties": {
+    "ReplyId": { "type": "string", "format": "uuid", "description": "A UUID v4 minted for this reply; re-sending the same id posts nothing twice." },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The account being answered." },
+    "Message": { "type": "string", "minLength": 1, "maxLength": 4000 },
+    "AuthorEmail": { "type": ["string", "null"], "maxLength": 256, "description": "Who on our side wrote it, for the record. The person sees the answer as Sudio's, not as a name." }
+  },
+  "required": ["ReplyId", "TenantId", "Message"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "platform"
+}

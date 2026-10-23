@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InviteMember",
+  "description": "Invites a person, by email, into THIS shared workspace — someone on Sudio already or someone not yet: they see it in list-invitations once their account has that address, and accept-invitation (theirs to send) brings them in, with the workspace's keys, projects and productions. Any member may invite. Send it on the WORKSPACE's route. The invitation waits 14 days; list-workspace-members shows it while it waits, and cancel-invitation withdraws it. Refused, in words: an address already in the workspace or already waiting, a workspace at 50 people or with 50 invitations waiting. Only invite whom the person you work for named. Produces: MemberInvitedV1. Invite only the addresses the person you work for named.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by Sudio at the edge: the workspace (the route). Anything sent here is replaced."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The workspace's id: the {tenantId} of the route you send this on (list-workspaces names your workspaces)."
+    },
+    "Email": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 256,
+      "description": "The person's email address: the account with this address answers the invitation."
+    },
+    "InvitationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by Sudio at the edge: the invitation's id (list-workspace-members names it). Anything sent here is replaced."
+    },
+    "InvitedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by Sudio at the edge from your credential; anything sent here is replaced."
+    },
+    "InvitedByEmail": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by Sudio at the edge from your credential; anything sent here is replaced."
+    }
+  },
+  "required": [
+    "TenantId",
+    "Email"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "workspace",
+  "impact": {
+    "categories": [
+      "access"
+    ],
+    "confirmation": "recommended",
+    "warning": "Lets the person with this email address into the workspace, with its keys, projects and productions, once they accept."
+  }
+}

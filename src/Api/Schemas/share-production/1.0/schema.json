@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ShareProduction",
+  "description": "GUIDED SEQUENCE: the share-a-video workflow (GET /workflows/io.synion.workflows.share-a-video) walks this end to end. Creates a VIDEO LINK for one production: a permanent URL that always plays the production's NEWEST ready render — render the production again and every place the link went plays the new cut, while a render in progress leaves the previous one playing. Whoever opens it, with no Sudio account, sees a plain page with the video, its poster and switchable subtitles, the production's name, its length and the project's logo — never the account, the project, the scripts or anything else, and no download button. The same link unfurls as a card in chats, embeds in any web page (embedHtml) and serves the file itself (videoUrl). It has no expiry: it works until revoke-share names it or the production (or its project) is archived. The link is NOT returned here: read it from list-shares (productionId = this production) a few seconds later, then hand it — or embedHtml, for a web page — to the person who asked. A production has ONE live link: sharing it again is refused naming the link that exists. Refused, with what to do, when the production has no ready render yet or is archived. CorrelationId is the share id: mint a fresh UUID and keep it. Only share a video the person you work for asked you to share. Produces: ProductionSharedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The share id, chosen by the caller: a fresh UUID."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The authenticated tenant's id, from get-tenant-profile."
+    },
+    "ProductionId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production whose video to share (list-productions): one with a ready render, of an active project, not archived."
+    },
+    "ProjectId": {
+      "type": "string",
+      "description": "Written by Sudio at the edge from the production; anything sent here is replaced."
+    },
+    "LinkId": {
+      "type": "string",
+      "description": "Written by Sudio at the edge; anything sent here is replaced."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId",
+    "ProductionId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "impact": {
+    "categories": ["access"],
+    "confirmation": "recommended",
+    "warning": "Creates a public link: anyone holding it can watch this production's video — always its newest render — and any website can embed it, until the link is stopped or the production is archived."
+  }
+}

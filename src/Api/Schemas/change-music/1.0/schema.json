@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ChangeMusic",
+  "description": "Puts a music bed under the production's render (ducked under narration by the renderer). One element of the composition: send it again with another audio asset to change it; drop-music removes it. Produces MusicChangedV1; read it back as musicAssetId on get-production.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production id (start-production's CorrelationId): the video this element belongs to."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "MusicAssetId": {
+      "type": "string",
+      "pattern": "^asset://audio/[0-9a-fA-F-]{36}$",
+      "description": "A READY audio asset (upload or import it first: audio/mpeg or audio/wav). Give this OR MusicKey."
+    },
+    "MusicKey": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$",
+      "description": "Instead of MusicAssetId: the MODULE KEY of the music (describe-asset), resolved by Sudio to whichever audio asset of the production's project holds it today, so a music bed replaced and keyed the same changes nothing here. A production made for an audience or in a language takes the audio keyed '{key}-{audience}' or '{key}-{language}' when the project has one. Refused (400) when no asset of the project holds it, or the holder is not an audio asset."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId"
+  ],
+  "anyOf": [
+    { "required": ["MusicAssetId"] },
+    { "required": ["MusicKey"] }
+  ],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

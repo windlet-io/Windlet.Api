@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AttachCaptions",
+  "description": "GUIDED SEQUENCE — bring-your-own-video, Door A (GET /workflows/io.synion.workflows.bring-your-own-video). The subtitle track you already have for a video you brought in with adopt-render: declare it here, PUT the file to the uploadUrl get-asset gives you (exactly this Content-Type and size), then complete-upload. When the bytes match, the render carries the track as if Sudio had written it — captionsUrl on get-asset, the track publish-to-youtube uploads, and the nightly words pass leaves the render alone (nothing is transcribed, nothing billed). SubRip (.srt) or WebVTT (.vtt), up to 2 MB, ONE track per render: a WebVTT track is turned into SubRip when its bytes land, so captionsUrl always serves .srt, and a .vtt that cannot be read as WebVTT (not UTF-8, no WEBVTT first line, a timing line that is not hh:mm:ss.mmm --> hh:mm:ss.mmm, a cue that ends before it starts or runs past 99:59:59.999, no cue with words) is not kept: complete-upload is taken, and get-asset then shows the track still pending with lastError saying what is wrong and, for a cue, which one (VTT_...); remove-asset that track and attach-captions the corrected file under a fresh AssetId; a second attach-captions for the same render is refused by name. Only a render brought in with adopt-render takes one — a cut Sudio rendered from a script has its words already. Produces: UploadRequestedV1 (kind captions).",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The project id (the library the render and its track live in)."
+    },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "ForAssetId": {
+      "type": "string",
+      "pattern": "^asset://render/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The render these captions belong to: one you brought in with adopt-render, READY (get-asset says so), of this project."
+    },
+    "AssetId": {
+      "type": "string",
+      "pattern": "^asset://captions/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "asset://captions/{fresh uuid}, minted by you: the track's own record in the library. It goes when the render goes."
+    },
+    "ContentType": {
+      "type": "string",
+      "enum": ["application/x-subrip", "text/vtt"],
+      "description": "application/x-subrip for a .srt, text/vtt for a .vtt. The PUT must carry exactly this Content-Type."
+    },
+    "Bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2097152,
+      "description": "The exact size you will PUT (up to 2 MB). complete-upload checks it."
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "ForAssetId", "AssetId", "ContentType", "Bytes"],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

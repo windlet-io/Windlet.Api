@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ShareProject",
+  "description": "GUIDED SEQUENCE: the share-a-project workflow (GET /workflows/io.synion.workflows.share-a-project) walks this end to end. Creates a SHARE LINK for one project: a URL that opens the project READ-ONLY to anyone holding it, with no Sudio account — its name and brand kit, every production, the renders (playable, downloadable, with subtitles), the scripts and the captures. The guest never sees the account (no profile, key, channel, activity, sessions or other projects) and can send no command. The link is NOT returned here: read it from list-shares (or get-share) a few seconds later, then hand it to the person you were asked to share with and nobody else — Sudio sends nothing. It stops working at ExpiresAt or when revoke-share names it. CorrelationId is the share id: mint a fresh UUID and keep it; re-sending an id that already exists is refused (400). Only share a project the person you work for asked you to share. Produces: ProjectSharedV1. Before sending: only the person you work for can say who should have the link.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The share id, chosen by the caller: a fresh UUID."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The authenticated tenant's id, from get-tenant-profile."
+    },
+    "ProjectId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The project to share: an ACTIVE project of this tenant (list-projects). An archived one is refused."
+    },
+    "Label": {
+      "type": ["string", "null"],
+      "maxLength": 80,
+      "pattern": "^[^\\p{Cc}]+$",
+      "description": "Optional: who the link is for ('Marta at Acme'), so the owner can tell shares apart on the project page. DATA: rendered as text, never shown to the guest."
+    },
+    "TtlDays": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 365,
+      "default": 30,
+      "description": "How many days the link stays open. Omit for the platform's default (30). The platform's own maximum may be lower than 365."
+    },
+    "ExpiresAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Written by Sudio at the edge from TtlDays; anything sent here is replaced."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId",
+    "ProjectId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "impact": {
+    "categories": ["access"],
+    "confirmation": "recommended",
+    "warning": "Creates a link that lets anyone holding it view this project until it expires or is revoked."
+  }
+}

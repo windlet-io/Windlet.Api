@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetOverlays",
+  "description": "Sets what the render DRAWS OVER THE FOOTAGE for this production: the scene's words as a caption along the bottom, and a mark on the element the scene's recorded click landed on. Both are made from what the studio ALREADY recorded — the script's narration and its emphasisStep, and the capture's own click box — so there is nothing to supply and nothing to design. Both need a chosen script (choose-script): a whole-footage render has no scenes, so it has neither words to burn nor a step to mark, and the render is refused with that reason. Captions make a tutorial readable with the sound off; the emphasis mark answers 'where do I click?', which is the question a walkthrough exists to answer — turn them on for a tutorial that will be watched in a feed or followed along with. MERGE, like set-brand: a flag you give replaces, a flag you OMIT keeps what the production had. Both are off until asked for, so an existing production renders exactly as it did. Produces OverlaysSetV1; read them back as captions and emphasis on get-production, then render-production.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production id (start-production's CorrelationId): the video this element belongs to."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Captions": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "Burn each scene's narration along the bottom of the picture, for the length of that scene. The words are the script's own (get-script scenes[].narration) — nothing is written here. This decides only for a video WITH a voice: one without a voice (no narration chosen) always draws its words, and holds each scene until they can be read. Omit to leave the setting as it is."
+    },
+    "Emphasis": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "Mark the element the scene's emphasisStep clicked, leading INTO the click — from about a second before it, while the cursor rests on the element, and gone just BEFORE the click, because the click is what moves the page — in the project's brand colour (set-brand Accent). The position comes from the capture's own recording of that step, so it lands exactly where the click did. Scenes whose emphasisStep is null, or whose step was not a click, are left alone. Omit to leave the setting as it is."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId"
+  ],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

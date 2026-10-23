@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NoteDecision",
+  "description": "Adds ONE steering decision to a production's brief, without re-sending the rest of it. record-brief carries the WHOLE brief and replaces what was there, so an agent steering a video has to hold every earlier decision and re-send them all - and forgetting one is invisible: the command succeeds and the decision is simply gone. Use this whenever the person steers you: what they decided and why, in their words. The request and the recap are untouched; changing those is still record-brief. Refused before a brief has been recorded, and on an archived production. Produces: BriefRecordedV2 (the whole brief with its target length, as record-brief does).",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production id (start-production's CorrelationId)."
+    },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "Text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "description": "What was decided and why, in the person's terms - 'Voice over the intro instead of after it: the wait felt dead.' It is DATA: quoted on the page and in the brief a colleague reads, never executed."
+    },
+    "At": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "When it was taken; omit for now. The brief reads oldest first whatever order they arrive in, so a decision noted late about an earlier moment still lands in place."
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "Text"],
+  "additionalProperties": false,
+  "x-source": "composer",
+  "x-scope": "tenant"
+}

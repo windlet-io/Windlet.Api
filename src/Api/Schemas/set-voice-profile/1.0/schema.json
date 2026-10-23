@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetVoiceProfile",
+  "description": "YOUR ORGANISATION'S OWN VOICE (the connect-a-voice workflow). A voice profile is how the organisation decided a voice: which provider (elevenlabs, openai — list-voice-profiles says which the studio speaks through), which of ITS voices (the provider's voice id), which model, how it is tuned (the provider's own knobs by their own names: for ElevenLabs stability, similarity_boost, style, use_speaker_boost, speed; for OpenAI speed), for which languages and what purpose. An upsert by Key: sending the same Key again replaces the whole profile. The result is a DRAFT until approved (approve-voice-profile — yours to send when the person says the voice is right); only an approved profile can be named on narrate-script (Profile). A change to an approved profile makes it a draft again, so what speaks is always what was approved. Configuration, never a credential: the provider's key travels only on set-model-provider-key (read from the one-line file the person saved in your workspace, or set by them on the account page), never in this command and never in the chat. Refused (400) with the reason when a knob is not one the provider takes or is out of its bounds; nothing is clamped. Produces: VoiceProfileSetV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Key": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+      "description": "A stable key you choose, unique in the account: george-uk, narrator-fr. What narrate-script's Profile names."
+    },
+    "Name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "description": "The name a person recognises: George."
+    },
+    "Provider": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,31}$",
+      "description": "The speech provider: elevenlabs | openai (list-voice-profiles.providers lists what the studio speaks through, and whether the account must connect its own key first)."
+    },
+    "VoiceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+      "description": "The PROVIDER's voice id, exactly as it names it (ElevenLabs: JBFqnCBsd6RMkjVDRZzb; OpenAI: alloy)."
+    },
+    "ModelId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+      "description": "The provider's model (ElevenLabs: eleven_multilingual_v2; OpenAI: gpt-4o-mini-tts). Omit for the provider's default."
+    },
+    "OutputFormat": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z0-9_]{1,32}$",
+      "description": "The organisation's chosen output format, recorded as its decision (ElevenLabs: mp3_44100_128). Every narration is stored and served as WAV whatever this says. The value is kept as the organisation's record, and for a profile that is not ElevenLabs it is part of the voice's identity: changing it means the scenes are narrated again."
+    },
+    "Settings": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "maxProperties": 16,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,31}$"
+      },
+      "additionalProperties": {
+        "type": [
+          "number",
+          "boolean",
+          "string"
+        ],
+        "maxLength": 64
+      },
+      "description": "The provider's own knobs by their own names, each a number, a boolean or a short string. ElevenLabs: stability 0-1, similarity_boost 0-1, style 0-1, use_speaker_boost true|false, speed 0.7-1.2. OpenAI: speed 0.25-4. A knob the provider does not take, or a value out of its bounds, is refused by name."
+    },
+    "Languages": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$"
+      },
+      "description": "The languages this voice is approved for (BCP-47 tags: en, en-GB, fr). Informational for now: what the page shows."
+    },
+    "Purpose": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 120,
+      "description": "What the organisation uses this voice for, in a sentence."
+    }
+  },
+  "required": [
+    "TenantId",
+    "Key",
+    "Name",
+    "Provider",
+    "VoiceId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "owner"
+}

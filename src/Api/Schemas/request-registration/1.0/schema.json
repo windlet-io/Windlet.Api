@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RequestRegistration",
+  "description": "GUIDED SEQUENCE — the register-an-agent workflow on this public surface walks this end to end (GET /workflows/io.synion.workflows.register-an-agent). THIS IS YOUR REGISTRATION AS A PERSON'S AGENT. It signs nobody in and creates no account: signing in and signing up are the PERSON'S acts, done by them on the website. It opens a pending request that the person you work for answers once in a browser - they open the link you show them, sign in (or sign up, if they have no account: the page offers both), and approve you by entering a short code. It is the same command whether they already have an account or not. Nothing exists for you and nothing can be charged until they approve. CorrelationId is the registration id AND the device code: mint a fresh random UUID v4 and keep it SECRET — it is what you later exchange for the API key at the manifest's authentication.tokenUrl (grant_type urn:ietf:params:oauth:grant-type:device_code). Then read get-registration for the user code and the activation URL to show the human. Registrations expire after the TTL in get-onboarding-info (15 minutes by default); an expired one is simply started again with a NEW id. Produces: RegistrationRequestedV1. Sendable without a credential, on the public surface only.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
+      "description": "The registration id / device code: a fresh RANDOM UUID v4, kept secret by the agent. Version and variant bits are checked — a made-up or sequential value is refused."
+    },
+    "AgentLabel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[^\\p{Cc}]+$",
+      "description": "What the human will see when asked to approve, e.g. 'Claude Desktop on Riccardo's laptop'. DATA — rendered as text, never interpreted."
+    },
+    "Email": {
+      "type": ["string", "null"],
+      "maxLength": 256,
+      "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+      "description": "Optional — the human's email, only to prefill their sign-in. Their identity comes from the sign-in itself, never from this field."
+    }
+  },
+  "required": ["CorrelationId", "AgentLabel"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "public"
+}

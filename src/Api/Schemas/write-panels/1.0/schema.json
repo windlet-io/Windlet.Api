@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WritePanels",
+  "description": "REWRITE PANELS' WORDS, KEEP EVERY PICTURE (2026-10-09): when the person changes a panel's text (its description, its dialogue, its camera notes or its timing) and not its picture: 'reword panel 3', 'change the description of panel 3 to \"...\"', 'describe every action in more detail'. One entry per panel changed, with only the fields that change; the rest of each panel, and every picture, stays as it is. Several panels in ONE command. A CHANGE OF A STORYBOARD'S PANELS (2026-10-09): Sudio makes a NEW VERSION of the board, asset://storyboard/{CorrelationId}, from the board it changes: every panel this command does not redraw keeps its picture (copied at no cost), and the version is the production's storyboard from then on (get-production storyboard; the earlier version stays). A version that redraws nothing is ready in seconds, needs no key and does not count toward boardsPerDay. Send changes one after the other: each follows the one before it, which Sudio waits for. Refused in words: the production missing or archived, no ready storyboard to change (NO_READY_BOARD), its newest board still being drawn (BOARD_BEING_DRAWN: wait for it, get-asset), a StoryboardId that is not a ready storyboard of this production (BOARD_NOT_USABLE), a board whose style was taken from the person's sample images (STYLE_FROM_SAMPLES: design-storyboard with BasedOnStoryboardId and the same SampleAssetIds), a panel number that is not on the board (NO_SUCH_PANEL), an entry that changes nothing (NOTHING_CHANGED). Produces: StoryboardDesignToBeSupervisedStartedV1, StoryboardPanelDrawnV1 for each panel (copied), StoryboardDesignCompletedV1.",
+  "type": "object",
+  "required": [
+    "CorrelationId",
+    "TenantId",
+    "ProductionId",
+    "Request",
+    "Panels"
+  ],
+  "additionalProperties": false,
+  "x-source": "generator",
+  "x-scope": "tenant",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "A fresh uuid YOU mint: the id of the board's new version, asset://storyboard/{CorrelationId} (get-asset)."
+    },
+    "TenantId": {
+      "type": "string",
+      "description": "The authenticated tenant's id, from get-tenant-profile."
+    },
+    "ProductionId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The production whose storyboard is changed: the page the person is on, or list-productions."
+    },
+    "StoryboardId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Leave it out: the change follows the production's newest storyboard (get-production storyboard.readyId). Name a READY storyboard of this production only to change an earlier version of it."
+    },
+    "Request": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 460,
+      "description": "What the person asked for, in their own words (as they said it, not your summary): noted on the production's brief as a steering decision."
+    },
+    "Design": {
+      "type": "object",
+      "description": "FILLED IN BY SUDIO (do not send): the new version of the board this change makes, as a design (design-storyboard's fields), built from the board it changes. Anything sent here is replaced."
+    },
+    "Panels": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 120,
+      "description": "The panels whose words change, each once.",
+      "items": {
+        "type": "object",
+        "required": [
+          "Panel"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "Panel": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The panel's NUMBER AS THE PAGE SHOWS IT and the person says it: 1 = the first panel ('panel 3' is 3; get-asset's index + 1)."
+          },
+          "Description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 600,
+            "description": "THE PANEL'S DESCRIPTION, the main text under its picture (get-asset's shows): what the picture shows, the action, concrete and visual (who, where, doing what, from where the previous panel left them). When the person says 'the description', 'the action' or 'what it shows', and gives the words in quotes, this is set to exactly those words, replacing what was there. At most 600 characters. Name each person as the board's Cast names them."
+          },
+          "Dialogue": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 600,
+            "description": "The line in quotes under the description (get-asset's words): what is SAID or read over this shot (a line, the narration, an on-screen caption), never what the picture shows. Never drawn in the picture. An empty string removes it."
+          },
+          "Camera": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200,
+            "description": "The camera notes, shown as Camera under the panel (get-asset's camera): the shot and its movement (close-up, wide, over the shoulder, a slow push in). An empty string removes them."
+          },
+          "Timing": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100,
+            "description": "How long the shot holds on screen, in seconds (\"4 s\"; a range \"0:12-0:16\" is its span; 0.5 to 120 s), kept as \"4 s\". A panel always says it: it cannot be removed, and a new panel must send it (TIMING_REQUIRED otherwise)."
+          },
+          "Continuity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 400,
+            "description": "What holds from the panel before (get-asset's continuity): where the main character is and which way they face or move, what they hold or wear, what is around them, and how that reads from this panel's camera angle. Every panel after the first of an Imagined board says it; a panel moved, added or drawn again says it anew when what came before changed."
+          },
+          "Role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "explain",
+              "act",
+              "",
+              null
+            ],
+            "description": "Its new role, explain or act; '' clears it (null or left out leaves it as it is). What the panel is to the viewer, as a script's scenes say it: explain (the page and what is about to happen) or act (the step done, a click, typing)."
+          },
+          "Module": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64,
+            "description": "Its new module key; '' takes it out of its module."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ShootFilm",
+  "description": "A FILM FROM THE KEYFRAMES (2026-10-08): when the person wants the film made ('make the film', 'turn the keyframes into clips', 'shoot it'). Send ONLY a fresh CorrelationId, TenantId and the ProductionId: Sudio takes the production's newest READY keyframes (get-production keyframes; make them first with derive-keyframes) and shoots one clip per keyframe, each starting from its keyframe and lasting what its panel's Timing says (2 to 10 s, 3 s when it says nothing), with ambient sound and nobody speaking: the voice and the cut come after. The film is an asset of its own, asset://film/{CorrelationId} (get-asset), and get-production names it as film. Shot by the studio's own GPU on the account's films model (quick by default; fine with set-feature-setting, Feature films, Name model), no key of the account's, bounded by its films settings. It takes several minutes: get-asset shows each clip as it lands and its handling says what it is doing (tell the person in those words while it runs). SHOOT ONLY THE MISSING CLIPS (2026-10-08): when a film ended with clips not shot (failed, or stopped), or the person wants some clips shot again, send a fresh CorrelationId with BasedOnFilmId = that film's id (and Reshoot = the indexes of landed clips to shoot again, when the person names any): Sudio copies every other landed clip into the new film for free and shoots only the rest, from the keyframes that film was shot from. Offer it whenever get-asset shows a film with failed clips. Refused in words: NO_KEYFRAMES (no keyframes are ready: derive-keyframes first, or wait for them; or the keyframes a BasedOnFilmId film was shot from are gone), FILM_SHOOTING (this production's film is being shot now: wait for it, or stop it with stop-film), NOTHING_TO_SHOOT (every clip of the BasedOnFilmId film landed and Reshoot names none), FILM_CHANGED (that film's keyframes no longer match it: shoot a new film without BasedOnFilmId), DAILY_LIMIT (filmsPerDay), FILM_TOO_LONG (secondsPerFilm, counting only the clips shot). Produces: FilmToBeShotStartedV1, then FilmClipShotV1 | FilmClipFailedV1, then FilmCompletedV1 | FilmFailedV1. Before sending: say which production, and with BasedOnFilmId which clips will be shot, and get the person's agreement.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "A fresh uuid YOU mint: the film's id. It is asset://film/{CorrelationId} (get-asset). Shot once under its id: a used one is refused."
+    },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The authenticated tenant's id, from get-tenant-profile." },
+    "ProductionId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The production whose keyframes are shot: the page the person is on, or list-productions."
+    },
+    "BasedOnFilmId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "Optional: an earlier film of THIS production (get-production film.id, or a film's id from get-asset) whose landed clips are kept, copied for free; only its missing clips are shot. Omit for a new film from the newest keyframes."
+    },
+    "Reshoot": {
+      "type": "array",
+      "maxItems": 120,
+      "uniqueItems": true,
+      "items": { "type": "integer", "minimum": 0 },
+      "description": "Optional, with BasedOnFilmId only: the indexes (film.clips[].index) of LANDED clips to shoot again as well, when the person names them. Clips that failed are always shot."
+    },
+    "ProjectId": { "type": "string", "description": "FILLED IN BY SUDIO from the production (do not send); anything sent here is replaced." },
+    "FromKeyframesId": { "type": "string", "description": "FILLED IN BY SUDIO: the ready keyframe board the clips start from (do not send)." },
+    "Title": { "type": "string", "maxLength": 120, "description": "FILLED IN BY SUDIO: that board's title (do not send)." },
+    "Cast": { "type": "string", "maxLength": 1200, "description": "FILLED IN BY SUDIO: that board's cast (do not send)." },
+    "Model": { "type": "string", "maxLength": 64, "description": "FILLED IN BY SUDIO: the account's films model (do not send)." },
+    "Clips": {
+      "type": "array",
+      "maxItems": 120,
+      "description": "FILLED IN BY SUDIO: that board's made keyframes in order, each with its words and its picture, and with BasedOnFilmId the earlier film's clip it keeps (do not send).",
+      "items": {
+        "type": "object",
+        "properties": {
+          "Shows": { "type": "string", "maxLength": 600 },
+          "Words": { "type": "string", "maxLength": 600 },
+          "Camera": { "type": "string", "maxLength": 200 },
+          "Timing": { "type": "string", "maxLength": 100 },
+          "Start": {
+            "type": "object",
+            "properties": {
+              "StorageKey": { "type": "string", "maxLength": 1024 },
+              "ContentType": { "type": "string", "maxLength": 100 },
+              "Bytes": { "type": "integer", "minimum": 0 },
+              "Width": { "type": "integer", "minimum": 0 },
+              "Height": { "type": "integer", "minimum": 0 }
+            },
+            "required": ["StorageKey", "ContentType"],
+            "additionalProperties": false
+          },
+          "Kept": {
+            "type": "object",
+            "description": "FILLED IN BY SUDIO: the earlier film's clip copied instead of shot.",
+            "properties": {
+              "StorageKey": { "type": "string", "maxLength": 1024 },
+              "ContentType": { "type": "string", "maxLength": 100 },
+              "Bytes": { "type": "integer", "minimum": 0 },
+              "Width": { "type": "integer", "minimum": 0 },
+              "Height": { "type": "integer", "minimum": 0 },
+              "DurationMs": { "type": "integer", "minimum": 0 }
+            },
+            "required": ["StorageKey", "ContentType", "Bytes", "Width", "Height", "DurationMs"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["Shows", "Start"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "ProductionId"],
+  "additionalProperties": false,
+  "x-source": "generator",
+  "x-scope": "tenant",
+  "impact": {
+    "categories": [
+      "financial"
+    ],
+    "confirmation": "required",
+    "warning": "Shoots the film on the studio's GPU for several minutes and counts toward the account's films a day. A reshoot shoots only the clips not shot yet, or the ones named again; the clips already shot are kept for free."
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HandOverWorkspace",
+  "description": "Hands THIS shared workspace to one of its members: they own it from then on (its keys, voices and settings, who stays in it, closing it), and the former owner stays a member. Nothing of the workspace changes with it: its keys, voices, settings, projects and productions stay as they are. Only the workspace's OWNER sends it, on the WORKSPACE's route, with the memberId from list-workspace-members, and only on the owner's word. Produces: WorkspaceHandedOverV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by Sudio at the edge: the workspace (the route). Anything sent here is replaced."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The workspace's id: the {tenantId} of the route you send this on (list-workspaces names your workspaces)."
+    },
+    "NewOwnerId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The member who is to own it, as list-workspace-members names them (memberId). They must already be in the workspace."
+    },
+    "HandedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by Sudio at the edge from your credential; anything sent here is replaced."
+    }
+  },
+  "required": [
+    "TenantId",
+    "NewOwnerId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "workspace-owner",
+  "impact": {
+    "categories": [
+      "access",
+      "irreversible"
+    ],
+    "confirmation": "required",
+    "warning": "The member becomes the workspace's owner: from then on only they change its keys and settings, remove people and close it. You stay a member and cannot take it back yourself."
+  }
+}

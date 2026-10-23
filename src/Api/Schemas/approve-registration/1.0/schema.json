@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ApproveRegistration",
+  "description": "The human's approval of an agent's self-onboarding request, sent by the web UI's activation page on behalf of the signed-in account owner — never by an agent. TenantId is the approver (bound to their session by the API); UserCode is the code the agent showed them, checked against the registration as a second factor. Approval lets the agent claim an API key for THIS account: the agent will be able to generate on the account and spend its quota. In the single-key model, approving replaces the account's existing API key. Produces: RegistrationApprovedV1. Only a pending, unexpired registration can be approved.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The registration id, resolved from the user code by the activation page."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The approving account — the API binds it to the authenticated user."
+    },
+    "UserCode": {
+      "type": "string",
+      "pattern": "^[CDFGHJKMNPQRTVWXY34679]{4}-?[CDFGHJKMNPQRTVWXY34679]{4}$",
+      "description": "The code the agent showed the human (XXXX-XXXX)."
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "UserCode"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "personal",
+  "impact": {
+    "categories": ["compliance"],
+    "confirmation": "required",
+    "warning": "Grants an agent a credential for this account: it will be able to generate on the account and consume its quota, and approving replaces the account's existing API key."
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AbandonStoryboardDesign",
+  "description": "The storyboard process manager's request (storyboard-pm, in Synion.ProcessManagers), never an agent's: a design past its deadline stops. Every panel still pending fails DESIGN_ABANDONED with the reason, and the board finishes: ready when at least one panel was drawn, failed when none was. Sent by the storyboard-pm with the platform credential, on the platform's route (the payload names the tenant); refused for a tenant key. A finished or unknown storyboard does nothing. Produces: StoryboardPanelFailedV1 for each pending panel, then StoryboardDesignCompletedV1 | StoryboardDesignFailedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The storyboard id: design-storyboard's CorrelationId."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The account whose storyboard it is."
+    },
+    "Reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Why, for the record and the pending panels' reason (\"no answer from the provider in 15 minutes\")."
+    }
+  },
+  "required": ["CorrelationId", "TenantId", "Reason"],
+  "additionalProperties": false,
+  "x-source": "generator",
+  "x-scope": "platform"
+}

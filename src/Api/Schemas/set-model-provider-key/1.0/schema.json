@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetModelProviderKey",
+  "description": "The account brings its own key for a model provider: from then on the studio's calls to that provider are made with it and billed to it — and for ElevenLabs it is the ONLY key there is (the platform holds none), so nothing narrates through an ElevenLabs voice profile until it is set. HOW THE KEY REACHES YOU (owner, 2026-09-22): ask the person to save the key as ONE line in a file inside the workspace you can read (for example .synion/elevenlabs.key, and to keep it out of version control), read that file yourself, and send its content as Key. Never ask them to paste a key into the chat, never repeat it back, never write it to a log or a document. Sudio stores it encrypted and serves only its last four characters (get-tenant-profile integrations.modelProviders keyHint). The person can also set it on the account page. Produces: ModelProviderKeySetV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Provider": {
+      "type": "string",
+      "enum": [
+        "openai",
+        "elevenlabs"
+      ],
+      "description": "One of the providers get-tenant-profile lists under integrations.modelProviders."
+    },
+    "Key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "description": "The provider's API key, exactly as issued, read from the file the person saved it in. Stored encrypted; never served; never to appear in the conversation."
+    }
+  },
+  "required": [
+    "TenantId",
+    "Provider",
+    "Key"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "owner"
+}

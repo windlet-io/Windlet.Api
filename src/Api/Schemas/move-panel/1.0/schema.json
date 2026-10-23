@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MovePanel",
+  "description": "MOVE A PANEL (2026-10-09): when the person reorders the board: 'move panel 6 before panel 2', 'swap 3 and 4', 'put the gate shot last'. The panel takes number To and the panels between shift by one; nothing is drawn. Two neighbours swap in ONE move (Panel 3, To 4); for two panels further apart, move one, then the other, reading the numbers the first move left. A CHANGE OF A STORYBOARD'S PANELS (2026-10-09): Sudio makes a NEW VERSION of the board, asset://storyboard/{CorrelationId}, from the board it changes: every panel this command does not redraw keeps its picture (copied at no cost), and the version is the production's storyboard from then on (get-production storyboard; the earlier version stays). A version that redraws nothing is ready in seconds, needs no key and does not count toward boardsPerDay. Send changes one after the other: each follows the one before it, which Sudio waits for. Refused in words: the production missing or archived, no ready storyboard to change (NO_READY_BOARD), its newest board still being drawn (BOARD_BEING_DRAWN: wait for it, get-asset), a StoryboardId that is not a ready storyboard of this production (BOARD_NOT_USABLE), a board whose style was taken from the person's sample images (STYLE_FROM_SAMPLES: design-storyboard with BasedOnStoryboardId and the same SampleAssetIds), a panel number that is not on the board (NO_SUCH_PANEL), To the panel's own position (NOTHING_CHANGED). Produces: StoryboardDesignToBeSupervisedStartedV1, StoryboardPanelDrawnV1 for each panel (copied), StoryboardDesignCompletedV1.",
+  "type": "object",
+  "required": [
+    "CorrelationId",
+    "TenantId",
+    "ProductionId",
+    "Request",
+    "To"
+  ],
+  "additionalProperties": false,
+  "x-source": "generator",
+  "x-scope": "tenant",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "A fresh uuid YOU mint: the id of the board's new version, asset://storyboard/{CorrelationId} (get-asset)."
+    },
+    "TenantId": {
+      "type": "string",
+      "description": "The authenticated tenant's id, from get-tenant-profile."
+    },
+    "ProductionId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The production whose storyboard is changed: the page the person is on, or list-productions."
+    },
+    "StoryboardId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Leave it out: the change follows the production's newest storyboard (get-production storyboard.readyId). Name a READY storyboard of this production only to change an earlier version of it."
+    },
+    "Request": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 460,
+      "description": "What the person asked for, in their own words (as they said it, not your summary): noted on the production's brief as a steering decision."
+    },
+    "Design": {
+      "type": "object",
+      "description": "FILLED IN BY SUDIO (do not send): the new version of the board this change makes, as a design (design-storyboard's fields), built from the board it changes. Anything sent here is replaced."
+    },
+    "Panel": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The panel's NUMBER AS THE PAGE SHOWS IT and the person says it: 1 = the first panel ('panel 3' is 3; get-asset's index + 1). Required unless Module names a whole module."
+    },
+    "Module": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "MOVES THE WHOLE MODULE instead of one panel: every panel with this Module key, in their order, the first of them taking the number To. Send Module or Panel, not both."
+    },
+    "To": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The number the panel takes on the board, as the page numbers them: 1 = first, the board's last number = last."
+    }
+  }
+}

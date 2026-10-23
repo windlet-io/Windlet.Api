@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetDefaultProject",
+  "description": "The account's DEFAULT PROJECT: the project the guided start (tutorial-wizard) uses without asking. Send it when the person says to use a project every time (\"use this project as my default, don't ask again\"); ProjectId null or absent clears it, and the guided start asks again. A platform the person names in a request still wins over the default: match it to a project by name and say which project you used. The project must be one of this account's and active (list-projects); an archived one is refused by name. get-tenant-profile's defaultProject reads it back, and the person can clear it on their account page. Produces: DefaultProjectSetV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "ProjectId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64,
+      "description": "The project's id as list-projects gives it; null or absent clears the default."
+    }
+  },
+  "required": [
+    "TenantId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "owner"
+}

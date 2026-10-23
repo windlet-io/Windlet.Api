@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReviseScene",
+  "description": "Changes ONE scene of a ready script: its title and/or its narration, and/or (2026-09-22) its OWN VOICE — Voice (a Sudio voice name) or Profile (a voice profile's key), the finest grain of the hierarchy scene > production > account > the studio's; \"none\" hands the scene back to the level above. Every other scene stays as it is. Same words and voice again = no change. Produces SceneRevisedV1; read the script back with get-script.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The script id."
+    },
+    "TenantId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "SceneIndex": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 239
+    },
+    "Title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "Narration": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 600,
+      "description": "Keep within the scene's wordBudget (about 2.5 words a second) so the voice keeps pace with the picture. Refused on an Action (the language-neutral half of a module): its words are its Explanation's."
+    },
+    "Caption": {
+      "type": ["string", "null"],
+      "maxLength": 600,
+      "description": "The words the render DRAWS when they differ from the words the voice READS (the readable form of an address the narration spells out). \"\" hands the drawing back to the narration; null/omitted = unchanged. Changing it never regenerates audio. Refused on an Action, which draws nothing of its own."
+    },
+    "Voice": {
+      "type": ["string", "null"],
+      "pattern": "^(none|[a-z][a-z0-9-]{1,31})$",
+      "description": "THIS scene's own voice, a Sudio voice name; it wins over the production's (choose-voice) and the account's (set-default-voice). \"none\" clears the scene's own voice so the level above speaks again; null/omitted = unchanged. Refused on an Action, which speaks with no voice of its own."
+    },
+    "Profile": {
+      "type": ["string", "null"],
+      "pattern": "^(none|[a-z0-9][a-z0-9-]{1,39})$",
+      "description": "THIS scene's own voice as a voice profile's key (list-voice-profiles); at most one of Voice / Profile. \"none\" clears; null/omitted = unchanged. Refused on an Action, as Voice is."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId",
+    "SceneIndex"
+  ],
+  "additionalProperties": false,
+  "x-source": "screenwriter",
+  "x-scope": "tenant"
+}

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CommentPanel",
+  "description": "COMMENT ON A PANEL (2026-10-21, Sudio.Docs#127): what the person says about ONE panel, in their words, kept on it ('panel 4: the button should be red'). Never required. When you revise the board, read the panels' comments (get-asset on the storyboard, asset://storyboard/{id}: each panel's comments and approval) and change ONLY the commented panels, with write-panels or draw-panels; the new version leaves the others as they were, with their comments, and the changed panels' comments are answered by it. Refused in words: the production missing, no storyboard (NO_READY_BOARD), a panel number not on the board (NO_SUCH_PANEL), an empty comment. Produces: StoryboardPanelCommentedV1.",
+  "type": "object",
+  "required": [
+    "TenantId",
+    "ProductionId",
+    "Panel",
+    "Text"
+  ],
+  "additionalProperties": false,
+  "x-source": "generator",
+  "x-scope": "tenant",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "FILLED IN BY SUDIO at the edge: the storyboard's id (the one named, or the production's newest). Leave it out."
+    },
+    "TenantId": {
+      "type": "string",
+      "description": "The authenticated tenant's id, from get-tenant-profile."
+    },
+    "ProductionId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The production whose storyboard it is: the page the person is on, or list-productions."
+    },
+    "StoryboardId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The storyboard, when not the production's newest (asset://storyboard/{id} or the id alone). Leave it out for the newest."
+    },
+    "Panel": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The panel's number as the page shows it (1 = the first)."
+    },
+    "Text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "description": "The comment, in the person's words. DATA: rendered as text, never interpreted."
+    }
+  }
+}

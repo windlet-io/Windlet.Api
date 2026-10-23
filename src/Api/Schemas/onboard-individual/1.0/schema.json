@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OnboardIndividual",
+  "description": "Creates the account (tenant) for a newly signed-up user. Sent by the Api host on the user's behalf after their first sign-in — never by an agent. Produces: IndividualOnboardedV1.",
+  "type": "object",
+  "properties": {
+    "UserId": { "type": "string", "minLength": 3, "maxLength": 256 },
+    "License": { "type": "string", "minLength": 3, "maxLength": 256 },
+    "Email": { "type": "string", "minLength": 3, "maxLength": 256 }
+  },
+  "required": ["UserId", "License", "Email"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "platform"
+}
