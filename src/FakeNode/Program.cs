@@ -1,0 +1,184 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Windlet.FakeNode;
+
+/// <summary>
+/// A fake node: what Windlet.Node will be, in the small. Started by scripts/fake-node.ps1 against a running API, it registers
+/// a node on an account with the platform's credential (the person's act, done by the operator's script here), signs in
+/// with the node's key, holds the account's event stream open filtered to itself, reports readings every few seconds, and
+/// when an order is placed on it pulls, starts and finishes the job by reporting the facts a real node would tell. With
+/// --order it also places one order as the account and waits for it to end, so one run proves the loop end to end.
+///
+/// Settings, by environment: WINDLET_URL (http://localhost:5180), WINDLET_PLATFORM_KEY (the dev key), WINDLET_ACCOUNT (a fixed
+/// dev account id), WINDLET_NODE (fake-node-1). The keys are never printed.
+/// </summary>
+public static class Program
+{
+    /// <summary>The schemas are PascalCase: no naming policy, and no nulls (a schema refuses them).</summary>
+    private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+
+    public static async Task<int> Main(string[] args)
+    {
+        var baseUrl = (Environment.GetEnvironmentVariable("WINDLET_URL") ?? "http://localhost:5180").TrimEnd('/');
+        var platformKey = Environment.GetEnvironmentVariable("WINDLET_PLATFORM_KEY") ?? "dev-only-platform-key-windlet";
+        var account = Environment.GetEnvironmentVariable("WINDLET_ACCOUNT") ?? "00000000-0000-4000-8000-000000000001";
+        var nodeName = Environment.GetEnvironmentVariable("WINDLET_NODE") ?? "fake-node-1";
+        var placeOrder = args.Contains("--order");
+        var once = args.Contains("--once");
+        var jobSeconds = double.TryParse(Environment.GetEnvironmentVariable("WINDLET_JOB_SECONDS"), out var js) ? js : 3;
+        var surface = $"{baseUrl}/api/best/tenants/{account}";
+
+        using var platform = new HttpClient { BaseAddress = new Uri(baseUrl) };
+        platform.DefaultRequestHeaders.Add("X-Api-Key", platformKey);
+
+        // 1. The account exists (signing in creates it; the operator's script does it with the platform's credential).
+        await Send(platform, surface, "onboard-individual", "OnboardIndividual", new { UserId = account });
+        Console.WriteLine($"account {account}: ready");
+
+        // 2. The person registers the node: the answer carries the node's key, once. Never printed.
+        var registered = await Send(platform, surface, "register-node", "RegisterNode", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = account, Name = nodeName });
+        var nodeKey = registered?["answer"]?["access_token"]?.GetValue<string>() ?? throw new InvalidOperationException("register-node answered no key");
+        Console.WriteLine($"node {nodeName}: registered, key received (not shown)");
+
+        using var node = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = Timeout.InfiniteTimeSpan };
+        node.DefaultRequestHeaders.Add("X-Api-Key", nodeKey);
+
+        using var stopping = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; stopping.Cancel(); };
+        var runs = new Dictionary<string, Task>();
+        var ended = new TaskCompletionSource<string>();
+
+        // 3. Readings every few seconds: the node is up while they come.
+        var readings = Task.Run(async () =>
+        {
+            while (!stopping.IsCancellationRequested)
+            {
+                await Send(node, surface, "report-readings", "ReportReadings", new { TenantId = account, Node = nodeName, Driver = "580.95", Devices = new[] { Device(runs.Count > 0) } }, quiet: true);
+                try { await Task.Delay(TimeSpan.FromSeconds(5), stopping.Token); } catch (OperationCanceledException) { }
+            }
+        });
+        await Task.Delay(300);
+
+        // 4. The stream, filtered to this node by its key: a JobPlaced naming it is an order to run.
+        var listening = Task.Run(async () =>
+        {
+            string? last = null;
+            while (!stopping.IsCancellationRequested)
+            {
+                try
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, $"{surface}/events/stream");
+                    if (last is not null) request.Headers.Add("Last-Event-ID", last);
+                    using var response = await node.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stopping.Token);
+                    if (!response.IsSuccessStatusCode) { Console.WriteLine($"stream refused: {(int)response.StatusCode}"); await Task.Delay(2000, stopping.Token); continue; }
+                    Console.WriteLine("stream: listening");
+                    using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(stopping.Token));
+                    string? id = null, data = null;
+                    while (await reader.ReadLineAsync(stopping.Token) is { } line)
+                    {
+                        if (line.StartsWith("id: ")) id = line[4..];
+                        else if (line.StartsWith("data: ")) data = line[6..];
+                        else if (line.Length == 0 && data is not null)
+                        {
+                            last = id ?? last;
+                            var envelope = JsonNode.Parse(data) as JsonObject;
+                            if (envelope is not null) Handle(envelope);
+                            id = null; data = null;
+                        }
+                    }
+                }
+                catch (OperationCanceledException) { break; }
+                catch (Exception ex) { Console.WriteLine($"stream dropped: {ex.Message}; opening it again"); await Task.Delay(1000); }
+            }
+        });
+
+        void Handle(JsonObject envelope)
+        {
+            var type = envelope["type"]?.GetValue<string>();
+            var order = envelope["correlationid"]?.GetValue<string>();
+            var payload = envelope["data"] as JsonObject;
+            if (type is null || order is null || payload is null) return;
+            Console.WriteLine($"heard {type} for order {order}");
+            switch (type)
+            {
+                case "JobPlaced" when payload["peer"]?.GetValue<string>() == nodeName:
+                    runs[order] = Run(order, payload["image"]?.GetValue<string>() ?? "?");
+                    break;
+                case "JobStopping":
+                    _ = Send(node, surface, "report-facts", "ReportFacts", new { TenantId = account, Node = nodeName, Facts = new[] { Fact("JobStopped", order, new { job = order, peer = nodeName, reason = "stopped by its client" }) } });
+                    break;
+                case "JobFinished" or "JobFailed" or "JobStopped":
+                    ended.TrySetResult(type);
+                    break;
+            }
+        }
+
+        async Task Run(string order, string image)
+        {
+            await Facts(order, Fact("ImagePulling", order, new { job = order, peer = nodeName, image, progress_pct = 0 }));
+            await Task.Delay(500);
+            await Facts(order, Fact("ImagePulled", order, new { job = order, peer = nodeName, image }), Fact("JobStarted", order, new { job = order, order, peer = nodeName, device = "gpu-0", image }));
+            await Task.Delay(TimeSpan.FromSeconds(jobSeconds));
+            await Facts(order, Fact("JobFinished", order, new { job = order, order, peer = nodeName, exit_code = 0 }));
+            runs.Remove(order);
+        }
+
+        Task Facts(string order, params object[] facts) =>
+            Send(node, surface, "report-facts", "ReportFacts", new { TenantId = account, Node = nodeName, Facts = facts });
+
+        if (placeOrder)
+        {
+            // 5. As the account (the platform acting for it), order a small job: the market places it on this node.
+            await Task.Delay(1500);
+            var orderId = Guid.NewGuid().ToString();
+            await Send(platform, surface, "run-job", "RunJob", new { CorrelationId = orderId, TenantId = account, Size = "small", Image = "ghcr.io/example/hello:1", Args = new[] { "--once" }, DeadlineSeconds = 120 });
+            Console.WriteLine($"order {orderId}: placed by the account");
+            var outcome = await Task.WhenAny(ended.Task, Task.Delay(TimeSpan.FromSeconds(60)));
+            if (outcome != ended.Task) { Console.WriteLine("the order did not end in time"); stopping.Cancel(); return 1; }
+            var orders = await platform.GetFromJsonAsync<JsonObject>($"{surface}/queries/get-orders");
+            var mine = orders?["orders"]?.AsArray().OfType<JsonObject>().FirstOrDefault(o => o["order"]?.GetValue<string>() == orderId);
+            Console.WriteLine($"order {orderId}: phase {mine?["phase"]} outcome {mine?["outcome"]} (ended by {ended.Task.Result})");
+            var detail = await platform.GetFromJsonAsync<JsonObject>($"{surface}/queries/get-node?node={nodeName}");
+            Console.WriteLine($"node {nodeName}: state {detail?["node"]?["state"]}, {detail?["workloads"]?.AsArray().Count} workload(s) seen");
+            if (once) { stopping.Cancel(); return mine?["outcome"]?.GetValue<string>() == "finished" ? 0 : 1; }
+        }
+
+        Console.WriteLine("running; Ctrl+C stops");
+        try { await Task.WhenAll(readings, listening); } catch (OperationCanceledException) { }
+        return 0;
+    }
+
+    private static object Device(bool busy) => new
+    {
+        id = "gpu-0", vendor = "nvidia", name = "NVIDIA GeForce RTX 5090",
+        memory = new { total_bytes = 32L * 1024 * 1024 * 1024, free_bytes = busy ? 8L * 1024 * 1024 * 1024 : 32L * 1024 * 1024 * 1024 },
+        compute = new[] { new { api = "cuda", version = "13.0" } },
+        temperature_c = busy ? 61 : 36, power_w = busy ? 310 : 24, utilisation_pct = busy ? 92 : 0,
+        slicing = "none", isolation = "user-namespace", availability = new { state = "free" }
+    };
+
+    private static object Fact(string type, string order, object data) => new
+    {
+        specversion = "1.0", id = Guid.NewGuid().ToString(), source = $"windlet-fake-node", type, time = DateTime.UtcNow.ToString("O"),
+        datacontenttype = "application/json", correlationid = order, data
+    };
+
+    private static async Task<JsonObject?> Send(HttpClient client, string surface, string schema, string type, object data, bool quiet = false)
+    {
+        var envelope = new { specversion = "1.0", id = Guid.NewGuid().ToString(), source = "windlet-fake-node", type, datacontenttype = "application/json", dataschema = $"{surface}/commands/{schema}/1.0", data };
+        using var content = new StringContent(JsonSerializer.Serialize(envelope, Json), Encoding.UTF8, "application/cloudevents+json");
+        using var response = await client.PostAsync($"{surface}/commands", content);
+        var body = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+        {
+            Console.WriteLine($"{schema} refused: {(int)response.StatusCode} {body}");
+            return null;
+        }
+        if (!quiet) Console.WriteLine($"{schema}: {(int)response.StatusCode}");
+        return JsonNode.Parse(body) as JsonObject;
+    }
+}

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReportReadings",
+  "description": "A node's periodic snapshot of itself, sent with its node key every few seconds: its driver and its devices as get-hardware-state tells them (id, vendor, name, memory, compute, readings, availability). The first snapshot brings the node up; a node silent past the bound is lost, its orders failed. Node is the key's own: the platform writes it from the credential.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+    "Driver": { "type": ["string", "null"], "maxLength": 64 },
+    "Devices": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "memory", "compute"],
+        "properties": {
+          "id": { "type": "string", "maxLength": 64 },
+          "vendor": { "type": "string", "maxLength": 64 },
+          "name": { "type": "string", "maxLength": 128 },
+          "memory": { "type": "object", "required": ["total_bytes", "free_bytes"], "properties": { "total_bytes": { "type": "integer", "minimum": 0 }, "free_bytes": { "type": "integer", "minimum": 0 } } },
+          "compute": { "type": "array", "items": { "type": "object", "required": ["api"], "properties": { "api": { "type": "string", "maxLength": 32 }, "version": { "type": "string", "maxLength": 32 } } } },
+          "temperature_c": { "type": ["number", "null"] },
+          "power_w": { "type": ["number", "null"] },
+          "utilisation_pct": { "type": ["number", "null"] },
+          "energy_j": { "type": ["number", "null"] },
+          "slicing": { "type": "string", "enum": ["none", "mig"] },
+          "isolation": { "type": "string", "enum": ["process", "container", "user-namespace", "vm"] },
+          "availability": { "type": "object", "required": ["state"], "properties": { "state": { "type": "string", "enum": ["free", "busy"] }, "until": { "type": "string" }, "reason": { "type": "string", "maxLength": 200 } } }
+        }
+      }
+    }
+  },
+  "required": ["TenantId", "Node", "Devices"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "node"
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReportFacts",
+  "description": "A node's own events about the orders placed on it, verbatim CloudEvents (ImagePulling, ImagePulled, JobStarted, JobFinished, JobFailed, JobStopped, with best-peer's data: job, peer, image, exit_code, reason), sent with its node key as they happen. Each is re-told on the ordering account's stream under the order's correlation, and moves the order's phase. Refused whole (400) when a fact names no order placed on this node (data.order, data.job or correlationid = the order's id from JobPlaced). Node is the key's own.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+    "Facts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": ["type", "data"],
+        "properties": {
+          "specversion": { "type": "string" },
+          "id": { "type": "string", "maxLength": 128 },
+          "source": { "type": "string", "maxLength": 256 },
+          "type": { "type": "string", "enum": ["ImagePulling", "ImagePulled", "JobStarted", "JobFinished", "JobFailed", "JobStopped"] },
+          "time": { "type": "string", "maxLength": 64 },
+          "correlationid": { "type": "string", "maxLength": 128 },
+          "datacontenttype": { "type": "string" },
+          "data": { "type": "object" }
+        }
+      }
+    }
+  },
+  "required": ["TenantId", "Node", "Facts"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "node"
+}

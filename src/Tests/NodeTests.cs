@@ -1,0 +1,216 @@
+using System.Net;
+using System.Text.Json;
+
+namespace Windlet.Tests;
+
+/// <summary>
+/// The node scope: a person registers a node and is answered its key once; the node signs in with it on the account's surface,
+/// sends its readings and its facts up through the one entry point, reads its orders off the same stream filtered to itself,
+/// and is lost when silent. Its key opens the node's commands and nothing else.
+/// </summary>
+[TestFixture]
+public class NodeTests
+{
+    private WindletServerFactory _factory = null!;
+    private string _account = null!;
+    private HttpClient _agent = null!;
+    private HttpClient _node = null!;
+    private string _nodeName = null!;
+
+    private static readonly object Rtx = new
+    {
+        id = "gpu-0", vendor = "nvidia", name = "NVIDIA GeForce RTX 5090",
+        memory = new { total_bytes = 32L * 1024 * 1024 * 1024, free_bytes = 32L * 1024 * 1024 * 1024 },
+        compute = new[] { new { api = "cuda", version = "13.0" } },
+        temperature_c = 36, power_w = 24, utilisation_pct = 0, slicing = "none", isolation = "user-namespace",
+        availability = new { state = "free" }
+    };
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _factory = new WindletServerFactory();
+        _account = Guid.NewGuid().ToString();
+        _agent = _factory.WithKey(await Testbed.KeyFor(_factory, _account));
+        var (key, node, answer) = await Testbed.NodeKeyFor(_factory, _account, "lab-a");
+        _nodeName = node;
+        _node = _factory.WithKey(key);
+        Assert.That(answer.GetProperty("token_type").GetString(), Is.EqualTo("apikey"));
+        Assert.That(answer.GetProperty("events").GetString(), Does.EndWith($"/api/best/tenants/{_account}/events/stream"));
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _agent.Dispose();
+        _node.Dispose();
+        _factory.Dispose();
+    }
+
+    private string Surface => $"/api/best/tenants/{_account}";
+
+    private Task<HttpResponseMessage> Readings() => _node.PostAsync($"{Surface}/commands",
+        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Driver = "580.95", Devices = new[] { Rtx } }));
+
+    private Task<HttpResponseMessage> Facts(params object[] facts) => _node.PostAsync($"{Surface}/commands",
+        Testbed.Envelope("report-facts", "ReportFacts", new { TenantId = _account, Node = _nodeName, Facts = facts }));
+
+    private static object Fact(string type, string order, object data) => new
+    {
+        specversion = "1.0", id = Guid.NewGuid().ToString(), source = "best-peer/lab-a", type, time = DateTime.UtcNow.ToString("O"), datacontenttype = "application/json",
+        correlationid = order, data
+    };
+
+    [Test]
+    public async Task A_node_key_opens_the_nodes_commands_and_nothing_of_the_account()
+    {
+        var catalogue = (await Testbed.Json(await _node.GetAsync($"{Surface}/commands"))).GetProperty("commands").EnumerateArray().Select(c => c.GetProperty("schema").GetString()).ToList();
+        Assert.That(catalogue, Is.EquivalentTo(new[] { "report-readings", "report-facts" }));
+
+        var order = await _node.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "x" }));
+        Assert.That(order.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a node sends no order: the command does not exist for it");
+
+        var queries = (await Testbed.Json(await _node.GetAsync($"{Surface}/queries"))).GetProperty("queries").EnumerateArray().Select(q => q.GetProperty("schema").GetString()).ToList();
+        Assert.That(queries, Does.Not.Contain("get-account").And.Not.Contain("get-usage"), "the account's reads are not the node's");
+        Assert.That((await _node.GetAsync($"{Surface}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That((await _node.GetAsync($"{Surface}/queries/get-menu")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "a public read answers everyone");
+
+        var notMe = await _node.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = "someone-else", Devices = Array.Empty<object>() }));
+        Assert.That(notMe.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "a node speaks for itself alone");
+
+        var readings = await Readings();
+        Assert.That(readings.StatusCode, Is.EqualTo(HttpStatusCode.Created), await readings.Content.ReadAsStringAsync());
+        var nodes = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-nodes"))).GetProperty("nodes").EnumerateArray().ToList();
+        var mine = nodes.Single(n => n.GetProperty("name").GetString() == _nodeName);
+        Assert.That(mine.GetProperty("state").GetString(), Is.EqualTo("up"));
+        Assert.That(mine.GetProperty("driver").GetString(), Is.EqualTo("580.95"));
+        Assert.That(mine.GetProperty("devices").EnumerateArray().Single().GetProperty("availability").GetProperty("state").GetString(), Is.EqualTo("free"));
+        var account = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-account"));
+        Assert.That(account.GetProperty("keys").EnumerateArray().Any(k => k.GetProperty("kind").GetString() == "node" && k.GetProperty("node").GetString() == _nodeName), Is.True);
+    }
+
+    [Test]
+    public async Task An_order_is_placed_on_the_node_that_reads_it_off_its_stream_and_reports_the_run_whose_facts_are_retold_to_the_account()
+    {
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var nodeStream = Testbed.ReadStreamAsync(_node, $"{Surface}/events/stream", events => events.Any(e => e.Type() == "JobPlaced"), TimeSpan.FromSeconds(8));
+        await Task.Delay(150);
+        var orderId = Guid.NewGuid().ToString();
+        var sent = await _agent.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "medium", Image = "ghcr.io/example/train:1" }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+
+        var seen = await nodeStream;
+        Assert.That(seen.Select(e => e.Type()), Does.Not.Contain("JobQueued"), "the node reads only what concerns it");
+        var placed = seen.Single(e => e.Type() == "JobPlaced").Data;
+        Assert.That(placed.GetProperty("correlationid").GetString(), Is.EqualTo(orderId));
+        var what = placed.GetProperty("data");
+        Assert.That(what.GetProperty("peer").GetString(), Is.EqualTo(_nodeName));
+        Assert.That(what.GetProperty("device").GetString(), Is.EqualTo("gpu-0"));
+        Assert.That(what.GetProperty("image").GetString(), Is.EqualTo("ghcr.io/example/train:1"));
+        Assert.That(what.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(24L * 1024 * 1024 * 1024));
+
+        var accountStream = Testbed.ReadStreamAsync(_agent, $"{Surface}/events/stream?correlationId={orderId}", events => events.Any(e => e.Type() == "JobFinished"), TimeSpan.FromSeconds(8), lastEventId: "0");
+        var told = await Facts(
+            Fact("ImagePulling", orderId, new { job = orderId, peer = _nodeName, image = "ghcr.io/example/train:1", progress_pct = 10 }),
+            Fact("ImagePulled", orderId, new { job = orderId, peer = _nodeName, image = "ghcr.io/example/train:1" }),
+            Fact("JobStarted", orderId, new { job = "j-1", order = orderId, peer = _nodeName, device = "gpu-0" }));
+        Assert.That(told.StatusCode, Is.EqualTo(HttpStatusCode.Created), await told.Content.ReadAsStringAsync());
+        var running = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-workloads"))).GetProperty("workloads").EnumerateArray().Single(w => w.GetProperty("order").GetString() == orderId);
+        Assert.That(running.GetProperty("phase").GetString(), Is.EqualTo("running"));
+        Assert.That(running.GetProperty("job").GetString(), Is.EqualTo("j-1"));
+
+        var finished = await Facts(Fact("JobFinished", orderId, new { job = "j-1", order = orderId, peer = _nodeName, exit_code = 0 }));
+        Assert.That(finished.StatusCode, Is.EqualTo(HttpStatusCode.Created), await finished.Content.ReadAsStringAsync());
+
+        var retold = await accountStream;
+        Assert.That(retold.Select(e => e.Type()), Is.EqualTo(new[] { "JobQueued", "JobPlaced", "ImagePulling", "ImagePulled", "JobStarted", "JobFinished" }));
+        var started = retold.Single(e => e.Type() == "JobStarted").Data;
+        Assert.That(started.GetProperty("source").GetString(), Is.EqualTo("best-peer/lab-a"), "the node's own event, verbatim");
+        Assert.That(started.GetProperty("correlationid").GetString(), Is.EqualTo(orderId), "under the order's correlation");
+        Assert.That(started.GetProperty("data").GetProperty("peer").GetString(), Is.EqualTo(_nodeName));
+
+        var order = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-orders"))).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == orderId);
+        Assert.That(order.GetProperty("phase").GetString(), Is.EqualTo("ended"));
+        Assert.That(order.GetProperty("outcome").GetString(), Is.EqualTo("finished"));
+
+        var detail = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-node?node={_nodeName}"));
+        var workload = detail.GetProperty("workloads").EnumerateArray().Single(w => w.GetProperty("order").GetString() == orderId);
+        Assert.That(workload.GetProperty("holder").GetString(), Is.EqualTo("self"));
+        Assert.That(workload.GetProperty("node").GetString(), Is.EqualTo(_nodeName));
+        Assert.That(workload.GetProperty("device").GetString(), Is.EqualTo("gpu-0"));
+
+        var stray = await Facts(Fact("JobFinished", Guid.NewGuid().ToString(), new { job = "j-9", peer = _nodeName, exit_code = 0 }));
+        Assert.That(stray.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a fact about an order not placed on this node is refused");
+    }
+
+    [Test]
+    public async Task Another_accounts_order_runs_on_the_node_with_an_opaque_holder()
+    {
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var other = Guid.NewGuid().ToString();
+        using var otherAgent = _factory.WithKey(await Testbed.KeyFor(_factory, other));
+        var orderId = Guid.NewGuid().ToString();
+        var sent = await otherAgent.PostAsync($"/api/best/tenants/{other}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = other, Size = "large", Image = "x" }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That(await Testbed.Eventually(async () =>
+        {
+            var detail = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-node?node={_nodeName}"));
+            return detail.GetProperty("workloads").EnumerateArray().Any(w => w.GetProperty("order").GetString() == orderId);
+        }, TimeSpan.FromSeconds(5)), Is.True);
+        var workload = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-node?node={_nodeName}"))).GetProperty("workloads").EnumerateArray().Single(w => w.GetProperty("order").GetString() == orderId);
+        Assert.That(workload.GetProperty("holder").GetString(), Is.Not.EqualTo("self").And.Not.EqualTo(other).And.Not.Empty);
+        var theirs = (await Testbed.Json(await otherAgent.GetAsync($"/api/best/tenants/{other}/queries/get-orders"))).GetProperty("orders").EnumerateArray().Single();
+        Assert.That(theirs.GetRawText(), Does.Not.Contain(_nodeName), "an account's order never names the node");
+    }
+
+    [Test]
+    public async Task A_silent_node_is_lost_and_the_order_that_ran_on_it_fails_with_its_own_terminal_event()
+    {
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var orderId = Guid.NewGuid().ToString();
+        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "small", Image = "x" }));
+        Assert.That(await Testbed.Eventually(() => Task.FromResult(_factory.Platform.Locked(() => _factory.Platform.Order(orderId)?.Node == _nodeName)), TimeSpan.FromSeconds(5)), Is.True);
+        await Facts(Fact("JobStarted", orderId, new { job = orderId, order = orderId, peer = _nodeName, device = "gpu-0" }));
+
+        // Silence past the bound (one second here): the node is lost, and the account's order fails as its own event.
+        var stream = await Testbed.ReadStreamAsync(_agent, $"{Surface}/events/stream", events => events.Any(e => e.Type() == "JobFailed"), TimeSpan.FromSeconds(8), lastEventId: "0");
+        Assert.That(stream.Select(e => e.Type()), Does.Contain("NodeStateChanged").And.Contain("JobFailed"));
+        var lost = stream.Last(e => e.Type() == "NodeStateChanged").Data.GetProperty("data");
+        Assert.That(lost.GetProperty("node").GetString(), Is.EqualTo(_nodeName));
+        Assert.That(lost.GetProperty("state").GetString(), Is.EqualTo("lost"));
+        var failed = stream.Single(e => e.Type() == "JobFailed").Data;
+        Assert.That(failed.GetProperty("correlationid").GetString(), Is.EqualTo(orderId));
+        Assert.That(failed.GetProperty("data").GetProperty("reason").GetString(), Does.Contain("lost"));
+        var order = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-orders"))).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == orderId);
+        Assert.That(order.GetProperty("outcome").GetString(), Is.EqualTo("lost"));
+        var node = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-nodes"))).GetProperty("nodes").EnumerateArray().Single();
+        Assert.That(node.GetProperty("state").GetString(), Is.EqualTo("lost"));
+
+        // Back: its readings bring it up again.
+        await Readings();
+        Assert.That((await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-nodes"))).GetProperty("nodes").EnumerateArray().Single().GetProperty("state").GetString(), Is.EqualTo("up"));
+    }
+
+    [Test]
+    public async Task The_person_revokes_the_nodes_key_and_registering_the_name_again_replaces_it()
+    {
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        using var person = _factory.WithSession(_account);
+        var revoked = await person.PostAsync($"{Surface}/commands", Testbed.Envelope("revoke-node-key", "RevokeNodeKey", new { TenantId = _account, Node = _nodeName }));
+        Assert.That(revoked.StatusCode, Is.EqualTo(HttpStatusCode.Created), await revoked.Content.ReadAsStringAsync());
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+
+        var byAgent = await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("register-node", "RegisterNode", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Name = "lab-b" }));
+        Assert.That(byAgent.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "an agent registers no node: the person does");
+
+        var (fresh, _, _) = await Testbed.NodeKeyFor(_factory, _account, _nodeName);
+        using var again = _factory.WithKey(fresh);
+        var readings = await again.PostAsync($"{Surface}/commands", Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Devices = new[] { Rtx } }));
+        Assert.That(readings.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That((await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-nodes"))).GetProperty("nodes").GetArrayLength(), Is.EqualTo(1), "the same node, a new key");
+    }
+}
