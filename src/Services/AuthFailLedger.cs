@@ -1,17 +1,14 @@
 using System.Collections.Concurrent;
 
-namespace Services;
+namespace Windlet.Services;
 
 /// <summary>
-/// Refused credentials per address, behind the hosts' 401 throttles (the BaaS on every route, the Api host on its guest
-/// surface): <c>permitLimit</c> refusals in a row inside the window block the address until the window ends. Kept in the
-/// host's memory, and only for addresses that were refused: since the edge passes each client's own address
-/// (Synion.Docs#4), every visitor is a different one.
+/// Refused credentials per address, behind the host's 401 throttle: <c>permitLimit</c> refusals in a row inside the window
+/// block the address until the window ends. Kept in the host's memory, and only for addresses that were refused.
 ///
 /// Safe under concurrency: an entry is read and changed only under its own lock; every step takes the entry that is live in
-/// the table at that moment, never one held across a request; an answer that is not a refusal never ends a block in force;
-/// and the sweep marks what it evicts and removes only that exact entry, one sweep at a time and at most once per window,
-/// so no request pays for the table's size.
+/// the table at that moment; an answer that is not a refusal never ends a block in force; and the sweep marks what it evicts
+/// and removes only that exact entry, one sweep at a time and at most once per window.
 /// </summary>
 public sealed class AuthFailLedger(int permitLimit, TimeSpan window, int sweepAbove = 4096)
 {
@@ -28,10 +25,7 @@ public sealed class AuthFailLedger(int permitLimit, TimeSpan window, int sweepAb
             return entry.BlockedUntil is { } until && until > now ? until - now : null;
     }
 
-    /// <summary>
-    /// One answer the address got. A refusal counts towards the block; any other answer ends the run of refusals, unless a
-    /// block is in force. True when this refusal is the one that blocks the address.
-    /// </summary>
+    /// <summary>One answer the address got. True when this refusal is the one that blocks the address.</summary>
     public bool Record(string address, bool refused, DateTime now)
     {
         while (true)
@@ -41,7 +35,6 @@ public sealed class AuthFailLedger(int permitLimit, TimeSpan window, int sweepAb
             else if (!_entries.TryGetValue(address, out entry)) return false;
             lock (entry)
             {
-                // Swept between the lookup and the lock: count on the entry that is live now.
                 if (entry.Evicted) continue;
                 if (!refused)
                 {
@@ -67,7 +60,6 @@ public sealed class AuthFailLedger(int permitLimit, TimeSpan window, int sweepAb
         }
     }
 
-    /// <summary>The addresses kept, and the sweeps run: for the tests.</summary>
     internal int Count => _entries.Count;
     internal int Sweeps => Volatile.Read(ref _sweeps);
     private int _sweeps;

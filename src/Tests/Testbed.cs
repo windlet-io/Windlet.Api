@@ -1,0 +1,185 @@
+using System.Net.Http.Headers;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+using Windlet.Api.Auth;
+using Windlet.Services.Platform;
+
+namespace Windlet.Tests;
+
+/// <summary>
+/// The host under test: the real pipeline (auth schemes, filters, rate limiter, the one entry point, the in-memory platform
+/// and its market) with the schema catalogue pointed at the real src/Api/Schemas files, Hanko's settings pointed at a test
+/// issuer whose key set is a test key, and the market's clock sped up so a simulated order ends within a second.
+/// </summary>
+public class WindletServerFactory : WebApplicationFactory<Api.Program>
+{
+    public const string Issuer = "https://hanko.test";
+    public const string Audience = "windlet.test";
+    public const string PlatformKey = "test-platform-key";
+    public const string TokenSecret = "test-best-token-signing-secret";
+    public static readonly RsaSecurityKey Key = new(RSA.Create(2048)) { KeyId = "hanko-test" };
+
+    public Dictionary<string, string?> Settings { get; } = new();
+
+    public InMemoryPlatform Platform => Services.GetRequiredService<InMemoryPlatform>();
+    public AccountEventLog Events => Services.GetRequiredService<AccountEventLog>();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Test");
+        builder.UseSetting("Schema:PathRoot", Testbed.SchemasDir());
+        builder.UseSetting("Fake:MenuPath", Testbed.MenuPath());
+        builder.UseSetting("Fake:TickMilliseconds", "40");
+        builder.UseSetting("Fake:PlaceAfterSeconds", "0.1");
+        builder.UseSetting("Fake:StepSeconds", "0.1");
+        builder.UseSetting("Fake:JobSeconds", "0.6");
+        builder.UseSetting("Fake:NodeSilenceSeconds", "1");
+        builder.UseSetting("Onboarding:PollIntervalSeconds", "1");
+        builder.UseSetting("Onboarding:VerificationUri", "https://windlet.test/activate");
+        builder.UseSetting("SiteUrl", "https://windlet.test");
+        builder.UseSetting("PlatformApiKey", PlatformKey);
+        builder.UseSetting("BestAuth:TokenSigningSecret", TokenSecret);
+        builder.UseSetting("JwtSettings:Issuer", Issuer);
+        builder.UseSetting("JwtSettings:Audience", Audience);
+        builder.UseSetting("JwtSettings:JwksEndpoint", "http://127.0.0.1:9/.well-known/jwks.json");
+        builder.UseSetting("RateLimit:GlobalPermitLimit", "5000");
+        builder.UseSetting("RateLimit:WritePermitLimit", "5000");
+        builder.UseSetting("RateLimit:PublicWritePermitLimit", "500");
+        builder.UseSetting("RateLimit:PublicReadPermitLimit", "5000");
+        foreach (var (k, v) in Settings) builder.UseSetting(k, v);
+        builder.ConfigureServices(services =>
+        {
+            foreach (var d in services.Where(d => d.ServiceType == typeof(IHankoKeys)).ToList()) services.Remove(d);
+            services.AddSingleton<IHankoKeys>(new TestKeys());
+        });
+    }
+
+    private sealed class TestKeys : IHankoKeys
+    {
+        public IEnumerable<SecurityKey> Get(string? keyId) => [Key];
+    }
+
+    /// <summary>A client with the account's key in X-Api-Key.</summary>
+    public HttpClient WithKey(string key)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Add(AuthConstants.ApiKeyHeaderName, key);
+        return client;
+    }
+
+    /// <summary>A client with the person's Hanko session.</summary>
+    public HttpClient WithSession(string subject)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Testbed.Session(subject));
+        return client;
+    }
+
+    public HttpClient AsPlatform() => WithKey(PlatformKey);
+}
+
+public static partial class Testbed
+{
+    public static string SrcDir()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Windlet.Api.slnx"))) dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("src not found above " + AppContext.BaseDirectory);
+    }
+
+    public static string SchemasDir() => Path.Combine(SrcDir(), "Api", "Schemas");
+    public static string MenuPath() => Path.Combine(SrcDir(), "Api", "menu.json");
+
+    public static string Session(string subject, DateTime? expires = null, RsaSecurityKey? key = null, string issuer = WindletServerFactory.Issuer, string audience = WindletServerFactory.Audience) =>
+        new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = issuer,
+            Audience = audience,
+            Subject = new ClaimsIdentity([new Claim("sub", subject)]),
+            NotBefore = (expires ?? DateTime.UtcNow.AddMinutes(10)).AddHours(-1),
+            Expires = expires ?? DateTime.UtcNow.AddMinutes(10),
+            SigningCredentials = new SigningCredentials(key ?? WindletServerFactory.Key, SecurityAlgorithms.RsaSha256)
+        });
+
+    private static readonly JsonSerializerOptions NoNulls = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+
+    public static StringContent Envelope(string schema, string type, object data, string? dataschema = null) =>
+        new(JsonSerializer.Serialize(new
+        {
+            specversion = "1.0",
+            id = Guid.NewGuid().ToString(),
+            source = "tests",
+            type,
+            datacontenttype = "application/json",
+            dataschema = dataschema ?? $"{schema}/1.0",
+            data
+        }, NoNulls), Encoding.UTF8, "application/cloudevents+json");
+
+    public static async Task<JsonElement> Json(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement;
+
+    public static FormUrlEncodedContent Form(params (string Key, string Value)[] pairs) => new(pairs.ToDictionary(p => p.Key, p => p.Value));
+
+    public sealed record SseEvent(string? Id, JsonElement Data);
+
+    /// <summary>
+    /// Reads the account's event stream until <paramref name="until"/> is satisfied or the time runs out: the events read, in order.
+    /// </summary>
+    public static async Task<List<SseEvent>> ReadStreamAsync(HttpClient client, string url, Func<List<SseEvent>, bool> until, TimeSpan timeout, string? lastEventId = null)
+    {
+        var events = new List<SseEvent>();
+        using var cts = new CancellationTokenSource(timeout);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (lastEventId is not null) request.Headers.Add("Last-Event-ID", lastEventId);
+        try
+        {
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            if (response.StatusCode != System.Net.HttpStatusCode.OK)
+                throw new InvalidOperationException($"stream answered {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync(cts.Token)}");
+            await using var stream = await response.Content.ReadAsStreamAsync(cts.Token);
+            using var reader = new StreamReader(stream);
+            string? id = null;
+            string? data = null;
+            while (!cts.IsCancellationRequested)
+            {
+                var line = await reader.ReadLineAsync(cts.Token);
+                if (line is null) break;
+                if (line.StartsWith("id: ", StringComparison.Ordinal)) id = line[4..];
+                else if (line.StartsWith("data: ", StringComparison.Ordinal)) data = line[6..];
+                else if (line.Length == 0)
+                {
+                    if (data is not null)
+                    {
+                        events.Add(new SseEvent(id, JsonDocument.Parse(data).RootElement));
+                        if (until(events)) break;
+                    }
+                    id = null;
+                    data = null;
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException) { }
+        return events;
+    }
+
+    public static string? Type(this SseEvent e) => e.Data.GetProperty("type").GetString();
+
+    /// <summary>Polls until the predicate holds or the time runs out; true when it held.</summary>
+    public static async Task<bool> Eventually(Func<Task<bool>> condition, TimeSpan timeout)
+    {
+        var until = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < until)
+        {
+            if (await condition()) return true;
+            await Task.Delay(50);
+        }
+        return await condition();
+    }
+}

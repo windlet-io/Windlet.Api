@@ -1,8 +1,8 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
-using Contracts.Model;
+using Windlet.Contracts.Model;
 
-namespace Api.Auth;
+namespace Windlet.Api.Auth;
 
 /// <summary>The email Hanko verified for the person a session belongs to.</summary>
 public interface IHankoPeople
@@ -11,16 +11,14 @@ public interface IHankoPeople
     Task<(bool Read, string? Email)> PrimaryEmailAsync(string sessionToken, CancellationToken ct);
 }
 
-/// <summary>
-/// Hanko's <c>/me</c> with the person's own session, as the site's server reads it (2026-10-14, Synion.Docs#94): an account's email
-/// is what invitations to a shared workspace are matched on, so it is the email Hanko verified, never one a caller typed.
-/// </summary>
+/// <summary>Hanko's <c>/me</c> with the person's own session: an account's email is the one Hanko verified, never one a caller typed.</summary>
 public sealed class HankoPeople(JwtSettings jwt, IHttpClientFactory http, ILogger<HankoPeople> logger) : IHankoPeople
 {
     public const string ClientName = "hanko-people";
 
     public async Task<(bool Read, string? Email)> PrimaryEmailAsync(string sessionToken, CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(jwt.Issuer)) return (false, null);
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, $"{jwt.Issuer.TrimEnd('/')}/me");

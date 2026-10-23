@@ -1,14 +1,20 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "GenerateApiKey",
-  "description": "Records the SHA-256 hash of a freshly minted tenant API key. Sent by the Api host when the user generates a key in their account; the plaintext key is returned to them once and never stored. Produces: ApiKeyGeneratedV1.",
+  "description": "Mints the account's agent key on the account page: sent by the person themselves, signed in, never by an agent. The 201 answers the key once (answer.access_token); only its hash is kept, and the key the account held before stops working. An agent that needs a key registers and is approved instead.",
   "type": "object",
   "properties": {
-    "Hash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$" },
-    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 }
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "Label": { "type": "string", "minLength": 1, "maxLength": 80, "description": "What the account page shows next to the key." }
   },
-  "required": ["Hash", "TenantId"],
+  "required": ["TenantId"],
   "additionalProperties": false,
-  "x-source": "accounting",
-  "x-scope": "platform"
+  "x-source": "platform",
+  "x-scope": "tenant",
+  "x-sender": "person",
+  "impact": {
+    "categories": ["compliance"],
+    "confirmation": "required",
+    "warning": "The key the account holds now stops working at once; the agent holding it is signed out."
+  }
 }

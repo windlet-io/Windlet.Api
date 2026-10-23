@@ -1,7 +1,6 @@
-using CloudEventData;
-using Contracts.Model;
+using System.Text.Json;
 
-namespace Contracts;
+namespace Windlet.Contracts;
 
 public interface IResourceLocator
 {
@@ -10,39 +9,56 @@ public interface IResourceLocator
     IEnumerable<string> ListFiles(string dirPath, string pattern);
 }
 
-/// <summary>Splits a schema reference (<c>name/version</c>, or an absolute catalogue URI ending in
-/// them) into its constituent parts.</summary>
 public interface IResourceElements
 {
-    /// <returns>(schema name, version)</returns>
     Tuple<string, string> GetResourceElements(string uri);
 }
 
-/// <summary>Serves the command-schema catalogue from the Schemas folder.</summary>
 public interface ISchemaProvider
 {
     string GetSchema(string schema, string version);
-    string GetReferencedSchema(string path);
-    IEnumerable<string> GetReferences();
     IEnumerable<SchemaInfo> GetAvailableSchemas();
 }
 
+public sealed record PayloadValidationResult(bool IsValid, string ErrorMessages);
+
 public interface IPayloadValidator
 {
-    PayloadValidationResult Validate(string schema, object value);
+    PayloadValidationResult Validate(string schemaUri, object value);
+}
+
+/// <summary>The scopes a schema declares in <c>x-scope</c>: who may send the command.</summary>
+public static class CommandScopes
+{
+    /// <summary>The anonymous surface: nothing of an account.</summary>
+    public const string Public = "public";
+    /// <summary>An account's own: its key, its person's session.</summary>
+    public const string Tenant = "tenant";
+    /// <summary>A node's: the key its operator minted with register-node.</summary>
+    public const string Node = "node";
+    /// <summary>An administrator's lane.</summary>
+    public const string Admin = "admin";
+    /// <summary>The platform's own credential, and nothing else.</summary>
+    public const string Platform = "platform";
+}
+
+/// <summary>Who among an account's credentials may send a tenant command, from <c>x-sender</c>: <c>person</c> keeps it to the signed-in person.</summary>
+public static class SchemaSenders
+{
+    public const string Person = "person";
 }
 
 /// <summary>
-/// Anti-corruption layer for the BEST surface: rewrites an inbound conformant CloudEvent envelope
-/// into the internal dialect (canonical routing source from the schema's x-source, relative
-/// dataschema) before anything downstream — queues, mappers, projections — sees it.
+/// What the catalogue knows of one command schema, read off its newest file: the <c>x-*</c> facts (its scope, who may send it)
+/// and the BEST <c>impact</c> annotation. An unreadable or unclassified file is platform-only: fail closed.
 /// </summary>
-public interface IBestEnvelopeNormalizer
+public sealed record SchemaInfo(string Name, IReadOnlyList<string> Versions, string? Description, string? Title, string? Source, string? Scope, JsonElement? Impact, string? Sender)
 {
-    /// <summary>Normalizes the envelope in place and returns the parsed schema identity
-    /// (name/version from dataschema), or nulls when the envelope carries none.
-    /// Unknown schemas pass through untouched.</summary>
-    NormalizedEnvelope Normalize(CloudEventRequest request);
+    public bool IsPublic => string.Equals(Scope, CommandScopes.Public, StringComparison.OrdinalIgnoreCase);
+    public bool IsTenantScoped => string.Equals(Scope, CommandScopes.Tenant, StringComparison.OrdinalIgnoreCase);
+    public bool IsNodeScoped => string.Equals(Scope, CommandScopes.Node, StringComparison.OrdinalIgnoreCase);
+    public bool IsAdminScoped => string.Equals(Scope, CommandScopes.Admin, StringComparison.OrdinalIgnoreCase);
+    public bool IsPlatformOnly => !IsPublic && !IsTenantScoped && !IsNodeScoped && !IsAdminScoped;
+    /// <summary>Only the signed-in person sends it, never a key: approving an agent, minting a key, registering a node.</summary>
+    public bool IsPersonOnly => string.Equals(Sender, SchemaSenders.Person, StringComparison.OrdinalIgnoreCase);
 }
-
-public record NormalizedEnvelope(string? SchemaName, string? Version);

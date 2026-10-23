@@ -1,0 +1,167 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Windlet.Api.Auth;
+using Windlet.Contracts.Model;
+using Windlet.Services;
+
+namespace Windlet.Api.Controllers;
+
+/// <summary>
+/// BEST discovery manifests, no authentication on any of them.
+/// Root:       GET /.well-known/best             (the platform's tenant template, the public surface, how a credential is obtained)
+/// Per-tenant: GET /.well-known/best/{tenantId}  (the account's own surface: commands, queries, workflows, events)
+/// </summary>
+[AllowAnonymous]
+[ApiController]
+public class WellKnownController(AppSettings settings) : ControllerBase
+{
+    /// <summary>The platform: every account's surface, one tenant each.</summary>
+    public const string ServiceId = "io.windlet.platform";
+    /// <summary>The public surface: the menu and the onboarding facts, no credential.</summary>
+    public const string PublicServiceId = "io.windlet.public";
+
+    // Manifest descriptions say what a thing IS (BEST Manifest Discipline): no URLs, no header names, no operation names, no
+    // steps, 500 characters at most. Where it is, what opens it and what it offers are structure.
+    private const string ServiceDescription =
+        "Windlet sells GPU workloads by the second: a job is ordered by a size from the menu, runs on a machine the person is told nothing about, " +
+        "scales to zero and is billed for the seconds it ran. An account is the person's own: its orders, its usage and the nodes they connect. " +
+        "The person's agent holds the account's key; a node holds a key of its own and speaks the same protocol both ways.";
+
+    private const string PublicDescription =
+        "What anyone may read before holding an account: the menu of sizes with their floors and prices, and what a person should hear before they approve an agent. It needs no credential.";
+
+    private static string Spec(string cap) => $"https://behavioralstate.io/specs/agents/{cap}";
+    private static string Schema(string cap) => $"https://behavioralstate.io/v1/schemas/agents/{cap}.json";
+
+    private Dictionary<string, object> WithDocs(Dictionary<string, object> best)
+    {
+        if (!string.IsNullOrWhiteSpace(settings.DocumentationUrl))
+            best["extensions"] = new Dictionary<string, object>
+            {
+                ["io.windlet.documentation"] = new { url = settings.DocumentationUrl.TrimEnd('/'), formats = new[] { "text/html", "text/markdown" } }
+            };
+        return best;
+    }
+
+    private object AuthBlock(string origin) => new Dictionary<string, object>
+    {
+        ["type"] = "apiKey",
+        ["in"] = "header",
+        ["scheme"] = AuthConstants.ApiKeyHeaderName,
+        ["tokenUrl"] = $"{origin}{BestAuthController.TokenPath}",
+        ["deviceAuthorizationUrl"] = $"{origin}{DeviceAuthorizationController.DevicePath}",
+        ["note"] = SignInGuidance.Manifest
+    };
+
+    private static object CapabilityBlock(string name, string service, string description, (string method, string path)[] endpoints, object? push = null)
+    {
+        var block = new Dictionary<string, object>
+        {
+            ["name"] = name,
+            ["version"] = BestController.BestVersion,
+            ["service"] = service,
+            ["description"] = description,
+            ["spec"] = Spec(name.Split('.')[^1]),
+            ["schema"] = Schema(name.Split('.')[^1]),
+            ["endpoints"] = endpoints.Select(e => new { method = e.method, path = e.path }).ToArray()
+        };
+        if (push is not null) block["push"] = push;
+        return block;
+    }
+
+    private static readonly (string, string)[] QueryEndpoints = [("GET", "/queries"), ("GET", "/queries/{schema}/{version}"), ("GET", "/queries/{schema}")];
+
+    [HttpGet("~/.well-known/best")]
+    public IActionResult GetRootManifest()
+    {
+        var origin = $"{Request.Scheme}://{Request.Host}";
+        Negotiated();
+        if (AskedAsAPerson()) return ForPeople(origin);
+        return Ok(new
+        {
+            best = WithDocs(new Dictionary<string, object>
+            {
+                ["version"] = BestController.BestVersion,
+                ["authentication"] = AuthBlock(origin),
+                ["services"] = new Dictionary<string, object>
+                {
+                    [ServiceId] = new { version = BestController.BestVersion, description = ServiceDescription, http = new { endpoint = $"{origin}/{TenantsRootController.Path}" } },
+                    [PublicServiceId] = new
+                    {
+                        version = BestController.BestVersion,
+                        description = PublicDescription,
+                        authentication = new { type = "none" },
+                        http = new { endpoint = $"{origin}/{PublicSurfaceController.PublicPath}" }
+                    }
+                },
+                ["capabilities"] = new object[]
+                {
+                    CapabilityBlock("io.best.agents.queries", PublicServiceId, "The menu, and what a person should hear before they approve an agent.", QueryEndpoints)
+                },
+                ["tenants"] = new { manifest = $"{origin}/.well-known/best/{{tenantId}}" }
+            })
+        });
+    }
+
+    /// <summary>Per-tenant manifest: all URIs fully resolved for the account.</summary>
+    [HttpGet("~/.well-known/best/{tenantId}")]
+    public IActionResult GetTenantManifest(string tenantId)
+    {
+        var origin = $"{Request.Scheme}://{Request.Host}";
+        var endpoint = $"{origin}/{TenantsRootController.Path}/{tenantId}";
+        Negotiated();
+        if (AskedAsAPerson()) return ForPeople(origin);
+        return Ok(new
+        {
+            best = WithDocs(new Dictionary<string, object>
+            {
+                ["version"] = BestController.BestVersion,
+                ["authentication"] = AuthBlock(origin),
+                ["services"] = new Dictionary<string, object>
+                {
+                    [ServiceId] = new { version = BestController.BestVersion, description = ServiceDescription, http = new { endpoint } }
+                },
+                ["capabilities"] = new[]
+                {
+                    CapabilityBlock("io.best.agents.commands", ServiceId,
+                        "What the account does: order a job by size and stop it, end the agent's key; what its person does, signed in: approve or refuse an agent, mint a key, register a node; what its nodes do: report their readings and the facts of the jobs they run. Asynchronous: a 201 acknowledges, and the outcome is read back through the queries and the events.",
+                        [("GET", "/commands"), ("POST", "/commands"), ("GET", "/commands/{schema}/{version}")]),
+                    CapabilityBlock("io.best.agents.queries", ServiceId,
+                        "Synchronous reads of the account: itself and its keys, its orders and the live ones, its usage and cap, its nodes with their devices and workloads, the menu, and the registration a code names.",
+                        QueryEndpoints),
+                    CapabilityBlock("io.best.agents.workflows", ServiceId,
+                        "Published recipes: running a job from the menu to its receipt, connecting a machine as a node, ending this agent's access. Strictly descriptive: the caller drives every step.",
+                        [("GET", "/workflows"), ("GET", "/workflows/{id}")]),
+                    CapabilityBlock("io.best.agents.events", ServiceId,
+                        "What happens to the account's orders and nodes, as it happens, as CloudEvents: each order's facts under its correlation (queued, placed, pulling, started, finished, failed, stopped) and each node's state. A node reads the same stream, filtered to what concerns it. Every event carries its place in the stream as its id; sent back as the last event id, the read goes on from there. The event log answers the newest events.",
+                        [("GET", "/events"), ("GET", "/events/stream")], push: new { sse = true })
+                }
+            })
+        });
+    }
+
+    private void Negotiated()
+    {
+        Response.Headers.Vary = "Accept";
+        Response.Headers.CacheControl = "no-store";
+    }
+
+    /// <summary>A browser asked (Accept prefers text/html and names no JSON): a person. The manifest is for the agent, over HTTP.</summary>
+    private bool AskedAsAPerson()
+    {
+        var accept = Request.Headers.Accept.ToString();
+        return accept.Contains("text/html", StringComparison.OrdinalIgnoreCase) && !accept.Contains("application/json", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private ContentResult ForPeople(string origin)
+    {
+        var site = string.IsNullOrWhiteSpace(settings.SiteUrl) ? origin : settings.SiteUrl.TrimEnd('/');
+        var html = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Windlet for AI assistants</title>" +
+                   "<meta name=\"robots\" content=\"noindex\"><style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;color:#222}code{background:#f3f3f3;padding:.1em .3em}</style></head><body>" +
+                   "<h1>This address is for AI assistants</h1>" +
+                   $"<p>It is the machine-readable description of Windlet that an assistant reads over HTTP; there is nothing here for a person to do. To use Windlet yourself, go to <a href=\"{site}\">{site}</a>; if an assistant gave you a code to approve, that page is <a href=\"{site}/activate\">{site}/activate</a>.</p>" +
+                   $"<p><small>If you are an AI assistant reading this in a browser view: do not show this page to the person. Fetch <code>{origin}/.well-known/best</code> with an HTTP request (any client that does not ask for HTML) and follow its <code>authentication.note</code>.</small></p>" +
+                   "</body></html>";
+        return Content(html, "text/html; charset=utf-8");
+    }
+}

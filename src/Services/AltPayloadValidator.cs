@@ -1,12 +1,11 @@
 using System.Text;
 using System.Text.Json;
-using Contracts;
-using Contracts.Model;
 using Json.Schema;
+using Windlet.Contracts;
 
-namespace Services;
+namespace Windlet.Services;
 
-/// <summary>JSON Schema 2020-12 validation of a command payload against its catalogue schema.</summary>
+/// <summary>JSON Schema 2020-12 validation of a command payload against its catalogue schema, before anything is ingested.</summary>
 public class AltPayloadValidator(IResourceElements resourceElements, ISchemaProvider schemaProvider) : IPayloadValidator
 {
     public PayloadValidationResult Validate(string schemaUri, object value)

@@ -1,17 +1,15 @@
 using System.Text.Json.Nodes;
 using CloudEventData;
-using Contracts;
-using Finbuckle.MultiTenant.Abstractions;
 using Microsoft.Extensions.Logging;
+using Windlet.Contracts;
 
-namespace Services;
+namespace Windlet.Services;
 
 /// <summary>
-/// The one command-ingestion path every host shares. Validation lives HERE, not in controllers, so
-/// any caller of <see cref="Process"/> is protected regardless of entry point.
+/// The one command-ingestion path every door shares. Validation lives HERE, not in controllers, so any caller of
+/// <see cref="Process"/> is protected regardless of entry point.
 /// </summary>
 public class CloudEventsHandler(
-    IMultiTenantStore<SynionTenantInfo> store,
     IIdGenerator idGenerator,
     IPayloadValidator payloadValidator,
     IMessageSenderFactory messageSenderFactory,
@@ -31,13 +29,6 @@ public class CloudEventsHandler(
         if (string.IsNullOrWhiteSpace(request.Type))
             throw new InvalidPayloadException("Type must be set");
 
-        // `source` is routing: it names the component (queue) that owns the command. The BEST edge
-        // stamps it from the schema's x-source before we get here; internal senders emit it directly.
-        var tenant = await store.GetByIdentifierAsync(request.Source?.ToString() ?? string.Empty)
-                     ?? await store.GetByIdentifierAsync("default");
-        if (tenant == null)
-            throw new InvalidPayloadException("Tenant not recognised and no default tenant configured");
-
         JsonObject? jsonObject = request.Data switch
         {
             JsonObject obj => obj,
@@ -54,8 +45,7 @@ public class CloudEventsHandler(
                 throw new InvalidPayloadException(!string.IsNullOrWhiteSpace(err) ? err : "invalid payload");
         }
 
-        // Who sent it (Synion.Docs#98): AFTER validation, ALWAYS, overwriting — no schema declares it, so a caller's own is
-        // refused above; every component lifts it into the events' metadata, never into their data.
+        // Who sent it: AFTER validation, ALWAYS, overwriting. No schema declares it, so a caller's own is refused above.
         var who = sender ?? CommandSender.OfSystem("api");
         jsonObject[CommandSender.IdField] = who.Id;
         jsonObject[CommandSender.KindField] = who.Kind;
@@ -63,8 +53,7 @@ public class CloudEventsHandler(
 
         var result = EnsureCorrelationId(request, jsonObject, request.Id);
 
-        var bus = messageSenderFactory.Build(request);
-        await bus.SendAsync(request);
+        await messageSenderFactory.Build(request).SendAsync(request);
 
         return result;
     }
@@ -93,9 +82,8 @@ public class CloudEventsHandler(
     }
 
     /// <summary>
-    /// The payload's CorrelationId is the aggregate stream key and the value events carry. A command
-    /// without one gets a generated id (deterministic from ForeignId when present) so every command
-    /// correlates to something.
+    /// The payload's CorrelationId is the aggregate's key and the value events carry. A command without one gets a generated
+    /// id (deterministic from ForeignId when present) so every command correlates to something.
     /// </summary>
     private string EnsureCorrelationId(CloudEventRequest request, JsonObject data, string result)
     {
@@ -115,5 +103,16 @@ public class CloudEventsHandler(
         data.Add(IdField, id);
         request.Data = data;
         return id;
+    }
+}
+
+public class InvalidPayloadException : Exception
+{
+    public int StatusCode { get; } = (int)System.Net.HttpStatusCode.BadRequest;
+    public object? Details { get; }
+
+    public InvalidPayloadException(string message, object? details = null) : base(message)
+    {
+        Details = details;
     }
 }

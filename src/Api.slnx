@@ -1,8 +1,0 @@
-<Solution>
-  <Project Path="Api.Baas/Api.Baas.csproj" />
-  <Project Path="Api/Api.csproj" />
-  <Project Path="Contracts/Contracts.csproj" />
-  <Project Path="DataReader.Elastic/DataReader.Elastic.csproj" />
-  <Project Path="Services/Services.csproj" />
-  <Project Path="Tests/Tests.csproj" />
-</Solution>

@@ -1,14 +1,26 @@
 using CloudEventData;
 
-namespace Contracts;
+namespace Windlet.Contracts;
 
-/// <summary>
-/// The command ingestion seam: validates a CloudEvent against its schema, enforces usage caps,
-/// stamps a CorrelationId when the payload has none, and publishes it to the owning component's
-/// queue. Returns the effective correlation id — the command's outcome arrives later as events.
-/// </summary>
+/// <summary>The one command-ingestion path: validation against the schema, the sender stamped, then the dispatch. Returns the correlation id.</summary>
 public interface ICloudEventsHandler
 {
-    /// <param name="sender">Who sent it (Synion.Docs#98), written into the payload after validation; null = a system sender, the API's own.</param>
-    Task<string> Process(CloudEventRequest request, bool validate = true, CommandSender? sender = null);
+    Task<string> Process(CloudEventRequest? request, bool validate = true, CommandSender? sender = null);
+}
+
+/// <summary>Where a validated command goes. Sudio's sends to a RabbitMQ queue per component; the spike's applies it to the in-memory platform.</summary>
+public interface IMessageSender
+{
+    Task SendAsync(CloudEventRequest request);
+}
+
+public interface IMessageSenderFactory
+{
+    IMessageSender Build(CloudEventRequest request);
+}
+
+public interface IIdGenerator
+{
+    string GenerateId(string prefix);
+    string GenerateIdForForeignId(string foreignId);
 }

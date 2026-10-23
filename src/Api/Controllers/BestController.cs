@@ -1,0 +1,340 @@
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Nodes;
+using CloudEventData;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Windlet.Api.Auth;
+using Windlet.Api.Services;
+using Windlet.Contracts;
+using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
+using Windlet.Contracts.Security;
+using Windlet.Services;
+using Windlet.Services.Platform;
+
+namespace Windlet.Api.Controllers;
+
+/// <summary>
+/// THE ONE ENTRY POINT: the BEST surface of an account, for commands, queries and workflows.
+/// Route base: /api/best/tenants/{tenantId}
+/// Commands:  GET /commands, GET /commands/{schema}/{version}, POST /commands
+/// Queries:   GET /queries, GET /queries/{schema}/{version}, GET /queries/{schema}
+/// Workflows: GET /workflows, GET /workflows/{id}
+///
+/// Two independent gates in front of every command, both deny-by-default: the host allow-list (which commands this HOST
+/// exposes) and the schema's own <c>x-scope</c> against the credential (which commands THIS credential may send: an account's
+/// key or session sends tenant commands, a node key sends node commands, the platform sends anything; and <c>x-sender: person</c>
+/// keeps a command to the signed-in person, so no agent approves itself, mints a key or registers a node).
+/// Adding a query: register it at startup. Adding a command: a schema file in Schemas plus an allow-list entry.
+/// </summary>
+[Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName + "," + PlatformApiKeyAuthenticationHandler.SchemeName + "," + BestTokenAuthenticationHandler.SchemeName + "," + SessionAuthentication.SchemeName)]
+[Route("api/best/tenants/{tenantId}")]
+[ApiController]
+public class BestController(
+    IQueryEndpoint queryEndpoint,
+    WrongCodes wrongCodes,
+    ICloudEventsHandler cloudEventsHandler,
+    ISchemaProvider schemaProvider,
+    IBestEnvelopeNormalizer envelopeNormalizer,
+    AppSettings settings,
+    IDataReader dataReader,
+    CommandAnswers answers,
+    ILogger<BestController> logger) : ControllerBase
+{
+    /// <summary>The BEST spec version this host implements: keep aligned with the newest spec/v* tag. The sign-in guidance carried is 0.9.17's, the newest.</summary>
+    public const string BestVersion = "0.9.19";
+
+    private string AuthType => User.FindFirst("AuthType")?.Value ?? string.Empty;
+    private bool IsPlatformCaller => AuthType == AuthTypes.PlatformApiKey;
+    private bool IsNodeCaller => AuthType == AuthTypes.NodeKey;
+    private bool IsPerson => AuthType == AuthTypes.Session;
+    private bool IsReadOnly => AuthType == AuthTypes.BestToken;
+    private string? CallerNode => User.FindFirst("Node")?.Value;
+
+    private string QueryLane => IsPlatformCaller ? QueryLanes.Platform : IsNodeCaller ? QueryLanes.Node : QueryLanes.Tenant;
+    private string Origin => $"{Request.Scheme}://{Request.Host}";
+
+    // ── Commands ──
+
+    /// <summary>What this caller may send, after both gates: the allow-list, then the credential's scope.</summary>
+    private IEnumerable<SchemaInfo> VisibleCommands()
+    {
+        var schemas = schemaProvider.GetAvailableSchemas().Where(s => !s.IsPublic);
+        if (settings.BestToolPolicy.Mode == BestToolPolicyMode.Enforce)
+            schemas = schemas.Where(s => settings.BestToolPolicy.IsAllowed(s.Name));
+        if (IsPlatformCaller) return schemas;
+        if (IsNodeCaller) return schemas.Where(s => s.IsNodeScoped);
+        return schemas.Where(s => s.IsTenantScoped && (IsPerson || !s.IsPersonOnly));
+    }
+
+    [HttpGet("")]
+    public IActionResult Index(string tenantId) => Ok(new
+    {
+        service = WellKnownController.ServiceId,
+        tenantId,
+        paths = new
+        {
+            commands = $"{Origin}/api/best/tenants/{tenantId}/commands",
+            queries = $"{Origin}/api/best/tenants/{tenantId}/queries",
+            workflows = $"{Origin}/api/best/tenants/{tenantId}/workflows",
+            events = $"{Origin}/api/best/tenants/{tenantId}/events/stream"
+        },
+        start = $"{Origin}/api/best/tenants/{tenantId}/workflows/io.windlet.workflows.run-a-job",
+        note = "New here: get-account says who this is, get-menu what can be ordered, run-a-job how. Every command is asynchronous: a 201 acknowledges, and the outcome is read through the queries and the events."
+    });
+
+    [HttpGet("commands")]
+    public IActionResult GetCommandCatalogue(string tenantId)
+    {
+        var commands = VisibleCommands().SelectMany(s => s.Versions.Select(v =>
+        {
+            var entry = new Dictionary<string, object?>
+            {
+                ["schema"] = s.Name,
+                ["version"] = v,
+                ["commandType"] = ServedSchema.CommandType(s.Title, s.Name),
+                ["dataschema"] = $"{Origin}/api/best/tenants/{tenantId}/commands/{s.Name}/{v}",
+                ["description"] = s.Description
+            };
+            if (BestWorkflowCatalogue.WorkflowsByCommand.TryGetValue(s.Name, out var workflows)) entry["workflows"] = workflows;
+            if (s.Impact is { } impact) entry["impact"] = impact;
+            return entry;
+        })).ToArray();
+        return Ok(new { commands });
+    }
+
+    [HttpGet("commands/{schema}/{version}")]
+    public IActionResult GetCommandSchema(string schema, string version)
+    {
+        // A command this caller may not send is indistinguishable from a missing one.
+        if (!VisibleCommands().Any(s => string.Equals(s.Name, schema, StringComparison.OrdinalIgnoreCase)))
+            return NotFound(BestError.From("SCHEMA_NOT_FOUND", NearestCommands.Refusal(schema, VisibleCommands().Select(s => s.Name))));
+        try
+        {
+            return Content(ServedSchema.Command(schemaProvider.GetSchema(schema, version), schema, BestWorkflowCatalogue.WorkflowsByCommand), "application/schema+json");
+        }
+        catch (FileNotFoundException)
+        {
+            return NotFound(BestError.From("SCHEMA_NOT_FOUND", $"Schema '{schema}/{version}' not found."));
+        }
+    }
+
+    [HttpPost("commands")]
+    [EnableRateLimiting("write")]
+    public async Task<IActionResult> SendCommand(string tenantId, [FromBody][Required] CloudEventRequest ce)
+    {
+        // Read-only token scope (BEST 0.9.8): an exchanged token is URL-safe precisely because it can never submit a command.
+        if (IsReadOnly)
+            return StatusCode(StatusCodes.Status403Forbidden, BestError.From("OPERATION_NOT_ALLOWED",
+                $"This access token is read-only (queries, catalogues, events). Send commands with the account's key in the {AuthConstants.ApiKeyHeaderName} header, or the person's session."));
+
+        // The PAYLOAD's TenantId must equal the route tenant, so a valid key cannot act on another account by smuggling its id
+        // inside the body. Exact comparison: TenantId is a partition key downstream. The platform credential acts for any tenant.
+        if (!IsPlatformCaller)
+        {
+            var payloadTenant = CloudEventTenant.Extract((object?)ce.Data);
+            if (!string.IsNullOrWhiteSpace(payloadTenant) && !string.Equals(payloadTenant, tenantId, StringComparison.Ordinal))
+            {
+                logger.LogError("BEST command rejected: payload tenant does not match route tenant (type '{Type}')", ce.Type);
+                return StatusCode(StatusCodes.Status403Forbidden, BestError.From("FORBIDDEN", "Command tenant does not match the authenticated tenant."));
+            }
+        }
+
+        // The edge anti-corruption layer: a conformant envelope is rewritten to the internal dialect, the type and source the schema's own.
+        var normalized = envelopeNormalizer.Normalize(ce);
+
+        if (CheckGates(ce, normalized.SchemaName) is { } refused) return refused;
+        if (NodeEdge(normalized.SchemaName, ce) is { } notThisNode) return notThisNode;
+        if (await RegistrationDecisionEdgeAsync(normalized.SchemaName, ce, tenantId) is { } wrongCode) return wrongCode;
+        // The account a tenant command acts on is the route's: written here, so a payload that leaves it out is still partitioned.
+        if (!IsPlatformCaller && ce.Data is JsonObject payload && payload["TenantId"] is null) payload["TenantId"] = tenantId;
+
+        // Exceptions from Process (validation, a refusal by the platform) are mapped to the BEST error envelope by BestExceptionFilter.
+        var sender = CommandSenders.From(User, Request.Headers[CommandSender.OnBehalfOfHeader].ToString());
+        var result = await cloudEventsHandler.Process(ce, sender: sender);
+
+        // BEST 0.9.2: the 201 echoes the effective correlation identifier, the value events carry and ?correlationId= filters by.
+        var correlationId = CloudEventTenant.ExtractString((object?)ce.Data, "CorrelationId", "correlationId") ?? result;
+        var body = new JsonObject { ["id"] = result, ["correlationId"] = correlationId };
+        // What the command answers once (a key minted here): taken into this 201 and gone.
+        if (answers.Take(ce.Id) is { } answer) body["answer"] = Completed(answer, tenantId);
+        return StatusCode(StatusCodes.Status201Created, body);
+    }
+
+    /// <summary>A one-time answer, completed with where the credential it carries is used.</summary>
+    private JsonObject Completed(JsonObject answer, string tenantId)
+    {
+        var endpoint = $"{Origin}/api/best/tenants/{tenantId}";
+        answer["auth_header"] = AuthConstants.ApiKeyHeaderName;
+        answer["endpoint"] = endpoint;
+        answer["manifest"] = $"{Origin}/.well-known/best/{tenantId}";
+        answer["events"] = $"{endpoint}/events/stream";
+        answer["http"] = new JsonObject
+        {
+            ["header"] = $"{AuthConstants.ApiKeyHeaderName}: <access_token>",
+            ["commands"] = $"{endpoint}/commands",
+            ["queries"] = $"{endpoint}/queries",
+            ["events"] = $"{endpoint}/events"
+        };
+        return answer;
+    }
+
+    /// <summary>Both command gates: the host allow-list and the per-credential scope. Null when the command may proceed.</summary>
+    private IActionResult? CheckGates(CloudEventRequest ce, string? schemaName)
+    {
+        if (schemaName is null)
+            return StatusCode(StatusCodes.Status403Forbidden, BestError.From("OPERATION_NOT_ALLOWED", "Command has no dataschema; a dataschema from the command catalogue is required."));
+
+        var info = schemaProvider.GetAvailableSchemas().FirstOrDefault(s => string.Equals(s.Name, schemaName, StringComparison.OrdinalIgnoreCase));
+        if (info is { IsPublic: true })
+        {
+            logger.LogError("BEST command rejected — public-scope command '{Schema}' sent on an account's route", schemaName);
+            return StatusCode(StatusCodes.Status403Forbidden, BestError.From("OPERATION_NOT_ALLOWED", $"Command '{schemaName}' belongs to no account's surface."));
+        }
+
+        // Gate 2, the credential's scope. NOT subject to LogOnly: the mode exists to roll out list changes without breaking callers,
+        // whereas letting a key send another scope's command is the thing this gate prevents. An unknown schema is platform-only
+        // by the same fail-closed rule the catalogue uses, and answers as a missing one: a caller cannot tell them apart. A 400,
+        // as the spec's "unknown type is rejected by validation": the route exists, the command does not.
+        if (!IsPlatformCaller)
+        {
+            var sendable = info is not null && (IsNodeCaller ? info.IsNodeScoped : info.IsTenantScoped);
+            if (!sendable)
+            {
+                logger.LogInformation("BEST command refused — '{Schema}' is not one this credential may send", schemaName);
+                return BadRequest(BestError.From("UNKNOWN_COMMAND", NearestCommands.Refusal(schemaName, VisibleCommands().Select(s => s.Name))));
+            }
+            if (info!.IsPersonOnly && !IsPerson)
+            {
+                logger.LogError("BEST command rejected — '{Schema}' is the person's own, sent with a key", schemaName);
+                return StatusCode(StatusCodes.Status403Forbidden, BestError.From("OPERATION_NOT_ALLOWED",
+                    $"Command '{schemaName}' is sent by the person themselves, signed in on the site: an agent does not approve an agent, mint a key or register a node. Ask the person to do it on their account page."));
+            }
+        }
+
+        // Gate 1, the host allow-list.
+        if (settings.BestToolPolicy.IsAllowed(schemaName)) return null;
+        if (settings.BestToolPolicy.Mode == BestToolPolicyMode.LogOnly)
+        {
+            logger.LogInformation("BEST LogOnly: command '{Type}' would be rejected (OPERATION_NOT_ALLOWED)", ce.Type);
+            return null;
+        }
+        logger.LogError("BEST command rejected by tool policy: '{Schema}'", schemaName);
+        return StatusCode(StatusCodes.Status403Forbidden, BestError.From("OPERATION_NOT_ALLOWED", $"Command '{schemaName}' is not allowed on this host."));
+    }
+
+    /// <summary>A node speaks for itself: the Node a node command names is the key's own, written from the credential, never taken from the payload.</summary>
+    private IActionResult? NodeEdge(string? schemaName, CloudEventRequest ce)
+    {
+        if (!IsNodeCaller || schemaName is null) return null;
+        if (CloudEventTenant.AsObject((object?)ce.Data) is not { } data) return null;
+        var named = CloudEventTenant.ExtractString(data, "Node");
+        if (named is not null && !string.Equals(named, CallerNode, StringComparison.Ordinal))
+            return StatusCode(StatusCodes.Status403Forbidden, BestError.From("FORBIDDEN", "Node does not match the node this key belongs to."));
+        data["Node"] = CallerNode;
+        ce.Data = data;
+        return null;
+    }
+
+    private static readonly HashSet<string> RegistrationDecisions = new(["approve-registration", "deny-registration"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A decision on a registration names the pending registration its code resolves to: a wrong code counts against the
+    /// person as a wrong lookup does, and five in fifteen minutes refuse both until the window moves on.
+    /// </summary>
+    private async Task<IActionResult?> RegistrationDecisionEdgeAsync(string? schemaName, CloudEventRequest ce, string tenantId)
+    {
+        if (schemaName is null || !RegistrationDecisions.Contains(schemaName) || IsPlatformCaller) return null;
+        if (wrongCodes.Wait(tenantId) is { } wait)
+        {
+            logger.LogWarning("Activation refused: {Limit} wrong codes in {Minutes} minutes", WrongCodes.Limit, wrongCodes.Window.TotalMinutes);
+            Response.Headers.RetryAfter = ((int)Math.Ceiling(wait.TotalSeconds)).ToString();
+            return StatusCode(StatusCodes.Status429TooManyRequests, BestError.From("RATE_LIMITED",
+                $"Too many wrong codes: {WrongCodes.Limit} in {wrongCodes.Window.TotalMinutes:0} minutes. Wait up to {wrongCodes.Window.TotalMinutes:0} minutes, then try again."));
+        }
+        var code = CloudEventTenant.ExtractString((object?)ce.Data, "UserCode");
+        if (code is null || !UserCode.IsValid(code)) return WrongCode(tenantId);
+        var (read, pending) = await dataReader.TryGetPendingRegistrationByUserCodeAsync(UserCode.Normalize(code));
+        if (!read) return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", "The registrations could not be read; try again."));
+        if (pending is null || pending.EffectiveStatus(DateTime.UtcNow) != RegistrationStatus.Pending
+            || !string.Equals(pending.Id, CloudEventTenant.ExtractString((object?)ce.Data, "CorrelationId"), StringComparison.OrdinalIgnoreCase))
+            return WrongCode(tenantId);
+        return null;
+    }
+
+    private IActionResult WrongCode(string person)
+    {
+        var misses = wrongCodes.Miss(person);
+        logger.LogWarning("Wrong activation code: {Misses} of {Limit} in {Minutes} minutes", misses, WrongCodes.Limit, wrongCodes.Window.TotalMinutes);
+        return NotFound(BestError.From("NOT_FOUND", "No pending registration for that code. It may have expired - ask the agent to start again - or the code is not the one it showed you."));
+    }
+
+    // ── Workflows ──
+
+    /// <summary>A recipe is published to the caller that can drive it: the host's allow-list, and the commands this credential may send.</summary>
+    private Func<string, bool> CommandAllowed
+    {
+        get
+        {
+            var visible = VisibleCommands().Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return visible.Contains;
+        }
+    }
+
+    [HttpGet("workflows")]
+    public IActionResult GetWorkflows(string tenantId) => Ok(new { workflows = BestWorkflowCatalogue.BuildIndex(CommandAllowed) });
+
+    [HttpGet("workflows/{id}")]
+    public IActionResult GetWorkflow(string tenantId, string id)
+    {
+        var baseUrl = $"{Origin}/api/best/tenants/{tenantId}";
+        var recipe = BestWorkflowCatalogue.BuildRecipe(id, baseUrl, CommandAllowed);
+        if (recipe is not null) return Ok(recipe);
+        var name = id.Split('.').Last();
+        var query = queryEndpoint.GetCatalogue(tenantId, $"{baseUrl}/queries", QueryLane).FirstOrDefault(q => string.Equals(q.Schema, name, StringComparison.OrdinalIgnoreCase));
+        return NotFound(BestError.From("WORKFLOW_NOT_FOUND", query is not null
+            ? $"No workflow '{id}': {query.Schema} is a QUERY. Read it with GET {baseUrl}/queries/{query.Schema} (its parameters at {query.DataSchema})."
+            : $"No workflow '{id}'. GET /workflows lists the published ids."));
+    }
+
+    // ── Queries ──
+
+    [HttpGet("queries")]
+    public IActionResult GetQueryCatalogue(string tenantId)
+    {
+        var baseUrl = $"{Origin}/api/best/tenants/{tenantId}/queries";
+        var queries = queryEndpoint.GetCatalogue(tenantId, baseUrl, QueryLane)
+            .Select(e => BestWorkflowCatalogue.WorkflowsByQuery.TryGetValue(e.Schema, out var workflows)
+                ? new { schema = e.Schema, version = e.Version, description = e.Description, dataschema = e.DataSchema, workflows }
+                : (object)e)
+            .ToArray();
+        return Ok(new { queries });
+    }
+
+    [HttpGet("queries/{schema}/{version}")]
+    public IActionResult GetQuerySchema(string tenantId, string schema, string version)
+    {
+        var json = queryEndpoint.GetSchema(schema, version, QueryLane);
+        if (json is null) return NotFound(BestError.From("SCHEMA_NOT_FOUND", $"No query schema found for '{schema}/{version}'"));
+        return Content(ServedSchema.Query(json, schema, BestWorkflowCatalogue.WorkflowsByQuery), "application/schema+json");
+    }
+
+    [HttpGet("queries/{schema}")]
+    public async Task<IActionResult> ExecuteQuery(string tenantId, string schema)
+    {
+        var parameters = Request.Query.ToDictionary(kv => kv.Key, kv => (string?)kv.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+        // The authenticated tenant travels as the ExecuteAsync argument, never as a caller-supplied parameter.
+        parameters.Remove("tenantId");
+        parameters.Remove("tenant");
+        parameters.Remove(QueryEndpoint.CallerParameter);
+        parameters.Remove(QueryEndpoint.NodeParameter);
+        if (CommandSenders.AccountOf(User) is { } caller) parameters[QueryEndpoint.CallerParameter] = caller;
+        if (CallerNode is { } node) parameters[QueryEndpoint.NodeParameter] = node;
+
+        var result = await queryEndpoint.ExecuteAsync(tenantId, schema, parameters, QueryLane);
+        if (result.IsNotFound) return NotFound(BestError.From(result.ErrorCode!, result.ErrorMessage!));
+        if (result.IsError) return BadRequest(BestError.From(result.ErrorCode!, result.ErrorMessage!));
+        return Ok(result.Data);
+    }
+}

@@ -1,0 +1,197 @@
+using System.Text.Json.Nodes;
+using CloudEventData;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Windlet.Api.Auth;
+using Windlet.Contracts;
+using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
+using Windlet.Services;
+using Windlet.Services.Platform;
+
+namespace Windlet.Api.Controllers;
+
+/// <summary>
+/// The BEST token endpoint (<c>authentication.tokenUrl</c>), an RFC 6749 token endpoint with two grants:
+/// <b>client_credentials</b> (BEST 0.9.8): exchanges the long-lived account key for a short-lived READ-ONLY token a
+/// header-constrained client may carry as <c>?access_token=</c>.
+/// <b>urn:ietf:params:oauth:grant-type:device_code</b> (RFC 8628 §3.4): the last step of agent registration. Once the person
+/// has approved on the activation page, this mints the account's key, records only its hash (claim-registration) and returns
+/// the plaintext ONCE with the tenant id and the credential block. Pending / expired / denied / claimed answer the RFC 8628
+/// §3.5 codes. Wire shape is RFC 6749/8628, not the BEST error envelope. Every response is no-store; the request body is never logged.
+/// </summary>
+[AllowAnonymous]
+[ApiController]
+public class BestAuthController(
+    IDataReader dataReader,
+    ICloudEventsHandler cloudEventsHandler,
+    DeviceCodeTracker tracker,
+    DeviceAuthorizations deviceAuthorizations,
+    AppSettings settings,
+    ILogger<BestAuthController> logger) : ControllerBase
+{
+    public const string TokenPath = "/api/best/auth/token";
+    public const string DeviceCodeGrant = "urn:ietf:params:oauth:grant-type:device_code";
+
+    [HttpPost("~" + TokenPath)]
+    [Consumes("application/x-www-form-urlencoded")]
+    public async Task<IActionResult> Exchange(
+        [FromForm(Name = "grant_type")] string? grantType,
+        [FromForm(Name = "client_id")] string? clientId,
+        [FromForm(Name = "client_secret")] string? clientSecret,
+        [FromForm(Name = "device_code")] string? deviceCode)
+    {
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers.Pragma = "no-cache";
+        return grantType switch
+        {
+            "client_credentials" => await ClientCredentialsAsync(clientId, clientSecret),
+            DeviceCodeGrant => await DeviceCodeAsync(deviceCode),
+            _ => BadRequest(new { error = "unsupported_grant_type", error_description = $"grant_type must be {DeviceCodeGrant} (with device_code and client_id), or client_credentials (client_id = the tenant id, client_secret = its key) for a read-only token." })
+        };
+    }
+
+    private async Task<IActionResult> ClientCredentialsAsync(string? clientId, string? clientSecret)
+    {
+        if (string.IsNullOrWhiteSpace(settings.BestAuth.TokenSigningSecret)) return NotFound();
+        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
+            return BadRequest(new { error = "invalid_request" });
+        if (!await dataReader.TryValidateApiKeyAsync(clientId, AuthConstants.Sha256Hex(clientSecret)))
+            return Unauthorized(new { error = "invalid_client" });
+        var ttl = TimeSpan.FromSeconds(Math.Max(60, settings.BestAuth.TokenTtlSeconds));
+        var token = BestAccessToken.Issue(clientId, ttl, settings.BestAuth.TokenSigningSecret, DateTimeOffset.UtcNow);
+        logger.LogInformation("BEST token exchange: issued a {TtlSeconds}s read-only token", (int)ttl.TotalSeconds);
+        return Ok(new { access_token = token, token_type = "Bearer", expires_in = (int)ttl.TotalSeconds, scope = "read" });
+    }
+
+    private async Task<IActionResult> DeviceCodeAsync(string? deviceCode)
+    {
+        if (string.IsNullOrWhiteSpace(deviceCode))
+            return BadRequest(new { error = "invalid_request", error_description = "device_code is required." });
+        if (deviceAuthorizations.Resolve(deviceCode) is not { } registrationId)
+            return Refused("unknown", "invalid_grant", "unknown device code", new { error = "invalid_grant" });
+        if (tracker.IsClaimed(registrationId))
+            return Refused(registrationId, "invalid_grant", "already exchanged", new { error = "invalid_grant", error_description = "This device code was already exchanged. The key was returned once; start a new registration if you lost it." });
+        if (!tracker.MayPoll(registrationId, TimeSpan.FromSeconds(settings.Onboarding.PollIntervalSeconds)))
+            return Refused(registrationId, "slow_down", "polled faster than the interval", new { error = "slow_down", interval = settings.Onboarding.PollIntervalSeconds });
+
+        var (ok, registration) = await dataReader.TryGetRegistrationAsync(registrationId);
+        if (!ok) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
+        if (registration is null) return Refused(registrationId, "invalid_grant", "no such registration", new { error = "invalid_grant" });
+        switch (registration.EffectiveStatus(DateTime.UtcNow))
+        {
+            case RegistrationStatus.Pending:
+                return Refused(registrationId, "authorization_pending", "pending", new { error = "authorization_pending", interval = settings.Onboarding.PollIntervalSeconds });
+            case RegistrationStatus.Expired:
+                return Refused(registrationId, "expired_token", "expired", new { error = "expired_token" });
+            case RegistrationStatus.Denied:
+                return Refused(registrationId, "access_denied", "denied", new { error = "access_denied" });
+            case RegistrationStatus.Claimed:
+                tracker.MarkClaimed(registrationId);
+                return Refused(registrationId, "invalid_grant", "claimed", new { error = "invalid_grant" });
+            case RegistrationStatus.Approved:
+                break;
+            default:
+                return Refused(registrationId, "invalid_grant", $"status {registration.Status}", new { error = "invalid_grant" });
+        }
+        if (string.IsNullOrWhiteSpace(registration.TenantId))
+        {
+            logger.LogError("An approved registration names no tenant — refusing to mint");
+            return Refused(registrationId, "invalid_grant", "approved without a tenant", new { error = "invalid_grant" });
+        }
+        var (profileRead, account) = await dataReader.TryGetAccountAsync(registration.TenantId);
+        if (!profileRead) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
+        if (account?.ClosedAt is not null)
+            return Refused(registrationId, "access_denied", "the account is closed", new { error = "access_denied", error_description = "This account is closed, so it takes no new key." });
+
+        // First writer wins: mark before minting so a concurrent second exchange is refused.
+        if (!tracker.TryClaim(registrationId))
+            return Refused(registrationId, "invalid_grant", "claimed by a concurrent exchange", new { error = "invalid_grant" });
+
+        var key = PlatformCommands.MintKey();
+        var tenantId = registration.TenantId;
+        try
+        {
+            await cloudEventsHandler.Process(new CloudEventRequest
+            {
+                Id = Guid.NewGuid().ToString(),
+                Type = "ClaimRegistration",
+                Source = new Uri("platform", UriKind.Relative),
+                DataContentType = "application/json",
+                DataSchema = new Uri("claim-registration/1.0", UriKind.Relative),
+                Data = new JsonObject
+                {
+                    ["CorrelationId"] = registration.Id,
+                    ["TenantId"] = tenantId,
+                    ["KeyHash"] = AuthConstants.Sha256Hex(key),
+                    ["KeyLabel"] = registration.Connection ?? registration.AgentLabel
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            tracker.Release(registrationId);
+            logger.LogError(ex, "ClaimRegistration could not be dispatched");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
+        }
+        logger.LogInformation("Token exchange: an agent key was issued (label length {Len})", registration.AgentLabel.Length);
+        return Ok(CredentialBlock(key, tenantId, registration));
+    }
+
+    /// <summary>The credential block (BEST Agent Registration): the key with the rule that comes with it, and both ways to use it.</summary>
+    private object CredentialBlock(string key, string tenantId, Registration registration)
+    {
+        var origin = $"{Request.Scheme}://{Request.Host}";
+        var endpoint = $"{origin}/api/best/tenants/{tenantId}";
+        var name = registration.Connection ?? Request.Host.Value ?? "windlet";
+        var block = new Dictionary<string, object?>
+        {
+            ["access_token"] = key,
+            ["token_type"] = "apikey",
+            ["auth_header"] = AuthConstants.ApiKeyHeaderName,
+            ["name"] = name,
+            ["tenant_id"] = tenantId,
+            ["endpoint"] = endpoint,
+            ["manifest"] = $"{origin}/.well-known/best/{tenantId}",
+            ["ready_check"] = $"{endpoint}/queries/get-account",
+            ["note"] = SignInGuidance.Token + SignInGuidance.KeyModel +
+                       $" For the rest of this conversation call the service directly as http describes, with the key in one header read from where you saved it; start with GET {endpoint}/workflows/io.windlet.workflows.run-a-job.",
+            ["mcp"] = new
+            {
+                mcpServers = new Dictionary<string, object>
+                {
+                    [name] = new
+                    {
+                        command = "npx",
+                        args = new[] { "-y", "@behavioralstate/best-mcp" },
+                        env = new Dictionary<string, string>
+                        {
+                            ["BEST_WINDLET_BASE_URL"] = $"{origin}/api/best",
+                            ["BEST_WINDLET_API_KEY"] = key,
+                            ["BEST_WINDLET_TENANT_ID"] = tenantId,
+                            ["BEST_WINDLET_AUTH_TYPE"] = "apikey"
+                        }
+                    }
+                }
+            },
+            ["http"] = new
+            {
+                header = $"{AuthConstants.ApiKeyHeaderName}: <access_token>",
+                commands = $"{endpoint}/commands",
+                queries = $"{endpoint}/queries",
+                workflows = $"{endpoint}/workflows",
+                events = $"{endpoint}/events"
+            }
+        };
+        if (registration.CredentialLifetime == "session") block["expires_in"] = 8 * 3600;
+        return block;
+    }
+
+    /// <summary>A refused poll, logged with its RFC 8628 reason and a one-way handle of the registration, never the code.</summary>
+    private BadRequestObjectResult Refused(string registrationId, string reason, string because, object body)
+    {
+        var handle = registrationId == "unknown" ? registrationId : AuthConstants.Sha256Hex(registrationId)[..12];
+        logger.LogInformation("Token endpoint: {Reason} for registration {RegistrationHandle}: {Because}", reason, handle, because);
+        return BadRequest(body);
+    }
+}

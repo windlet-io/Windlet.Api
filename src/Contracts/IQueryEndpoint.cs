@@ -1,78 +1,47 @@
-using System.Text.Json.Serialization;
+namespace Windlet.Contracts;
 
-namespace Contracts;
+public sealed record QueryCatalogueEntry(
+    [property: System.Text.Json.Serialization.JsonPropertyName("schema")] string Schema,
+    [property: System.Text.Json.Serialization.JsonPropertyName("version")] string Version,
+    [property: System.Text.Json.Serialization.JsonPropertyName("description")] string Description,
+    [property: System.Text.Json.Serialization.JsonPropertyName("dataschema")] string DataSchema);
 
-/// <summary>
-/// Single injectable entry point for all BEST read queries — the GET analogue of ICloudEventsHandler.
-///
-/// Three interactions mirror the BEST queries pattern:
-///   GET /queries                    → GetCatalogue  (discovery)
-///   GET /queries/{schema}/{version} → GetSchema     (parameter contract)
-///   GET /queries/{schema}           → ExecuteAsync  (actual data)
-/// </summary>
-public interface IQueryEndpoint
+/// <summary>A query's answer: data, or a refusal in a BEST code (<c>IsNotFound</c> answers 404, any other error 400).</summary>
+public sealed class QueryResult
 {
-    IReadOnlyList<QueryCatalogueEntry> GetCatalogue(string tenantId, string baseUrl);
-    string? GetSchema(string schema, string version);
-    Task<QueryResult> ExecuteAsync(string tenantId, string schema, IReadOnlyDictionary<string, string?> parameters);
+    public object? Data { get; private init; }
+    public string? ErrorCode { get; private init; }
+    public string? ErrorMessage { get; private init; }
+    public bool IsNotFound { get; private init; }
+    public bool IsError => ErrorCode is not null;
 
-    /// <summary>
-    /// The same three, read AS a lane (<see cref="QueryLanes"/>, 2026-10-11, Synion.Docs#93): a query registered for a lane the
-    /// caller is not on is absent from the catalogue, has no schema and does not execute — indistinguishable from a query that
-    /// does not exist. The three above read as the tenant lane, which every tenant-scoped query opens to.
-    /// </summary>
-    IReadOnlyList<QueryCatalogueEntry> GetCatalogue(string tenantId, string baseUrl, string lane);
-    string? GetSchema(string schema, string version, string lane);
-    Task<QueryResult> ExecuteAsync(string tenantId, string schema, IReadOnlyDictionary<string, string?> parameters, string lane);
+    public static QueryResult Ok(object data) => new() { Data = data };
+    public static QueryResult Error(string code, string message) => new() { ErrorCode = code, ErrorMessage = message };
+    public static QueryResult Missing(string code, string message) => new() { ErrorCode = code, ErrorMessage = message, IsNotFound = true };
+    public static QueryResult NotFound(string schema) => Missing("QUERY_NOT_FOUND", $"No query '{schema}'. GET /queries lists the queries this surface answers.");
 }
 
 /// <summary>
-/// Who may read a query: the lane a credential opens. <c>tenant</c> queries open to everyone who reached the catalogue;
-/// <c>admin</c> queries to an administrator's session and to the platform credential; <c>platform</c> queries to the platform
-/// credential alone (the process managers' work lists). A query says which it is when it is registered; on the platform catalogue
-/// one that says nothing is <c>platform</c>, fail closed.
+/// The lanes a query opens to. A registration names the scope it is for; the door says which lane its caller is on; the
+/// platform credential reads every lane, and a public query answers everyone.
 /// </summary>
 public static class QueryLanes
 {
+    public const string Public = "public";
     public const string Tenant = "tenant";
+    public const string Node = "node";
     public const string Admin = "admin";
     public const string Platform = "platform";
 
-    /// <summary>True when a query registered for <paramref name="scope"/> opens to a caller on <paramref name="lane"/>.</summary>
-    public static bool Opens(string scope, string lane) => scope switch
-    {
-        Tenant => true,
-        Admin => lane is Admin or Platform,
-        Platform => lane is Platform,
-        _ => false
-    };
+    public static bool Opens(string scope, string lane) =>
+        string.Equals(lane, Platform, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(scope, Public, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(scope, lane, StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>Marker for the platform-level (cross-tenant) query endpoint, registered and injected
-/// separately from the tenant-scoped <see cref="IQueryEndpoint"/>.</summary>
-public interface IPlatformQueryEndpoint : IQueryEndpoint { }
-
-/// <summary>Wire format for a single entry in the query catalogue.</summary>
-public record QueryCatalogueEntry(
-    [property: JsonPropertyName("schema")]      string Schema,
-    [property: JsonPropertyName("version")]     string Version,
-    [property: JsonPropertyName("description")] string Description,
-    [property: JsonPropertyName("dataschema")]  string DataSchema);
-
-/// <summary>
-/// The result of a query execution.
-/// IsNotFound=true → 404; IsError=true → 400; otherwise 200 with Data.
-/// </summary>
-public record QueryResult(
-    bool IsNotFound = false,
-    bool IsError = false,
-    string? ErrorCode = null,
-    string? ErrorMessage = null,
-    object? Data = null)
+public interface IQueryEndpoint
 {
-    public static QueryResult Ok(object data)                    => new(Data: data);
-    public static QueryResult NotFound(string schema)            => new(IsNotFound: true, ErrorCode: "QUERY_NOT_FOUND",  ErrorMessage: $"Query '{schema}' is not supported. List the available queries via the query catalogue (GET /queries) instead of guessing schema names.");
-    public static QueryResult SchemaNotFound(string s, string v) => new(IsNotFound: true, ErrorCode: "SCHEMA_NOT_FOUND", ErrorMessage: $"No query schema found for '{s}/{v}'");
-    public static QueryResult Error(string code, string message) => new(IsError: true,    ErrorCode: code,               ErrorMessage: message);
-    public static QueryResult Missing(string code, string message) => new(IsNotFound: true, ErrorCode: code,             ErrorMessage: message);
+    IReadOnlyList<QueryCatalogueEntry> GetCatalogue(string tenantId, string baseUrl, string lane);
+    string? GetSchema(string schema, string version, string lane);
+    Task<QueryResult> ExecuteAsync(string tenantId, string schema, IReadOnlyDictionary<string, string?> parameters, string lane);
 }

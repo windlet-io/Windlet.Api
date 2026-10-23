@@ -1,13 +1,12 @@
 using System.Security.Cryptography;
+using System.Threading.RateLimiting;
 
-namespace Services;
+namespace Windlet.Services;
 
 /// <summary>
-/// The short code a human types to approve an agent (RFC 8628 user_code). Eight symbols from an
-/// alphabet with no vowels (no accidental words) and none of the glyphs that read as each other
-/// (0/O, 1/I/L, 5/S, 8/B, 2/Z are resolved by dropping one of each pair), shown as XXXX-XXXX.
-/// 24^8 ≈ 1.1e11 codes; with a 15-minute TTL and per-approver attempt throttling, guessing is not
-/// a path. Uniqueness among LIVE pending registrations is the component's job at mint time.
+/// The short code a person types to approve an agent (RFC 8628 user_code). Eight symbols from an alphabet with no vowels and
+/// none of the glyphs that read as each other, shown as XXXX-XXXX. 22^8 codes, alive fifteen minutes each, with wrong codes
+/// counted per person: guessing is not a path.
 /// </summary>
 public static class UserCode
 {
@@ -34,4 +33,48 @@ public static class UserCode
         var n = Normalize(raw);
         return n.Length == Length && n.All(c => Alphabet.Contains(c));
     }
+}
+
+/// <summary>
+/// Wrong activation codes, per signed-in person. A code names someone's pending registration, and a hit would approve their
+/// agent into the account that guessed it: five wrong codes in fifteen minutes, and the person's lookups and decisions are
+/// refused until the oldest leaves the window. Counted in this host's memory; the code itself is never kept or logged.
+/// </summary>
+public sealed class WrongCodes : IDisposable
+{
+    public const int Limit = 5;
+
+    private readonly PartitionedRateLimiter<string> _misses;
+
+    public TimeSpan Window { get; }
+
+    public WrongCodes() : this(TimeSpan.FromMinutes(15)) { }
+
+    public WrongCodes(TimeSpan window)
+    {
+        Window = window;
+        _misses = PartitionedRateLimiter.Create<string, string>(person =>
+            RateLimitPartition.GetSlidingWindowLimiter(person, _ => new SlidingWindowRateLimiterOptions
+            {
+                PermitLimit = Limit, Window = window, SegmentsPerWindow = 15, QueueLimit = 0
+            }));
+    }
+
+    /// <summary>How long before the person may try again; null when they may try now.</summary>
+    public TimeSpan? Wait(string person)
+    {
+        using var lease = _misses.AttemptAcquire(person.ToLowerInvariant(), 0);
+        if (lease.IsAcquired) return null;
+        return lease.TryGetMetadata(MetadataName.RetryAfter, out var after) ? after : Window;
+    }
+
+    /// <summary>Counts one wrong code against the person; answers how many they have had in the window.</summary>
+    public int Miss(string person)
+    {
+        var key = person.ToLowerInvariant();
+        using var lease = _misses.AttemptAcquire(key, 1);
+        return Limit - (int)(_misses.GetStatistics(key)?.CurrentAvailablePermits ?? 0);
+    }
+
+    public void Dispose() => _misses.Dispose();
 }
