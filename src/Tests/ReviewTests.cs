@@ -255,6 +255,32 @@ public class ReviewTests
     }
 
     [Test]
+    public async Task The_node_that_ran_an_order_hears_its_end_when_the_platform_ends_it()
+    {
+        var (a, agent, node, orderId) = await PlacedOnOwnNode("lab-a");
+        Assert.That((await Facts(node, a, "lab-a", Fact("JobStarted", orderId, "lab-a", new { job = orderId, order = orderId, peer = "lab-a" }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        // Silent past the bound: the platform ends the order as lost, and the node, back, reads that end on its stream.
+        var heard = await Testbed.ReadStreamAsync(node, $"/api/best/tenants/{a}/events/stream", events => events.Any(e => e.Type() == "JobFailed"), TimeSpan.FromSeconds(6), lastEventId: "0");
+        var failed = heard.SingleOrDefault(e => e.Type() == "JobFailed");
+        Assert.That(failed, Is.Not.Null, string.Join(",", heard.Select(e => e.Type())));
+        Assert.That(failed!.Data.GetProperty("correlationid").GetString(), Is.EqualTo(orderId));
+        agent.Dispose(); node.Dispose();
+    }
+
+    [Test]
+    public async Task A_fact_with_an_empty_id_or_source_is_refused()
+    {
+        var (a, agent, node, orderId) = await PlacedOnOwnNode("lab-a");
+        foreach (var (id, source) in new[] { ("", "best-peer/lab-a"), (Guid.NewGuid().ToString(), "") })
+        {
+            var refused = await Facts(node, a, "lab-a", new { specversion = "1.0", id, source, type = "JobStarted", correlationid = orderId, data = new { job = orderId } });
+            Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), $"id '{id}', source '{source}'");
+        }
+        Assert.That(_factory.Platform.Locked(() => _factory.Platform.Order(orderId)!.Phase), Is.Not.EqualTo("running"), "nothing of a refused batch applied");
+        agent.Dispose(); node.Dispose();
+    }
+
+    [Test]
     public async Task A_public_query_ignores_the_token_a_client_carries_and_a_keepalive_is_no_use_of_the_key()
     {
         using var anyone = _factory.CreateClient();

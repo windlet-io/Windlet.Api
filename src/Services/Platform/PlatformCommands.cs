@@ -263,8 +263,11 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
         {
             if (item is not JsonObject fact) throw new InvalidPayloadException("Facts: each fact is a CloudEvent object.", new { field = "Facts" });
             var type = BestEvents.Text(fact, "type") ?? throw new InvalidPayloadException("Facts: a fact has no type.", new { field = "Facts" });
-            var source = BestEvents.Text(fact, "source");
-            if (source is not null && (source.StartsWith("io.windlet", StringComparison.OrdinalIgnoreCase) || string.Equals(source, BestEvents.Source, StringComparison.OrdinalIgnoreCase)))
+            if (BestEvents.Text(fact, "id") is null)
+                throw new InvalidPayloadException($"Facts: '{type}' has no id; every fact carries the CloudEvent id it was told with, the same one when told again.", new { field = "Facts", type });
+            var source = BestEvents.Text(fact, "source")
+                ?? throw new InvalidPayloadException($"Facts: '{type}' has no source; a node's fact carries the node's own, such as best-peer/{node.Name}.", new { field = "Facts", type });
+            if (source.StartsWith("io.windlet", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidPayloadException($"Facts: '{type}' names the platform as its source; a node's fact carries the node's own source, such as best-peer/{node.Name}.", new { field = "Facts", type });
             var factData = fact["data"] as JsonObject;
             var orderId = (factData is null ? null : BestEvents.Text(factData, "order") ?? BestEvents.Text(factData, "job")) ?? BestEvents.Text(fact, "correlationid");

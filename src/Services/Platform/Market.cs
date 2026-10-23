@@ -238,7 +238,8 @@ public sealed class Market(InMemoryPlatform platform, AppSettings settings, ILog
             OrderOutcomes.Stopped => "JobStopped",
             _ => "JobFailed"
         };
-        platform.Events.Tell(o.AccountId, type, data, o.Id, now);
+        // The node that ran it hears the end too (a stop it never confirmed, its own loss): it stops what it still runs.
+        TellNode(platform, o, o.Simulated || o.NodeId is null ? null : platform.NodeById(o.NodeId), type, data, now);
     }
 
     /// <summary>

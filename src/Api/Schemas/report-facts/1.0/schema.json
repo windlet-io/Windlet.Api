@@ -15,8 +15,8 @@
         "required": ["specversion", "id", "source", "type", "data"],
         "properties": {
           "specversion": { "type": "string" },
-          "id": { "type": "string", "maxLength": 128 },
-          "source": { "type": "string", "maxLength": 256 },
+          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "source": { "type": "string", "minLength": 1, "maxLength": 256 },
           "type": { "type": "string", "enum": ["ImagePulling", "ImagePulled", "JobStarted", "JobFinished", "JobFailed", "JobStopped"] },
           "time": { "type": "string", "maxLength": 64 },
           "correlationid": { "type": "string", "maxLength": 128 },
