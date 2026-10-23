@@ -1,0 +1,95 @@
+using Windlet.Contracts;
+using Windlet.Contracts.Model;
+using Windlet.Services.Platform;
+
+namespace Windlet.Services.Queries;
+
+/// <summary>The public reads: the menu, and what a person should hear before they approve an agent.</summary>
+public static class MenuQueries
+{
+    public const string SizeSchema = """
+        {
+          "type": "object",
+          "required": ["name", "memory_bytes", "compute", "share", "price_per_second", "offered", "available_now"],
+          "properties": {
+            "name": { "type": "string" },
+            "description": { "type": "string" },
+            "memory_bytes": { "type": "integer", "description": "The device memory the size reserves for its job" },
+            "compute": { "type": "object", "properties": { "api": { "type": "string" }, "version": { "type": "string" } } },
+            "host_memory_bytes": { "type": "integer" },
+            "share": { "type": "number", "description": "The part of a card's compute the size stands for: 1 for a whole card" },
+            "price_per_second": { "type": "number", "description": "What a second costs, in the menu's currency, the fee included" },
+            "disk_bytes": { "type": "integer" },
+            "offered": { "type": "boolean", "description": "Whether some device of the platform could hold it" },
+            "available_now": { "type": "boolean", "description": "Whether one has the room now" }
+          }
+        }
+        """;
+
+    public static void RegisterWith(QueryEndpoint endpoint, InMemoryPlatform platform, Market market, AppSettings settings)
+    {
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-menu",
+            Version: "1.0",
+            Description: "The menu: the sizes a job is ordered by, each with its name, its floors (device memory, compute API and version, host memory, disk) and its price per second in one currency, the fee included, and whether the platform offers it and has room for it now. Nothing names the hardware: an order names a size (run-job), and the receipt names the size and its price. Takes no parameters; needs no credential.",
+            ParametersSchema: $$"""
+                {
+                  "description": "The menu. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["cloud", "currency", "sizes"],
+                    "properties": {
+                      "cloud": { "type": "string" },
+                      "currency": { "type": ["string", "null"], "description": "ISO 4217; null when nothing is published" },
+                      "sizes": { "type": "array", "items": {{SizeSchema}} }
+                    }
+                  }
+                }
+                """,
+            Execute: (_, _) => Task.FromResult(QueryResult.Ok(Views.MenuView(platform.Menu, market.Room))),
+            Scope: QueryLanes.Public));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-onboarding-info",
+            Version: "1.0",
+            Description: "What a person should hear before they approve an agent on their Windlet account, and the facts of the registration: what an account is, that approving an agent replaces the agent key the account already holds, the terms and privacy notice, how long a code lives and how often to poll. Takes no parameters; needs no credential.",
+            ParametersSchema: """
+                {
+                  "description": "Static onboarding facts. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "properties": {
+                      "service": { "type": "string" },
+                      "account": { "type": "string" },
+                      "verificationUri": { "type": "string", "format": "uri" },
+                      "registrationTtlMinutes": { "type": "integer" },
+                      "pollIntervalSeconds": { "type": "integer" },
+                      "termsUrl": { "type": "string", "format": "uri" },
+                      "privacyUrl": { "type": "string", "format": "uri" },
+                      "keyModel": { "type": "string" },
+                      "existingAccount": { "type": "string" }
+                    }
+                  }
+                }
+                """,
+            Execute: (_, _) =>
+            {
+                var o = settings.Onboarding;
+                return Task.FromResult(QueryResult.Ok(new
+                {
+                    service = "Windlet sells GPU workloads by the second: a job is ordered by a size from the menu, runs on a machine the person is told nothing about, and is billed for the seconds it ran.",
+                    account = "An account is the person's own: their orders, their usage and their nodes. There are no workspaces. Signing in with the site's own sign-in creates the account on the first visit.",
+                    verificationUri = o.VerificationUri,
+                    registrationTtlMinutes = o.RegistrationTtlMinutes,
+                    pollIntervalSeconds = o.PollIntervalSeconds,
+                    termsUrl = o.TermsUrl,
+                    privacyUrl = o.PrivacyUrl,
+                    keyModel = "single-key: approving a registration replaces the account's existing agent key. Tell the person.",
+                    existingAccount = "Nothing changes for you: register the same way. The activation page offers sign in as well as sign up; the key you receive is for the person's existing account, and its previous agent key, if any, stops working."
+                }));
+            },
+            Scope: QueryLanes.Public));
+    }
+}

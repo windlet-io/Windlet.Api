@@ -1,0 +1,166 @@
+using System.Net;
+using System.Text.Json;
+using Windlet.Services;
+
+namespace Windlet.Tests;
+
+/// <summary>Discovery: the root manifest, the tenant manifest, the public surface, all without a credential.</summary>
+[TestFixture]
+public class ManifestTests
+{
+    private WindletServerFactory _factory = null!;
+    private HttpClient _http = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _factory = new WindletServerFactory();
+        _http = _factory.CreateClient();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _http.Dispose();
+        _factory.Dispose();
+    }
+
+    [Test]
+    public async Task The_root_manifest_names_the_platform_the_public_surface_and_how_a_credential_is_obtained()
+    {
+        var response = await _http.GetAsync("/.well-known/best");
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(response.Content.Headers.ContentType!.MediaType, Is.EqualTo("application/json"));
+        var best = (await Testbed.Json(response)).GetProperty("best");
+        Assert.That(best.GetProperty("version").GetString(), Is.EqualTo(Api.Controllers.BestController.BestVersion));
+        var auth = best.GetProperty("authentication");
+        Assert.That(auth.GetProperty("deviceAuthorizationUrl").GetString(), Does.EndWith("/api/best/auth/device"));
+        Assert.That(auth.GetProperty("tokenUrl").GetString(), Does.EndWith("/api/best/auth/token"));
+        Assert.That(auth.GetProperty("note").GetString(), Is.EqualTo(SignInGuidance.Manifest), "the sign-in guidance, verbatim");
+        var services = best.GetProperty("services");
+        Assert.That(services.GetProperty("io.windlet.platform").GetProperty("http").GetProperty("endpoint").GetString(), Does.EndWith("/api/best/tenants"));
+        Assert.That(services.GetProperty("io.windlet.public").GetProperty("authentication").GetProperty("type").GetString(), Is.EqualTo("none"));
+        Assert.That(best.GetProperty("tenants").GetProperty("manifest").GetString(), Does.EndWith("/.well-known/best/{tenantId}"));
+        var capabilities = best.GetProperty("capabilities").EnumerateArray().ToList();
+        Assert.That(capabilities, Has.Count.EqualTo(1));
+        Assert.That(capabilities[0].GetProperty("service").GetString(), Is.EqualTo("io.windlet.public"), "the root's own capability sits on the public service");
+        foreach (var service in services.EnumerateObject())
+            Assert.That(service.Value.GetProperty("description").GetString()!.Length, Is.LessThanOrEqualTo(500));
+    }
+
+    [Test]
+    public async Task The_tenant_manifest_is_fully_resolved_and_declares_the_four_capabilities()
+    {
+        var best = (await Testbed.Json(await _http.GetAsync("/.well-known/best/acc-1"))).GetProperty("best");
+        var raw = best.GetRawText();
+        Assert.That(raw, Does.Not.Contain("{tenantId}"));
+        Assert.That(best.TryGetProperty("tenants", out _), Is.False, "no tenants block of its own");
+        var names = best.GetProperty("capabilities").EnumerateArray().Select(c => c.GetProperty("name").GetString()).ToList();
+        Assert.That(names, Is.EquivalentTo(new[] { "io.best.agents.commands", "io.best.agents.queries", "io.best.agents.workflows", "io.best.agents.events" }));
+        Assert.That(best.GetProperty("services").GetProperty("io.windlet.platform").GetProperty("http").GetProperty("endpoint").GetString(), Does.EndWith("/api/best/tenants/acc-1"));
+        foreach (var c in best.GetProperty("capabilities").EnumerateArray())
+        {
+            var description = c.GetProperty("description").GetString()!;
+            Assert.That(description.Length, Is.LessThanOrEqualTo(500));
+            Assert.That(description, Does.Not.Contain("http").And.Not.Contain("X-Api-Key"), "manifest discipline: no mechanics in a description");
+        }
+    }
+
+    [Test]
+    public async Task A_browser_asking_for_html_gets_a_page_for_people_and_a_program_gets_the_manifest()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/.well-known/best");
+        request.Headers.Accept.ParseAdd("text/html,application/xhtml+xml");
+        var page = await _http.SendAsync(request);
+        Assert.That(page.Content.Headers.ContentType!.MediaType, Is.EqualTo("text/html"));
+        Assert.That(await page.Content.ReadAsStringAsync(), Does.Contain("for AI assistants").And.Contain("https://windlet.test/activate"));
+
+        using var curl = new HttpRequestMessage(HttpMethod.Get, "/.well-known/best");
+        curl.Headers.Accept.ParseAdd("*/*");
+        Assert.That((await _http.SendAsync(curl)).Content.Headers.ContentType!.MediaType, Is.EqualTo("application/json"));
+    }
+
+    [Test]
+    public async Task The_public_surface_answers_the_menu_and_the_onboarding_facts_without_a_credential()
+    {
+        var index = await Testbed.Json(await _http.GetAsync("/api/best/public"));
+        Assert.That(index.GetProperty("service").GetString(), Is.EqualTo("io.windlet.public"));
+
+        var catalogue = await Testbed.Json(await _http.GetAsync("/api/best/public/queries"));
+        var names = catalogue.GetProperty("queries").EnumerateArray().Select(q => q.GetProperty("schema").GetString()).ToList();
+        Assert.That(names, Is.EquivalentTo(new[] { "get-menu", "get-onboarding-info" }), "nothing of an account is served here");
+
+        var schema = await _http.GetAsync("/api/best/public/queries/get-menu/1.0");
+        Assert.That(schema.Content.Headers.ContentType!.MediaType, Is.EqualTo("application/schema+json"));
+        Assert.That((await Testbed.Json(schema)).TryGetProperty("response", out _), Is.True);
+
+        var menu = await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"));
+        Assert.That(menu.GetProperty("currency").GetString(), Is.EqualTo("EUR"));
+        var sizes = menu.GetProperty("sizes").EnumerateArray().ToList();
+        Assert.That(sizes.Select(s => s.GetProperty("name").GetString()), Is.EqualTo(new[] { "small", "medium", "large", "xlarge" }));
+        var small = sizes[0];
+        Assert.That(small.GetProperty("price_per_second").GetDouble(), Is.EqualTo(0.00004).Within(1e-9));
+        Assert.That(small.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(8L * 1024 * 1024 * 1024));
+        Assert.That(small.GetProperty("compute").GetProperty("api").GetString(), Is.EqualTo("cuda"));
+        Assert.That(small.GetProperty("offered").GetBoolean(), Is.True);
+        Assert.That(small.GetProperty("available_now").GetBoolean(), Is.True);
+        Assert.That(sizes[3].GetProperty("offered").GetBoolean(), Is.False, "nothing of the platform holds 80 GiB yet");
+        Assert.That(small.GetRawText(), Does.Not.Contain("gpu").And.Not.Contain("RTX"), "a size never names the hardware");
+
+        var facts = await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-onboarding-info"));
+        Assert.That(facts.GetProperty("keyModel").GetString(), Does.StartWith("single-key"));
+    }
+
+    [Test]
+    public async Task The_tenants_root_answers_the_account_a_key_opens_and_challenges_without_one()
+    {
+        var challenge = await _http.GetAsync("/api/best/tenants");
+        Assert.That(challenge.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        var error = await Testbed.Json(challenge);
+        Assert.That(error.GetProperty("error").GetProperty("code").GetString(), Is.EqualTo("NO_API_KEY"));
+        Assert.That(error.GetProperty("error").GetProperty("details").GetProperty("deviceAuthorizationUrl").GetString(), Does.EndWith("/api/best/auth/device"));
+
+        var key = await Testbed.KeyFor(_factory, "acc-root");
+        var root = await Testbed.Json(await _factory.WithKey(key).GetAsync("/api/best/tenants"));
+        var tenant = root.GetProperty("tenants").EnumerateArray().Single();
+        Assert.That(tenant.GetProperty("tenant_id").GetString(), Is.EqualTo("acc-root"));
+        Assert.That(tenant.GetProperty("manifest").GetString(), Does.EndWith("/.well-known/best/acc-root"));
+    }
+
+    [Test]
+    public async Task The_account_surface_answers_for_itself_with_its_paths_and_recipes()
+    {
+        var key = await Testbed.KeyFor(_factory, "acc-index");
+        using var client = _factory.WithKey(key);
+        var index = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-index"));
+        Assert.That(index.GetProperty("paths").GetProperty("events").GetString(), Does.EndWith("/api/best/tenants/acc-index/events/stream"));
+
+        var workflows = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-index/workflows"));
+        var ids = workflows.GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()).ToList();
+        Assert.That(ids, Does.Contain("io.windlet.workflows.run-a-job").And.Contain("io.windlet.workflows.revoke-this-agent"));
+        Assert.That(ids, Does.Not.Contain("io.windlet.workflows.connect-a-node"), "a recipe is published to the caller that can drive it: registering a node is the person's");
+        using var person = _factory.WithSession("acc-index");
+        var personSees = (await Testbed.Json(await person.GetAsync("/api/best/tenants/acc-index/workflows"))).GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()).ToList();
+        Assert.That(personSees, Does.Contain("io.windlet.workflows.connect-a-node"));
+
+        var recipe = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-index/workflows/io.windlet.workflows.run-a-job"));
+        var steps = recipe.GetProperty("steps").EnumerateArray().ToList();
+        Assert.That(steps[0].GetProperty("kind").GetString(), Is.EqualTo("query"));
+        Assert.That(steps[0].GetProperty("dataschema").GetString(), Does.EndWith("/queries/get-menu/1.0"));
+        // The blind pass: every step resolves through its dataschema alone.
+        foreach (var step in steps)
+        {
+            var url = step.GetProperty("dataschema").GetString()!;
+            var doc = await client.GetAsync(url);
+            Assert.That(doc.StatusCode, Is.EqualTo(HttpStatusCode.OK), url);
+            Assert.That(doc.Content.Headers.ContentType!.MediaType, Is.EqualTo("application/schema+json"));
+            var json = await Testbed.Json(doc);
+            Assert.That(json.TryGetProperty("x-scope", out _), Is.False, "the internal dialect stays behind the edge");
+            if (step.GetProperty("kind").GetString() == "command") Assert.That(json.GetProperty("commandType").GetString(), Is.Not.Empty);
+        }
+
+        var missing = await client.GetAsync("/api/best/tenants/acc-index/workflows/io.windlet.workflows.get-menu");
+        Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That(await missing.Content.ReadAsStringAsync(), Does.Contain("is a QUERY"));
+    }
+}

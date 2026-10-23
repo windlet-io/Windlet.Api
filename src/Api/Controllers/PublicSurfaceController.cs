@@ -1,0 +1,57 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Windlet.Api.Services;
+using Windlet.Contracts;
+
+namespace Windlet.Api.Controllers;
+
+/// <summary>
+/// THE PUBLIC SURFACE. Route base: /api/best/public, the service the root manifest declares with
+/// <c>"authentication": { "type": "none" }</c>. It answers without a credential: the menu, and what a person should hear before
+/// they approve an agent. Queries only: an agent obtains its credential at the device authorization endpoint, which is not a
+/// BEST operation, and nothing of an account is ever served here.
+/// </summary>
+[AllowAnonymous]
+[Route(PublicPath)]
+[ApiController]
+[EnableRateLimiting("public-read")]
+public class PublicSurfaceController(IQueryEndpoint queryEndpoint) : ControllerBase
+{
+    public const string PublicPath = "api/best/public";
+
+    private string BaseUrl => $"{Request.Scheme}://{Request.Host}/{PublicPath}";
+
+    [HttpGet("")]
+    public IActionResult Index() => Ok(new
+    {
+        service = WellKnownController.PublicServiceId,
+        paths = new { queries = $"{BaseUrl}/queries" },
+        note = "The menu and the onboarding facts, with no credential. Everything of an account is on that account's own surface, with its key or the person's session."
+    });
+
+    [HttpGet("queries")]
+    public IActionResult GetQueryCatalogue() => Ok(new
+    {
+        queries = queryEndpoint.GetCatalogue(string.Empty, $"{BaseUrl}/queries", QueryLanes.Public).ToArray()
+    });
+
+    [HttpGet("queries/{schema}/{version}")]
+    public IActionResult GetQuerySchema(string schema, string version)
+    {
+        var json = queryEndpoint.GetSchema(schema, version, QueryLanes.Public);
+        return json is null
+            ? NotFound(BestError.From("SCHEMA_NOT_FOUND", $"No query schema found for '{schema}/{version}' on the public surface."))
+            : Content(ServedSchema.Query(json, schema, BestWorkflowCatalogue.WorkflowsByQuery), "application/schema+json");
+    }
+
+    [HttpGet("queries/{schema}")]
+    public async Task<IActionResult> ExecuteQuery(string schema)
+    {
+        var parameters = Request.Query.ToDictionary(kv => kv.Key, kv => (string?)kv.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+        var result = await queryEndpoint.ExecuteAsync(string.Empty, schema, parameters, QueryLanes.Public);
+        if (result.IsNotFound) return NotFound(BestError.From(result.ErrorCode!, result.ErrorMessage!));
+        if (result.IsError) return BadRequest(BestError.From(result.ErrorCode!, result.ErrorMessage!));
+        return Ok(result.Data);
+    }
+}
