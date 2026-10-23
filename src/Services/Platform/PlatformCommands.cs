@@ -155,7 +155,7 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
             Size = size.Name,
             Image = Text(data, "Image")!,
             Args = data["Args"] is JsonArray args ? args.Select(a => a?.ToString() ?? "").ToList() : [],
-            DeadlineSeconds = data["DeadlineSeconds"] is JsonValue d && d.TryGetValue<int>(out var seconds) ? seconds : null,
+            DeadlineSeconds = Integer(data["DeadlineSeconds"]),
             PricePerSecond = size.PricePerSecond,
             Currency = platform.Menu.Currency,
             QueuedAt = now
@@ -181,20 +181,14 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
             throw new InvalidPayloadException("CorrelationId: no order of this account with this id. get-orders lists them.", new { field = "CorrelationId" });
         if (!order.IsLive)
             throw new InvalidPayloadException($"Order {order.Id} has ended already ({order.Outcome}); there is nothing to stop.", new { field = "CorrelationId" });
-        if (order.Node is null || order.Simulated || order.Phase == OrderPhases.Queued)
+        if (order.NodeId is null || order.Simulated)
         {
-            // Not on a real node yet, or on the platform's own capacity: it ends here and now.
+            // Not placed yet, or on the platform's own capacity: it ends here and now.
             Market.End(platform, order, OrderOutcomes.Stopped, "stopped by its client", now);
             return;
         }
-        if (order.StoppingSince is null)
-        {
-            order.StoppingSince = now;
-            platform.Events.Tell(order.AccountId, "JobStopping", new JsonObject
-            {
-                ["job"] = order.Job ?? order.Id, ["order"] = order.Id, ["peer"] = order.Node, ["reason"] = "stopped by its client"
-            }, order.Id, now);
-        }
+        // Placed on a real node, JobPlaced told: the node is asked to stop it, and its JobStopped ends the order.
+        Market.AskToStop(platform, order, "stopped by its client", now);
     }
 
     // ── nodes ──
@@ -205,6 +199,8 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
         var name = Text(data, "Name")!;
         if (!Menu.NameShape.IsMatch(name))
             throw new InvalidPayloadException("Name: a node's name is one word of lowercase letters, digits and hyphens, such as lab-a.", new { field = "Name" });
+        if (string.Equals(name, SimulatedNode, StringComparison.Ordinal))
+            throw new InvalidPayloadException($"Name: '{SimulatedNode}' is the platform's own capacity; give the node another name.", new { field = "Name" });
         var account = platform.EnsureAccount(tenant, null, now);
         if (account.ClosedAt is not null) throw new InvalidPayloadException("This account is closed and registers no node.");
         var id = Text(data, "CorrelationId")!;
@@ -259,7 +255,9 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
             ?? throw new InvalidPayloadException("Node: no node of this account with this name.", new { field = "Node" });
         if (data["Facts"] is not JsonArray facts || facts.Count == 0)
             throw new InvalidPayloadException("Facts: at least one CloudEvent the node told.", new { field = "Facts" });
-        // All or nothing: every fact must name an order placed on this node before any is re-told.
+        // All or nothing: every fact must name an order placed on THIS node (by the node's id, since a name is one account's) before
+        // any is re-told. A fact told again (the same id) and a fact about an order that has ended are accepted and not re-told:
+        // a node redelivers what it could not be sure arrived, and the platform may have ended an order before the node's word came.
         var resolved = new List<(JsonObject Fact, Order Order, string Type)>();
         foreach (var item in facts)
         {
@@ -268,15 +266,20 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
             var factData = fact["data"] as JsonObject;
             var orderId = (factData is null ? null : BestEvents.Text(factData, "order") ?? BestEvents.Text(factData, "job")) ?? BestEvents.Text(fact, "correlationid");
             var order = orderId is null ? null : platform.Order(orderId);
-            if (order is null || !string.Equals(order.Node, node.Name, StringComparison.Ordinal))
+            if (order is null || !string.Equals(order.NodeId, node.Id, StringComparison.Ordinal))
                 throw new InvalidPayloadException($"Facts: '{type}' names no order placed on node {node.Name} (data.order, data.job or correlationid = the order's id from JobPlaced).", new { field = "Facts", type });
             resolved.Add((fact, order, type));
         }
         foreach (var (fact, order, type) in resolved)
         {
+            var factId = BestEvents.Text(fact, "id") ?? $"{type}:{BestEvents.Text(fact, "time")}";
+            if (!order.IsLive || !order.FactIds.Add(factId))
+            {
+                logger.LogInformation("A node's {Type} for order {Order} was heard already or the order has ended: not re-told", type, order.Id);
+                continue;
+            }
             if (fact["data"] is JsonObject d && d["peer"] is null) d["peer"] = node.Name;
-            var at = DateTime.TryParse(BestEvents.Text(fact, "time"), null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var t) ? t : now;
-            Market.Apply(order, type, fact["data"] as JsonObject, at);
+            Market.Apply(order, type, fact["data"] as JsonObject, now);
             platform.Events.Retell(order.AccountId, fact, order.Id);
         }
         node.ObservedAt = now;
@@ -287,6 +290,11 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
     public static JsonObject Receipt(Order o) => new() { ["size"] = o.Size, ["price_per_second"] = o.PricePerSecond, ["currency"] = o.Currency };
 
     private static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
+
+    /// <summary>An integer the schema accepted: 60 and 60.0 alike (JSON Schema's integer is a number with no fraction).</summary>
+    private static int? Integer(JsonNode? node) => node is JsonValue v
+        ? v.TryGetValue<int>(out var i) ? i : v.TryGetValue<double>(out var d) && d == Math.Floor(d) ? (int)d : null
+        : null;
 
     /// <summary>A URL-safe 22-character key from 128 random bits: the shape every key of the platform has.</summary>
     public static string MintKey() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(16)).TrimEnd('=').Replace('+', '-').Replace('/', '_');

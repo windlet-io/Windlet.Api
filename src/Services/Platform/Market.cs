@@ -7,15 +7,18 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// The market's clock: places queued orders on a node with room (a registered node that is up, else the platform's simulated
-/// capacity after a moment), advances the simulated runs through pulling, running and ended, stops a job past its deadline,
-/// and loses a node silent past the bound, failing the orders that ran on it. Every step is a fact on the account's stream.
+/// The market's clock: places queued orders on a node with room (a registered node that is up and holds a key, else the
+/// platform's simulated capacity after a moment), advances the simulated runs through pulling, running and ended, stops a
+/// job past its deadline, and loses a node silent past the bound, failing the orders that ran on it. Every step is a fact on
+/// the ordering account's stream; what a node must act on (a placement, a stop) is told on the node's account's stream too,
+/// since a node reads its own account's stream and may serve another account's order.
 /// </summary>
 public sealed class Market(InMemoryPlatform platform, AppSettings settings, ILogger<Market> logger) : BackgroundService
 {
     /// <summary>How many orders the simulated capacity runs at once, and the device memory it stands for.</summary>
     public const int SimulatedSlots = 2;
     public const long SimulatedMemoryBytes = 32L * 1024 * 1024 * 1024;
+    public const string SimulatedNodeId = "sim";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -48,49 +51,72 @@ public sealed class Market(InMemoryPlatform platform, AppSettings settings, ILog
             node.State = NodeStates.Lost;
             platform.Events.Tell(node.AccountId, "NodeStateChanged", new JsonObject { ["node"] = node.Name, ["state"] = NodeStates.Lost }, node.Id, now);
             // An account's order never names its node, so the platform ends what ran there with the order's own terminal event.
-            foreach (var order in platform.OrdersOn(node.Name).Where(o => o.IsLive && !o.Simulated).ToList())
+            foreach (var order in platform.OrdersOn(node.Id).Where(o => o.IsLive).ToList())
                 End(platform, order, OrderOutcomes.Lost, "the node that ran it was lost", now);
         }
     }
 
     private void PlaceQueued(DateTime now)
     {
-        foreach (var order in platform.Orders().Where(o => o.Phase == OrderPhases.Queued && o.Node is null).ToList())
+        foreach (var order in platform.Orders().Where(o => o.Phase == OrderPhases.Queued && o.NodeId is null).ToList())
         {
             var size = platform.Menu.Find(order.Size);
             if (size is null) { End(platform, order, OrderOutcomes.Failed, "its size left the menu", now); continue; }
-            if (FreeDevice(size, now) is { } placed)
+            if (FreeDevice(size) is { } placed)
             {
-                Place(order, placed.Node.Name, placed.Device, size, now, simulated: false);
+                Place(order, placed.Node, placed.Device, size, now);
                 continue;
             }
             if (now - order.QueuedAt >= TimeSpan.FromSeconds(settings.Fake.PlaceAfterSeconds) && SimulatedRoom(size))
-                Place(order, PlatformCommands.SimulatedNode, "gpu-0", size, now, simulated: true);
+                Place(order, null, "gpu-0", size, now);
         }
     }
 
-    /// <summary>A registered node that is up, with a device whose memory holds the size and no live order on it.</summary>
-    private (NodeRecord Node, string Device)? FreeDevice(Size size, DateTime now)
+    /// <summary>A registered node that is up and still holds a key, with a device that meets the size's floors, is free and runs no live order.</summary>
+    private (NodeRecord Node, string Device)? FreeDevice(Size size)
     {
-        foreach (var node in platform.Nodes().Where(n => n.State == NodeStates.Up))
+        foreach (var node in platform.Nodes().Where(n => n.State == NodeStates.Up && n.KeyHash is { Length: > 0 }))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 var id = BestEvents.Text(device, "id");
                 if (id is null || !Fits(device, size)) continue;
                 if (device["availability"] is JsonObject a && BestEvents.Text(a, "state") == "busy") continue;
-                if (platform.OrdersOn(node.Name).Any(o => o.IsLive && string.Equals(o.Device, id, StringComparison.Ordinal))) continue;
+                if (platform.OrdersOn(node.Id).Any(o => o.IsLive && string.Equals(o.Device, id, StringComparison.Ordinal))) continue;
                 return (node, id);
             }
         return null;
     }
 
-    /// <summary>Whether a reported device meets the size's floors: its memory, and the compute API it names.</summary>
+    /// <summary>
+    /// Whether a reported device meets the size's floors it can be held to: its memory, and the compute API at the size's version
+    /// or newer. The host's memory and disk are not in a device's readings, so a size's host_memory_bytes and disk_bytes are not
+    /// checked here; placement by them comes with the node's own report of them.
+    /// </summary>
     public static bool Fits(JsonObject device, Size size)
     {
         var total = device["memory"] is JsonObject m && m["total_bytes"] is JsonValue t && t.TryGetValue<long>(out var bytes) ? bytes : 0;
         if (total < size.MemoryBytes) return false;
-        if (device["compute"] is not JsonArray apis) return true;
-        return apis.OfType<JsonObject>().Any(c => string.Equals(BestEvents.Text(c, "api"), size.Compute.Api, StringComparison.OrdinalIgnoreCase));
+        if (device["compute"] is not JsonArray apis) return false;
+        return apis.OfType<JsonObject>().Any(c =>
+            string.Equals(BestEvents.Text(c, "api"), size.Compute.Api, StringComparison.OrdinalIgnoreCase)
+            && VersionAtLeast(BestEvents.Text(c, "version"), size.Compute.Version));
+    }
+
+    /// <summary>Dotted numbers compared part by part: 13.0 is at least 12.8, 12 is not; a size that names no version takes any; a device that names none meets only that.</summary>
+    public static bool VersionAtLeast(string? offered, string? wanted)
+    {
+        if (string.IsNullOrWhiteSpace(wanted)) return true;
+        if (string.IsNullOrWhiteSpace(offered)) return false;
+        var have = offered.Split('.').Select(p => int.TryParse(p, out var n) ? n : -1).ToArray();
+        var need = wanted.Split('.').Select(p => int.TryParse(p, out var n) ? n : -1).ToArray();
+        if (have.Any(n => n < 0) || need.Any(n => n < 0)) return false;
+        for (var i = 0; i < Math.Max(have.Length, need.Length); i++)
+        {
+            var h = i < have.Length ? have[i] : 0;
+            var n = i < need.Length ? need[i] : 0;
+            if (h != n) return h > n;
+        }
+        return true;
     }
 
     public bool SimulatedRoom(Size size) =>
@@ -99,22 +125,23 @@ public sealed class Market(InMemoryPlatform platform, AppSettings settings, ILog
     /// <summary>Whether any device of the platform could ever hold the size, and whether one has room now: get-menu's offered and available_now.</summary>
     public (bool Offered, bool AvailableNow) Room(Size size) => platform.Locked(() =>
     {
-        var realEver = platform.Nodes().Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
+        var realEver = platform.Nodes().Any(n => n.KeyHash is { Length: > 0 } && n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
         var simulated = size.MemoryBytes <= SimulatedMemoryBytes;
-        return (realEver || simulated, FreeDevice(size, DateTime.UtcNow) is not null || SimulatedRoom(size));
+        return (realEver || simulated, FreeDevice(size) is not null || SimulatedRoom(size));
     });
 
-    private void Place(Order order, string node, string device, Size size, DateTime now, bool simulated)
+    private void Place(Order order, NodeRecord? node, string device, Size size, DateTime now)
     {
-        order.Node = node;
+        order.Node = node?.Name ?? PlatformCommands.SimulatedNode;
+        order.NodeId = node?.Id ?? SimulatedNodeId;
         order.Device = device;
-        order.Simulated = simulated;
+        order.Simulated = node is null;
         order.PlacedAt = now;
-        platform.Events.Tell(order.AccountId, "JobPlaced", new JsonObject
+        var placed = new JsonObject
         {
             ["job"] = order.Id,
             ["order"] = order.Id,
-            ["peer"] = node,
+            ["peer"] = order.Node,
             ["device"] = device,
             ["image"] = order.Image,
             ["args"] = new JsonArray(order.Args.Select(a => (JsonNode)a).ToArray()),
@@ -122,8 +149,19 @@ public sealed class Market(InMemoryPlatform platform, AppSettings settings, ILog
             ["size"] = order.Size,
             ["deadline_seconds"] = order.DeadlineSeconds,
             ["receipt"] = PlatformCommands.Receipt(order)
-        }, order.Id, now);
+        };
+        TellNode(order, node, "JobPlaced", placed, now);
     }
+
+    /// <summary>A fact addressed to a node goes on the ordering account's stream and, when the node is another account's, on that account's too.</summary>
+    public static void TellNode(InMemoryPlatform platform, Order order, NodeRecord? node, string type, JsonObject data, DateTime now)
+    {
+        platform.Events.Tell(order.AccountId, type, data, order.Id, now);
+        if (node is not null && !string.Equals(node.AccountId, order.AccountId, StringComparison.Ordinal))
+            platform.Events.Tell(node.AccountId, type, (JsonObject)data.DeepClone(), order.Id, now);
+    }
+
+    private void TellNode(Order order, NodeRecord? node, string type, JsonObject data, DateTime now) => TellNode(platform, order, node, type, data, now);
 
     private void AdvanceSimulated(DateTime now)
     {
@@ -164,13 +202,18 @@ public sealed class Market(InMemoryPlatform platform, AppSettings settings, ILog
             else if (o.StartedAt is { } started && o.DeadlineSeconds is { } deadline && now - started > TimeSpan.FromSeconds(deadline) && o.StoppingSince is null)
             {
                 if (o.Simulated) End(platform, o, OrderOutcomes.Stopped, "past its deadline_seconds", now);
-                else
-                {
-                    o.StoppingSince = now;
-                    platform.Events.Tell(o.AccountId, "JobStopping", new JsonObject { ["job"] = o.Job ?? o.Id, ["order"] = o.Id, ["peer"] = o.Node, ["reason"] = "past its deadline_seconds" }, o.Id, now);
-                }
+                else AskToStop(platform, o, "past its deadline_seconds", now);
             }
         }
+    }
+
+    /// <summary>Asks the node to stop the job: JobStopping, addressed to it; its JobStopped ends the order. Called under the platform's lock.</summary>
+    public static void AskToStop(InMemoryPlatform platform, Order o, string reason, DateTime now)
+    {
+        if (o.StoppingSince is not null) return;
+        o.StoppingSince = now;
+        TellNode(platform, o, o.NodeId is null ? null : platform.NodeById(o.NodeId), "JobStopping",
+            new JsonObject { ["job"] = o.Job ?? o.Id, ["order"] = o.Id, ["peer"] = o.Node, ["reason"] = reason }, now);
     }
 
     /// <summary>Ends an order with its terminal event. Called under the platform's lock.</summary>
@@ -193,8 +236,11 @@ public sealed class Market(InMemoryPlatform platform, AppSettings settings, ILog
         platform.Events.Tell(o.AccountId, type, data, o.Id, now);
     }
 
-    /// <summary>What a node's fact says of its order: the phase it moved to. Called under the platform's lock.</summary>
-    public static void Apply(Order o, string type, JsonObject? data, DateTime at)
+    /// <summary>
+    /// What a node's fact says of its order: the phase it moved to, timed by the platform's clock (a node's clock is its own, and
+    /// the bill is the platform's). Called under the platform's lock.
+    /// </summary>
+    public static void Apply(Order o, string type, JsonObject? data, DateTime now)
     {
         if (!o.IsLive) return;
         switch (type)
@@ -204,17 +250,17 @@ public sealed class Market(InMemoryPlatform platform, AppSettings settings, ILog
                 break;
             case "JobStarted":
                 o.Phase = OrderPhases.Running;
-                o.StartedAt ??= at;
+                o.StartedAt ??= now;
                 o.Job = data is not null ? BestEvents.Text(data, "job") ?? o.Id : o.Id;
                 break;
             case "JobFinished":
-                Close(o, OrderOutcomes.Finished, null, at);
+                Close(o, OrderOutcomes.Finished, null, now);
                 break;
             case "JobFailed":
-                Close(o, OrderOutcomes.Failed, data is not null ? BestEvents.Text(data, "reason") : null, at);
+                Close(o, OrderOutcomes.Failed, data is not null ? BestEvents.Text(data, "reason") : null, now);
                 break;
             case "JobStopped":
-                Close(o, OrderOutcomes.Stopped, data is not null ? BestEvents.Text(data, "reason") ?? "stopped by its client" : "stopped by its client", at);
+                Close(o, OrderOutcomes.Stopped, data is not null ? BestEvents.Text(data, "reason") ?? "stopped by its client" : "stopped by its client", now);
                 break;
         }
     }

@@ -60,10 +60,12 @@ public class AuthFailThrottleMiddleware(RequestDelegate next, ILogger<AuthFailTh
 /// </summary>
 public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggingMiddleware> logger)
 {
-    private static readonly Regex Secrets = new("(access_token=|device_code=|client_secret=)[^&]*", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex Secrets = new("(access_token=|device_code=|client_secret=|userCode=)[^&]*", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex SecretsInBody = new("(\"(?:UserCode|access_token)\"\\s*:\\s*\")[^\"]*\"", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static string SafeBody(string body) => SecretsInBody.Replace(body, "$1[REDACTED]\"");
-    private static string SafeQuery(HttpContext context) => Secrets.Replace(context.Request.QueryString.Value ?? string.Empty, "$1[REDACTED]");
+    /// <summary>A request record without its secrets: a key answered once, the code a person typed.</summary>
+    public static string SafeBody(string body) => SecretsInBody.Replace(body, "$1[REDACTED]\"");
+    public static string SafeQuery(string? queryString) => Secrets.Replace(queryString ?? string.Empty, "$1[REDACTED]");
+    private static string SafeQuery(HttpContext context) => SafeQuery(context.Request.QueryString.Value);
 
     private static bool IsSecretBearing(HttpContext context) =>
         context.Request.Path.Equals(Controllers.BestAuthController.TokenPath, StringComparison.OrdinalIgnoreCase)

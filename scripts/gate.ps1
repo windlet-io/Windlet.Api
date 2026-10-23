@@ -39,8 +39,8 @@ try {
     if ($LASTEXITCODE -ne 0) { Write-Host 'GATE RED: best-validate failed' -ForegroundColor Red; exit 1 }
 }
 finally {
+    # Only the host this gate started; a dev host of the owner's on another port is left alone.
     if ($api -and -not $api.HasExited) { Stop-Process -Id $api.Id -Force -ErrorAction SilentlyContinue }
-    Get-Process -Name 'Api' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*Windlet*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host 'GATE GREEN' -ForegroundColor Green

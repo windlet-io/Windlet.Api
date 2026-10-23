@@ -67,9 +67,13 @@ public static class Views
         return new { account_id = a.Id, created_at = a.CreatedAt, email = a.Email, keys };
     }
 
-    /// <summary>get-usage: each job from its start to its end (or now), at its receipt's price, factor 1; totals by currency; the cap.</summary>
-    public static object Usage(IEnumerable<Order> orders, DateTime? from, DateTime to, double capAmount, string currency)
+    /// <summary>
+    /// get-usage: each job from its start to its end (a running one up to now, never past it, whatever window is asked), at its
+    /// receipt's price, factor 1; totals by currency; the cap.
+    /// </summary>
+    public static object Usage(IEnumerable<Order> orders, DateTime? from, DateTime to, DateTime now, double capAmount, string currency)
     {
+        if (to > now) to = now;
         var jobs = new List<object>();
         var totalSeconds = 0d;
         var totalCost = 0d;
@@ -82,7 +86,7 @@ public static class Views
                 if (o.IsLive && o.DeadlineSeconds is { } d) held += d * o.PricePerSecond;
                 continue;
             }
-            var ended = o.EndedAt ?? to;
+            var ended = o.EndedAt ?? now;
             var wholeSeconds = Math.Max(0, (ended - started).TotalSeconds);
             spent += wholeSeconds * o.PricePerSecond;
             if (o.IsLive && o.DeadlineSeconds is { } deadline) held += Math.Max(0, deadline - wholeSeconds) * o.PricePerSecond;

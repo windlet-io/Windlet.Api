@@ -49,7 +49,8 @@ public static class Program
 
         using var stopping = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; stopping.Cancel(); };
-        var runs = new Dictionary<string, Task>();
+        // The runs in flight, by order: touched by the stream's reader, each run's task and the readings loop.
+        var runs = new System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource>(StringComparer.Ordinal);
         var ended = new TaskCompletionSource<string>();
 
         // 3. Readings every few seconds: the node is up while they come.
@@ -106,10 +107,13 @@ public static class Program
             switch (type)
             {
                 case "JobPlaced" when payload["peer"]?.GetValue<string>() == nodeName:
-                    runs[order] = Run(order, payload["image"]?.GetValue<string>() ?? "?");
+                    var run = new CancellationTokenSource();
+                    if (runs.TryAdd(order, run)) _ = Run(order, payload["image"]?.GetValue<string>() ?? "?", run.Token);
                     break;
-                case "JobStopping":
-                    _ = Send(node, surface, "report-facts", "ReportFacts", new { TenantId = account, Node = nodeName, Facts = new[] { Fact("JobStopped", order, new { job = order, peer = nodeName, reason = "stopped by its client" }) } });
+                case "JobStopping" when payload["peer"]?.GetValue<string>() == nodeName:
+                    // The platform asks: the run is cancelled, and JobStopped is the node's word that it is.
+                    if (runs.TryRemove(order, out var running)) running.Cancel();
+                    _ = Facts(order, Fact("JobStopped", order, new { job = order, order, peer = nodeName, reason = payload["reason"]?.GetValue<string>() ?? "stopped by its client" }));
                     break;
                 case "JobFinished" or "JobFailed" or "JobStopped":
                     ended.TrySetResult(type);
@@ -117,14 +121,21 @@ public static class Program
             }
         }
 
-        async Task Run(string order, string image)
+        async Task Run(string order, string image, CancellationToken cancel)
         {
-            await Facts(order, Fact("ImagePulling", order, new { job = order, peer = nodeName, image, progress_pct = 0 }));
-            await Task.Delay(500);
-            await Facts(order, Fact("ImagePulled", order, new { job = order, peer = nodeName, image }), Fact("JobStarted", order, new { job = order, order, peer = nodeName, device = "gpu-0", image }));
-            await Task.Delay(TimeSpan.FromSeconds(jobSeconds));
-            await Facts(order, Fact("JobFinished", order, new { job = order, order, peer = nodeName, exit_code = 0 }));
-            runs.Remove(order);
+            try
+            {
+                await Facts(order, Fact("ImagePulling", order, new { job = order, peer = nodeName, image, progress_pct = 0 }));
+                await Task.Delay(500, cancel);
+                await Facts(order, Fact("ImagePulled", order, new { job = order, peer = nodeName, image }), Fact("JobStarted", order, new { job = order, order, peer = nodeName, device = "gpu-0", image }));
+                await Task.Delay(TimeSpan.FromSeconds(jobSeconds), cancel);
+                if (runs.TryRemove(order, out _))
+                    await Facts(order, Fact("JobFinished", order, new { job = order, order, peer = nodeName, exit_code = 0 }));
+            }
+            catch (OperationCanceledException)
+            {
+                // Stopped: JobStopped was told where the stop was heard.
+            }
         }
 
         Task Facts(string order, params object[] facts) =>

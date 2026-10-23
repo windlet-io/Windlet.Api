@@ -46,7 +46,11 @@ public sealed class Order
     public string? Job { get; set; }
     /// <summary>The node it was placed on: a registered node's name, or the platform's simulated capacity.</summary>
     public string? Node { get; set; }
+    /// <summary>The node's id (a name is unique per account only; the id is the platform's), or the simulated capacity's.</summary>
+    public string? NodeId { get; set; }
     public string? Device { get; set; }
+    /// <summary>The ids of the node's facts applied to this order: a fact told again is accepted and not re-told.</summary>
+    public HashSet<string> FactIds { get; } = new(StringComparer.Ordinal);
     /// <summary>True when the platform's own simulated capacity runs it (no real node took it).</summary>
     public bool Simulated { get; set; }
     /// <summary>Set when the platform asked the node to stop it (JobStopping) and waits for the node's JobStopped.</summary>

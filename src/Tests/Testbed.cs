@@ -56,14 +56,23 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
         foreach (var (k, v) in Settings) builder.UseSetting(k, v);
         builder.ConfigureServices(services =>
         {
-            foreach (var d in services.Where(d => d.ServiceType == typeof(IHankoKeys)).ToList()) services.Remove(d);
+            // Hanko is a dependency behind two seams: its key set is the test key, and its people answer a fixed email. No network.
+            foreach (var d in services.Where(d => d.ServiceType == typeof(IHankoKeys) || d.ServiceType == typeof(IHankoPeople)).ToList()) services.Remove(d);
             services.AddSingleton<IHankoKeys>(new TestKeys());
+            services.AddSingleton<IHankoPeople>(new TestPeople());
         });
     }
+
+    public const string Email = "ada@example.test";
 
     private sealed class TestKeys : IHankoKeys
     {
         public IEnumerable<SecurityKey> Get(string? keyId) => [Key];
+    }
+
+    private sealed class TestPeople : IHankoPeople
+    {
+        public Task<(bool Read, string? Email)> PrimaryEmailAsync(string sessionToken, CancellationToken ct) => Task.FromResult((true, (string?)Email));
     }
 
     /// <summary>A client with the account's key in X-Api-Key.</summary>

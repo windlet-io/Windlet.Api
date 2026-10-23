@@ -28,6 +28,7 @@ public class SessionTests
         Assert.That(account.StatusCode, Is.EqualTo(HttpStatusCode.OK), await account.Content.ReadAsStringAsync());
         var view = await Testbed.Json(account);
         Assert.That(view.GetProperty("account_id").GetString(), Is.EqualTo(person));
+        Assert.That(view.GetProperty("email").GetString(), Is.EqualTo(WindletServerFactory.Email), "the email the sign-in verified");
         Assert.That(view.GetProperty("keys").GetArrayLength(), Is.EqualTo(0), "no key yet: the person mints one, or approves an agent");
 
         var sent = await client.PostAsync($"/api/best/tenants/{person}/commands",

@@ -327,14 +327,19 @@ public class BestController(
         // The authenticated tenant travels as the ExecuteAsync argument, never as a caller-supplied parameter.
         parameters.Remove("tenantId");
         parameters.Remove("tenant");
+        // The credential a header-constrained client carries in the query string (RFC 6750 §2.3) is the door's, never the query's.
+        parameters.Remove("access_token");
         parameters.Remove(QueryEndpoint.CallerParameter);
         parameters.Remove(QueryEndpoint.NodeParameter);
         if (CommandSenders.AccountOf(User) is { } caller) parameters[QueryEndpoint.CallerParameter] = caller;
         if (CallerNode is { } node) parameters[QueryEndpoint.NodeParameter] = node;
 
         var result = await queryEndpoint.ExecuteAsync(tenantId, schema, parameters, QueryLane);
-        if (result.IsNotFound) return NotFound(BestError.From(result.ErrorCode!, result.ErrorMessage!));
-        if (result.IsError) return BadRequest(BestError.From(result.ErrorCode!, result.ErrorMessage!));
+        if (result.IsError)
+        {
+            if (result.RetryAfterSeconds is { } retry) Response.Headers.RetryAfter = retry.ToString();
+            return StatusCode(result.Status, BestError.From(result.ErrorCode!, result.ErrorMessage!));
+        }
         return Ok(result.Data);
     }
 }

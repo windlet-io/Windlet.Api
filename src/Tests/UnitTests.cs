@@ -66,7 +66,7 @@ public class UnitTests
         var ended = new Order { Id = "o1", AccountId = "a", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = t0, StartedAt = t0.AddSeconds(10), EndedAt = t0.AddSeconds(110), Phase = OrderPhases.Ended, Outcome = OrderOutcomes.Finished, Job = "j1" };
         var running = new Order { Id = "o2", AccountId = "a", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = t0, StartedAt = t0.AddSeconds(100), Phase = OrderPhases.Running, DeadlineSeconds = 300 };
         var queued = new Order { Id = "o3", AccountId = "a", Size = "small", Image = "x", PricePerSecond = 0.002, QueuedAt = t0, DeadlineSeconds = 100 };
-        var usage = JsonSerializer.SerializeToElement(Views.Usage([ended, running, queued], null, t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web);
+        var usage = JsonSerializer.SerializeToElement(Views.Usage([ended, running, queued], null, t0.AddSeconds(200), t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web);
         var jobs = usage.GetProperty("jobs").EnumerateArray().ToList();
         Assert.That(jobs, Has.Count.EqualTo(2));
         Assert.That(jobs[0].GetProperty("seconds").GetDouble(), Is.EqualTo(100));
@@ -78,8 +78,13 @@ public class UnitTests
         // o2 may still run 200 of its 300 seconds (0.2), o3 holds its whole deadline (0.2).
         Assert.That(cap.GetProperty("held").GetDouble(), Is.EqualTo(0.4).Within(1e-9));
 
-        var clipped = JsonSerializer.SerializeToElement(Views.Usage([ended], t0.AddSeconds(60), t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web);
+        var clipped = JsonSerializer.SerializeToElement(Views.Usage([ended], t0.AddSeconds(60), t0.AddSeconds(200), t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web);
         Assert.That(clipped.GetProperty("jobs").EnumerateArray().Single().GetProperty("seconds").GetDouble(), Is.EqualTo(50), "clipped to the window");
+
+        // A window reaching into the future bills a running job up to now, never past it.
+        var future = JsonSerializer.SerializeToElement(Views.Usage([running], null, t0.AddHours(5), t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web);
+        Assert.That(future.GetProperty("jobs").EnumerateArray().Single().GetProperty("seconds").GetDouble(), Is.EqualTo(100));
+        Assert.That(future.GetProperty("cap").GetProperty("spent").GetDouble(), Is.EqualTo(0.1).Within(1e-9));
     }
 
     [Test]

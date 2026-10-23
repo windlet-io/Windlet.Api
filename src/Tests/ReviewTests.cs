@@ -1,0 +1,231 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Windlet.Api.Middleware;
+using Windlet.Services.Platform;
+
+namespace Windlet.Tests;
+
+/// <summary>What the review of 2026-10-23 found, each pinned: a node is the platform's by id, the bill is the platform's clock, a node's facts are idempotent, a query's parameters are held to its schema.</summary>
+[TestFixture]
+public class ReviewTests
+{
+    private WindletServerFactory _factory = null!;
+
+    [SetUp]
+    public void SetUp() => _factory = new WindletServerFactory();
+
+    [TearDown]
+    public void TearDown() => _factory.Dispose();
+
+    private static readonly object Rtx = new
+    {
+        id = "gpu-0", vendor = "nvidia", name = "NVIDIA GeForce RTX 5090",
+        memory = new { total_bytes = 32L * 1024 * 1024 * 1024, free_bytes = 32L * 1024 * 1024 * 1024 },
+        compute = new[] { new { api = "cuda", version = "13.0" } }, temperature_c = 36, power_w = 24, utilisation_pct = 0, availability = new { state = "free" }
+    };
+
+    private static object Fact(string type, string order, string node, object data, string? id = null, DateTime? time = null) => new
+    {
+        specversion = "1.0", id = id ?? Guid.NewGuid().ToString(), source = $"best-peer/{node}", type, time = (time ?? DateTime.UtcNow).ToString("O"), datacontenttype = "application/json",
+        correlationid = order, data
+    };
+
+    private static Task<HttpResponseMessage> Readings(HttpClient node, string account, string name) => node.PostAsync($"/api/best/tenants/{account}/commands",
+        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, Driver = "580.95", Devices = new[] { Rtx } }));
+
+    private static Task<HttpResponseMessage> Facts(HttpClient node, string account, string name, params object[] facts) => node.PostAsync($"/api/best/tenants/{account}/commands",
+        Testbed.Envelope("report-facts", "ReportFacts", new { TenantId = account, Node = name, Facts = facts }));
+
+    private static async Task<string> Order(HttpClient agent, string account, string size = "small", object? deadline = null)
+    {
+        var id = Guid.NewGuid().ToString();
+        var sent = await agent.PostAsync($"/api/best/tenants/{account}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = size, Image = "ghcr.io/example/x:1", DeadlineSeconds = deadline }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        return id;
+    }
+
+    private async Task<JsonElement> OrderView(HttpClient agent, string account, string id) =>
+        (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{account}/queries/get-orders"))).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == id);
+
+    /// <summary>A's order placed on A's node (B's node is kept down so placement is A's).</summary>
+    private async Task<(string Account, HttpClient Agent, HttpClient Node, string OrderId)> PlacedOnOwnNode(string nodeName)
+    {
+        var account = Guid.NewGuid().ToString();
+        var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, account, nodeName);
+        var node = _factory.WithKey(key);
+        Assert.That((await Readings(node, account, nodeName)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var orderId = await Order(agent, account, "medium");
+        Assert.That(await Testbed.Eventually(() => Task.FromResult(_factory.Platform.Locked(() => _factory.Platform.Order(orderId)?.Node == nodeName)), TimeSpan.FromSeconds(5)), Is.True);
+        return (account, agent, node, orderId);
+    }
+
+    [Test]
+    public async Task A_node_is_the_platforms_by_id_so_another_accounts_node_of_the_same_name_cannot_touch_the_order()
+    {
+        var (a, agentA, _, orderId) = await PlacedOnOwnNode("lab-a");
+        var b = Guid.NewGuid().ToString();
+        var (keyB, _, _) = await Testbed.NodeKeyFor(_factory, b, "lab-a");
+        using var nodeB = _factory.WithKey(keyB);
+        var forged = await Facts(nodeB, b, "lab-a", Fact("JobFailed", orderId, "lab-a", new { job = orderId, peer = "lab-a", reason = "forged" }));
+        Assert.That(forged.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), await forged.Content.ReadAsStringAsync());
+        Assert.That((await OrderView(agentA, a, orderId)).GetProperty("phase").GetString(), Is.Not.EqualTo("ended"));
+        using var agentB = _factory.WithKey(await Testbed.KeyFor(_factory, b));
+        var theirs = await Testbed.Json(await agentB.GetAsync($"/api/best/tenants/{b}/queries/get-node?node=lab-a"));
+        Assert.That(theirs.GetProperty("workloads").GetArrayLength(), Is.EqualTo(0), "A's order is on A's lab-a, not B's");
+
+        using var person = _factory.WithSession(b);
+        var reserved = await person.PostAsync($"/api/best/tenants/{b}/commands", Testbed.Envelope("register-node", "RegisterNode", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = b, Name = PlatformCommands.SimulatedNode }));
+        Assert.That(reserved.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the platform's own capacity is nobody's node");
+        agentA.Dispose();
+    }
+
+    [Test]
+    public async Task A_stop_of_an_order_placed_on_a_node_asks_the_node_and_waits_for_its_word()
+    {
+        var (a, agent, node, orderId) = await PlacedOnOwnNode("lab-a");
+        var stopped = await agent.PostAsync($"/api/best/tenants/{a}/commands", Testbed.Envelope("stop-job", "StopJob", new { CorrelationId = orderId, TenantId = a }));
+        Assert.That(stopped.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var asked = await Testbed.ReadStreamAsync(node, $"/api/best/tenants/{a}/events/stream", events => events.Any(e => e.Type() == "JobStopping"), TimeSpan.FromSeconds(3), lastEventId: "0");
+        Assert.That(asked.Select(e => e.Type()), Does.Contain("JobStopping"), "the node is told, before ImagePulling or not");
+        Assert.That((await OrderView(agent, a, orderId)).GetProperty("phase").GetString(), Is.Not.EqualTo("ended"), "the order waits for the node's JobStopped");
+        var confirmed = await Facts(node, a, "lab-a", Fact("JobStopped", orderId, "lab-a", new { job = orderId, peer = "lab-a", reason = "stopped by its client" }));
+        Assert.That(confirmed.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var view = await OrderView(agent, a, orderId);
+        Assert.That(view.GetProperty("outcome").GetString(), Is.EqualTo("stopped"));
+        agent.Dispose(); node.Dispose();
+    }
+
+    [Test]
+    public async Task A_fact_told_twice_is_re_told_once_and_a_fact_after_the_end_is_accepted_and_dropped()
+    {
+        var (a, agent, node, orderId) = await PlacedOnOwnNode("lab-a");
+        var started = Fact("JobStarted", orderId, "lab-a", new { job = "j-1", order = orderId, peer = "lab-a", device = "gpu-0" }, id: "fact-1");
+        Assert.That((await Facts(node, a, "lab-a", started)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That((await Facts(node, a, "lab-a", started)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "a redelivery is accepted");
+        Assert.That((await Facts(node, a, "lab-a", Fact("JobFinished", orderId, "lab-a", new { job = "j-1", order = orderId, peer = "lab-a", exit_code = 0 }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var late = await Facts(node, a, "lab-a", Fact("JobStarted", orderId, "lab-a", new { job = "j-1", order = orderId, peer = "lab-a" }, id: "fact-9"));
+        Assert.That(late.StatusCode, Is.EqualTo(HttpStatusCode.Created), "accepted: the node cannot know the order ended");
+        var events = _factory.Events.All(a).Select(e => e.Envelope["type"]!.GetValue<string>()).Where(t => t is "JobStarted" or "JobFinished").ToList();
+        Assert.That(events, Is.EqualTo(new[] { "JobStarted", "JobFinished" }), "once each, nothing after the end");
+        agent.Dispose(); node.Dispose();
+    }
+
+    [Test]
+    public void A_size_is_placed_only_where_its_floors_are_met()
+    {
+        var medium = new Size("medium", null, 24L * 1024 * 1024 * 1024, new Compute("cuda", "12.8"), null, 1, 0.0001, null);
+        JsonObject Device(string api, string version, long gib) => new()
+        {
+            ["id"] = "gpu-0", ["memory"] = new JsonObject { ["total_bytes"] = gib * 1024 * 1024 * 1024, ["free_bytes"] = gib * 1024 * 1024 * 1024 },
+            ["compute"] = new JsonArray(new JsonObject { ["api"] = api, ["version"] = version })
+        };
+        Assert.That(Market.Fits(Device("cuda", "13.0", 32), medium), Is.True);
+        Assert.That(Market.Fits(Device("cuda", "12.8", 32), medium), Is.True);
+        Assert.That(Market.Fits(Device("cuda", "11.0", 32), medium), Is.False, "the compute version is a floor");
+        Assert.That(Market.Fits(Device("cuda", "12.10", 32), medium), Is.True, "dotted numbers, not text");
+        Assert.That(Market.Fits(Device("rocm", "6.0", 32), medium), Is.False);
+        Assert.That(Market.Fits(Device("cuda", "13.0", 16), medium), Is.False, "the memory is a floor");
+        Assert.That(Market.VersionAtLeast("12", "12.8"), Is.False);
+        Assert.That(Market.VersionAtLeast(null, null), Is.True);
+    }
+
+    [Test]
+    public async Task The_bill_runs_on_the_platforms_clock_not_the_nodes()
+    {
+        var (a, agent, node, orderId) = await PlacedOnOwnNode("lab-a");
+        var longAgo = DateTime.UtcNow.AddHours(-10);
+        Assert.That((await Facts(node, a, "lab-a", Fact("JobStarted", orderId, "lab-a", new { job = orderId, order = orderId, peer = "lab-a" }, time: longAgo))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var usage = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{a}/queries/get-usage"));
+        var job = usage.GetProperty("jobs").EnumerateArray().Single(j => j.GetProperty("order").GetString() == orderId);
+        Assert.That(job.GetProperty("seconds").GetDouble(), Is.LessThan(60), "a node's clock is its own");
+        var retold = _factory.Events.All(a).Single(e => e.Envelope["type"]!.GetValue<string>() == "JobStarted").Envelope;
+        Assert.That(retold["time"]!.GetValue<string>(), Is.EqualTo(longAgo.ToString("O")), "the fact itself is re-told as the node told it");
+
+        var future = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{a}/queries/get-usage?to={Uri.EscapeDataString(DateTime.UtcNow.AddHours(5).ToString("O"))}"));
+        Assert.That(future.GetProperty("jobs").EnumerateArray().Single().GetProperty("seconds").GetDouble(), Is.LessThan(60), "a window into the future bills nothing that has not happened");
+        agent.Dispose(); node.Dispose();
+    }
+
+    [Test]
+    public async Task A_querys_parameters_are_held_to_its_schema()
+    {
+        var a = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, a));
+        foreach (var query in new[] { "get-orders?limit=9999", "get-orders?limit=0", "get-orders?limit=abc", "get-orders?bogus=1", "get-usage?between=now", "get-node?node=x&extra=1" })
+        {
+            var response = await agent.GetAsync($"/api/best/tenants/{a}/queries/{query}");
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), query);
+            var error = (await Testbed.Json(response)).GetProperty("error");
+            Assert.That(error.GetProperty("code").GetString(), Is.EqualTo("INVALID_PARAMETER"), query);
+            Assert.That(error.GetProperty("message").GetString(), Does.Contain("GET /queries/"), query);
+        }
+        Assert.That((await agent.GetAsync($"/api/best/tenants/{a}/queries/get-orders?limit=5&phase=ended")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        using var anyone = _factory.CreateClient();
+        Assert.That((await anyone.GetAsync("/api/best/public/queries/get-menu?cloud=x")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
+    [Test]
+    public async Task Wrong_codes_looked_up_count_against_the_person_and_the_code_is_never_logged()
+    {
+        var a = Guid.NewGuid().ToString();
+        using var person = _factory.WithSession(a);
+        for (var i = 0; i < 5; i++)
+            Assert.That((await person.GetAsync($"/api/best/tenants/{a}/queries/get-registration?userCode=CDFG-HJK{i + 3}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        var refused = await person.GetAsync($"/api/best/tenants/{a}/queries/get-registration?userCode=CDFG-HJKM");
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
+        Assert.That(refused.Headers.RetryAfter, Is.Not.Null);
+        var decision = await person.PostAsync($"/api/best/tenants/{a}/commands",
+            Testbed.Envelope("approve-registration", "ApproveRegistration", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = a, UserCode = "CDFG-HJKM" }));
+        Assert.That(decision.StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests), "the lookups and the decisions share the count");
+
+        Assert.That(RequestLoggingMiddleware.SafeQuery("?userCode=CDFG-HJKM&x=1"), Is.EqualTo("?userCode=[REDACTED]&x=1"));
+        Assert.That(RequestLoggingMiddleware.SafeQuery("?access_token=bt1.abc"), Does.Not.Contain("bt1.abc"));
+        Assert.That(RequestLoggingMiddleware.SafeBody("{\"answer\":{\"access_token\":\"k-1\"}}"), Does.Not.Contain("k-1"));
+    }
+
+    [Test]
+    public async Task The_events_source_filter_applies_and_a_deadline_written_as_a_whole_number_holds()
+    {
+        var (a, agent, node, orderId) = await PlacedOnOwnNode("lab-a");
+        Assert.That((await Facts(node, a, "lab-a", Fact("JobStarted", orderId, "lab-a", new { job = orderId, order = orderId, peer = "lab-a" }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var platformOnly = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{a}/events?source=io.windlet.platform"));
+        Assert.That(platformOnly.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("source").GetString()).Distinct().Single(), Is.EqualTo("io.windlet.platform"));
+        var nodeOnly = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{a}/events?source=best-peer/lab-a"));
+        Assert.That(nodeOnly.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("type").GetString()), Is.EqualTo(new[] { "JobStarted" }));
+        var streamed = await Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{a}/events/stream?source=best-peer/lab-a", events => events.Count >= 1, TimeSpan.FromSeconds(2), lastEventId: "0");
+        Assert.That(streamed.Select(e => e.Type()), Is.EqualTo(new[] { "JobStarted" }));
+
+        var bounded = await Order(agent, a, "small", deadline: 60.0);
+        Assert.That(_factory.Platform.Locked(() => _factory.Platform.Order(bounded)!.DeadlineSeconds), Is.EqualTo(60));
+        agent.Dispose(); node.Dispose();
+    }
+
+    [Test]
+    public async Task Another_accounts_order_placed_on_a_node_reaches_that_nodes_stream_and_a_revoked_node_takes_nothing()
+    {
+        var a = Guid.NewGuid().ToString();
+        var (keyA, _, _) = await Testbed.NodeKeyFor(_factory, a, "lab-a");
+        using var nodeA = _factory.WithKey(keyA);
+        Assert.That((await Readings(nodeA, a, "lab-a")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var b = Guid.NewGuid().ToString();
+        using var agentB = _factory.WithKey(await Testbed.KeyFor(_factory, b));
+        var listening = Testbed.ReadStreamAsync(nodeA, $"/api/best/tenants/{a}/events/stream", events => events.Any(e => e.Type() == "JobPlaced"), TimeSpan.FromSeconds(5));
+        await Task.Delay(150);
+        var orderId = await Order(agentB, b, "medium");
+        var heard = await listening;
+        var placed = heard.Single(e => e.Type() == "JobPlaced").Data;
+        Assert.That(placed.GetProperty("correlationid").GetString(), Is.EqualTo(orderId), "the node's account's stream carries the placement it must act on");
+        Assert.That(placed.GetProperty("data").GetProperty("peer").GetString(), Is.EqualTo("lab-a"));
+        Assert.That((await Facts(nodeA, a, "lab-a", Fact("JobFinished", orderId, "lab-a", new { job = orderId, order = orderId, peer = "lab-a", exit_code = 0 }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That((await OrderView(agentB, b, orderId)).GetProperty("outcome").GetString(), Is.EqualTo("finished"));
+
+        using var person = _factory.WithSession(a);
+        Assert.That((await person.PostAsync($"/api/best/tenants/{a}/commands", Testbed.Envelope("revoke-node-key", "RevokeNodeKey", new { TenantId = a, Node = "lab-a" }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var next = await Order(agentB, b, "medium");
+        Assert.That(await Testbed.Eventually(() => Task.FromResult(_factory.Platform.Locked(() => _factory.Platform.Order(next)?.Node is not null)), TimeSpan.FromSeconds(5)), Is.True);
+        Assert.That(_factory.Platform.Locked(() => _factory.Platform.Order(next)!.Node), Is.EqualTo(PlatformCommands.SimulatedNode), "a node without a key cannot read its stream, so it takes no order");
+    }
+}

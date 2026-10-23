@@ -14,10 +14,15 @@ public sealed class QueryResult
     public string? ErrorMessage { get; private init; }
     public bool IsNotFound { get; private init; }
     public bool IsError => ErrorCode is not null;
+    /// <summary>The status a refusal answers with: 400 unless the query says otherwise (404 for a missing thing, 429 for too many tries).</summary>
+    public int Status { get; private init; } = 400;
+    /// <summary>Seconds before the caller may try again, on a 429.</summary>
+    public int? RetryAfterSeconds { get; private init; }
 
     public static QueryResult Ok(object data) => new() { Data = data };
     public static QueryResult Error(string code, string message) => new() { ErrorCode = code, ErrorMessage = message };
-    public static QueryResult Missing(string code, string message) => new() { ErrorCode = code, ErrorMessage = message, IsNotFound = true };
+    public static QueryResult Missing(string code, string message) => new() { ErrorCode = code, ErrorMessage = message, IsNotFound = true, Status = 404 };
+    public static QueryResult TooMany(string code, string message, int retryAfterSeconds) => new() { ErrorCode = code, ErrorMessage = message, Status = 429, RetryAfterSeconds = retryAfterSeconds };
     public static QueryResult NotFound(string schema) => Missing("QUERY_NOT_FOUND", $"No query '{schema}'. GET /queries lists the queries this surface answers.");
 }
 

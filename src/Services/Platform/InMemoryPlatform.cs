@@ -6,9 +6,10 @@ namespace Windlet.Services.Platform;
 
 /// <summary>
 /// The platform's state in this host's memory: accounts with their keys and nodes, agent registrations, orders. One lock
-/// guards it all; the commands write under it, the market advances it under it, the queries read a snapshot under it. It is
-/// the spike's stand-in for the components and projections behind a real platform, behind the same read seam
-/// (<see cref="IDataReader"/>) and the same event seam (<see cref="AccountEventLog"/>).
+/// guards it all; the commands write under it, the market advances it under it, the queries read a snapshot under it, and
+/// the read seam hands out answers computed under it, never a live object. It is the spike's stand-in for the components and
+/// projections behind a real platform, behind the same read seam (<see cref="IDataReader"/>) and the same event seam
+/// (<see cref="AccountEventLog"/>).
 /// </summary>
 public sealed class InMemoryPlatform : IDataReader
 {
@@ -55,6 +56,8 @@ public sealed class InMemoryPlatform : IDataReader
     public NodeRecord? Node(string accountId, string name) =>
         _accounts.TryGetValue(accountId, out var a) ? a.Nodes.FirstOrDefault(n => string.Equals(n.Name, name, StringComparison.Ordinal)) : null;
 
+    public NodeRecord? NodeById(string nodeId) => Nodes().FirstOrDefault(n => string.Equals(n.Id, nodeId, StringComparison.Ordinal));
+
     // ── registrations ──
 
     public Registration? Registration(string id) => _registrations.GetValueOrDefault(id);
@@ -65,7 +68,8 @@ public sealed class InMemoryPlatform : IDataReader
     public Order? Order(string id) => _orders.GetValueOrDefault(id);
     public IEnumerable<Order> Orders() => _ordersInOrder;
     public IEnumerable<Order> OrdersOf(string accountId) => _ordersInOrder.Where(o => string.Equals(o.AccountId, accountId, StringComparison.Ordinal));
-    public IEnumerable<Order> OrdersOn(string node) => _ordersInOrder.Where(o => string.Equals(o.Node, node, StringComparison.Ordinal));
+    /// <summary>The orders placed on one node, by the node's id: a name is one account's, an id the platform's.</summary>
+    public IEnumerable<Order> OrdersOn(string nodeId) => _ordersInOrder.Where(o => string.Equals(o.NodeId, nodeId, StringComparison.Ordinal));
 
     public void Add(Order order)
     {
@@ -73,10 +77,19 @@ public sealed class InMemoryPlatform : IDataReader
         _ordersInOrder.Add(order);
     }
 
-    // ── the read seam the doors use ──
+    // ── the read seam the doors use: every answer computed under the lock, never a live object ──
 
     public Task<(bool Success, Account? Account)> TryGetAccountAsync(string tenantId) =>
-        Task.FromResult((true, Locked(() => Account(tenantId))));
+        Task.FromResult((true, Locked(() => Account(tenantId) is { } a ? Snapshot(a) : null)));
+
+    /// <summary>A detached copy: the doors read it on their own threads while the commands write the live one under the lock.</summary>
+    private static Account Snapshot(Account a)
+    {
+        var copy = new Account { Id = a.Id, Email = a.Email, CreatedAt = a.CreatedAt, ClosedAt = a.ClosedAt, KeyHash = a.KeyHash, KeyLabel = a.KeyLabel, KeyCreatedAt = a.KeyCreatedAt, KeyLastUsedAt = a.KeyLastUsedAt };
+        foreach (var n in a.Nodes)
+            copy.Nodes.Add(new NodeRecord { Id = n.Id, Name = n.Name, AccountId = n.AccountId, KeyHash = n.KeyHash, RegisteredAt = n.RegisteredAt, KeyLastUsedAt = n.KeyLastUsedAt, State = n.State, Driver = n.Driver, ObservedAt = n.ObservedAt, Devices = (System.Text.Json.Nodes.JsonArray)n.Devices.DeepClone() });
+        return copy;
+    }
 
     public Task<bool> TryValidateApiKeyAsync(string tenantId, string apiKeyHash) =>
         Task.FromResult(Locked(() =>
@@ -91,8 +104,9 @@ public sealed class InMemoryPlatform : IDataReader
         Task.FromResult((true, Locked(() =>
         {
             var node = Account(tenantId)?.NodeOpenedBy(apiKeyHash);
-            if (node is not null) node.KeyLastUsedAt = DateTime.UtcNow;
-            return node;
+            if (node is null) return null;
+            node.KeyLastUsedAt = DateTime.UtcNow;
+            return new NodeRecord { Id = node.Id, Name = node.Name, AccountId = node.AccountId, RegisteredAt = node.RegisteredAt, State = node.State };
         })));
 
     public Task<(bool Success, string? TenantId)> TryFindTenantByApiKeyHashAsync(string apiKeyHash) =>

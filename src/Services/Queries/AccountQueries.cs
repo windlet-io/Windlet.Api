@@ -126,7 +126,7 @@ public static class AccountQueries
                 var phase = QueryParameters.Get(p, "phase");
                 if (phase is not null && phase is not (OrderPhases.Queued or OrderPhases.Pulling or OrderPhases.Running or OrderPhases.Ended))
                     return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "phase: one of queued, pulling, running, ended."));
-                var limit = QueryParameters.GetInt(p, "limit", 100, 1, 500);
+                var limit = QueryParameters.GetInt(p, "limit", 100);
                 return Task.FromResult(platform.Locked(() => QueryResult.Ok(new
                 {
                     orders = platform.OrdersOf(tenant).Where(o => phase is null || o.Phase == phase).Reverse().Take(limit).Select(Views.Order).ToArray()
@@ -187,9 +187,10 @@ public static class AccountQueries
             {
                 if (!QueryParameters.TryGetTime(p, "from", out var from)) return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "from: an RFC 3339 instant, such as 2026-10-23T08:00:00Z."));
                 if (!QueryParameters.TryGetTime(p, "to", out var to)) return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "to: an RFC 3339 instant, such as 2026-10-23T08:00:00Z."));
-                var end = to ?? DateTime.UtcNow;
+                var now = DateTime.UtcNow;
+                var end = to ?? now;
                 if (from is { } f && f > end) return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "from: after to; the window is empty."));
-                return Task.FromResult(platform.Locked(() => QueryResult.Ok(Views.Usage(platform.OrdersOf(tenant), from, end, settings.Fake.CapAmount, platform.Menu.Currency))));
+                return Task.FromResult(platform.Locked(() => QueryResult.Ok(Views.Usage(platform.OrdersOf(tenant), from, end, now, settings.Fake.CapAmount, platform.Menu.Currency))));
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -234,7 +235,7 @@ public static class AccountQueries
                     return QueryResult.Ok(new
                     {
                         node = Views.Node(node),
-                        workloads = platform.OrdersOn(node.Name).Reverse().Take(200).Select(o => Views.Workload(o, tenant)).ToArray()
+                        workloads = platform.OrdersOn(node.Id).Reverse().Take(200).Select(o => Views.Workload(o, tenant)).ToArray()
                     });
                 }));
             }));

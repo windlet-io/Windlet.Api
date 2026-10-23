@@ -16,6 +16,9 @@ namespace Windlet.Api;
 
 public class Program
 {
+    /// <summary>The values appsettings.Development.json ships: a dev host's own, refused as credentials anywhere else.</summary>
+    public static readonly HashSet<string> DevelopmentPlaceholders = new(["dev-only-platform-key-windlet", "dev-only-best-token-signing-secret"], StringComparer.Ordinal);
+
     public static void Main(string[] args)
     {
         Console.Title = "Windlet Api";
@@ -30,10 +33,16 @@ public class Program
 
         var settings = builder.Configuration.Get<AppSettings>() ?? new AppSettings();
         settings.PlatformTenantId = builder.Configuration["PLATFORM_TENANT_ID"] ?? settings.PlatformTenantId;
+        // The Development placeholders open the platform's lane and mint read tokens: on any other host they are no credential.
+        if (!builder.Environment.IsDevelopment())
+        {
+            if (DevelopmentPlaceholders.Contains(settings.PlatformApiKey)) settings.PlatformApiKey = string.Empty;
+            if (DevelopmentPlaceholders.Contains(settings.BestAuth.TokenSigningSecret)) settings.BestAuth.TokenSigningSecret = string.Empty;
+        }
         builder.Services.AddSingleton(settings);
         builder.Services.AddSingleton(settings.RateLimit);
 
-        // The schema catalogue, the validator and the one ingestion path: the plumbing kept from Sudio's Api.Baas.
+        // The schema catalogue, the validator and the one ingestion path.
         builder.Services.AddSingleton<IIdGenerator, IdGenerator>();
         builder.Services.AddSingleton<IResourceLocator, FileLocator>();
         builder.Services.AddSingleton<ISchemaProvider>(sp => new SchemaProvider(sp.GetRequiredService<AppSettings>(), sp.GetRequiredService<IResourceLocator>()));
@@ -59,7 +68,7 @@ public class Program
             var platform = sp.GetRequiredService<InMemoryPlatform>();
             MenuQueries.RegisterWith(endpoint, platform, sp.GetRequiredService<Market>(), settings);
             AccountQueries.RegisterWith(endpoint, platform, settings);
-            RegistrationQueries.RegisterWith(endpoint, platform, settings);
+            RegistrationQueries.RegisterWith(endpoint, platform, sp.GetRequiredService<WrongCodes>(), settings);
             return endpoint;
         });
 

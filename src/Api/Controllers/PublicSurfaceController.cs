@@ -50,8 +50,7 @@ public class PublicSurfaceController(IQueryEndpoint queryEndpoint) : ControllerB
     {
         var parameters = Request.Query.ToDictionary(kv => kv.Key, kv => (string?)kv.Value.ToString(), StringComparer.OrdinalIgnoreCase);
         var result = await queryEndpoint.ExecuteAsync(string.Empty, schema, parameters, QueryLanes.Public);
-        if (result.IsNotFound) return NotFound(BestError.From(result.ErrorCode!, result.ErrorMessage!));
-        if (result.IsError) return BadRequest(BestError.From(result.ErrorCode!, result.ErrorMessage!));
+        if (result.IsError) return StatusCode(result.Status, BestError.From(result.ErrorCode!, result.ErrorMessage!));
         return Ok(result.Data);
     }
 }
