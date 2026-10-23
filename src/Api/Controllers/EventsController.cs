@@ -27,6 +27,8 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
     public static TimeSpan KeepAlive { get; set; } = TimeSpan.FromSeconds(15);
 
     private string? CallerNode => User.FindFirst("Node")?.Value;
+    /// <summary>The node the credential belongs to, by its id: what a node-addressed event names.</summary>
+    private string? CallerNodeId => User.FindFirst("NodeId")?.Value;
 
     [HttpGet("stream")]
     public async Task<IActionResult> Stream(string tenantId, [FromQuery] string? type, [FromQuery] string? correlationId, [FromQuery] string? source,
@@ -58,7 +60,7 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
         await Write($": listening on {tenantId}\n\n", ct);
 
         var correlation = string.IsNullOrWhiteSpace(correlationId) ? null : correlationId.Trim();
-        var node = CallerNode;
+        var node = CallerNodeId;
         var events = subscription.Events;
         var last = after?.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var due = DateTime.UtcNow + KeepAlive;
@@ -97,7 +99,7 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
                     var envelope = told.Envelope;
                     if (!BestEvents.Passes(envelope, types, correlation)) continue;
                     if (wantedSource is not null && !string.Equals(BestEvents.Text(envelope, "source"), wantedSource, StringComparison.Ordinal)) continue;
-                    if (node is not null && !BestEvents.Concerns(envelope, node)) continue;
+                    if (node is not null ? !BestEvents.Concerns(envelope, node) : BestEvents.NodeOnly(envelope)) continue;
                     await Write($"id: {told.Id}\ndata: {envelope.ToJsonString()}\n\n", ct);
                 }
             }
@@ -124,7 +126,7 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
         if (!string.IsNullOrWhiteSpace(to) && !TryTime(to, out toAt)) return BadRequest(BestError.From("INVALID_PARAMETER", "to: an RFC 3339 instant."));
         type = string.IsNullOrWhiteSpace(type) ? null : type.Trim();
         correlationId = string.IsNullOrWhiteSpace(correlationId) ? null : correlationId.Trim();
-        var node = CallerNode;
+        var node = CallerNodeId;
 
         var events = new JsonArray();
         foreach (var told in feed.Newest(tenantId, 200))
@@ -133,7 +135,7 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
             if (type is not null && !string.Equals(BestEvents.Text(envelope, "type"), type, StringComparison.Ordinal)) continue;
             if (correlationId is not null && !string.Equals(BestEvents.Text(envelope, "correlationid"), correlationId, StringComparison.OrdinalIgnoreCase)) continue;
             if (source is not null && !string.Equals(BestEvents.Text(envelope, "source"), source, StringComparison.Ordinal)) continue;
-            if (node is not null && !BestEvents.Concerns(envelope, node)) continue;
+            if (node is not null ? !BestEvents.Concerns(envelope, node) : BestEvents.NodeOnly(envelope)) continue;
             if ((fromAt is not null || toAt is not null) && TryTime(BestEvents.Text(envelope, "time"), out var at) && at is { } when)
             {
                 if (fromAt is { } f && when < f) continue;
@@ -150,13 +152,14 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
     {
         var authType = User.FindFirst("AuthType")?.Value;
         if (authType == AuthTypes.PlatformApiKey) return null;
-        // Every check is one answer of the read seam, computed under the store's lock: never a live object read on this thread.
+        // The account is a snapshot computed under the store's lock: never a live object read on this thread.
         var (read, account) = await reader.TryGetAccountAsync(tenantId);
         if (read && account is null or { ClosedAt: not null }) return "the account is closed";
         var key = Request.Headers[AuthConstants.ApiKeyHeaderName].ToString();
-        if (authType == AuthTypes.ApiKey && key.Length > 0 && !await reader.TryValidateApiKeyAsync(tenantId, AuthConstants.Sha256Hex(key)))
+        // Read on the detached snapshot: a keepalive is not a use of the key, so last_used_at is not touched.
+        if (read && authType == AuthTypes.ApiKey && key.Length > 0 && !account!.OpensWith(AuthConstants.Sha256Hex(key)))
             return "the key that opened this stream no longer opens the account";
-        if (authType == AuthTypes.NodeKey && key.Length > 0 && await reader.TryFindNodeByKeyHashAsync(tenantId, AuthConstants.Sha256Hex(key)) is (true, null))
+        if (read && authType == AuthTypes.NodeKey && key.Length > 0 && account!.NodeOpenedBy(AuthConstants.Sha256Hex(key)) is null)
             return "the node's key that opened this stream was revoked or replaced";
         if (User.FindFirst("exp")?.Value is { } exp && long.TryParse(exp, out var seconds) && DateTimeOffset.FromUnixTimeSeconds(seconds) < DateTimeOffset.UtcNow)
             return "the sign-in that opened this stream has ended";

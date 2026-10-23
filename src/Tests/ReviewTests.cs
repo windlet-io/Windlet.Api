@@ -204,6 +204,80 @@ public class ReviewTests
     }
 
     [Test]
+    public async Task A_placement_reaches_the_node_it_names_by_id_and_another_accounts_order_stays_hidden_from_the_nodes_account()
+    {
+        // A and B each have a node called lab-a; only B's is up, so A's order goes to B's.
+        var a = Guid.NewGuid().ToString();
+        using var agentA = _factory.WithKey(await Testbed.KeyFor(_factory, a));
+        var (keyA, _, _) = await Testbed.NodeKeyFor(_factory, a, "lab-a");
+        using var nodeA = _factory.WithKey(keyA);
+        var b = Guid.NewGuid().ToString();
+        var (keyB, _, _) = await Testbed.NodeKeyFor(_factory, b, "lab-a");
+        using var nodeB = _factory.WithKey(keyB);
+        Assert.That((await Readings(nodeB, b, "lab-a")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var orderId = await Order(agentA, a, "medium");
+        Assert.That(await Testbed.Eventually(() => Task.FromResult(_factory.Platform.Locked(() => _factory.Platform.Order(orderId)?.Node == "lab-a")), TimeSpan.FromSeconds(5)), Is.True);
+
+        var heardByA = await Testbed.ReadStreamAsync(nodeA, $"/api/best/tenants/{a}/events/stream", events => events.Any(e => e.Type() == "JobPlaced"), TimeSpan.FromSeconds(1), lastEventId: "0");
+        Assert.That(heardByA.Select(e => e.Type()), Does.Not.Contain("JobPlaced"), "A's own lab-a is not the node the order went to");
+        var heardByB = await Testbed.ReadStreamAsync(nodeB, $"/api/best/tenants/{b}/events/stream", events => events.Any(e => e.Type() == "JobPlaced"), TimeSpan.FromSeconds(3), lastEventId: "0");
+        Assert.That(heardByB.Select(e => e.Type()), Does.Contain("JobPlaced"));
+
+        using var personB = _factory.WithSession(b);
+        var bSees = await Testbed.Json(await personB.GetAsync($"/api/best/tenants/{b}/events?limit=200"));
+        Assert.That(bSees.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("type").GetString()), Does.Not.Contain("JobPlaced"),
+            "the node's account's person never reads another account's order, its image or its arguments");
+        var bStream = await Testbed.ReadStreamAsync(personB, $"/api/best/tenants/{b}/events/stream", events => events.Any(e => e.Type() == "JobPlaced"), TimeSpan.FromSeconds(1), lastEventId: "0");
+        Assert.That(bStream.Select(e => e.Type()), Does.Not.Contain("JobPlaced"));
+    }
+
+    [Test]
+    public async Task A_node_cannot_tell_a_fact_as_the_platform_and_two_facts_without_a_shared_id_are_both_told()
+    {
+        var (a, agent, node, orderId) = await PlacedOnOwnNode("lab-a");
+        var forged = await Facts(node, a, "lab-a", new
+        {
+            specversion = "1.0", id = Guid.NewGuid().ToString(), source = "io.windlet.platform", type = "ImagePulling", datacontenttype = "application/json",
+            correlationid = orderId, data = new { job = orderId, peer = "lab-a", progress_pct = 10 }
+        });
+        Assert.That(forged.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), await forged.Content.ReadAsStringAsync());
+        Assert.That((await Testbed.Json(forged)).GetProperty("error").GetProperty("message").GetString(), Does.Contain("source"));
+
+        var noId = await Facts(node, a, "lab-a", new { specversion = "1.0", source = "best-peer/lab-a", type = "ImagePulling", correlationid = orderId, data = new { job = orderId } });
+        Assert.That(noId.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a CloudEvent carries its id: the schema says so");
+
+        Assert.That((await Facts(node, a, "lab-a", Fact("ImagePulling", orderId, "lab-a", new { job = orderId, peer = "lab-a", progress_pct = 0 }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That((await Facts(node, a, "lab-a", Fact("ImagePulling", orderId, "lab-a", new { job = orderId, peer = "lab-a", progress_pct = 50 }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var pulling = _factory.Events.All(a).Where(e => e.Envelope["type"]!.GetValue<string>() == "ImagePulling").ToList();
+        Assert.That(pulling, Has.Count.EqualTo(2), "two facts, two ids, both re-told");
+        agent.Dispose(); node.Dispose();
+    }
+
+    [Test]
+    public async Task A_public_query_ignores_the_token_a_client_carries_and_a_keepalive_is_no_use_of_the_key()
+    {
+        using var anyone = _factory.CreateClient();
+        Assert.That((await anyone.GetAsync("/api/best/public/queries/get-menu?access_token=abc")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+        var a = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, a));
+        Assert.That((await agent.GetAsync($"/api/best/tenants/{a}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var used = _factory.Platform.Locked(() => _factory.Platform.Account(a)!.KeyLastUsedAt);
+        Api.Controllers.EventsController.KeepAlive = TimeSpan.FromMilliseconds(100);
+        try
+        {
+            await Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{a}/events/stream", _ => false, TimeSpan.FromMilliseconds(600));
+        }
+        finally
+        {
+            Api.Controllers.EventsController.KeepAlive = TimeSpan.FromSeconds(15);
+        }
+        var after = _factory.Platform.Locked(() => _factory.Platform.Account(a)!.KeyLastUsedAt);
+        Assert.That(after, Is.EqualTo(used).Within(TimeSpan.FromMilliseconds(400)), "opening the stream uses the key once; its keepalives do not");
+    }
+
+    [Test]
     public async Task Another_accounts_order_placed_on_a_node_reaches_that_nodes_stream_and_a_revoked_node_takes_nothing()
     {
         var a = Guid.NewGuid().ToString();

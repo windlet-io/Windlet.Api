@@ -263,6 +263,9 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
         {
             if (item is not JsonObject fact) throw new InvalidPayloadException("Facts: each fact is a CloudEvent object.", new { field = "Facts" });
             var type = BestEvents.Text(fact, "type") ?? throw new InvalidPayloadException("Facts: a fact has no type.", new { field = "Facts" });
+            var source = BestEvents.Text(fact, "source");
+            if (source is not null && (source.StartsWith("io.windlet", StringComparison.OrdinalIgnoreCase) || string.Equals(source, BestEvents.Source, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidPayloadException($"Facts: '{type}' names the platform as its source; a node's fact carries the node's own source, such as best-peer/{node.Name}.", new { field = "Facts", type });
             var factData = fact["data"] as JsonObject;
             var orderId = (factData is null ? null : BestEvents.Text(factData, "order") ?? BestEvents.Text(factData, "job")) ?? BestEvents.Text(fact, "correlationid");
             var order = orderId is null ? null : platform.Order(orderId);
@@ -272,7 +275,8 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
         }
         foreach (var (fact, order, type) in resolved)
         {
-            var factId = BestEvents.Text(fact, "id") ?? $"{type}:{BestEvents.Text(fact, "time")}";
+            // The fact's id is the CloudEvent's own, required by the schema: a fact told again carries the same id.
+            var factId = BestEvents.Text(fact, "id")!;
             if (!order.IsLive || !order.FactIds.Add(factId))
             {
                 logger.LogInformation("A node's {Type} for order {Order} was heard already or the order has ended: not re-told", type, order.Id);
@@ -280,7 +284,8 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
             }
             if (fact["data"] is JsonObject d && d["peer"] is null) d["peer"] = node.Name;
             Market.Apply(order, type, fact["data"] as JsonObject, now);
-            platform.Events.Retell(order.AccountId, fact, order.Id);
+            // Addressed to the node that told it when it reads the ordering account's stream (its own account's order).
+            platform.Events.Retell(order.AccountId, fact, order.Id, string.Equals(node.AccountId, order.AccountId, StringComparison.Ordinal) ? node.Id : null);
         }
         node.ObservedAt = now;
     }

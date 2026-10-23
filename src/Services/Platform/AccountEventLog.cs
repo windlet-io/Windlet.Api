@@ -19,8 +19,12 @@ public sealed class AccountEventLog : IEventFeed
 
     public bool IsOn => true;
 
-    /// <summary>Appends one of the platform's own facts to the account's stream.</summary>
-    public ToldEvent Tell(string tenantId, string type, JsonObject data, string? correlationId, DateTime? time = null, string source = BestEvents.Source)
+    /// <summary>
+    /// Appends one of the platform's own facts to the account's stream. <paramref name="node"/> addresses it to one node (the
+    /// node's id, as the CloudEvents extension <see cref="BestEvents.NodeAttribute"/>); <paramref name="nodeOnly"/> keeps it to
+    /// that node's credential, for a copy told on the node's account about another account's order.
+    /// </summary>
+    public ToldEvent Tell(string tenantId, string type, JsonObject data, string? correlationId, DateTime? time = null, string source = BestEvents.Source, string? node = null, bool nodeOnly = false)
     {
         var envelope = new JsonObject
         {
@@ -32,15 +36,23 @@ public sealed class AccountEventLog : IEventFeed
             ["data"] = data
         };
         if (correlationId is not null) envelope["correlationid"] = correlationId;
+        if (node is not null) envelope[BestEvents.NodeAttribute] = node;
+        if (nodeOnly) envelope[BestEvents.AudienceAttribute] = BestEvents.NodeAudience;
         return Append(tenantId, envelope);
     }
 
-    /// <summary>Re-tells a node's own fact on the account's stream, verbatim, under the order's correlation: the id becomes the stream's.</summary>
-    public ToldEvent Retell(string tenantId, JsonObject fact, string correlationId)
+    /// <summary>
+    /// Re-tells a node's own fact on the account's stream, verbatim, under the order's correlation: the id becomes the stream's.
+    /// <paramref name="node"/> addresses it to the node that told it, when that node reads this account's stream.
+    /// </summary>
+    public ToldEvent Retell(string tenantId, JsonObject fact, string correlationId, string? node = null)
     {
         var envelope = (JsonObject)fact.DeepClone();
         envelope["specversion"] = "1.0";
         envelope["correlationid"] = correlationId;
+        envelope.Remove(BestEvents.AudienceAttribute);
+        envelope.Remove(BestEvents.NodeAttribute);
+        if (node is not null) envelope[BestEvents.NodeAttribute] = node;
         if (envelope["time"] is null) envelope["time"] = DateTime.UtcNow.ToString("O");
         return Append(tenantId, envelope);
     }

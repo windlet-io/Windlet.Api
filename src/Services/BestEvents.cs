@@ -25,12 +25,22 @@ public static class BestEvents
         (types is null || types.Contains(Text(envelope, "type") ?? "")) &&
         (correlationId is null || string.Equals(Text(envelope, "correlationid"), correlationId, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Whether an event is addressed to, or about, the node named: a placement or a stop naming it as peer, or its own state.</summary>
-    public static bool Concerns(JsonObject envelope, string node)
-    {
-        if (envelope["data"] is not JsonObject data) return false;
-        return string.Equals(Text(data, "peer"), node, StringComparison.Ordinal) || string.Equals(Text(data, "node"), node, StringComparison.Ordinal);
-    }
+    /// <summary>The CloudEvents extension that addresses an event to one node, by the node's id: a name is one account's, an id the platform's.</summary>
+    public const string NodeAttribute = "windletnode";
+    /// <summary>The CloudEvents extension that keeps an event to the addressed node's credential alone.</summary>
+    public const string AudienceAttribute = "windletaudience";
+    public const string NodeAudience = "node";
+
+    /// <summary>
+    /// Whether an event is addressed to the node with this id: a placement or a stop for it, the facts it told itself, or its own
+    /// state (NodeStateChanged, correlated by the node's id). Never by name: two accounts may each have a node called lab-a.
+    /// </summary>
+    public static bool Concerns(JsonObject envelope, string nodeId) =>
+        string.Equals(Text(envelope, NodeAttribute), nodeId, StringComparison.Ordinal)
+        || (Text(envelope, "type") == "NodeStateChanged" && string.Equals(Text(envelope, "correlationid"), nodeId, StringComparison.Ordinal));
+
+    /// <summary>Whether an event is kept to the addressed node's credential: a copy about another account's order, which the account's other credentials never read.</summary>
+    public static bool NodeOnly(JsonObject envelope) => Text(envelope, AudienceAttribute) == NodeAudience;
 
     public static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
 }

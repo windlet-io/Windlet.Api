@@ -153,12 +153,17 @@ public sealed class Market(InMemoryPlatform platform, AppSettings settings, ILog
         TellNode(order, node, "JobPlaced", placed, now);
     }
 
-    /// <summary>A fact addressed to a node goes on the ordering account's stream and, when the node is another account's, on that account's too.</summary>
+    /// <summary>
+    /// A fact addressed to a node goes on the ordering account's stream; addressed by the node's id when the node is that account's
+    /// own, else told a second time on the node's account, kept to the node's credential alone: the node's account's person and
+    /// agent never read another account's order, its image or its arguments.
+    /// </summary>
     public static void TellNode(InMemoryPlatform platform, Order order, NodeRecord? node, string type, JsonObject data, DateTime now)
     {
-        platform.Events.Tell(order.AccountId, type, data, order.Id, now);
-        if (node is not null && !string.Equals(node.AccountId, order.AccountId, StringComparison.Ordinal))
-            platform.Events.Tell(node.AccountId, type, (JsonObject)data.DeepClone(), order.Id, now);
+        var sameAccount = node is not null && string.Equals(node.AccountId, order.AccountId, StringComparison.Ordinal);
+        platform.Events.Tell(order.AccountId, type, data, order.Id, now, node: sameAccount ? node!.Id : null);
+        if (node is not null && !sameAccount)
+            platform.Events.Tell(node.AccountId, type, (JsonObject)data.DeepClone(), order.Id, now, node: node.Id, nodeOnly: true);
     }
 
     private void TellNode(Order order, NodeRecord? node, string type, JsonObject data, DateTime now) => TellNode(platform, order, node, type, data, now);

@@ -56,7 +56,8 @@ public class ApiKeyAuthenticationHandler(
                 new Claim(ClaimTypes.Name, $"{tenantId}/{node.Name}"),
                 new Claim("AuthType", AuthTypes.NodeKey),
                 new Claim("TenantId", tenantId),
-                new Claim("Node", node.Name)
+                new Claim("Node", node.Name),
+                new Claim("NodeId", node.Id)
             ], Scheme.Name)), Scheme.Name));
 
         return AuthenticateResult.Fail("Invalid API key");

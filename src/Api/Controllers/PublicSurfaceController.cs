@@ -49,6 +49,8 @@ public class PublicSurfaceController(IQueryEndpoint queryEndpoint) : ControllerB
     public async Task<IActionResult> ExecuteQuery(string schema)
     {
         var parameters = Request.Query.ToDictionary(kv => kv.Key, kv => (string?)kv.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+        // A header-constrained client carries its token on every request (RFC 6750 §2.3): the door's, never the query's, here as on an account's surface.
+        parameters.Remove("access_token");
         var result = await queryEndpoint.ExecuteAsync(string.Empty, schema, parameters, QueryLanes.Public);
         if (result.IsError) return StatusCode(result.Status, BestError.From(result.ErrorCode!, result.ErrorMessage!));
         return Ok(result.Data);
