@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: '22'
 
-      # The same gate the author runs before the push: build, test, best-validate on a host started on the fakes.
+      # The same gate the author runs before the push: build, test, best-validate on the pipeline a test serves over the fakes.
       - name: Gate
         run: bash scripts/gate.sh
 
@@ -42,7 +42,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GHCR_PAT }}
 
-      # The Dockerfile's context is src/ (it copies Api/, Contracts/, Services/ and nuget.config from there).
+      # The Dockerfile's context is src/ (it copies the projects and nuget.config from there).
       - name: Build and push the image
         run: |
           REPO_OWNER_LC=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')

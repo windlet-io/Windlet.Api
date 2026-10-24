@@ -5,7 +5,7 @@ using Windlet.Services.Platform;
 
 namespace Windlet.Services.Queries;
 
-/// <summary>The account's reads: itself, its orders and workloads, its usage, its nodes. Every one partitioned by the route's tenant.</summary>
+/// <summary>The account's reads: itself (Windlet.Accounting's, through the read seam), its orders and workloads, its usage, its nodes (the market's). Every one partitioned by the route's tenant.</summary>
 public static class AccountQueries
 {
     private const string OrderSchema = """
@@ -76,7 +76,7 @@ public static class AccountQueries
         }
         """;
 
-    public static void RegisterWith(QueryEndpoint endpoint, InMemoryPlatform platform, AppSettings settings)
+    public static void RegisterWith(QueryEndpoint endpoint, InMemoryPlatform platform, IDataReader reader, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-account",
@@ -100,8 +100,12 @@ public static class AccountQueries
                   }
                 }
                 """,
-            Execute: (tenant, _) => Task.FromResult(platform.Locked(() =>
-                platform.Account(tenant) is { } a ? QueryResult.Ok(Views.Account(a)) : QueryResult.Missing("ACCOUNT_NOT_FOUND", "No account with this id.")))));
+            Execute: async (tenant, _) =>
+            {
+                var (read, account) = await reader.TryGetAccountAsync(tenant);
+                if (!read) return QueryResult.Unavailable("UNAVAILABLE", "The account could not be read; try again in a moment.");
+                return account is not null ? QueryResult.Ok(Views.Account(account)) : QueryResult.Missing("ACCOUNT_NOT_FOUND", "No account with this id.");
+            }));
 
         endpoint.Register(new QueryRegistration(
             Schema: "get-orders",

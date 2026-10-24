@@ -19,12 +19,14 @@ fakes is [`README.md`](README.md). In short:
 - The surface is BEST's only: queries, commands, workflows and the event stream, by name through the catalogues, as
   Sudio's and DotQuant's `Api.Baas` expose them. Never add a resource-style route. A command is a schema under
   `src/Api/Schemas/<name>/1.0/` with `x-scope` (and `x-sender: person` when only the signed-in person sends it), an
-  entry in the host allow-list (`BestToolPolicy` in `appsettings.json`), a handler in the in-memory platform
-  (`Services/Platform/PlatformCommands.cs`) and a test. A query is one registration in `Services/Queries` and one line in
+  entry in the host allow-list (`BestToolPolicy` in `appsettings.json`), the component that takes it (an account's:
+  Windlet.Accounting, its fields in `AccountingCommands.Fields`; a market's: a handler in
+  `Services/Platform/PlatformCommands.cs`) and a test. A query is one registration in `Services/Queries` and one line in
   `Program.cs`. A recipe step references a live operation by its dataschema.
 - No secret in any file: Hanko and the platform credential come from the environment or from the placeholders in
   `appsettings.Development.json`; a key is hashed at rest, shown once in a 201's `answer`, and never logged or served.
   No release and no version bump unasked.
-- The in-memory platform is the spike's stand-in for the components behind a real one; keep its seams
-  (`IDataReader`, `IEventFeed`, `IMessageSenderFactory`) and the wire shapes the UI reads (snake_case, best-peer's
-  where they match, the hardware never on an order).
+- The accounts, keys and registrations are Windlet.Accounting's (sent through `ICommandBus`, read through
+  `IAccountStore` from the Synchroniser's index), never kept in memory; the market (orders, nodes) is still in memory
+  until spec#127. Keep the seams (`IDataReader`, `IEventFeed`, `IMessageSenderFactory`, `ICommandBus`, `IAccountStore`)
+  and the wire shapes the UI reads (snake_case, best-peer's where they match, the hardware never on an order).

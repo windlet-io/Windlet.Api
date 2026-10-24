@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
 using Windlet.Services;
+using Windlet.Services.Platform;
 
 namespace Windlet.Api.Auth;
 
@@ -40,10 +41,11 @@ public sealed class TenantAuthorizationFilter(AppSettings settings) : IAsyncAuth
 
 /// <summary>
 /// The person's door: signing in IS signing up. The first call a Hanko session makes on its own account creates the account
-/// (onboard-individual, sent by the platform for the person), with the email Hanko verified when it can be read. An agent's key
+/// (onboard-individual, sent by the platform for the person to Windlet.Accounting), with the email Hanko verified when it can
+/// be read, and the call goes on once the account is in the store. An agent's key
 /// never reaches an account that does not exist, since a key is minted by an approval on an existing one.
 /// </summary>
-public sealed class PersonsDoor(IDataReader reader, ICloudEventsHandler commands, IHankoPeople people, ILogger<PersonsDoor> logger) : IAsyncActionFilter
+public sealed class PersonsDoor(IDataReader reader, ICloudEventsHandler commands, IHankoPeople people, AppSettings settings, ILogger<PersonsDoor> logger) : IAsyncActionFilter
 {
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
@@ -70,6 +72,14 @@ public sealed class PersonsDoor(IDataReader reader, ICloudEventsHandler commands
                     DataSchema = new Uri("onboard-individual/1.0", UriKind.Relative),
                     Data = data
                 }, sender: new CommandSender(person, CommandSender.Person));
+                // Accounting opens it a moment later: the call goes on once the account is in the store, within the settle bound.
+                if (!await Settle.UntilAsync(async () => (await reader.TryGetAccountAsync(person)) is (true, not null),
+                        TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds)), context.HttpContext.RequestAborted))
+                {
+                    logger.LogError("A person's first sign-in: the account did not reach the store within {Seconds}s", settings.SettleSeconds);
+                    context.Result = new ObjectResult(BestError.From("UNAVAILABLE", "Your account is being opened; try again in a moment.")) { StatusCode = StatusCodes.Status503ServiceUnavailable };
+                    return;
+                }
                 logger.LogInformation("A person signed in for the first time: their account was created");
             }
         }

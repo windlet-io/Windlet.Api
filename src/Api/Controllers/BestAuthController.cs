@@ -16,8 +16,8 @@ namespace Windlet.Api.Controllers;
 /// <b>client_credentials</b> (BEST 0.9.8): exchanges the long-lived account key for a short-lived READ-ONLY token a
 /// header-constrained client may carry as <c>?access_token=</c>.
 /// <b>urn:ietf:params:oauth:grant-type:device_code</b> (RFC 8628 §3.4): the last step of agent registration. Once the person
-/// has approved on the activation page, this mints the account's key, records only its hash (claim-registration) and returns
-/// the plaintext ONCE with the tenant id and the credential block. Pending / expired / denied / claimed answer the RFC 8628
+/// has approved on the activation page, this mints the account's key, sends only its hash to Windlet.Accounting
+/// (claim-registration) and, once the account opens with it, returns the plaintext ONCE with the tenant id and the credential block. Pending / expired / denied / claimed answer the RFC 8628
 /// §3.5 codes. Wire shape is RFC 6749/8628, not the BEST error envelope. Every response is no-store; the request body is never logged.
 /// </summary>
 [AllowAnonymous]
@@ -132,6 +132,18 @@ public class BestAuthController(
         {
             tracker.Release(registrationId);
             logger.LogError(ex, "ClaimRegistration could not be dispatched");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
+        }
+        // The key is handed over once the account opens with it and the tenants root finds it. Past the bound the claim is
+        // released: the next poll reads the registration again, claimed if the claim landed late (the agent registers again).
+        var hash = AuthConstants.Sha256Hex(key);
+        if (!await Settle.UntilAsync(async () =>
+                await dataReader.TryValidateApiKeyAsync(tenantId, hash)
+                && (await dataReader.TryFindTenantByApiKeyHashAsync(hash)) is (true, var found) && found == tenantId,
+                TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds)), HttpContext.RequestAborted))
+        {
+            tracker.Release(registrationId);
+            logger.LogError("Token exchange: the claimed key did not reach the store within {Seconds}s", settings.SettleSeconds);
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
         }
         logger.LogInformation("Token exchange: an agent key was issued (label length {Len})", registration.AgentLabel.Length);

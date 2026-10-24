@@ -1,43 +1,52 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
-
+using Windlet.Contracts.Model;
 
 namespace Windlet.Api.Auth;
 
 /// <summary>
-/// The device codes of registrations opened at the device authorization endpoint (RFC 8628 §3.1–3.2). A device code is a
-/// SECRET this service generates, 32 random bytes, neither derived from nor usable as the registration's id: only its hash is
-/// kept, beside the id it redeems. Single-replica, in-process state: a restart inside a registration's fifteen minutes loses
-/// it, and the agent registers again.
+/// The device codes of registrations opened at the device authorization endpoint (RFC 8628 §3.1–3.2). A device code is the
+/// registration's id with this service's signature over it: <c>{id, 32 hex}.{HMAC-SHA256, base64url}</c>, the key derived from
+/// <c>BestAuth:TokenSigningSecret</c>. Nothing is kept: any replica, and a restart, resolves the code it issued, and nobody
+/// who reads the store (where the id is the registration's) can make one. Without the secret no code is issued.
 /// </summary>
-public class DeviceAuthorizations
+public sealed class DeviceAuthorizations(AppSettings settings)
 {
-    private readonly ConcurrentDictionary<string, (string RegistrationId, DateTime ExpiresAt)> _byCodeHash = new();
+    private const char Separator = '.';
 
-    /// <summary>Opens the device code for a registration this service has just made. The plaintext exists only in the answer.</summary>
-    public string Begin(string registrationId, DateTime expiresAt)
+    public bool CanIssue => !string.IsNullOrEmpty(settings.BestAuth.TokenSigningSecret);
+
+    /// <summary>The device code for a registration this service has just opened (its id a GUID).</summary>
+    public string Begin(string registrationId)
     {
-        Sweep();
-        var deviceCode = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        _byCodeHash[Hash(deviceCode)] = (registrationId, expiresAt);
-        return deviceCode;
+        if (!CanIssue) throw new InvalidOperationException("BestAuth:TokenSigningSecret is not set: no device code can be issued.");
+        var id = Guid.Parse(registrationId).ToString("N");
+        return $"{id}{Separator}{Signature(id)}";
     }
 
-    /// <summary>The registration a device code redeems, for as long as it could still be claimed, so that an expired one reads as expired rather than unknown.</summary>
-    public string? Resolve(string? deviceCode) =>
-        !string.IsNullOrEmpty(deviceCode) && _byCodeHash.TryGetValue(Hash(deviceCode), out var entry) ? entry.RegistrationId : null;
-
-    private static string Hash(string deviceCode) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(deviceCode)));
-
-    private void Sweep()
+    /// <summary>The registration a device code redeems, or null when this service did not issue it.</summary>
+    public string? Resolve(string? deviceCode)
     {
-        var now = DateTime.UtcNow;
-        foreach (var (k, v) in _byCodeHash) if (v.ExpiresAt.AddDays(1) <= now) _byCodeHash.TryRemove(k, out _);
+        if (!CanIssue || string.IsNullOrEmpty(deviceCode) || deviceCode.Length > 128) return null;
+        var at = deviceCode.IndexOf(Separator);
+        if (at <= 0) return null;
+        var id = deviceCode[..at];
+        if (!Guid.TryParseExact(id, "N", out var registration) || !string.Equals(id, registration.ToString("N"), StringComparison.Ordinal)) return null;
+        var presented = Encoding.ASCII.GetBytes(deviceCode[(at + 1)..]);
+        var expected = Encoding.ASCII.GetBytes(Signature(id));
+        return CryptographicOperations.FixedTimeEquals(presented, expected) ? registration.ToString() : null;
+    }
+
+    private string Signature(string id)
+    {
+        // Its own key, derived from the token secret, so a device code's signature is never a token's.
+        var key = SHA256.HashData(Encoding.UTF8.GetBytes("windlet-device-code:" + settings.BestAuth.TokenSigningSecret));
+        return Convert.ToBase64String(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(id))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 }
 
-/// <summary>In-process device-code bookkeeping: poll pacing (RFC 8628 slow_down) and single-use claims.</summary>
+/// <summary>In-process device-code bookkeeping: poll pacing (RFC 8628 slow_down) and single-use claims while a claim is on its way to the store, which then says claimed.</summary>
 public sealed class DeviceCodeTracker
 {
     private readonly ConcurrentDictionary<string, DateTime> _lastPoll = new();

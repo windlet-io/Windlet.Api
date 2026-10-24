@@ -1,0 +1,241 @@
+"""What every testbed lane that makes an account shares: the HTTP helper, the stores' addresses, and THE RULE's cleanup.
+
+A lane's account is a real one in the store every testbed on the machine shares, so the lane registers `Cleanup.run` with
+atexit the moment the account exists: the account's (and its registrations') WindletAccounting streams are tombstoned in
+KurrentDB, then their documents are deleted from the index; a cleanup that could not finish ends the run red. A tombstoned
+stream's events stay in $all until a scavenge, so a Synchroniser started within the day folds a run back: `sweep()` first
+deletes the e2e accounts and registrations whose stream is tombstoned.
+
+    python Windlet.Api/testbed/e2e_support.py cleanup <e2e-account> [<registration id> ...]   (a lane in another language)
+"""
+import base64
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from datetime import datetime, timedelta, timezone
+
+RABBIT = os.environ.get("WINDLET_RABBIT_MGMT", "http://127.0.0.1:15672")
+KURRENT = os.environ.get("WINDLET_KURRENT", "http://127.0.0.1:2113")
+ES = os.environ.get("WINDLET_ES", "http://127.0.0.1:9200")
+API = os.environ.get("WINDLET_URL", "http://localhost:5180")
+INDEX = "windlet-platform-dev"
+QUEUE = "sbq-windlet-accounting"
+PLATFORM = "platform-001"
+ATOM = {"Accept": "application/vnd.eventstore.atom+json"}
+
+
+def http(method, url, body=None, headers=None, auth=None, form=None):
+    if form is not None:
+        data = urllib.parse.urlencode(form).encode()
+        h = {"Content-Type": "application/x-www-form-urlencoded", **(headers or {})}
+    else:
+        data = json.dumps(body).encode() if body is not None else None
+        h = {"Content-Type": "application/json", **(headers or {})}
+    if auth:
+        h["Authorization"] = "Basic " + base64.b64encode(auth.encode()).decode()
+    req = urllib.request.Request(url, data=data, method=method, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw = r.read()
+            try:
+                return r.status, (json.loads(raw) if raw else None)
+            except ValueError:
+                return r.status, raw.decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except ValueError:
+            return e.code, raw.decode(errors="replace")
+
+
+def fail(message):
+    print(f"E2E RED: {message}")
+    sys.exit(1)
+
+
+def new_account():
+    """A throwaway account's id and address: an `e2e-` id with an @example.com address, and nothing else ever is."""
+    tenant = f"e2e-{uuid.uuid4()}"
+    return tenant, f"{tenant}@example.com"
+
+
+def require_consumer():
+    # A command published with nobody consuming would wait in the queue and make its account after the run cleaned up.
+    s, r = http("GET", f"{RABBIT}/api/queues/%2F/{QUEUE}", auth="guest:guest")
+    if s != 200 or not r.get("consumers"):
+        fail(f"Windlet.Accounting is not consuming {QUEUE} (start the testbed first): {s} {r if s != 200 else 'consumers=0'}")
+
+
+def delete_by_query(query):
+    http("POST", f"{ES}/{INDEX}/_refresh")
+    s, r = http("POST", f"{ES}/{INDEX}/_delete_by_query?refresh=true", {"query": query})
+    if s == 404:
+        return 0
+    if s != 200 or not isinstance(r, dict):
+        return None
+    return r.get("deleted", 0)
+
+
+def delete_partition(partition):
+    return delete_by_query({"term": {"partition.keyword": partition}})
+
+
+def delete_registration(registration_id):
+    return delete_by_query({"bool": {"filter": [{"term": {"partition.keyword": PLATFORM}}, {"term": {"id.keyword": registration_id}}]}})
+
+
+def tombstoned(stream):
+    s, _ = http("GET", f"{KURRENT}/streams/{urllib.parse.quote(stream, safe='')}/head", headers=ATOM, auth="admin:changeit")
+    return s in (404, 410)
+
+
+def sweep():
+    """The e2e accounts and registrations a Synchroniser restart folded back after their run tombstoned them."""
+    s, r = http("POST", f"{ES}/{INDEX}/_search?size=0",
+                {"query": {"prefix": {"partition.keyword": "e2e-"}}, "aggs": {"p": {"terms": {"field": "partition.keyword", "size": 500}}}})
+    if s == 404:
+        return
+    if s != 200:
+        fail(f"could not list the leftover e2e accounts: {s} {r}")
+    for bucket in r["aggregations"]["p"]["buckets"]:
+        partition = bucket["key"]
+        if tombstoned(f"WindletAccounting-ManagingAccount-{partition}"):
+            print(f"swept {delete_partition(partition)} document(s) of {partition}, folded back after its run")
+    # A lane's registration names its account in its label (`e2e-...`), since its id is a fresh uuid.
+    s, r = http("POST", f"{ES}/{INDEX}/_search?size=500",
+                {"query": {"bool": {"filter": [{"term": {"partition.keyword": PLATFORM}}, {"term": {"docType.keyword": "Registration"}},
+                                               {"prefix": {"agentLabel.keyword": "e2e-"}}]}}, "_source": ["id"]})
+    if s != 200:
+        return
+    for hit in r["hits"]["hits"]:
+        rid = hit["_source"].get("id")
+        if rid and tombstoned(f"WindletAccounting-Registering-{rid}"):
+            print(f"swept {delete_registration(rid)} registration document(s) of an e2e run")
+
+
+def kurrent_time(entry):
+    try:
+        return datetime.fromisoformat(entry["updated"][:26].rstrip("Z") + "+00:00")
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def kurrent_now():
+    # The store's own clock (its newest event), so the walk back to the run's start never compares two machines' clocks;
+    # None when the store could not be read.
+    try:
+        s, page = http("GET", f"{KURRENT}/streams/%24all/head/backward/1", headers=ATOM, auth="admin:changeit")
+    except Exception:
+        return None
+    if s != 200 or not isinstance(page, dict):
+        return None
+    entries = page.get("entries") or []
+    return kurrent_time(entries[0]) if entries else datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+class Cleanup:
+    """THE RULE for one run: made before the run's first command, `run` registered with atexit once the account exists."""
+
+    def __init__(self, tenant, walk=True):
+        """walk: find the run's streams by walking $all back to its start; off, the streams it names alone go."""
+        self.tenant = tenant
+        self.registrations = set()
+        self.walk = walk
+        started = kurrent_now() if walk else None
+        self.started = started - timedelta(seconds=5) if started else None
+
+    def registration(self, registration_id):
+        """A registration the run opened: its stream and its document go with the account."""
+        self.registrations.add(registration_id)
+
+    def _run_streams(self):
+        # The run's other streams, walking $all back from its head to the store's time when the run started; None when the
+        # walk could not finish.
+        if self.started is None:
+            return None
+        streams, url = set(), f"{KURRENT}/streams/%24all/head/backward/500"
+        for _ in range(200):
+            try:
+                s, page = http("GET", url, headers=ATOM, auth="admin:changeit")
+            except Exception:
+                return None
+            if s != 200:
+                return None
+            for e in page.get("entries", []):
+                sid = e.get("title", "").split("@", 1)[-1]
+                if sid.startswith("WindletAccounting-") and sid.endswith(self.tenant):
+                    streams.add(sid)
+                when = kurrent_time(e)
+                if when and when < self.started:
+                    return streams
+            nxt = [l["uri"] for l in page.get("links", []) if l.get("relation") == "next"]
+            if not nxt:
+                return streams
+            url = nxt[0]
+        return None
+
+    def run(self):
+        if os.environ.get("KEEP") == "1":
+            print(f"KEEP=1: {self.tenant} left standing")
+            return
+        problems = []
+        # The account stream by name whatever the walk finds, so a walk that fails still tombstones the account; each step is
+        # tried on its own, so one that fails does not leave the others undone.
+        streams = {f"WindletAccounting-ManagingAccount-{self.tenant}"} | {f"WindletAccounting-Registering-{r}" for r in self.registrations}
+        try:
+            walked = self._run_streams() if self.walk else set()
+        except Exception:
+            walked = None
+        if walked is None:
+            problems.append("could not walk $all back to the run's start, so only the streams it named were tombstoned")
+        else:
+            streams |= walked
+        for sid in sorted(streams):
+            try:
+                s, _ = http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(sid, safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
+            except Exception as e:
+                s = f"{type(e).__name__}: {e}"
+            # A registration id is a secret until claimed: the log names the stream's kind, not the id.
+            shown = sid if self.tenant in sid else sid.rsplit("-", 5)[0] + "-<registration>"
+            print(f"tombstoned {shown}: {s}")
+            if s not in (204, 404, 410):
+                problems.append(f"{shown} answered {s} to its tombstone")
+        try:
+            deleted = delete_partition(self.tenant)
+        except Exception:
+            deleted = None
+        if deleted is None:
+            problems.append(f"the index did not delete {self.tenant}'s documents")
+        else:
+            print(f"deleted {deleted} document(s) of {self.tenant}")
+        for rid in sorted(self.registrations):
+            try:
+                gone = delete_registration(rid)
+            except Exception:
+                gone = None
+            if gone is None:
+                problems.append("the index did not delete a registration's document")
+            else:
+                print(f"deleted {gone} registration document(s)")
+        if problems:
+            print(f"CLEANUP RED: {self.tenant} may still stand: " + "; ".join(problems))
+            sys.stdout.flush()
+            os._exit(1)
+
+
+if __name__ == "__main__":
+    # A lane in another language (scripts/fake-node.ps1) hands its account here once it is done with it.
+    if len(sys.argv) < 3 or sys.argv[1] != "cleanup" or not sys.argv[2].startswith("e2e-"):
+        print("usage: e2e_support.py cleanup <e2e-account> [<registration id> ...]")
+        sys.exit(2)
+    run = Cleanup(sys.argv[2], walk=False)  # the caller names what it made; the account stream goes by name
+    for rid in sys.argv[3:]:
+        run.registration(rid)
+    run.run()
+    print("CLEANUP GREEN")

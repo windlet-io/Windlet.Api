@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Windlet.Contracts;
 using Windlet.Services;
+using Windlet.Services.Platform;
 
 namespace Windlet.Api.Filters;
 
@@ -17,10 +18,13 @@ public sealed class BestExceptionFilter(ILogger<BestExceptionFilter> logger) : I
         var (status, code, message, details) = context.Exception switch
         {
             InvalidPayloadException ex => (ex.StatusCode, "INVALID_PAYLOAD", ex.Message, ex.Details),
+            PlatformUnavailableException ex => (StatusCodes.Status503ServiceUnavailable, "UNAVAILABLE", ex.Message, (object?)null),
             _ => (StatusCodes.Status500InternalServerError, "INTERNAL_ERROR", "An unexpected error occurred.", (object?)null)
         };
 
-        if (status >= 500)
+        if (context.Exception is PlatformUnavailableException)
+            logger.LogWarning("Unavailable {Method} {Path}: {Message}", context.HttpContext.Request.Method, context.HttpContext.Request.Path, message);
+        else if (status >= 500)
             logger.LogError(context.Exception, "Unhandled error on {Method} {Path}", context.HttpContext.Request.Method, context.HttpContext.Request.Path);
         else
             logger.LogInformation("Rejected {Method} {Path}: {Code} — {Message}", context.HttpContext.Request.Method, context.HttpContext.Request.Path, code, message);

@@ -9,6 +9,8 @@ WORKDIR /src
 COPY ["Api/Api.csproj", "Api/"]
 COPY ["Contracts/Contracts.csproj", "Contracts/"]
 COPY ["Services/Services.csproj", "Services/"]
+COPY ["Bus.RabbitMq/Bus.RabbitMq.csproj", "Bus.RabbitMq/"]
+COPY ["DataReader.Elastic/DataReader.Elastic.csproj", "DataReader.Elastic/"]
 COPY ["nuget.config", "."]
 RUN dotnet restore "./Api/Api.csproj"
 COPY . .

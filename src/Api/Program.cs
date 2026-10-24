@@ -51,13 +51,20 @@ public class Program
         builder.Services.AddSingleton<IPayloadValidator, AltPayloadValidator>();
         builder.Services.AddSingleton<ICloudEventsHandler, CloudEventsHandler>();
 
-        // The in-memory platform the spike serves from: the store, the event log, the command handlers and the market's clock.
+        // The accounts, their keys and the registrations are Windlet.Accounting's: its commands go to its queue on RabbitMQ, and
+        // they are read where Windlet.Synchroniser folds its facts, in Elasticsearch. Behind two seams, so the tests run on fakes.
+        builder.Services.AddSingleton<ICommandBus, Windlet.Bus.RabbitMq.RabbitMqCommandBus>();
+        builder.Services.AddSingleton<IAccountStore, Windlet.DataReader.Elastic.ElasticAccountStore>();
+        // The market (orders, nodes) is still this host's, in memory, until it is a component (behavioralstate/spec#127): its
+        // store, the event log, its command handlers and its clock.
         builder.Services.AddSingleton<AccountEventLog>();
         builder.Services.AddSingleton<IEventFeed>(sp => sp.GetRequiredService<AccountEventLog>());
         builder.Services.AddSingleton<InMemoryPlatform>();
-        builder.Services.AddSingleton<IDataReader>(sp => sp.GetRequiredService<InMemoryPlatform>());
+        builder.Services.AddSingleton<IDataReader, PlatformReader>();
         builder.Services.AddSingleton<CommandAnswers>();
-        builder.Services.AddSingleton<IMessageSenderFactory, PlatformCommands>();
+        builder.Services.AddSingleton<AccountingCommands>();
+        builder.Services.AddSingleton<PlatformCommands>();
+        builder.Services.AddSingleton<IMessageSenderFactory, PlatformRouter>();
         builder.Services.AddSingleton<Market>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<Market>());
 
@@ -67,12 +74,12 @@ public class Program
             var endpoint = new QueryEndpoint();
             var platform = sp.GetRequiredService<InMemoryPlatform>();
             MenuQueries.RegisterWith(endpoint, platform, sp.GetRequiredService<Market>(), settings);
-            AccountQueries.RegisterWith(endpoint, platform, settings);
-            RegistrationQueries.RegisterWith(endpoint, platform, sp.GetRequiredService<WrongCodes>(), settings);
+            AccountQueries.RegisterWith(endpoint, platform, sp.GetRequiredService<IDataReader>(), settings);
+            RegistrationQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>(), settings);
             return endpoint;
         });
 
-        // Agent registration (RFC 8628): the device codes this host generated, by hash, and the poll pacing.
+        // Agent registration (RFC 8628): the device codes this host signs, and the poll pacing.
         builder.Services.AddSingleton<DeviceAuthorizations>();
         builder.Services.AddSingleton<DeviceCodeTracker>();
         builder.Services.AddSingleton(_ => new WrongCodes());

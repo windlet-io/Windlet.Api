@@ -1,0 +1,156 @@
+using System.Text.Json.Nodes;
+using CloudEventData;
+using Microsoft.Extensions.Logging;
+using Windlet.Contracts;
+using Windlet.Contracts.Model;
+
+namespace Windlet.Services.Platform;
+
+/// <summary>
+/// Where a validated account command goes: to Windlet.Accounting's queue, as the component's own command. The envelope is the
+/// component's (source <c>accounting</c>, the schema's dataschema, the platform's clock as its <c>time</c>) and the payload only
+/// the fields the component's schema declares, which refuses any other: the sender this host wrote is not one of them.
+/// Accounting answers nothing and refuses silently, so the edge has refused in words already; a key is minted here and only
+/// its hash leaves. A command a person waits on (a key, a decision) answers once its effect shows in the store.
+/// </summary>
+public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, CommandAnswers answers, AppSettings settings, ILogger<AccountingCommands> logger) : IMessageSender
+{
+    /// <summary>The commands Accounting takes, each with the fields its schema declares.</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["request-registration"] = ["CorrelationId", "AgentLabel", "Email", "Connection", "CredentialLifetime"],
+        ["approve-registration"] = ["CorrelationId", "TenantId", "UserCode"],
+        ["deny-registration"] = ["CorrelationId", "TenantId", "UserCode", "Reason"],
+        ["claim-registration"] = ["CorrelationId", "TenantId", "KeyHash", "KeyLabel"],
+        ["onboard-individual"] = ["UserId", "Email"],
+        ["generate-api-key"] = ["TenantId", "Hash", "Label"],
+        ["revoke-api-key"] = ["TenantId"]
+    };
+
+    public const string Source = "accounting";
+
+    /// <summary>The label a key minted on the account page carries when the person gave none.</summary>
+    public const string PageKeyLabel = "account page";
+
+    public static bool Takes(string? schema) => schema is not null && Fields.ContainsKey(schema);
+
+    private TimeSpan Within => TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds));
+
+    public async Task SendAsync(CloudEventRequest request)
+    {
+        var (schema, _) = BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString());
+        if (!Takes(schema)) throw new InvalidPayloadException($"Windlet.Accounting takes no '{schema}'.");
+        var data = request.Data as JsonObject ?? throw new InvalidPayloadException("The command carries no data.");
+        var payload = new JsonObject();
+        foreach (var field in Fields[schema!])
+            if (data[field] is { } value) payload[field] = value.DeepClone();
+
+        switch (schema!.ToLowerInvariant())
+        {
+            case "generate-api-key": await GenerateApiKeyAsync(request, payload); break;
+            case "revoke-api-key": await RevokeApiKeyAsync(request, payload); break;
+            case "approve-registration":
+            case "deny-registration": await DecideAsync(request, schema, payload); break;
+            default: await ForwardAsync(request, schema, payload); break;
+        }
+    }
+
+    /// <summary>The account's one agent key: minted here, its hash to Accounting, the key in the 201 once the account holds it.</summary>
+    private async Task GenerateApiKeyAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        var (read, account) = await store.TryGetAccountAsync(tenant);
+        if (!read) throw new PlatformUnavailableException("The account could not be read; try again in a moment.");
+        if (account is null) throw new InvalidPayloadException("This account is not open yet: sign in on the website once, then try again.");
+        if (account.ClosedAt is not null) throw new InvalidPayloadException("This account is closed, so it takes no new key.");
+
+        var key = PlatformCommands.MintKey();
+        var hash = PlatformCommands.Sha256Hex(key);
+        var label = Text(payload, "Label") ?? PageKeyLabel;
+        payload["Hash"] = hash;
+        payload["Label"] = label;
+        await ForwardAsync(request, "generate-api-key", payload);
+        // The account opens with the key once the GET reads it, and the tenants root finds it once the search does.
+        if (!await Settle.UntilAsync(async () =>
+                (await store.TryGetAccountAsync(tenant)) is (true, { } a) && a.OpensWith(hash)
+                && (await store.TryFindTenantByApiKeyHashAsync(hash)) is (true, var found) && found == tenant, Within))
+            throw new PlatformUnavailableException("The new key is not confirmed yet: read get-account in a moment, and generate it again if it does not show.");
+        answers.Put(request.Id, new JsonObject
+        {
+            ["access_token"] = key,
+            ["token_type"] = "apikey",
+            ["tenant_id"] = tenant,
+            ["label"] = label,
+            ["note"] = SignInGuidance.Token + SignInGuidance.KeyModel
+        });
+    }
+
+    private async Task RevokeApiKeyAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        var (read, account) = await store.TryGetAccountAsync(tenant);
+        if (!read) throw new PlatformUnavailableException("The account could not be read; try again in a moment.");
+        await ForwardAsync(request, "revoke-api-key", payload);
+        if (account?.KeyHash is not { } revoked) return;
+        if (!await Settle.UntilAsync(async () => (await store.TryGetAccountAsync(tenant)) is (true, var a) && a?.KeyHash != revoked, Within))
+            throw new PlatformUnavailableException("The revocation is not confirmed yet: read get-account in a moment.");
+    }
+
+    /// <summary>A person's decision on a registration: answered once the registration has left pending, so the agent's next poll reads it.</summary>
+    private async Task DecideAsync(CloudEventRequest request, string schema, JsonObject payload)
+    {
+        await ForwardAsync(request, schema, payload);
+        var id = Text(payload, "CorrelationId")!;
+        if (!await Settle.UntilAsync(async () => (await store.TryGetRegistrationAsync(id)) is (true, { } r) && r.Status != Contracts.Model.Platform.RegistrationStatus.Pending, Within))
+            throw new PlatformUnavailableException("The decision is not confirmed yet: the agent's next poll will read it once it is.");
+    }
+
+    private async Task ForwardAsync(CloudEventRequest request, string schema, JsonObject payload)
+    {
+        var command = new CloudEventRequest
+        {
+            Id = request.Id,
+            Time = DateTime.UtcNow,
+            Type = request.Type,
+            Source = new Uri(Source, UriKind.Relative),
+            DataContentType = "application/json",
+            DataSchema = new Uri($"{schema}/1.0", UriKind.Relative),
+            Data = payload
+        };
+        try
+        {
+            await bus.SendAsync(command);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "{Schema} could not be sent to Windlet.Accounting", schema);
+            throw new PlatformUnavailableException("The platform could not take the command; try again in a moment.");
+        }
+    }
+
+    private static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
+}
+
+/// <summary>
+/// Sends each command to the component that takes it: the account's to Windlet.Accounting, the market's (orders, nodes) to the
+/// in-memory market, and those only for an account Accounting holds open.
+/// </summary>
+public sealed class PlatformRouter(AccountingCommands accounting, PlatformCommands market, IAccountStore store) : IMessageSenderFactory
+{
+    public IMessageSender Build(CloudEventRequest request) =>
+        AccountingCommands.Takes(BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString()).Item1) ? accounting : new OpenAccountsOnly(market, store);
+
+    private sealed class OpenAccountsOnly(PlatformCommands market, IAccountStore store) : IMessageSender
+    {
+        public async Task SendAsync(CloudEventRequest request)
+        {
+            if (request.Data is JsonObject data && data["TenantId"] is JsonValue v && v.TryGetValue<string>(out var tenant) && tenant.Length > 0)
+            {
+                var (read, account) = await store.TryGetAccountAsync(tenant);
+                if (!read) throw new PlatformUnavailableException("The account could not be read; try again in a moment.");
+                if (account?.ClosedAt is not null) throw new InvalidPayloadException("This account is closed: it takes no order and registers no node.");
+            }
+            await market.SendAsync(request);
+        }
+    }
+}

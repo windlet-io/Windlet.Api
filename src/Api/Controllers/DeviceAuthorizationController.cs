@@ -6,16 +6,19 @@ using Microsoft.AspNetCore.RateLimiting;
 using Windlet.Api.Auth;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
 using Windlet.Services;
+using Windlet.Services.Platform;
 
 namespace Windlet.Api.Controllers;
 
 /// <summary>
 /// The device authorization endpoint (<c>authentication.deviceAuthorizationUrl</c>), the first half of RFC 8628, which
-/// <see cref="BestAuthController"/>'s device-code grant completes. An agent with no credential posts here and is answered AT
-/// ONCE with a device code this service generated, and a short code and a link for the person; on that page the person signs
-/// in (or signs up) and approves. The registration's id stays an identifier; the secret that redeems it is a random code that
-/// was never anybody's id. Wire shape is RFC 8628, not the BEST error envelope. Every response is no-store.
+/// <see cref="BestAuthController"/>'s device-code grant completes. An agent with no credential posts here: the registration is
+/// opened in Windlet.Accounting, and once it shows in the store the agent is answered with a device code, and a short code and
+/// a link for the person; on that page the person signs
+/// in (or signs up) and approves. The device code redeems the registration only with this service's signature on it
+/// (<see cref="DeviceAuthorizations"/>). Wire shape is RFC 8628, not the BEST error envelope. Every response is no-store.
 /// </summary>
 [AllowAnonymous]
 [ApiController]
@@ -54,6 +57,12 @@ public class DeviceAuthorizationController(
         if (label.Length == 0) label = client;
         if (label.Length > LabelLength) label = label[..LabelLength];
 
+        if (!authorizations.CanIssue)
+        {
+            logger.LogError("Device authorization: BestAuth:TokenSigningSecret is not set, so no device code can be issued");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
+        }
+
         var registrationId = Guid.NewGuid().ToString();
         var data = new JsonObject { ["CorrelationId"] = registrationId, ["AgentLabel"] = label, ["CredentialLifetime"] = credentialLifetime is "session" ? "session" : "durable" };
         if (name.Length > 0) data["Connection"] = name;
@@ -75,20 +84,26 @@ public class DeviceAuthorizationController(
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
         }
 
-        var (ok, made) = await dataReader.TryGetRegistrationAsync(registrationId);
-        if (!ok || made is not { UserCode.Length: > 0 })
+        // Accounting mints the code the person types: answered once the registration is in the store, within the settle bound.
+        Registration? made = null;
+        if (!await Settle.UntilAsync(async () => (await dataReader.TryGetRegistrationAsync(registrationId)) is (true, { UserCode.Length: > 0 } r) && (made = r) is not null,
+                TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds)), HttpContext.RequestAborted))
+        {
+            logger.LogError("Device authorization: the registration did not reach the store within {Seconds}s", settings.SettleSeconds);
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
+        }
 
-        var deviceCode = authorizations.Begin(registrationId, made.ExpiresAt);
+        var deviceCode = authorizations.Begin(registrationId);
+        var userCode = UserCode.Format(UserCode.Normalize(made!.UserCode));
         var verificationUri = settings.Onboarding.VerificationUri;
         logger.LogInformation("Device authorization: a registration was opened for client '{Client}' (label length {Len})", client, label.Length);
 
         return Ok(new
         {
             device_code = deviceCode,
-            user_code = made.UserCode,
+            user_code = userCode,
             verification_uri = verificationUri,
-            verification_uri_complete = $"{verificationUri}{(verificationUri.Contains('?') ? "&" : "?")}code={Uri.EscapeDataString(made.UserCode)}",
+            verification_uri_complete = $"{verificationUri}{(verificationUri.Contains('?') ? "&" : "?")}code={Uri.EscapeDataString(userCode)}",
             expires_in = Math.Max(1, (int)(made.ExpiresAt - DateTime.UtcNow).TotalSeconds),
             interval = settings.Onboarding.PollIntervalSeconds,
             note = SignInGuidance.Device

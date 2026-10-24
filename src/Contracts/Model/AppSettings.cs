@@ -21,6 +21,23 @@ public class AppSettings
     /// <summary>A documentation page for agents and people; empty = none advertised.</summary>
     public string DocumentationUrl { get; set; } = string.Empty;
 
+    /// <summary>The broker Windlet.Accounting takes its commands from (amqp://...). Empty = no account command can be sent.</summary>
+    public string BUS_LINK { get; set; } = string.Empty;
+    /// <summary>Windlet.Accounting's queue.</summary>
+    public string AccountingQueue { get; set; } = "sbq-windlet-accounting";
+
+    /// <summary>The Elasticsearch Windlet.Synchroniser folds the facts into, and the one index it keeps them in.</summary>
+    public string ElasticSearch_Link { get; set; } = string.Empty;
+    public string ElasticSearchUsername { get; set; } = string.Empty;
+    public string ElasticSearchPassword { get; set; } = string.Empty;
+    public string PlatformElasticSearchIndex { get; set; } = "windlet-platform";
+
+    /// <summary>
+    /// How long a door waits for a command sent to Windlet.Accounting to show in the store before it answers: the registration
+    /// a device code redeems, the key the token endpoint issues, the account a first sign-in opens. Past it, 503.
+    /// </summary>
+    public double SettleSeconds { get; set; } = 20;
+
     public BestAuthSettings BestAuth { get; set; } = new();
     public OnboardingSettings Onboarding { get; set; } = new();
     public FakeSettings Fake { get; set; } = new();

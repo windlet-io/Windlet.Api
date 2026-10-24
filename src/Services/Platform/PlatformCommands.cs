@@ -11,16 +11,15 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// Where a validated command lands in the spike: applied to the in-memory platform at once, in place of the queue a real
-/// component would take it from. Every command's effect is a fact on the account's stream, so the UI and the agents see the
-/// same thing a real platform would tell them; a command the platform cannot honour is refused with a 400 that says what to do.
+/// Where a validated command of the MARKET lands until the market is a component of its own (behavioralstate/spec#127): orders
+/// and nodes, applied to the in-memory platform at once. The account's commands go to Windlet.Accounting
+/// (<see cref="AccountingCommands"/>). Every command's effect is a fact on the account's stream, so the UI and the agents see
+/// the same thing a real platform would tell them; a command the platform cannot honour is refused with a 400 that says what to do.
 /// </summary>
-public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings settings, CommandAnswers answers, ILogger<PlatformCommands> logger) : IMessageSenderFactory, IMessageSender
+public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings settings, CommandAnswers answers, ILogger<PlatformCommands> logger) : IMessageSender
 {
     /// <summary>The name of the platform's own simulated capacity, where an order goes when no real node has room.</summary>
     public const string SimulatedNode = "windlet-sim";
-
-    public IMessageSender Build(CloudEventRequest request) => this;
 
     public Task SendAsync(CloudEventRequest request)
     {
@@ -31,13 +30,6 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
         {
             switch (schema?.ToLowerInvariant())
             {
-                case "request-registration": RequestRegistration(data, now); break;
-                case "approve-registration": Decide(data, now, approve: true); break;
-                case "deny-registration": Decide(data, now, approve: false); break;
-                case "claim-registration": ClaimRegistration(data, now); break;
-                case "onboard-individual": platform.EnsureAccount(Text(data, "UserId")!, Text(data, "Email"), now); break;
-                case "generate-api-key": GenerateApiKey(request, data, now); break;
-                case "revoke-api-key": RevokeApiKey(data); break;
                 case "run-job": RunJob(data, now); break;
                 case "stop-job": StopJob(data, now); break;
                 case "register-node": RegisterNode(request, data, now); break;
@@ -45,95 +37,11 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
                 case "report-readings": ReportReadings(data, now); break;
                 case "report-facts": ReportFacts(data, now); break;
                 default:
-                    throw new InvalidPayloadException($"The platform has no handler for '{schema}'.");
+                    throw new InvalidPayloadException($"The market has no handler for '{schema}'.");
             }
         });
         logger.LogInformation("Applied {Schema} ({Type})", schema, request.Type);
         return Task.CompletedTask;
-    }
-
-    // ── agent registration ──
-
-    private void RequestRegistration(JsonObject data, DateTime now)
-    {
-        var id = Text(data, "CorrelationId")!;
-        if (platform.Registration(id) is not null) throw new InvalidPayloadException("CorrelationId: a registration with this id exists; mint a fresh one.");
-        platform.Add(new Registration
-        {
-            Id = id,
-            UserCode = UserCode.Mint(),
-            AgentLabel = Text(data, "AgentLabel") ?? "an agent",
-            Connection = Text(data, "Connection"),
-            CredentialLifetime = Text(data, "CredentialLifetime") ?? "durable",
-            CreatedAt = now,
-            ExpiresAt = now.AddMinutes(settings.Onboarding.RegistrationTtlMinutes)
-        });
-    }
-
-    private void Decide(JsonObject data, DateTime now, bool approve)
-    {
-        var registration = platform.Registration(Text(data, "CorrelationId")!);
-        if (registration is null || registration.EffectiveStatus(now) != RegistrationStatus.Pending)
-            throw new InvalidPayloadException("CorrelationId: no pending registration with this id. It may have expired: ask the agent to start again.");
-        if (!string.Equals(UserCode.Normalize(registration.UserCode), UserCode.Normalize(Text(data, "UserCode")), StringComparison.Ordinal))
-            throw new InvalidPayloadException("UserCode: not the code the agent showed you for this registration.");
-        if (approve)
-        {
-            registration.Status = RegistrationStatus.Approved;
-            registration.TenantId = Text(data, "TenantId");
-            registration.ApprovedAt = now;
-        }
-        else
-        {
-            registration.Status = RegistrationStatus.Denied;
-            registration.DeniedAt = now;
-        }
-    }
-
-    private void ClaimRegistration(JsonObject data, DateTime now)
-    {
-        var registration = platform.Registration(Text(data, "CorrelationId")!);
-        if (registration is null || registration.EffectiveStatus(now) != RegistrationStatus.Approved)
-            throw new InvalidPayloadException("CorrelationId: no approved registration with this id.");
-        var account = platform.EnsureAccount(Text(data, "TenantId")!, null, now);
-        if (account.ClosedAt is not null) throw new InvalidPayloadException("This account is closed, so it takes no new key.");
-        registration.Status = RegistrationStatus.Claimed;
-        registration.ClaimedAt = now;
-        // One key per account: the agent approved now replaces whatever held the account before.
-        account.KeyHash = Text(data, "KeyHash");
-        account.KeyLabel = Text(data, "KeyLabel") ?? registration.AgentLabel;
-        account.KeyCreatedAt = now;
-        account.KeyLastUsedAt = null;
-    }
-
-    // ── the account's own key ──
-
-    private void GenerateApiKey(CloudEventRequest request, JsonObject data, DateTime now)
-    {
-        var account = platform.EnsureAccount(Text(data, "TenantId")!, null, now);
-        if (account.ClosedAt is not null) throw new InvalidPayloadException("This account is closed, so it takes no new key.");
-        var key = MintKey();
-        account.KeyHash = Sha256Hex(key);
-        account.KeyLabel = Text(data, "Label") ?? "account page";
-        account.KeyCreatedAt = now;
-        account.KeyLastUsedAt = null;
-        answers.Put(request.Id, new JsonObject
-        {
-            ["access_token"] = key,
-            ["token_type"] = "apikey",
-            ["tenant_id"] = account.Id,
-            ["label"] = account.KeyLabel,
-            ["note"] = SignInGuidance.Token + SignInGuidance.KeyModel
-        });
-    }
-
-    private void RevokeApiKey(JsonObject data)
-    {
-        var account = platform.Account(Text(data, "TenantId")!);
-        if (account is null) return;
-        account.KeyHash = null;
-        account.KeyLabel = string.Empty;
-        account.KeyCreatedAt = null;
     }
 
     // ── orders ──
@@ -146,8 +54,7 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
         var sizeName = Text(data, "Size");
         var size = platform.Menu.Find(sizeName)
             ?? throw new InvalidPayloadException($"Size: '{sizeName}' is not on the menu. The sizes are {string.Join(", ", platform.Menu.Sizes.Select(s => s.Name))}: read get-menu.", new { field = "Size" });
-        var account = platform.EnsureAccount(tenant, null, now);
-        if (account.ClosedAt is not null) throw new InvalidPayloadException("This account is closed and takes no order.");
+        platform.EnsureAccount(tenant, null, now);
         var order = new Order
         {
             Id = id,
@@ -202,7 +109,6 @@ public sealed class PlatformCommands(InMemoryPlatform platform, AppSettings sett
         if (string.Equals(name, SimulatedNode, StringComparison.Ordinal))
             throw new InvalidPayloadException($"Name: '{SimulatedNode}' is the platform's own capacity; give the node another name.", new { field = "Name" });
         var account = platform.EnsureAccount(tenant, null, now);
-        if (account.ClosedAt is not null) throw new InvalidPayloadException("This account is closed and registers no node.");
         var id = Text(data, "CorrelationId")!;
         if (platform.Nodes().Any(n => string.Equals(n.Id, id, StringComparison.Ordinal)))
             throw new InvalidPayloadException("CorrelationId: a node with this id exists; mint a fresh one.", new { field = "CorrelationId" });

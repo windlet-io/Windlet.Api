@@ -12,7 +12,10 @@ holds every change to.
   LLM can act on. No resource-style route, ever: the UI reads the manifest and the catalogues, not paths. A refusal is
   a 400 in the BEST error shape that says what to do.
 - A command is a schema under `src/Api/Schemas/<name>/1.0/`, an entry in the host allow-list (`BestToolPolicy` in
-  `appsettings.json`), a handler in the in-memory platform (`Services/Platform/PlatformCommands.cs`) and a test. A query
+  `appsettings.json`), the component that takes it and a test: an account's command is Windlet.Accounting's, its
+  fields listed in `AccountingCommands.Fields` as the component's own schema declares them (the component refuses any
+  other, the sender this host writes included); a market's command has a handler in the in-memory market
+  (`Services/Platform/PlatformCommands.cs`). A query
   is one registration in `Services/Queries` and one line in `Program.cs`. A recipe step references a live operation by
   its dataschema.
 - Two deny-by-default gates in front of every command: the host allow-list and the schema's scope against the
@@ -22,16 +25,22 @@ holds every change to.
   stream. A node's facts are re-told verbatim. Nothing an account reads names the hardware; an order names a size.
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from
   the environment or from the placeholders in `appsettings.Development.json`.
-- The API serves from an in-memory platform behind the seams a real one will fill (`IDataReader`, `IEventFeed`,
-  `IMessageSenderFactory`); a change keeps the seams and the shapes the UI reads (snake_case, best-peer's where they
-  match, the hardware never on an order).
+- The accounts, their keys and the registrations are Windlet.Accounting's: commands go to its queue (`ICommandBus`,
+  RabbitMQ), reads come from the Synchroniser's index (`IAccountStore`, Elasticsearch), and nothing of them is kept in
+  this host's memory. Accounting answers nothing and refuses silently, so the edge refuses in words first, and a door
+  a caller waits on answers once the store shows the effect, 503 past `SettleSeconds`. The market (orders, nodes) is
+  still in memory behind the same seams (`IDataReader`, `IEventFeed`, `IMessageSenderFactory`) until spec#127; a change
+  keeps the seams and the shapes the UI reads (snake_case, best-peer's where they match, the hardware never on an
+  order).
+- A low-level dependency (the broker, Elasticsearch) sits behind a seam the code owns, in a thin adapter project
+  (`Bus.RabbitMq`, `DataReader.Elastic`); tests use a fake of the seam, or of the wire for the adapter itself.
 
 ## Build
 
-- Contracts (the seam, the model) → Services (the platform, the queries) → Api (the schema, the gate, the controller,
+- Contracts (the seam, the model) → the adapters → Services (the router, the market, the queries) → Api (the schema, the gate, the controller,
   the recipe) → Tests → README.
 - `scripts/gate.ps1` (or `scripts/gate.sh`) builds and tests in Release, starts a host of its own on 5181 and runs
   `best-validate` on its manifest with a tenant key, and ends in `GATE GREEN`. CI runs the same script.
 - A behavioural change is exercised on the workspace testbed (`TESTBED.md`): the fake node's run
-  (`scripts/fake-node.ps1`) and the site lane.
+  (`scripts/fake-node.ps1`), the device-flow lane and the site lane.
 - A failing count is never reported as passing.

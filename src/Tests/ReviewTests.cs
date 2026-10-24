@@ -286,21 +286,22 @@ public class ReviewTests
         using var anyone = _factory.CreateClient();
         Assert.That((await anyone.GetAsync("/api/best/public/queries/get-menu?access_token=abc")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
+        // The node's key: the account's agent key has no last use any more (Accounting records none), a node's still has.
         var a = Guid.NewGuid().ToString();
-        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, a));
-        Assert.That((await agent.GetAsync($"/api/best/tenants/{a}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        var used = _factory.Platform.Locked(() => _factory.Platform.Account(a)!.KeyLastUsedAt);
+        var (nodeKey, _, _) = await Testbed.NodeKeyFor(_factory, a, "lab-k");
+        using var node = _factory.WithKey(nodeKey);
+        var opened = DateTime.UtcNow;
         Api.Controllers.EventsController.KeepAlive = TimeSpan.FromMilliseconds(100);
         try
         {
-            await Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{a}/events/stream", _ => false, TimeSpan.FromMilliseconds(600));
+            await Testbed.ReadStreamAsync(node, $"/api/best/tenants/{a}/events/stream", _ => false, TimeSpan.FromMilliseconds(600));
         }
         finally
         {
             Api.Controllers.EventsController.KeepAlive = TimeSpan.FromSeconds(15);
         }
-        var after = _factory.Platform.Locked(() => _factory.Platform.Account(a)!.KeyLastUsedAt);
-        Assert.That(after, Is.EqualTo(used).Within(TimeSpan.FromMilliseconds(400)), "opening the stream uses the key once; its keepalives do not");
+        var after = _factory.Platform.Locked(() => _factory.Platform.Node(a, "lab-k")!.KeyLastUsedAt);
+        Assert.That(after, Is.EqualTo(opened).Within(TimeSpan.FromMilliseconds(300)), "opening the stream uses the key once; its keepalives do not");
     }
 
     [Test]

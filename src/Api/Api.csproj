@@ -18,6 +18,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Contracts\Contracts.csproj" />
     <ProjectReference Include="..\Services\Services.csproj" />
+    <ProjectReference Include="..\Bus.RabbitMq\Bus.RabbitMq.csproj" />
+    <ProjectReference Include="..\DataReader.Elastic\DataReader.Elastic.csproj" />
   </ItemGroup>
 
   <!-- The command-schema catalogue, the menu and the settings travel with the host. -->

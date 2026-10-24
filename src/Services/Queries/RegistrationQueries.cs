@@ -1,7 +1,6 @@
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
 using Windlet.Contracts.Model.Platform;
-using Windlet.Services.Platform;
 
 namespace Windlet.Services.Queries;
 
@@ -12,7 +11,7 @@ namespace Windlet.Services.Queries;
 /// </summary>
 public static class RegistrationQueries
 {
-    public static void RegisterWith(QueryEndpoint endpoint, InMemoryPlatform platform, WrongCodes wrongCodes, AppSettings settings)
+    public static void RegisterWith(QueryEndpoint endpoint, IDataReader reader, WrongCodes wrongCodes, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-registration",
@@ -44,8 +43,8 @@ public static class RegistrationQueries
                     return QueryResult.TooMany("RATE_LIMITED", $"Too many wrong codes: {WrongCodes.Limit} in {wrongCodes.Window.TotalMinutes:0} minutes. Wait up to {wrongCodes.Window.TotalMinutes:0} minutes, then try again.", (int)Math.Ceiling(wait.TotalSeconds));
                 var code = QueryParameters.Get(p, "userCode");
                 if (!UserCode.IsValid(code)) return Wrong(wrongCodes, caller);
-                var (ok, r) = await platform.TryGetPendingRegistrationByUserCodeAsync(UserCode.Normalize(code));
-                if (!ok) return QueryResult.Error("DATA_ERROR", "The registrations could not be read; try again.");
+                var (ok, r) = await reader.TryGetPendingRegistrationByUserCodeAsync(UserCode.Normalize(code));
+                if (!ok) return QueryResult.Unavailable("UNAVAILABLE", "The registrations could not be read; try again in a moment.");
                 if (r is null || r.EffectiveStatus(DateTime.UtcNow) != RegistrationStatus.Pending) return Wrong(wrongCodes, caller);
                 return QueryResult.Ok(new
                 {

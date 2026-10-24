@@ -1,0 +1,160 @@
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using Elastic.Clients.Elasticsearch;
+using Elastic.Transport;
+using Microsoft.Extensions.Logging.Abstractions;
+using Windlet.Contracts.Model;
+using Windlet.DataReader.Elastic;
+
+namespace Windlet.Tests;
+
+/// <summary>
+/// The adapter over the index Windlet.Synchroniser keeps, against a fake Elasticsearch: documents in the Synchroniser's shape
+/// (camelCase, stored under <c>{partition}:{id}</c>) read as the API's accounts and registrations, the searches filter as its
+/// README says, and a store that cannot answer is never read as "absent".
+/// </summary>
+[TestFixture]
+public class ElasticAccountStoreTests
+{
+    private FakeElastic _elastic = null!;
+    private ElasticAccountStore _store = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _elastic = new FakeElastic();
+        var settings = new AppSettings { PlatformElasticSearchIndex = "windlet-platform-test" };
+        var client = new ElasticsearchClient(new ElasticsearchClientSettings(new SingleNodePool(new Uri("http://es.test:9200")),
+            new HttpRequestInvoker((_, _) => _elastic)).EnableHttpCompression(false));
+        _store = new ElasticAccountStore(settings, NullLogger<ElasticAccountStore>.Instance, client);
+    }
+
+    [TearDown]
+    public void TearDown() => _elastic.Dispose();
+
+    private static JsonObject Account(string id, string? keyHash = "abc123", string? closedAt = null) => new()
+    {
+        ["id"] = id, ["docType"] = "Account", ["partition"] = id, ["tenantId"] = id, ["kind"] = "individual",
+        ["email"] = "ada@example.test", ["createdAt"] = "2026-10-24T08:00:00Z",
+        ["keyHash"] = keyHash, ["keyLabel"] = "windlet-dev", ["keyCreatedAt"] = "2026-10-24T09:00:00Z", ["closedAt"] = closedAt
+    };
+
+    private static JsonObject Registration(string id, string status = "pending", string userCode = "CDFGHJKM", string expiresAt = "2999-01-01T00:00:00Z") => new()
+    {
+        ["id"] = id, ["docType"] = "Registration", ["partition"] = "platform-001", ["status"] = status, ["userCode"] = userCode,
+        ["agentLabel"] = "Claude", ["connection"] = "windlet-dev", ["credentialLifetime"] = "session",
+        ["createdAt"] = "2026-10-24T08:00:00Z", ["expiresAt"] = expiresAt, ["tenantId"] = status == "pending" ? null : "t-1"
+    };
+
+    [Test]
+    public async Task An_account_is_read_by_its_stored_id_in_the_Synchronisers_shape()
+    {
+        _elastic.Docs["t-1:t-1"] = Account("t-1");
+        var (read, account) = await _store.TryGetAccountAsync("t-1");
+        Assert.That(read, Is.True);
+        Assert.That(account, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(account!.Id, Is.EqualTo("t-1"));
+            Assert.That(account.Email, Is.EqualTo("ada@example.test"));
+            Assert.That(account.KeyHash, Is.EqualTo("abc123"));
+            Assert.That(account.KeyLabel, Is.EqualTo("windlet-dev"));
+            Assert.That(account.KeyCreatedAt, Is.EqualTo(new DateTime(2026, 10, 24, 9, 0, 0, DateTimeKind.Utc)));
+            Assert.That(account.OpensWith("abc123"), Is.True);
+            Assert.That(_elastic.Requests.Single(), Does.StartWith("GET /windlet-platform-test/_doc/t-1%3At-1"));
+        });
+    }
+
+    [Test]
+    public async Task A_missing_document_or_one_of_another_type_is_absent_and_a_failing_store_is_no_verdict()
+    {
+        Assert.That(await _store.TryGetAccountAsync("nobody"), Is.EqualTo((true, (Contracts.Model.Platform.Account?)null)));
+
+        _elastic.Docs["platform-001:t-2"] = Registration("t-2");
+        _elastic.Docs["t-2:t-2"] = Registration("t-2");
+        Assert.That((await _store.TryGetAccountAsync("t-2")).Account, Is.Null, "a registration under an account's id is no account");
+
+        _elastic.Failing = true;
+        Assert.That((await _store.TryGetAccountAsync("t-1")).Success, Is.False);
+        Assert.That((await _store.TryGetRegistrationAsync("r-1")).Success, Is.False);
+        Assert.That((await _store.TryFindTenantByApiKeyHashAsync("abc")).Success, Is.False);
+        Assert.That((await _store.TryGetPendingRegistrationByUserCodeAsync("CDFGHJKM")).Success, Is.False);
+    }
+
+    [Test]
+    public async Task A_key_is_found_across_the_accounts_and_confirmed_on_the_account_itself()
+    {
+        _elastic.Docs["t-1:t-1"] = Account("t-1", keyHash: "abc123");
+        _elastic.Hits.Add(Account("t-1", keyHash: "abc123"));
+        Assert.That(await _store.TryFindTenantByApiKeyHashAsync("abc123"), Is.EqualTo((true, (string?)"t-1")));
+        var search = _elastic.Bodies.Single(b => b.Contains("keyHash.keyword"));
+        Assert.That(search, Does.Contain("\"docType.keyword\"").And.Contain("\"Account\"").And.Contain("closedAt"));
+
+        // The search lags the GET: a key the account no longer holds is no key, whatever the search still says.
+        _elastic.Docs["t-1:t-1"] = Account("t-1", keyHash: "newer");
+        Assert.That(await _store.TryFindTenantByApiKeyHashAsync("abc123"), Is.EqualTo((true, (string?)null)));
+    }
+
+    [Test]
+    public async Task A_registration_is_read_in_the_platforms_partition_and_by_its_code_only_while_pending()
+    {
+        _elastic.Docs["platform-001:r-1"] = Registration("r-1");
+        var (read, registration) = await _store.TryGetRegistrationAsync("r-1");
+        Assert.That(read, Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(registration!.Id, Is.EqualTo("r-1"));
+            Assert.That(registration.UserCode, Is.EqualTo("CDFGHJKM"));
+            Assert.That(registration.Connection, Is.EqualTo("windlet-dev"));
+            Assert.That(registration.CredentialLifetime, Is.EqualTo("session"));
+            Assert.That(registration.EffectiveStatus(DateTime.UtcNow), Is.EqualTo("pending"));
+        });
+
+        _elastic.Hits.Add(Registration("old", expiresAt: "2020-01-01T00:00:00Z"));
+        _elastic.Hits.Add(Registration("r-1"));
+        Assert.That((await _store.TryGetPendingRegistrationByUserCodeAsync("CDFGHJKM")).Registration?.Id, Is.EqualTo("r-1"), "an expired one is passed over");
+        var search = _elastic.Bodies.Single(b => b.Contains("userCode.keyword"));
+        Assert.That(search, Does.Contain("\"platform-001\"").And.Contain("\"Registration\"").And.Contain("\"pending\"").And.Contain("CDFG-HJKM"));
+    }
+
+    /// <summary>Elasticsearch as the client sees it over HTTP: GET by stored id from <see cref="Docs"/>, every search answers <see cref="Hits"/>.</summary>
+    private sealed class FakeElastic : HttpMessageHandler
+    {
+        public Dictionary<string, JsonObject> Docs { get; } = new(StringComparer.Ordinal);
+        public List<JsonObject> Hits { get; } = [];
+        public List<string> Requests { get; } = [];
+        public List<string> Bodies { get; } = [];
+        public bool Failing { get; set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Requests.Add($"{request.Method} {request.RequestUri!.PathAndQuery}");
+            if (request.Content is not null) Bodies.Add(await request.Content.ReadAsStringAsync(ct));
+            if (Failing) return Answer(HttpStatusCode.InternalServerError, new JsonObject { ["error"] = "boom" });
+            var path = request.RequestUri.AbsolutePath;
+            if (path.Contains("/_search"))
+                return Answer(HttpStatusCode.OK, new JsonObject
+                {
+                    ["took"] = 1, ["timed_out"] = false,
+                    ["_shards"] = new JsonObject { ["total"] = 1, ["successful"] = 1, ["skipped"] = 0, ["failed"] = 0 },
+                    ["hits"] = new JsonObject
+                    {
+                        ["total"] = new JsonObject { ["value"] = Hits.Count, ["relation"] = "eq" },
+                        ["hits"] = new JsonArray(Hits.Select(h => (JsonNode)new JsonObject { ["_index"] = "windlet-platform-test", ["_id"] = $"{h["partition"]}:{h["id"]}", ["_score"] = 1.0, ["_source"] = h.DeepClone() }).ToArray())
+                    }
+                });
+            var id = Uri.UnescapeDataString(path[(path.LastIndexOf('/') + 1)..]);
+            return Docs.TryGetValue(id, out var doc)
+                ? Answer(HttpStatusCode.OK, new JsonObject { ["_index"] = "windlet-platform-test", ["_id"] = id, ["_version"] = 1, ["found"] = true, ["_source"] = doc.DeepClone() })
+                : Answer(HttpStatusCode.NotFound, new JsonObject { ["_index"] = "windlet-platform-test", ["_id"] = id, ["found"] = false });
+        }
+
+        private static HttpResponseMessage Answer(HttpStatusCode status, JsonObject body)
+        {
+            var response = new HttpResponseMessage(status) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
+            response.Headers.Add("X-Elastic-Product", "Elasticsearch");
+            return response;
+        }
+    }
+}

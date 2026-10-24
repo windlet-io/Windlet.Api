@@ -1,6 +1,9 @@
-# The fake node, end to end: starts the API on the fakes (unless one answers already), registers a node on a dev account,
-# places one order as the account, runs it on the node through the real entry point and shows the order's end.
-# `pwsh scripts/fake-node.ps1` runs once and exits 0 when the order finished; `-Keep` leaves the node running afterwards.
+# The fake node, end to end: starts the API (unless one answers already; it needs the testbed's Accounting, Synchroniser,
+# broker and Elasticsearch), opens a throwaway account in Windlet.Accounting (`e2e-<uuid>`, an @example.com address),
+# registers a node on it, places one order as the account, runs it on the node through the real entry point and shows the
+# order's end. `pwsh scripts/fake-node.ps1` runs once and exits 0 when the order finished; `-Keep` leaves the node running
+# and the account standing. THE RULE (TESTBED.md): the account is cleaned up afterwards, whatever happened
+# (testbed/e2e_support.py), and a cleanup that could not finish fails the run.
 param([switch]$Keep)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -26,16 +29,26 @@ if (-not $up) {
     if (-not $up) { Write-Host 'the API did not come up' -ForegroundColor Red; exit 1 }
 }
 
+$account = "e2e-$([guid]::NewGuid())"
+$code = 1
 try {
-    Write-Host '== the fake node' -ForegroundColor Cyan
+    Write-Host "== the fake node, on account $account" -ForegroundColor Cyan
     $env:WINDLET_URL = $url
+    $env:WINDLET_ACCOUNT = $account
+    $env:WINDLET_EMAIL = "$account@example.com"
     $args = @('run', '--project', (Join-Path $src 'FakeNode/FakeNode.csproj'), '--no-build', '--', '--order')
     if (-not $Keep) { $args += '--once' }
     & dotnet @args
     $code = $LASTEXITCODE
     if ($code -eq 0) { Write-Host 'FAKE NODE: the order ran end to end' -ForegroundColor Green } else { Write-Host 'FAKE NODE: the order did not finish' -ForegroundColor Red }
-    exit $code
 }
 finally {
     if ($api -and -not $api.HasExited) { Stop-Process -Id $api.Id -Force -ErrorAction SilentlyContinue }
+    if ($Keep) { Write-Host "-Keep: $account left standing" }
+    else {
+        $env:PYTHONIOENCODING = 'utf-8'
+        python (Join-Path $root 'testbed/e2e_support.py') cleanup $account
+        if ($LASTEXITCODE -ne 0) { $code = 1 }
+    }
 }
+exit $code

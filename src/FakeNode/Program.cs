@@ -13,8 +13,9 @@ namespace Windlet.FakeNode;
 /// when an order is placed on it pulls, starts and finishes the job by reporting the facts a real node would tell. With
 /// --order it also places one order as the account and waits for it to end, so one run proves the loop end to end.
 ///
-/// Settings, by environment: WINDLET_URL (http://localhost:5180), WINDLET_PLATFORM_KEY (the dev key), WINDLET_ACCOUNT (a fixed
-/// dev account id), WINDLET_NODE (fake-node-1). The keys are never printed.
+/// Settings, by environment: WINDLET_URL (http://localhost:5180), WINDLET_PLATFORM_KEY (the dev key), WINDLET_ACCOUNT (the
+/// account, opened in Windlet.Accounting: scripts/fake-node.ps1 makes an e2e- one and cleans it up), WINDLET_EMAIL (its
+/// address), WINDLET_NODE (fake-node-1). The keys are never printed.
 /// </summary>
 public static class Program
 {
@@ -25,7 +26,8 @@ public static class Program
     {
         var baseUrl = (Environment.GetEnvironmentVariable("WINDLET_URL") ?? "http://localhost:5180").TrimEnd('/');
         var platformKey = Environment.GetEnvironmentVariable("WINDLET_PLATFORM_KEY") ?? "dev-only-platform-key-windlet";
-        var account = Environment.GetEnvironmentVariable("WINDLET_ACCOUNT") ?? "00000000-0000-4000-8000-000000000001";
+        var account = Environment.GetEnvironmentVariable("WINDLET_ACCOUNT") ?? throw new InvalidOperationException("WINDLET_ACCOUNT is not set: scripts/fake-node.ps1 makes the account and cleans it up.");
+        var email = Environment.GetEnvironmentVariable("WINDLET_EMAIL");
         var nodeName = Environment.GetEnvironmentVariable("WINDLET_NODE") ?? "fake-node-1";
         var placeOrder = args.Contains("--order");
         var once = args.Contains("--once");
@@ -36,7 +38,7 @@ public static class Program
         platform.DefaultRequestHeaders.Add("X-Api-Key", platformKey);
 
         // 1. The account exists (signing in creates it; the operator's script does it with the platform's credential).
-        await Send(platform, surface, "onboard-individual", "OnboardIndividual", new { UserId = account });
+        await Send(platform, surface, "onboard-individual", "OnboardIndividual", new { UserId = account, Email = email });
         Console.WriteLine($"account {account}: ready");
 
         // 2. The person registers the node: the answer carries the node's key, once. Never printed.

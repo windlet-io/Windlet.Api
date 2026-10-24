@@ -22,7 +22,7 @@ public class SessionTests
     {
         var person = Guid.NewGuid().ToString();
         using var client = _factory.WithSession(person);
-        Assert.That(_factory.Platform.Locked(() => _factory.Platform.Account(person)), Is.Null);
+        Assert.That(_factory.Accounting.Account(person), Is.Null);
 
         var account = await client.GetAsync($"/api/best/tenants/{person}/queries/get-account");
         Assert.That(account.StatusCode, Is.EqualTo(HttpStatusCode.OK), await account.Content.ReadAsStringAsync());

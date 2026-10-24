@@ -9,14 +9,16 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Windlet.Api.Auth;
+using Windlet.Contracts;
 using Windlet.Services.Platform;
 
 namespace Windlet.Tests;
 
 /// <summary>
-/// The host under test: the real pipeline (auth schemes, filters, rate limiter, the one entry point, the in-memory platform
-/// and its market) with the schema catalogue pointed at the real src/Api/Schemas files, Hanko's settings pointed at a test
-/// issuer whose key set is a test key, and the market's clock sped up so a simulated order ends within a second.
+/// The host under test: the real pipeline (auth schemes, filters, rate limiter, the one entry point, the router, the in-memory
+/// market) over a fake of Windlet.Accounting and its store (<see cref="FakeAccounting"/>), with the schema catalogue pointed at
+/// the real src/Api/Schemas files, Hanko's settings pointed at a test issuer whose key set is a test key, and the market's clock
+/// sped up so a simulated order ends within a second.
 /// </summary>
 public class WindletServerFactory : WebApplicationFactory<Api.Program>
 {
@@ -29,6 +31,8 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
     public Dictionary<string, string?> Settings { get; } = new();
 
     public InMemoryPlatform Platform => Services.GetRequiredService<InMemoryPlatform>();
+    /// <summary>Windlet.Accounting and its store, faked behind the API's two seams to them.</summary>
+    public FakeAccounting Accounting { get; } = new();
     public AccountEventLog Events => Services.GetRequiredService<AccountEventLog>();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -53,6 +57,7 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
         builder.UseSetting("RateLimit:WritePermitLimit", "5000");
         builder.UseSetting("RateLimit:PublicWritePermitLimit", "500");
         builder.UseSetting("RateLimit:PublicReadPermitLimit", "5000");
+        builder.UseSetting("SettleSeconds", "2");
         foreach (var (k, v) in Settings) builder.UseSetting(k, v);
         builder.ConfigureServices(services =>
         {
@@ -60,6 +65,10 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
             foreach (var d in services.Where(d => d.ServiceType == typeof(IHankoKeys) || d.ServiceType == typeof(IHankoPeople)).ToList()) services.Remove(d);
             services.AddSingleton<IHankoKeys>(new TestKeys());
             services.AddSingleton<IHankoPeople>(new TestPeople());
+            // Accounting's queue and the store its facts are folded into: the fake, applied at once. No broker, no Elasticsearch.
+            foreach (var d in services.Where(d => d.ServiceType == typeof(ICommandBus) || d.ServiceType == typeof(IAccountStore)).ToList()) services.Remove(d);
+            services.AddSingleton<ICommandBus>(Accounting);
+            services.AddSingleton<IAccountStore>(Accounting);
         });
     }
 

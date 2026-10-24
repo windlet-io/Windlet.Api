@@ -8,9 +8,11 @@ schema per command validated before ingestion, the host allow-list and the schem
 principal from an API key or a Hanko session. The surface is BEST's only: queries, commands, workflows and the event
 stream, by name through the catalogues; there is no resource-style route.
 
-This is the API spike (behavioralstate/spec#121): it serves everything the UI spike (Windlet.Ui, spec#120) shows from an
-**in-memory platform** that stands in for the components and projections of a real one, and it serves the nodes
-(Windlet.Node, built on best-peer) the same way: a node is an agent of the platform with a `node`-scoped key.
+The accounts, their agent keys and the agents' registrations are **Windlet.Accounting**'s (behavioralstate/spec#126): the
+API sends their commands to its queue on RabbitMQ and reads them where **Windlet.Synchroniser** folds its facts, one
+Elasticsearch index. The market (orders by size, the nodes that run them, the account's event stream) is still this
+host's **in-memory platform** until it is a component of its own (spec#127); it serves the nodes (Windlet.Node, built
+on best-peer) the same way: a node is an agent of the platform with a `node`-scoped key.
 
 ```text
 Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node key)  ·  the platform's own credential
@@ -19,10 +21,14 @@ Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node k
 ┌───────────────────────────────────────────────────────────────────────┐
 │ Api        the one host: manifests, the two gates, the device flow,    │
 │            the token endpoint, the Hanko session, the event stream     │
-│ Services   the plumbing (validator, schema catalogue, ingestion) and   │
-│            the in-memory platform: accounts, registrations, orders,    │
-│            nodes, the market's clock, the per-account event log        │
-│ Contracts  the seams: IDataReader, IEventFeed, the models              │
+│ Services   the plumbing (validator, schema catalogue, ingestion), the  │
+│            router (an account's command to Accounting, the market's    │
+│            to the in-memory market: orders, nodes, the market's clock, │
+│            the per-account event log) and the queries                  │
+│ Contracts  the seams: IDataReader, IAccountStore, ICommandBus,         │
+│            IEventFeed, the models                                      │
+│ Bus.RabbitMq        ICommandBus: Windlet.Accounting's queue            │
+│ DataReader.Elastic  IAccountStore: the Synchroniser's index            │
 │ FakeNode   a node in the small, for the end-to-end run                 │
 │ Tests      NUnit over the real pipeline                                │
 └───────────────────────────────────────────────────────────────────────┘
@@ -54,7 +60,7 @@ advanced by the facts the node reports. A node silent past the bound is lost and
 Nothing of Windlet is a workspace, and nothing an account reads names the hardware: an order names a size, and the
 receipt names the size and its price.
 
-## Run it on the fakes
+## Run it
 
 ```bash
 cd src
@@ -63,11 +69,21 @@ dotnet test Windlet.Api.slnx
 dotnet run --project Api        # http://localhost:5180 — GET /.well-known/best
 ```
 
-Nothing else is needed: no database, no broker. The Development settings hold placeholders for Hanko
-(`JwtSettings`: the project's issuer, audience and JWKS endpoint; fill them from your Hanko project, or set them as
-environment variables `JwtSettings__Issuer` and so on) and a dev-only platform credential (`PlatformApiKey`). Without
+The tests need nothing: they run the real pipeline over a fake of Accounting and its store (`Tests/FakeAccounting.cs`,
+behind `ICommandBus` and `IAccountStore`), and the Elasticsearch adapter against a fake Elasticsearch
+(`ElasticAccountStoreTests`). The host needs what the testbed runs (`TESTBED.md`): RabbitMQ, Elasticsearch, KurrentDB,
+Windlet.Accounting and Windlet.Synchroniser. The Development settings hold the testbed's local defaults for them
+(`BUS_LINK`, `ElasticSearch_Link`, `ElasticSearchUsername`, `ElasticSearchPassword`, `PlatformElasticSearchIndex`
+`windlet-platform-dev`), placeholders for Hanko (`JwtSettings`: the project's issuer, audience and JWKS endpoint; fill
+them from your Hanko project, or set them as environment variables `JwtSettings__Issuer` and so on), a dev-only platform
+credential (`PlatformApiKey`) and a dev-only `BestAuth:TokenSigningSecret`, which signs the device codes too. Without
 Hanko settings the host has no sessions; keys and the device flow work regardless. No secret is ever committed:
 production gets its values from the environment.
+
+A door that sends Accounting a command a caller waits on answers once its effect shows in the store, within
+`SettleSeconds` (20 by default), and 503 past it: the device endpoint (the registration and the code Accounting
+minted), the token endpoint (the key the account now opens with), a person's first call (the account it opens),
+generate-api-key and revoke-api-key (the key), approve- and deny-registration (the decision).
 
 The fake node, end to end (starts the API if none answers, registers a node on a dev account with the platform's dev
 credential, orders a small job as the account, runs it on the node through the real entry point):
