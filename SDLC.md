@@ -30,6 +30,9 @@
   the owner's acceptance; **Done** when the issue closes, every "Done when" ticked (an issue with nothing for the owner
   to accept goes from In progress to Done). An epic is Backlog until any of its issues moves, In progress from then
   until it closes, Done when its last issue does.
+- **In progress** means being worked on now: an issue (not an epic) moved there is assigned to the owner in the same
+  step, and one that is no longer being worked on goes back to **Ready**, its assignment removed. An epic is never
+  assigned.
 - The board's **labels** say which epic an issue belongs to, and only that one: an epic carries `epic` and its own
   label (the product's name and the epic's number: this epic's is `windlet-01`); every issue of the epic carries that
   label and is its sub-issue. `bug` marks a bug beside it; `enhancement` is never used.
