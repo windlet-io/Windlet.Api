@@ -83,9 +83,10 @@ public sealed class DeviceCodeTracker
     /// <summary>The key is handed over, once: true for the one caller that takes it.</summary>
     public bool TryHandOver(string registrationId, string key)
     {
-        if (!_issuing.TryRemove(KeyValuePair.Create(registrationId, key))) return false;
+        if (!_issuing.TryGetValue(registrationId, out var held) || held != key) return false;
+        // Redeemed before the key is let go, so no poll in between can begin a second one.
         _claimed.TryAdd(registrationId, 0);
-        return true;
+        return _issuing.TryRemove(KeyValuePair.Create(registrationId, key));
     }
 
     /// <summary>The store says claimed and this process holds no key for it: redeemed elsewhere, or before a restart.</summary>

@@ -201,6 +201,56 @@ public class AccountingRouteTests
     }
 
     [Test]
+    public async Task A_key_held_for_a_claim_that_can_never_land_ends_the_polling_in_words()
+    {
+        var (anyone, deviceCode, person) = await Approved();
+        Task<HttpResponseMessage> Redeem() =>
+            anyone.PostAsync("/api/best/auth/token", Testbed.Form(("grant_type", BestAuthControllerGrant), ("device_code", deviceCode), ("client_id", "best-mcp")));
+
+        // The account closes while the claim waits in the queue: the next poll says so, and no key is ever held for it again.
+        _factory.Accounting.Applies = false;
+        Assert.That((await Testbed.Json(await Redeem())).GetProperty("error").GetString(), Is.EqualTo("authorization_pending"));
+        _factory.Accounting.Close(person);
+        _factory.Accounting.Deliver();
+        await Task.Delay(1100);
+        var closed = await Testbed.Json(await Redeem());
+        Assert.That(closed.GetProperty("error").GetString(), Is.EqualTo("access_denied"), closed.GetRawText());
+
+        // The key goes before it is collected: claimed, and the account does not open with it, so the code redeems nothing.
+        var (other, otherCode, otherPerson) = await Approved();
+        Task<HttpResponseMessage> RedeemOther() =>
+            other.PostAsync("/api/best/auth/token", Testbed.Form(("grant_type", BestAuthControllerGrant), ("device_code", otherCode), ("client_id", "best-mcp")));
+        _factory.Accounting.Applies = false;
+        Assert.That((await Testbed.Json(await RedeemOther())).GetProperty("error").GetString(), Is.EqualTo("authorization_pending"));
+        _factory.Accounting.Deliver();
+        using var session = _factory.WithSession(otherPerson);
+        var revoked = await session.PostAsync($"/api/best/tenants/{otherPerson}/commands", Testbed.Envelope("revoke-api-key", "RevokeApiKey", new { TenantId = otherPerson }));
+        Assert.That(revoked.StatusCode, Is.EqualTo(HttpStatusCode.Created), await revoked.Content.ReadAsStringAsync());
+        await Task.Delay(1100);
+        var gone = await Testbed.Json(await RedeemOther());
+        Assert.That(gone.GetProperty("error").GetString(), Is.EqualTo("invalid_grant"), gone.GetRawText());
+        await Task.Delay(1100);
+        Assert.That((await Testbed.Json(await RedeemOther())).GetProperty("error").GetString(), Is.EqualTo("invalid_grant"));
+        Assert.That(_factory.Accounting.Sent.Count(s => s.DataSchema!.ToString() == "claim-registration/1.0"), Is.EqualTo(2), "one claim per registration");
+    }
+
+    /// <summary>An agent's registration, approved by a person on an account with a page key: the client, its device code and the account.</summary>
+    private async Task<(HttpClient Anyone, string DeviceCode, string Person)> Approved()
+    {
+        var person = Guid.NewGuid().ToString();
+        await Testbed.KeyFor(_factory, person);
+        var anyone = _factory.CreateClient();
+        var asked = await Testbed.Json(await anyone.PostAsync("/api/best/auth/device", Testbed.Form(("client_id", "best-mcp"))));
+        var userCode = asked.GetProperty("user_code").GetString()!;
+        using var session = _factory.WithSession(person);
+        var registrationId = (await Testbed.Json(await session.GetAsync($"/api/best/tenants/{person}/queries/get-registration?userCode={userCode}"))).GetProperty("registrationId").GetString()!;
+        var approved = await session.PostAsync($"/api/best/tenants/{person}/commands",
+            Testbed.Envelope("approve-registration", "ApproveRegistration", new { CorrelationId = registrationId, TenantId = person, UserCode = userCode }));
+        Assert.That(approved.StatusCode, Is.EqualTo(HttpStatusCode.Created), await approved.Content.ReadAsStringAsync());
+        return (anyone, asked.GetProperty("device_code").GetString()!, person);
+    }
+
+    [Test]
     public async Task A_broker_connect_that_failed_is_tried_again_on_the_next_send()
     {
         var cache = new ConcurrentDictionary<string, Lazy<Task<string>>>();

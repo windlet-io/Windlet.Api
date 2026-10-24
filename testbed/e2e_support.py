@@ -15,6 +15,7 @@ the lane ever learned its id (a device endpoint that answered 503 had already qu
 import base64
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -30,6 +31,7 @@ API = os.environ.get("WINDLET_URL", "http://localhost:5180")
 INDEX = "windlet-platform-dev"
 QUEUE = "sbq-windlet-accounting"
 PLATFORM = "platform-001"
+E2E_ACCOUNT = re.compile(r"^e2e-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 ATOM = {"Accept": "application/vnd.eventstore.atom+json"}
 
 
@@ -127,8 +129,11 @@ def sweep():
     # A lane's registration names its account in its label (`e2e-<uuid> ...`), since its id is a fresh uuid: it goes once its
     # own stream or its account's is tombstoned (one that landed after its run's cleanup).
     for rid, label in (labelled_registrations("e2e-") or {}).items():
+        account = E2E_ACCOUNT.match(label)
+        if not account:
+            continue  # a label that only looks like a lane's is a person's own registration
         stream = f"WindletAccounting-Registering-{rid}"
-        if not tombstoned(stream) and tombstoned(f"WindletAccounting-ManagingAccount-{label[:40]}"):
+        if not tombstoned(stream) and tombstoned(f"WindletAccounting-ManagingAccount-{account.group(0)}"):
             http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(stream, safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
         if tombstoned(stream):
             print(f"swept {delete_registration(rid)} registration document(s) of an e2e run")
@@ -200,7 +205,10 @@ class Cleanup:
             print(f"KEEP=1: {self.tenant} left standing")
             return
         problems = []
-        found = labelled_registrations(self.tenant)
+        try:
+            found = labelled_registrations(self.tenant)
+        except Exception:
+            found = None
         if found is None:
             problems.append("the index could not list the registrations labelled with the account")
         else:

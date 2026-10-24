@@ -105,14 +105,17 @@ public class BestAuthController(
         }
         var tenantId = registration.TenantId;
 
-        // A key already on its way (an earlier poll timed out, or its caller went away): this poll collects it, never a second one.
-        if (tracker.Issuing(registrationId) is { } issuing)
-            return await HandOverAsync(registrationId, issuing, tenantId, registration);
-
         var (profileRead, account) = await dataReader.TryGetAccountAsync(tenantId);
         if (!profileRead) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
         if (account?.ClosedAt is not null)
+        {
+            if (tracker.Issuing(registrationId) is { } held) tracker.Abandon(registrationId, held);
             return Refused(registrationId, "access_denied", "the account is closed", new { error = "access_denied", error_description = "This account is closed, so it takes no new key." });
+        }
+
+        // A key already on its way (an earlier poll timed out, or its caller went away): this poll collects it, never a second one.
+        if (tracker.Issuing(registrationId) is { } issuing)
+            return await HandOverAsync(registrationId, issuing, tenantId, registration);
 
         // First writer wins: the key is held before its claim is sent, so a concurrent exchange waits for this one's.
         var key = PlatformCommands.MintKey();
@@ -155,6 +158,18 @@ public class BestAuthController(
         var hash = AuthConstants.Sha256Hex(key);
         if (!await Settle.UntilAsync(() => KeyLandedAsync(tenantId, hash), TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds)), HttpContext.RequestAborted))
         {
+            // Claimed, and still the account does not open with the key: Accounting took the claim and recorded no key (or the
+            // key went before it was collected), so no poll will ever collect it.
+            if (registration.EffectiveStatus(DateTime.UtcNow) == RegistrationStatus.Claimed)
+            {
+                tracker.Abandon(registrationId, key);
+                tracker.MarkClaimed(registrationId);
+                return Refused(registrationId, "invalid_grant", "claimed with a key the account does not open with", new
+                {
+                    error = "invalid_grant",
+                    error_description = "This device code was exchanged, but the account does not open with the key it was exchanged for (it was revoked or replaced first). Start a new registration."
+                });
+            }
             logger.LogWarning("Token exchange: the claimed key did not reach the store within {Seconds}s; the next poll collects it", settings.SettleSeconds);
             return Pending(registrationId, "approved; the key is being issued");
         }

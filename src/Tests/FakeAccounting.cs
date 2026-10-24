@@ -124,15 +124,21 @@ public sealed class FakeAccounting : ICommandBus, IAccountStore
                     }
                     break;
                 case "claim-registration":
+                    // As the component claims: an approved registration for this account completes, and the account records
+                    // the key only while it is open (a closed one: the registration completes with nothing to redeem).
                     if (_registrations.TryGetValue(Text(data, "CorrelationId")!, out var claimed)
                         && claimed.EffectiveStatus(now) == RegistrationStatus.Approved
-                        && _accounts.TryGetValue(Text(data, "TenantId")!, out var holder) && holder.ClosedAt is null)
+                        && claimed.TenantId == Text(data, "TenantId")
+                        && _accounts.TryGetValue(Text(data, "TenantId")!, out var holder))
                     {
                         claimed.Status = RegistrationStatus.Claimed;
                         claimed.ClaimedAt = now;
-                        holder.KeyHash = Text(data, "KeyHash");
-                        holder.KeyLabel = Text(data, "KeyLabel") ?? string.Empty;
-                        holder.KeyCreatedAt = now;
+                        if (holder.ClosedAt is null)
+                        {
+                            holder.KeyHash = Text(data, "KeyHash");
+                            holder.KeyLabel = Text(data, "KeyLabel") ?? string.Empty;
+                            holder.KeyCreatedAt = now;
+                        }
                     }
                     break;
             }

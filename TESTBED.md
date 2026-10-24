@@ -110,9 +110,11 @@ A lane that makes an account makes a real one, in the store every testbed on the
    every run first sweeps the index of the `e2e-` accounts whose stream is tombstoned. A cleanup that could not finish
    ends the run red (`CLEANUP RED`), whatever the lane said before. The fake-node lane's `-Keep` keeps its account too.
 4. A lane publishes nothing until its consumer is there: a command left in a queue makes its account after the cleanup.
-5. A new lane without its cleanup is not finished. `testbed/e2e_support.py` holds it (`Cleanup`, `sweep`), for a lane in
-   Python by import and for one in another language as `python testbed/e2e_support.py cleanup <e2e-account> [<registration id> ...]`.
-   A registration a lane opens goes with its account; its label starts with the account's id, so the sweep finds it.
+5. A new lane without its cleanup is not finished. `testbed/e2e_support.py` holds it (`require_consumer`, `sweep`,
+   `Cleanup`), for a lane in Python by import and for one in another language as `python testbed/e2e_support.py ready`
+   before its first command (rule 4 and the sweep) and `python testbed/e2e_support.py cleanup <e2e-account> [<registration id> ...]`
+   at its end. A registration a lane opens goes with its account: its label starts with the account's id, so the cleanup
+   finds it even when the lane never learned its id, and the sweep finds one that landed after its run.
 
 ## Deploying what was pushed
 
