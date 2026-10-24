@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Deploys pushed Windlet images to windlet.io (SDLC: Windlet.Api/SDLC.md section 4). For each component, in the order given:
 # wait for the DotQuant.Iac pull request CI opens for the pushed sha, squash-merge it, nudge the component's Argo CD
-# Application (refresh=hard), wait for the rollout and print the image the deployment runs; then the site lane on windlet.io.
+# Application (refresh=hard), wait for the rollout and print the image the deployment runs; then, once windlet.io answers
+# its /healthz again (the last rollout can leave it a moment without a ready pod behind it), the site lane on windlet.io.
 #   bash Windlet.Api/testbed/deploy-prod.sh ui                          # the sha is the checkout's origin/main, as pushed
 #   bash Windlet.Api/testbed/deploy-prod.sh synchroniser api ui         # the order a change ships in: accounting, synchroniser, api, ui
 #   bash Windlet.Api/testbed/deploy-prod.sh api=<full sha>              # a sha of its own
@@ -60,4 +61,9 @@ for i in "${!comps[@]}"; do
   echo "$dep runs $image"
 done
 
+deadline=$((SECONDS + 120))
+until curl -fsS --max-time 10 -o /dev/null https://windlet.io/healthz; do
+  [ "$SECONDS" -lt "$deadline" ] || { echo "windlet.io/healthz did not answer 200 within two minutes of the rollout"; exit 1; }
+  sleep 5
+done
 WINDLET_SITE=https://windlet.io PYTHONIOENCODING=utf-8 python "$here/e2e-site.py"

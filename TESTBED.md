@@ -117,5 +117,6 @@ A maintainer with merge rights on DotQuant.Iac and the cluster's kube context de
 Windlet.Node has no deployment: its push is its release, and a host owner builds the node from `main`.
 For each it takes the sha the component's `origin/main` holds, waits for the DotQuant.Iac pull request CI opens for it
 (stopping at a red CI run), squash-merges it, nudges the component's Argo CD Application (`refresh=hard`), waits for the
-rollout and prints the image the deployment runs; it ends with the site lane on windlet.io. `<component>=<full sha>`
+rollout and prints the image the deployment runs; it ends, once windlet.io answers `/healthz` again, with the site lane
+on windlet.io. `<component>=<full sha>`
 deploys another sha.
