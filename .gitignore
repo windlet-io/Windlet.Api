@@ -427,3 +427,8 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# The workspace testbed (testbed/start-testbed.ps1): its logs and pids are this machine's.
+testbed/logs/
+testbed/pids.txt
+__pycache__/

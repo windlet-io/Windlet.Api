@@ -1,0 +1,114 @@
+# Windlet local testbed — the runbook
+
+The whole Windlet platform runs here before a change is pushed: it is where a change is proven (the gate before the push
+is "seen working here", [`SDLC.md`](SDLC.md) section 4). One command starts it, one checks it, one stops it, one restarts what
+changed. It runs side by side with Sudio's and DotQuant's testbeds on the same docker infra. Every contributor runs the
+same one: it is this repository's `testbed/`, never a file of one machine's.
+
+## Setting up a workspace
+
+```powershell
+git clone git@github.com:Amarcode-Studios/Windlet.Api.git <workspace>/Windlet.Api
+pwsh <workspace>/Windlet.Api/testbed/setup-workspace.ps1      # clones the other four beside it, writes the workspace CLAUDE.md
+```
+
+Then the infra, once per machine, as docker containers with the names the scripts know (on a machine that runs Sudio's or
+DotQuant's testbed they are there already): `elasticsearch9` (one node, security off, `:9200`), `kurrentdb-node` (insecure,
+`:2113`, admin/changeit) and `rabbitmq` (`rabbitmq:4.3.6-management`, `:5672` and `:15672`, guest/guest). .NET 10, Node 24,
+Python 3 and PowerShell 7 on the path. A session started in the workspace folder has `/windlet-review` (this repository's
+`.claude/skills`) and each repository's own skills.
+
+## Running it
+
+Every command runs from the workspace folder.
+
+```powershell
+pwsh Windlet.Api/testbed/start-testbed.ps1               # detached processes, survive Claude sessions
+pwsh Windlet.Api/testbed/check-testbed.ps1               # ports, the queue's consumer, the manifest, the site
+pwsh Windlet.Api/testbed/restart-component.ps1 api       # after a change: accounting, synchroniser, api, ui
+pwsh Windlet.Api/testbed/stop-testbed.ps1                # kills what the start script started, nothing else
+```
+
+Logs: `Windlet.Api/testbed/logs/<name>.log`; PIDs: `Windlet.Api/testbed/pids.txt` (both git-ignored). The component table
+(directories, commands, ports, the Hanko project) is `Windlet.Api/testbed/components.ps1`, read by every script.
+
+## What runs where
+
+| Process | Repo / dir | Port | Notes |
+|---|---|---|---|
+| Elasticsearch, KurrentDB, RabbitMQ | docker, SHARED with Sudio and DotQuant (`elasticsearch9`, `kurrentdb-node`, `rabbitmq`) | 9200, 2113, 5672 (mgmt 15672) | the start script starts a stopped container, never a new one |
+| Windlet.Accounting | `Windlet.Accounting/src/Host` (MUST run from there: it reads `appsettings.Development.json` from the working directory) | — | queue `sbq-windlet-accounting`, category `WindletAccounting`; writes no read model |
+| Windlet.Synchroniser | `Windlet.Synchroniser/src/Synchroniser` (its launch profile sets `ASPNETCORE_ENVIRONMENT=dev`) | 5185 (`/synchub`, `/health`) | the only writer of `windlet-platform-dev`; every start replays the whole history (`CatchUpFrom` 0) |
+| Windlet.Api | `Windlet.Api`, `src/Api`, profile `http` | 5180 (`/.well-known/best`, `/api/best/...`) | the in-memory platform: its accounts, orders and nodes start empty on every start; platform key `dev-only-platform-key-windlet` |
+| Windlet.Ui | `Windlet.Ui/frontend` (vite) | 5182 | `MOCK_MODE=false` against the API on 5180; the only Hanko origin Windlet's dev project allows |
+
+Windlet's ports are **5180–5189**: the API 5180, the API gate's own host 5181 (`scripts/gate.ps1`), the UI 5182, the
+Synchroniser 5185. Sudio holds 5300/7300, 5164/7275, 5065, 3399 and 5173; DotQuant 5041/7220, 5064/7175, 5196/7180, 5055,
+5067, 5099, 5198/5199 (its live UIs 5174/5175). Never move a Windlet process outside its block.
+
+Sign-in: **DotQuanto Local** (`acf5d3eb-63f4-4392-af8a-626b0f147687`), the one Hanko project every local app shares; it
+allows `http://localhost:5182` for Windlet. The start script hands its URL to the UI (`VITE_HANKO_API_URL`, `HANKO_API_URL`),
+the API (`JwtSettings__*`, audience `localhost`) and the Synchroniser's hub (`Hanko*`). Never point a local app at the
+Windlet project (`09e6…`): that is windlet.io's.
+
+## Isolation from the sibling platforms on the same infra
+
+Windlet stays apart by NAME: queue `sbq-windlet-*`, event categories `Windlet*` (streams `WindletAccounting-<Aggregate>-<id>`),
+one index `windlet-platform-dev` (replicas 0, as every local index). Sudio's synchroniser folds only `Synion*` streams;
+DotQuant's skips `Synion` and `Windlet` (`IgnoredStreamPrefixes`, its default). Never reuse a sibling's queue, category,
+index or port.
+
+## Proving a change
+
+Restart what changed first (`restart-component.ps1 <name>`: a live host holds its DLLs, so a rebuild beside it does not
+take), then the lanes the change touches, all green, before the review and the push.
+
+| Lane | What it proves | Run it after a change to |
+|---|---|---|
+| `python Windlet.Api/testbed/e2e-site.py` | the site answers, shows every size of the API's menu, names the API in its MCP snippet, serves the device flow's page; the API's manifest. Read-only, seconds. `WINDLET_SITE=https://windlet.io` runs it on production (also www and http landing on https://windlet.io) | Windlet.Ui, Windlet.Api |
+| `pwsh Windlet.Api/scripts/fake-node.ps1` | an order end to end on the API: a node registered on a dev account, an order placed, run on the node through the real entry point, its end read back. Seconds | Windlet.Api |
+| `python Windlet.Api/testbed/e2e-accounts.py` | an account onboarded, keyed (its hash) and closed by commands straight on the queue, each step read back from the Synchroniser's document. Seconds | Windlet.Accounting, Windlet.Synchroniser |
+| the browser on `http://localhost:5182` | a page change in every state it adds, at desktop width and at 375 px; signing in is the person's own (Hanko email or passkey), an assistant drives everything around it | Windlet.Ui |
+| `bash Windlet.Node/scripts/gate.sh` | the node on its fakes: the card, the engine and the platform's surface faked, every order ending in a fact. Its local gate is its lane; no testbed process needed | Windlet.Node |
+| the node on a GPU host against the API on 5180 | a change to the card or the engine on a real card: the node registered on a testbed account (`WINDLET_URL=http://localhost:5180`, or the testbed's address over a VPN with `WINDLET_CLEARTEXT=vpn`, Windlet.Node's README), an order run to its fact. The proof goes in `Windlet.Node/acceptance/`, every key, UUID and address redacted. A rented card is the owner's call: say its time and cost first | Windlet.Node (card, engine) |
+
+A lane prints `E2E GREEN` (the fake node `FAKE NODE: the order ran end to end`) or stops red at the first failed check.
+Set `PYTHONIOENCODING=utf-8` on Windows.
+
+## Gotchas
+
+- The API's platform is in memory: a restart forgets every account, key and order made on it. The accounts lane goes
+  through Accounting and the Synchroniser instead, which keep their history in KurrentDB.
+- A command on the queue is the worker's own envelope, PascalCase (`Id`, `Time`, `Type`, `Source` = `accounting`,
+  `DataSchema`, `DataContentType`, `Data`), as `testbed/e2e-accounts.py` publishes it. The CloudEvents spec's lowercase
+  names bind nothing, and the worker fails the message on a null schema.
+- `sbq-windlet-accounting` must show exactly `consumers=1`: two is a second Accounting (a background `dotnet run` from a
+  session), zero is a dead one (read `accounting.log`).
+- A completed background task is not proof a host died: a wrapper can exit while its `dotnet` child keeps the port. The
+  scripts stop a component by its log file, its apphost and its port.
+- The UI reloads on a source change by itself; a change to its environment needs `restart-component.ps1 ui`.
+- `scripts/gate.ps1` of the API builds in Release and starts its own host on 5181, so the gate runs while the testbed does.
+  Windlet.Ui's gate on Windows: two `.svelte.test.ts` files cannot load there (vite's module runner), so its check, test
+  and build run in a `node:24` container from `git archive HEAD` and the image step on the host (Windlet.Ui's README).
+
+## THE RULE: EVERY RUN CLEANS UP AFTER ITSELF
+
+A lane that makes an account makes a real one, in the store every testbed on the machine shares. So:
+
+1. Its cleanup is registered with `atexit` the moment the account exists, never at the end of the happy path: a run that
+   dies half way still cleans. `KEEP=1` is the only way to keep it standing.
+2. A test account is an `e2e-` id onboarded with an `@example.com` address, and nothing else ever is.
+3. The account lives in its streams, not in its document: the cleanup tombstones its `WindletAccounting-*` streams
+   (`ES-HardDelete`), then deletes its partition from `windlet-platform-dev`. Until a scavenge drops the events, a
+   Synchroniser start within the day folds the run back (the `TestAccounts` rule: older test accounts are skipped).
+4. A new lane without its cleanup is not finished.
+
+## Deploying what was pushed
+
+A maintainer with merge rights on DotQuant.Iac and the cluster's kube context deploys (`SDLC.md` section 4):
+`bash Windlet.Api/testbed/deploy-prod.sh <component> ...` (accounting, synchroniser, api, ui, in that order) after the push.
+Windlet.Node has no deployment: its push is its release, and a host owner builds the node from `main`.
+For each it takes the sha the component's `origin/main` holds, waits for the DotQuant.Iac pull request CI opens for it
+(stopping at a red CI run), squash-merges it, nudges the component's Argo CD Application (`refresh=hard`), waits for the
+rollout and prints the image the deployment runs; it ends with the site lane on windlet.io. `<component>=<full sha>`
+deploys another sha.

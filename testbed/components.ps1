@@ -1,0 +1,88 @@
+# The Windlet testbed's components, one table for start-testbed.ps1, restart-component.ps1 and check-testbed.ps1.
+# Windlet's ports are 5180-5189: the API 5180 (its gate's own host 5181), the UI 5182, the Synchroniser 5185. They are clear of
+# Sudio's (5300/7300, 5164/7275, 5065, 3399, 5173) and DotQuant's (5041/7220, 5064/7175, 5196/7180, 5055, 5067, 5099,
+# 5198/5199), so the three testbeds run side by side on the shared docker infra.
+# The workspace: the folder the four repositories are cloned into side by side (testbed\setup-workspace.ps1), whatever its name.
+$WindletRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$TestbedLogs = Join-Path $PSScriptRoot 'logs'
+$TestbedPids = Join-Path $PSScriptRoot 'pids.txt'
+# DotQuanto Local, the one Hanko project every local app signs in with; it allows http://localhost:5182 for Windlet's UI.
+$Hanko = 'https://acf5d3eb-63f4-4392-af8a-626b0f147687.hanko.io'
+
+# Start order = the order a change ships in: the component that appends, the projector, the edge, the page.
+# Match: the repository's apphost (bin\...) in a process command line, for restart and stop.
+$Components = [ordered]@{
+    accounting   = @{ Dir = "$WindletRoot\Windlet.Accounting\src\Host"; Port = 0; Queue = 'sbq-windlet-accounting'; Match = 'Windlet\.Accounting\\src\\Host\\bin\\'
+                      Cmd = 'dotnet run' }
+    synchroniser = @{ Dir = "$WindletRoot\Windlet.Synchroniser\src\Synchroniser"; Port = 5185; Match = 'Windlet\.Synchroniser\\src\\Synchroniser\\bin\\'
+                      Cmd = "set HankoIssuer=$Hanko&& set HankoAudience=localhost&& set HankoJwksEndpoint=$Hanko/.well-known/jwks.json&& dotnet run" }
+    api          = @{ Dir = "$WindletRoot\Windlet.Api"; Port = 5180; Match = 'Windlet\.Api\\src\\Api\\bin\\'
+                      Cmd = "set JwtSettings__Issuer=$Hanko&& set JwtSettings__Audience=localhost&& set JwtSettings__JwksEndpoint=$Hanko/.well-known/jwks.json&& dotnet run --project src/Api --launch-profile http" }
+    ui           = @{ Dir = "$WindletRoot\Windlet.Ui\frontend"; Port = 5182; Match = $null
+                      Cmd = "set MOCK_MODE=false&& set WINDLET_API_URL=http://localhost:5180&& set BEST_ENDPOINT=http://localhost:5180&& set SITE_URL=http://localhost:5182&& set VITE_HANKO_API_URL=$Hanko&& set HANKO_API_URL=$Hanko&& npx vite dev --port 5182 --strictPort" }
+}
+
+# The shared infra (docker, SHARED with Sudio and DotQuant): port, what it is, the container that serves it on this machine.
+$Infra = @(
+    @{ Port = 9200; Name = 'Elasticsearch'; Container = 'elasticsearch9' },
+    @{ Port = 2113; Name = 'KurrentDB'; Container = 'kurrentdb-node' },
+    @{ Port = 5672; Name = 'RabbitMQ'; Container = 'rabbitmq' }
+)
+
+function Test-Port($port) {
+    Test-NetConnection -ComputerName localhost -Port $port -InformationLevel Quiet -WarningAction SilentlyContinue
+}
+
+function Wait-Port($port, $name, $tries = 80) {
+    for ($i = 0; $i -lt $tries; $i++) {
+        if (Test-Port $port) { Write-Host "$name up on :$port"; return $true }
+        Start-Sleep -Seconds 3
+    }
+    Write-Host "TIMEOUT waiting for $name on :$port"; return $false
+}
+
+# A worker has no port: it is up when its queue has exactly one consumer (RabbitMQ's management API, guest/guest locally).
+function Wait-Consumer($queue, $name, $tries = 80) {
+    $auth = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes('guest:guest')) }
+    for ($i = 0; $i -lt $tries; $i++) {
+        try { if ((Invoke-RestMethod -Uri "http://localhost:15672/api/queues/%2F/$queue" -Headers $auth).consumers -ge 1) { Write-Host "$name consuming $queue"; return $true } } catch { }
+        Start-Sleep -Seconds 3
+    }
+    Write-Host "TIMEOUT waiting for $name to consume $queue"; return $false
+}
+
+# Waits for what says a component is up: its port, or its queue's consumer.
+function Wait-Component($name) {
+    $c = $Components[$name]
+    if ($c.Port -gt 0) { return Wait-Port $c.Port $name }
+    if ($c.Queue) { return Wait-Consumer $c.Queue $name }
+    return $true
+}
+
+# Detached (survives the Claude session), hidden, its output in testbed\logs\<name>.log.
+function Start-Component($name) {
+    $c = $Components[$name]
+    New-Item -ItemType Directory -Force $TestbedLogs | Out-Null
+    if ($name -eq 'ui' -and -not (Test-Path (Join-Path $c.Dir 'node_modules'))) {
+        Push-Location $c.Dir; npm ci --no-audit --no-fund | Out-Null; Pop-Location
+    }
+    $log = Join-Path $TestbedLogs "$name.log"
+    $p = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "$($c.Cmd) > `"$log`" 2>&1" -WorkingDirectory $c.Dir -WindowStyle Hidden -PassThru
+    "$name=$($p.Id)" | Add-Content $TestbedPids
+    Write-Host "started $name (wrapper pid $($p.Id)); log $log"
+}
+
+# What a component left running: its cmd wrapper (named by its log file), its apphost, and whatever holds its port.
+function Stop-Component($name) {
+    $c = $Components[$name]
+    $log = [regex]::Escape((Join-Path $TestbedLogs "$name.log"))
+    $procs = Get-CimInstance Win32_Process | Where-Object {
+        $_.CommandLine -and ($_.CommandLine -match $log -or ($c.Match -and $_.CommandLine -match $c.Match))
+    }
+    foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+    if ($c.Port -gt 0) {
+        Get-NetTCPConnection -LocalPort $c.Port -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique |
+            ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+    }
+    Write-Host "stopped $name ($(@($procs).Count) process(es))"
+}

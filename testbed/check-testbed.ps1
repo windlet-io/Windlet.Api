@@ -1,0 +1,26 @@
+# One-screen health check of the Windlet local testbed.
+. "$PSScriptRoot\components.ps1"
+foreach ($i in $Infra) { Write-Host ("{0,-14} :{1,-5} {2}" -f $i.Name, $i.Port, $(if (Test-Port $i.Port) { 'up' } else { 'DOWN' })) }
+foreach ($name in $Components.Keys) {
+    $c = $Components[$name]
+    if ($c.Port -gt 0) { Write-Host ("{0,-14} :{1,-5} {2}" -f $name, $c.Port, $(if (Test-Port $c.Port) { 'up' } else { 'DOWN' })) }
+}
+try {
+    $cred = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes('guest:guest'))
+    $queues = Invoke-RestMethod -Uri 'http://localhost:15672/api/queues' -Headers @{ Authorization = "Basic $cred" }
+    $mine = @($queues | Where-Object { $_.name -like 'sbq-windlet*' -and $_.name -notlike '*-dlq' })
+    if ($mine.Count -eq 0) { Write-Host 'sbq-windlet-accounting is not declared: Accounting has not started' }
+    foreach ($q in $mine) {
+        Write-Host ("{0,-28} consumers={1} messages={2}  {3}" -f $q.name, $q.consumers, $q.messages, $(if ($q.consumers -eq 1) { 'ok' } else { 'CHECK' }))
+    }
+} catch { Write-Host "RabbitMQ management not reachable: $($_.Exception.Message)" }
+try {
+    $m = Invoke-RestMethod -Uri 'http://localhost:5180/.well-known/best'
+    Write-Host ("BEST manifest: spec {0}, services: {1}" -f $m.best.version, (($m.best.services.PSObject.Properties.Name) -join ', '))
+} catch { Write-Host "API manifest not answering: $($_.Exception.Message)" }
+try { $null = Invoke-WebRequest -Uri 'http://localhost:5182/healthz' -UseBasicParsing -TimeoutSec 5; Write-Host 'site /healthz 200' }
+catch { Write-Host "site not answering: $($_.Exception.Message)" }
+try {
+    $n = Invoke-RestMethod -Uri 'http://localhost:9200/windlet-platform-dev/_count' -TimeoutSec 5
+    Write-Host "windlet-platform-dev: $($n.count) document(s)"
+} catch { Write-Host 'windlet-platform-dev: not created yet (the Synchroniser makes it on its first fold)' }

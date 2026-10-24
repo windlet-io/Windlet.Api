@@ -1,0 +1,25 @@
+# Starts the Windlet local testbed as OS-detached processes (they survive any Claude session): Accounting on its queue,
+# the Synchroniser (:5185), the API (:5180) and the UI (:5182, signing in with DotQuanto Local). TESTBED.md is the runbook.
+# Logs: Windlet.Api	estbed\logs\<name>.log   PIDs: Windlet.Api	estbed\pids.txt (both git-ignored)
+. "$PSScriptRoot\components.ps1"
+Remove-Item $TestbedPids -ErrorAction SilentlyContinue
+
+# 0. The shared infra: a stopped container of this machine's is started (the siblings use the same ones), else stop here.
+foreach ($i in $Infra) {
+    if (Test-Port $i.Port) { continue }
+    Write-Host "$($i.Name) is not listening on :$($i.Port); starting the docker container $($i.Container)"
+    docker start $i.Container | Out-Null
+    if (-not (Wait-Port $i.Port $i.Name 40)) { Write-Host "STOP: $($i.Name) did not come up on :$($i.Port)"; exit 1 }
+}
+
+# 1. Nothing of Windlet's may be running already: a second Accounting is a second consumer on its queue.
+foreach ($name in $Components.Keys) {
+    $c = $Components[$name]
+    if ($c.Port -gt 0 -and (Test-Port $c.Port)) { Write-Host "STOP: :$($c.Port) is taken ($name); run stop-testbed.ps1 first"; exit 1 }
+}
+
+# 2. Each in the order a change ships in; the .NET hosts build on start (separate solutions, so in parallel is safe).
+foreach ($name in $Components.Keys) { Start-Component $name }
+foreach ($name in $Components.Keys) { Wait-Component $name | Out-Null }
+
+Write-Host 'Launched. Verify with check-testbed.ps1: sbq-windlet-accounting consumers=1, the manifest on :5180, the site on :5182.'

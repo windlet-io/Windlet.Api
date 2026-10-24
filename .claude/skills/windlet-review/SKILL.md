@@ -1,0 +1,92 @@
+---
+name: windlet-review
+description: The review gate of the Windlet workspace (Windlet.Api/SDLC.md section 4), mandatory before every push to main of Windlet.Accounting, Windlet.Synchroniser, Windlet.Api, Windlet.Ui or Windlet.Node and of DotQuant.Iac's upcloud/windlet. Reviews every unpushed change (main's commits ahead of origin, any leftover branch, every uncommitted change) with reviewers that have not seen the conversation, verifies each finding, fixes the real ones on main with a test, proves them on the Windlet testbed (Windlet.Api/TESTBED.md), commits, and reports what is ready to push. Use whenever a contributor types /windlet-review or asks to review the open work, the batch, or what is waiting to be pushed in Windlet.
+---
+
+# Windlet review
+
+The review gate of the workspace's lifecycle (`Windlet.Api/SDLC.md` section 4). In these repositories the work is made on
+`main` itself; this review and the testbed's lanes gate the push. Nothing is pushed, deployed or deleted here.
+
+The workspace is the folder Windlet.Api is cloned in (`Windlet.Api/testbed/setup-workspace.ps1` puts the other four
+repositories beside it). DotQuant.Iac is the checkout at `<workspace>/../dotquant/DotQuant.Iac`, `<workspace>/DotQuant.Iac`
+or where `WINDLET_IAC` points; a contributor without it leaves it out.
+
+## 1. What is open
+
+```bash
+PYTHONIOENCODING=utf-8 python Windlet.Api/.claude/skills/windlet-review/open_branches.py <workspace>/Windlet.Accounting <workspace>/Windlet.Synchroniser <workspace>/Windlet.Api <workspace>/Windlet.Ui <workspace>/Windlet.Node <DotQuant.Iac>:windlet/
+```
+
+It prints, per repository, `main`'s commits not yet on origin, each other local branch ahead of origin/main (its pull
+request's state) and any uncommitted change. `NOTHING OPEN`: say so in one line and stop.
+
+Sort what it lists before reading any code:
+
+- **Review**: `main` ahead of origin; uncommitted changes; a branch with no pull request or an open one.
+- **Leftover, not reviewed**: a merged or closed pull request's branch, a commit subject that starts `WIP` or says parked.
+  One line each at the end; never deleted.
+- In DotQuant.Iac only `upcloud/windlet/**` and what Windlet needed of the shared files (the instructions, the README,
+  `upcloud/apps/*` for an isolation setting) are Windlet's: name anything else as another workspace's and leave it.
+
+## 2. Review, in parallel
+
+**Windlet.Ui** and **Windlet.Node** are reviewed by their own gates: when one has anything open, run its `best-review`
+skill in that repository (`Windlet.Ui/.claude/skills/best-review` section A; `Windlet.Node/.claude/skills/best-review`)
+and follow it to the end; its reviewer holds that repository's rules and pins its own model. Never review either twice.
+
+**Every other repository** (or branch) to review gets one `Agent` (general-purpose), all in ONE message so they run
+together, each with `model: "sonnet"` and `effort: "high"`, whatever this session runs on: a reviewer that has not seen the
+conversation that wrote the code. Each gets this prompt, filled in (`<branch>` is `main` in the normal case):
+
+> Review branch `<branch>` of `<repo path>` against `origin/main`: `git -C <repo> diff origin/main...<branch>` (with
+> `git -C <repo> diff` for what is uncommitted) and `git -C <repo> log origin/main..<branch>`; read the surrounding code and
+> its tests. The house rules are the repository's `CLAUDE.md`, `README.md` and `.github/instructions/*.md`, the
+> workspace's lifecycle `Windlet.Api/SDLC.md` and testbed `Windlet.Api/TESTBED.md`, and these:
+> - BEST is the only surface: a capability is a schema, a catalogue entry, a recipe step where it belongs and a description
+>   an LLM can act on; no resource-style route. A command is in the host allow-list (Windlet.Api `appsettings.json`
+>   `BestToolPolicy`) and under its schema's `x-scope`; one only the person sends carries `x-sender: person`.
+> - Facts are events; an event is versioned, never mutated; a redelivery is idempotent; nothing is clamped silently. A
+>   refusal names the field and the fix.
+> - Only the Synchroniser writes the read model: ONE flat `PlatformDoc` in ONE index; a fold that changed a document tells
+>   its account's group, ids and a status only. Components append under `Windlet*` categories; never a sibling's (Sudio's
+>   `Synion*`, DotQuant's) queue, category, index or port (Windlet's ports are 5180-5189).
+> - Low-level dependencies sit behind an abstraction the code owns; tests use a fake of it, never the dependency.
+> - Nothing an account reads names the hardware or a provider. No secret in any file; a key is its hash; a registration id
+>   (a device code) never reaches a log. Never open a `*-secret.yaml` file. In DotQuant.Iac a secret is a sealed one only.
+> - Docs move with features (the README, the instructions, `Windlet.Api/SDLC.md`, the TESTBED.md lanes); instructions state the current rule, not its
+>   history; open work is an issue on the board (behavioralstate/spec, epic #55), never a `TODO` or a plan file.
+> - A testbed lane that makes an account cleans up after itself from `atexit` (TESTBED.md, THE RULE).
+> Report only defects you can show: file:line, what is wrong, and a concrete failure (inputs/state → wrong result). No style
+> notes, no edits. Correctness first, then the house rules.
+
+## 3. Verify, fix, prove
+
+For every finding: read the code yourself; a finding you cannot reproduce from the code is set aside with the reason.
+
+For a real one, on `main` of that repository:
+1. A test that fails without the fix, where one applies; then the fix, matching the surrounding code and comments.
+2. The repository's local gate, `scripts/gate.ps1` (or `scripts/gate.sh`), ending in `GATE GREEN`.
+3. The testbed lanes the change touches (`Windlet.Api/TESTBED.md`, "Proving a change"), after
+   `Windlet.Api/testbed/restart-component.ps1 <component>`. A page change is seen in the browser on `http://localhost:5182`;
+   signing in there is the person's own.
+4. Commit on `main` with the repository's attribution line (its `CLAUDE.md`). Line endings as they were
+   (`git diff --stat --ignore-cr-at-eol` shows no whole-file churn).
+
+What a fix changed is reviewed again, for what is new, until a run reports nothing new.
+
+## 4. Report
+
+One block per reviewed repository, and nothing longer:
+
+```
+**<repo> <branch>** (<n> commits not pushed)
+- fixed: <the defect in half a sentence> (<sha>)
+- set aside: <the finding> — <why>
+- owner's call: <what needs a decision>
+```
+
+`no findings` when there are none; Windlet.Ui's and Windlet.Node's blocks are their own skills'. Then one line listing the leftovers, and one
+line saying what is ready to push, by repository, in the order a change ships in (Windlet.Accounting,
+Windlet.Synchroniser, Windlet.Api, Windlet.Ui, Windlet.Node; DotQuant.Iac's Windlet files before the component that needs them), with
+the lanes that ran green and any that still have to run. Push nothing.
