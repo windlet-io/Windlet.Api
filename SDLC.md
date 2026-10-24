@@ -99,9 +99,9 @@
 - **The deploy follows at once**: `bash testbed/deploy-prod.sh <component> ...`, in the §3 order, by a maintainer with
   merge rights on DotQuant.Iac and the cluster's kube context. It waits for each pull request (stopping at a red CI
   run), squash-merges it (the code was proven and reviewed before the push and the change is machine-written, so nobody
-  reads it twice), nudges the component's Argo CD Application (`refresh=hard`), waits for the rollout, checks that the
-  deployment runs the sha that was pushed, and, once windlet.io answers `/healthz` again, runs the site lane on
-  windlet.io. A change to DotQuant.Iac's Windlet files by hand (a new setting, a sealed secret) is pushed to its `main`
+  reads it twice), nudges the component's Argo CD Application (`refresh=hard`), waits for the rollout and for the
+  replaced pod to be gone, checks that the deployment runs the sha that was pushed, and, once windlet.io answers
+  `/healthz` and `/.well-known/best`, runs the site lane on windlet.io. A change to DotQuant.Iac's Windlet files by hand (a new setting, a sealed secret) is pushed to its `main`
   before the component that needs it, and Argo CD is nudged the same way.
 
 ## 5. A change from another maintainer, or from a contributor
