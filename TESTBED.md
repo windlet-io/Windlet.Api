@@ -84,7 +84,8 @@ Set `PYTHONIOENCODING=utf-8` on Windows.
 - Nothing is kept in the API: the accounts, keys and registrations are Accounting's, the orders and nodes the Market's,
   and they outlive every restart, so every lane that opens one cleans it up (THE RULE below).
 - The change stream keeps its own checkpoint (`windlet-changes-position`): what the market decides while the Synchroniser
-  is down reaches the stream after its replay, and a restart tells nothing twice. With no checkpoint yet, the stream
+  is down reaches the stream after its replay, and a restart tells again at most what was confirmed in its last second
+  (the checkpoint is saved every second), under the same message id. With no checkpoint yet, the stream
   starts at the store's end as that first start finds it.
 - A command on the queue is the worker's own envelope, PascalCase (`Id`, `Time`, `Type`, `Source` = `accounting`,
   `DataSchema`, `DataContentType`, `Data`), as `testbed/e2e-accounts.py` publishes it. The CloudEvents spec's lowercase
