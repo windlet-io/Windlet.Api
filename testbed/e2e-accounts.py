@@ -29,7 +29,6 @@ ES = os.environ.get("WINDLET_ES", "http://127.0.0.1:9200")
 INDEX = "windlet-platform-dev"
 QUEUE = "sbq-windlet-accounting"
 TENANT = f"e2e-{uuid.uuid4()}"
-STARTED = datetime.now(timezone.utc) - timedelta(minutes=1)
 EMAIL = f"{TENANT}@example.com"
 
 
@@ -103,9 +102,22 @@ def delete_partition(partition):
     return r.get("deleted", 0)
 
 
+def kurrent_time(entry):
+    updated = entry.get("updated", "")
+    return datetime.fromisoformat(updated[:26].rstrip("Z") + "+00:00") if updated else None
+
+
+def kurrent_now():
+    # The store's own clock (its newest event), so the walk back to the run's start never compares two machines' clocks.
+    s, page = http("GET", f"{KURRENT}/streams/%24all/head/backward/1", headers=ATOM, auth="admin:changeit")
+    entries = page.get("entries", []) if s == 200 and isinstance(page, dict) else []
+    return (kurrent_time(entries[0]) if entries else None) or datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
 def run_streams():
-    # The run's streams, walking $all back from its head to the moment the run started; None when the walk could not finish.
-    streams, url = set(), f"{KURRENT}/streams/%24all/head/backward/500"
+    # The run's streams: its account stream by name, and any other of its streams, walking $all back from its head to the
+    # store's time when the run started; None when the walk could not finish.
+    streams, url = {f"WindletAccounting-ManagingAccount-{TENANT}"}, f"{KURRENT}/streams/%24all/head/backward/500"
     for _ in range(200):
         s, page = http("GET", url, headers=ATOM, auth="admin:changeit")
         if s != 200:
@@ -114,8 +126,8 @@ def run_streams():
             sid = e.get("title", "").split("@", 1)[-1]
             if sid.startswith("WindletAccounting-") and sid.endswith(TENANT):
                 streams.add(sid)
-            updated = e.get("updated", "")
-            if updated and datetime.fromisoformat(updated[:26].rstrip("Z") + "+00:00") < STARTED:
+            when = kurrent_time(e)
+            if when and when < STARTED:
                 return streams
         nxt = [l["uri"] for l in page.get("links", []) if l.get("relation") == "next"]
         if not nxt:
@@ -137,7 +149,7 @@ def cleanup():
         for sid in sorted(streams):
             s, _ = http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(sid, safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
             print(f"tombstoned {sid}: {s}")
-            if s not in (204, 410):
+            if s not in (204, 404, 410):
                 problems.append(f"{sid} answered {s} to its tombstone")
         deleted = delete_partition(TENANT)
         if deleted is None:
@@ -176,6 +188,7 @@ def require_consumer():
 
 require_consumer()
 sweep()
+STARTED = kurrent_now() - timedelta(seconds=5)
 atexit.register(cleanup)
 print(f"account {TENANT}")
 

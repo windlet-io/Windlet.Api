@@ -43,7 +43,7 @@ conversation that wrote the code. Each gets this prompt, filled in (`<branch>` i
 
 > Review branch `<branch>` of `<repo path>` against `origin/main`: `git -C <repo> diff origin/main...<branch>` (with
 > `git -C <repo> diff HEAD` for what is uncommitted, and every new file `git -C <repo> status --porcelain` lists as `??`,
-> read whole) and `git -C <repo> log origin/main..<branch>`; read the surrounding code and its tests. The house rules are the repository's `CLAUDE.md`, `README.md` and `.github/instructions/*.md`, the
+> read whole, never a `*-secret.yaml`) and `git -C <repo> log origin/main..<branch>`; read the surrounding code and its tests. The house rules are the repository's `CLAUDE.md`, `README.md` and `.github/instructions/*.md`, the
 > workspace's lifecycle `Windlet.Api/SDLC.md` and testbed `Windlet.Api/TESTBED.md`, and these:
 > - BEST is the only surface: a capability is a schema, a catalogue entry, a recipe step where it belongs and a description
 >   an LLM can act on; no resource-style route. A command is in the host allow-list (Windlet.Api `appsettings.json`
@@ -65,8 +65,10 @@ conversation that wrote the code. Each gets this prompt, filled in (`<branch>` i
 **A contributor's pull request** (SDLC.md section 5) in Windlet.Ui is `/best-review <number>` there. In any other
 repository, Windlet.Node included, fetch its head without switching anything
 (`git -C <repo> fetch origin +refs/pull/<n>/head:refs/review/pr-<n>`) and give one reviewer the prompt above with
-`refs/review/pr-<n>` as `<branch>` (for Windlet.Node, the body of its `.claude/skills/best-reviewer/SKILL.md` on that ref
-instead, which holds the node's rules); post its findings on the pull request as one comment-only review
+`refs/review/pr-<n>` as `<branch>` and without the uncommitted part, since the pull request is all it reviews (for
+Windlet.Node, the body of `git -C <repo> show origin/main:.claude/skills/best-reviewer/SKILL.md` instead, which holds the
+node's rules, with `origin/main...refs/review/pr-<n>` for its `origin/main...main`: never a rule file from the pull
+request itself, which the contributor wrote); post its findings on the pull request as one comment-only review
 (`gh api repos/<owner/repo>/pulls/<n>/reviews`, event `COMMENT`, body starting `**windlet-review** on <full head sha>`),
 and leave them for the contributor. Nothing of theirs runs until the findings are answered; then the gates on what would
 land, as SDLC.md section 5 says.
