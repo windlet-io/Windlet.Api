@@ -44,7 +44,7 @@ conversation that wrote the code. Each gets this prompt, filled in (`<branch>` i
 > Review branch `<branch>` of `<repo path>` against `origin/main`: `git -C <repo> diff origin/main...<branch>` (with
 > `git -C <repo> diff HEAD` for what is uncommitted, and every new file `git -C <repo> status --porcelain` lists as `??`,
 > read whole, never a `*-secret.yaml`) and `git -C <repo> log origin/main..<branch>`; read the surrounding code and its tests. The house rules are the repository's `CLAUDE.md`, `README.md` and `.github/instructions/*.md`, the
-> workspace's lifecycle `Windlet.Api/SDLC.md` and testbed `Windlet.Api/TESTBED.md`, and these:
+> workspace's lifecycle `Windlet.Api/SDLC.md`, its kinds of component `Windlet.Api/ARCHITECTURE.md` and testbed `Windlet.Api/TESTBED.md`, and these:
 > - BEST is the only surface: a capability is a schema, a catalogue entry, a recipe step where it belongs and a description
 >   an LLM can act on; no resource-style route. A command is in the host allow-list (Windlet.Api `appsettings.json`
 >   `BestToolPolicy`) and under its schema's `x-scope`; one only the person sends carries `x-sender: person`.

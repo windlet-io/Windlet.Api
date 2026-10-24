@@ -1,0 +1,90 @@
+# The kinds of component, and the events they write
+
+Every backend component of Windlet is exactly ONE of the kinds below, never two. These are the rules DotQuant and Sudio
+run on (DotQuant's workspace rules, `DotQuant.ProcessManagers`, `Synion.ProcessManagers`, `Synion.Synchroniser`), held
+here for the six Windlet repositories. Before a component takes on a new job, name its kind and check the job belongs
+to it; if it does not, the job is another component's.
+
+## Processing component (Windlet.Accounting, Windlet.Market)
+
+A processing component owns the WORK.
+
+- It consumes COMMANDS from its own queue (`sbq-windlet-<name>`), executes each one fully inside the aggregate's command
+  handler, and appends domain events to KurrentDB under its own category (`Windlet<Name>-*`). An integration (a provider,
+  a mailer) runs inside the handler, through a seam passed to it as a parameter, never stored on the aggregate.
+- NO timers, NO polling loops, NO `BackgroundService` that decides *when* work happens. Something due on a clock (a node
+  silent too long, an order past its deadline, a placement to try again) is a process manager's command to it.
+- A command carries explicit parameters: the component never reads Elasticsearch or another component's read model to
+  decide what to do. A redelivered command is a no-op, by deterministic ids and the aggregate's guards.
+- It writes no read model: only the Synchroniser does.
+- An aggregate exposes its id and its command handlers, nothing else. The Worker tells, it does not ask; tests assert on
+  the events a command raised and on what the next command raises or refuses after replay, never on a field.
+- One consumer family per queue. Queues absorb outages: a component that is down delays its work and loses nothing.
+  A host fault (the host cannot run its own code, its store does not answer) never dead-letters a message: the message
+  stays unacknowledged, the consumer takes no further delivery so none overtakes it, and the host stops. The dead-letter
+  queue is for a message at fault, and it is never replayed.
+- A failure event earns its place: raise one only when a client needs the error (a person, an agent waiting on the
+  outcome) or when the exact command must stay replayable. A command a process manager sends again on its next tick
+  needs neither: log it, acknowledge it, and the next tick is the retry. Operational noise is never domain history.
+
+## Process manager
+
+A process manager owns WHEN. It reacts to EVENTS and to TIME, and its ONLY output is COMMANDS.
+
+- It sends commands through the platform API, the platform's own credential on `/api/best/tenants/{tenant}/commands`
+  (`X-Api-Key`), each command on the API's allow-list (`BestToolPolicy`). Never to a queue, a store or an index
+  directly, never to a provider.
+- It reads state only through the API's queries. It MAY hold a LIVE KurrentDB subscription, filtered on the server to the
+  streams it reacts to (a handler table keyed by event type; everything else ignored): the event is the signal of WHEN,
+  never a read of state. What it must know on start it aligns from a platform query, again after every resubscription
+  and on an interval while it runs, so nothing that happened while it was down is lost. The alignment only adds; it
+  never resets or doubles what is already supervised.
+- It is idempotent: every command it sends has an id made from what it is for, so a second read never makes a second
+  order, placement or stop. A dispatch that fails is logged and counted; the next tick is the retry. There is no
+  dead-letter path.
+- Every step names who it is for: the sender of the event that started the flow, read off its metadata; a step nobody
+  started names the process manager itself (`system:<name>`), never nothing.
+- Its decisions live in pure classes (the supervision table, the handler table, the alignment's merge), unit-tested with
+  the clock passed in, and the API client is tested against a fake wire. The subscription and the timer only move bytes
+  between them; the whole loop is proven on the testbed.
+- It is its own host: a generic host with no web server, on the runtime image. A schedule is a CronJob that runs, sends and
+  exits; something due every few seconds is one resident `BackgroundService` in a Deployment. Its packages are the command
+  envelope, hosting and HTTP resilience, and `KurrentDB.Client` only when it subscribes: no Evento, no RabbitMQ, no
+  Elasticsearch. It refuses to start without its settings, and it ships dark (a `DispatchEnabled` switch, off until cut
+  over).
+
+## Projector (Windlet.Synchroniser)
+
+The projector owns the read model.
+
+- It subscribes to the store's events (`$all`, the `Windlet` prefix) and folds them into ONE flat document class in ONE
+  index. It is the only writer of the read model.
+- It sends no command, keeps no process state, and consumes nothing but the store's events. Commands come from clients:
+  a person, an agent, a node, or a process manager.
+- It tells what changed, ids and a status, to the account's group, once the document is searchable. Like every subscriber,
+  it resumes from its position: what it tells after a restart starts where telling stopped, never "live only".
+
+## The edge (Windlet.Api)
+
+The edge validates and refuses in words, routes each command to its component's queue, serves queries from the read
+model and the account's events from the change stream. It keeps nothing of the components in its memory.
+
+## Events: one aggregate, one stream, only real changes
+
+- An aggregate is one stream. A change to a part of it is one event on that stream about that part.
+- An event records a FACT a later decision reads: a node registered, its key replaced or revoked, a node up or lost, an
+  order queued, placed, started, ended. A check or a report that finds nothing changed appends nothing.
+- Telemetry is never an event: a node's readings, heartbeats, progress and logs go live over the broker to whoever shows
+  them (an agent, a page), or to a log store through a consumer of their own. Never onto an aggregate's stream.
+- Before building a command, write down the events it appends and to which stream; afterwards, count them on the testbed.
+- Events are immutable, named in the past tense with a version (`...V1`); what is on a stream constrains every replay
+  forever, so a new shape is a new version, never a change.
+
+Why: the store is shared with Sudio and DotQuant, and every subscriber reads every event. An event that records no fact
+costs disk, index memory and CPU on every subscription, until the store is slow.
+
+## Signs of the tangle
+
+A timer in a processing component. A provider SDK, a queue or a store client in a process manager. A projector that
+sends a command or consumes anything but the store. An event for something that did not change. Stop when you see one:
+the job belongs to another kind of component.
