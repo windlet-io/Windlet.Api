@@ -3,10 +3,13 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.Extensions.Options;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
 using Windlet.Services;
+using Windlet.Services.Platform;
 
 namespace Windlet.Api.Auth;
 
@@ -41,7 +44,10 @@ public class ApiKeyAuthenticationHandler(
             return AuthenticateResult.NoResult();
 
         var hash = AuthConstants.Sha256Hex(extractedApiKey.ToString());
-        if (await dataReader.TryValidateApiKeyAsync(tenantId, hash))
+        bool valid;
+        try { valid = await dataReader.TryValidateApiKeyAsync(tenantId, hash); }
+        catch (PlatformUnavailableException) { return Unavailable(); }
+        if (valid)
             return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.Name, tenantId),
@@ -50,7 +56,8 @@ public class ApiKeyAuthenticationHandler(
             ], Scheme.Name)), Scheme.Name));
 
         var (read, node) = await dataReader.TryFindNodeByKeyHashAsync(tenantId, hash);
-        if (read && node is not null)
+        if (!read) return Unavailable();
+        if (node is not null)
             return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.Name, $"{tenantId}/{node.Name}"),
@@ -61,6 +68,16 @@ public class ApiKeyAuthenticationHandler(
             ], Scheme.Name)), Scheme.Name));
 
         return AuthenticateResult.Fail("Invalid API key");
+    }
+
+    /// <summary>Set on the request when the key could not be checked; <see cref="KeyStoreUnavailableResultHandler"/> answers it.</summary>
+    public const string StoreUnavailable = "windlet:key-store-unavailable";
+
+    /// <summary>The store did not answer: the request is answered 503, never as a key that is no longer valid, which would send the agent to register again.</summary>
+    private AuthenticateResult Unavailable()
+    {
+        Context.Items[StoreUnavailable] = true;
+        return AuthenticateResult.Fail("The account store could not be read");
     }
 
     /// <summary>
@@ -90,6 +107,28 @@ public class ApiKeyAuthenticationHandler(
                 manifest = $"{origin}/.well-known/best",
                 existingAccount = "A person who ALREADY has an account signs in on the activation page instead of signing up, approves you, and the key you receive belongs to their existing account."
             }));
+    }
+}
+
+/// <summary>
+/// A key that could not be checked (the account store did not answer) is a 503 with a retry, in place of the challenge: every
+/// scheme of a route challenges in turn, so only the authorization step can answer it whole, before any of them says 401.
+/// </summary>
+public sealed class KeyStoreUnavailableResultHandler : IAuthorizationMiddlewareResultHandler
+{
+    private readonly AuthorizationMiddlewareResultHandler _default = new();
+
+    public async Task HandleAsync(RequestDelegate next, HttpContext context, AuthorizationPolicy policy, PolicyAuthorizationResult authorizeResult)
+    {
+        if (authorizeResult.Challenged && context.Items.ContainsKey(ApiKeyAuthenticationHandler.StoreUnavailable))
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            context.Response.Headers.RetryAfter = "5";
+            await context.Response.WriteAsJsonAsync(BestError.From("UNAVAILABLE",
+                $"The {AuthConstants.ApiKeyHeaderName} could not be checked just now: the account store did not answer. Retry in a few seconds with the same key; the key is not the problem, so do not register again."));
+            return;
+        }
+        await _default.HandleAsync(next, context, policy, authorizeResult);
     }
 }
 

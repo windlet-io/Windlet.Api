@@ -10,8 +10,8 @@ namespace Windlet.Tests;
 /// <summary>
 /// Windlet.Accounting and the store Windlet.Synchroniser folds its facts into, as one fake behind the two seams the API sends and
 /// reads through (<see cref="ICommandBus"/>, <see cref="IAccountStore"/>). A command is applied as the component applies it,
-/// silently refused where it refuses, and shows in the store at once, unless <see cref="Applies"/> is off, when nothing sent
-/// ever shows. Every envelope is checked as the component's own: source accounting, the schema's dataschema, a time, and only
+/// silently refused where it refuses, and shows in the store at once, unless <see cref="Applies"/> is off, when what is sent
+/// waits in the queue until <see cref="Deliver"/>; a store that cannot answer is <see cref="Readable"/> off. Every envelope is checked as the component's own: source accounting, the schema's dataschema, a time, and only
 /// the fields the component's schema declares.
 /// </summary>
 public sealed class FakeAccounting : ICommandBus, IAccountStore
@@ -20,9 +20,24 @@ public sealed class FakeAccounting : ICommandBus, IAccountStore
     private readonly Dictionary<string, Account> _accounts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Registration> _registrations = new(StringComparer.Ordinal);
     private readonly List<CloudEventRequest> _sent = [];
+    private readonly List<CloudEventRequest> _held = [];
 
-    /// <summary>Off: the component takes the command and nothing ever shows in the store (a component down, a fold stuck).</summary>
+    /// <summary>Off: the command waits in the queue and nothing of it shows in the store (a component down, a fold stuck).</summary>
     public bool Applies { get; set; } = true;
+
+    /// <summary>Off: every read of the store fails (Elasticsearch down), which is never the same as a document that is absent.</summary>
+    public bool Readable { get; set; } = true;
+
+    /// <summary>The component is back: what waited in the queue is applied, in order, and what comes next is applied at once.</summary>
+    public void Deliver()
+    {
+        lock (_gate)
+        {
+            Applies = true;
+            foreach (var request in _held) Apply(request);
+            _held.Clear();
+        }
+    }
 
     public IReadOnlyList<CloudEventRequest> Sent { get { lock (_gate) return _sent.ToList(); } }
 
@@ -49,8 +64,18 @@ public sealed class FakeAccounting : ICommandBus, IAccountStore
         lock (_gate)
         {
             _sent.Add(request);
-            if (!Applies) return Task.CompletedTask;
-            var now = DateTime.UtcNow;
+            if (Applies) Apply(request);
+            else _held.Add(request);
+        }
+        return Task.CompletedTask;
+    }
+
+    private void Apply(CloudEventRequest request)
+    {
+        var (schema, _) = BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString());
+        var data = (JsonObject)request.Data!;
+        var now = DateTime.UtcNow;
+        {
             switch (schema)
             {
                 case "onboard-individual":
@@ -112,20 +137,23 @@ public sealed class FakeAccounting : ICommandBus, IAccountStore
                     break;
             }
         }
-        return Task.CompletedTask;
     }
 
-    public Task<(bool Success, Account? Account)> TryGetAccountAsync(string tenantId) => Task.FromResult((true, Account(tenantId)));
+    public Task<(bool Success, Account? Account)> TryGetAccountAsync(string tenantId) =>
+        Task.FromResult(Readable ? (true, Account(tenantId)) : (false, (Account?)null));
 
     public Task<(bool Success, string? TenantId)> TryFindTenantByApiKeyHashAsync(string apiKeyHash)
     {
+        if (!Readable) return Task.FromResult((false, (string?)null));
         lock (_gate) return Task.FromResult((true, _accounts.Values.FirstOrDefault(a => a.OpensWith(apiKeyHash))?.Id));
     }
 
-    public Task<(bool Success, Registration? Registration)> TryGetRegistrationAsync(string registrationId) => Task.FromResult((true, Registration(registrationId)));
+    public Task<(bool Success, Registration? Registration)> TryGetRegistrationAsync(string registrationId) =>
+        Task.FromResult(Readable ? (true, Registration(registrationId)) : (false, (Registration?)null));
 
     public Task<(bool Success, Registration? Registration)> TryGetPendingRegistrationByUserCodeAsync(string normalizedUserCode)
     {
+        if (!Readable) return Task.FromResult((false, (Registration?)null));
         var now = DateTime.UtcNow;
         lock (_gate)
             return Task.FromResult((true, _registrations.Values

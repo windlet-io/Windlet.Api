@@ -20,8 +20,25 @@ public sealed class RabbitMqCommandBus(AppSettings settings, ILogger<RabbitMqCom
     private static readonly ConcurrentDictionary<string, Lazy<Task<IConnection>>> Connections = new();
 
     private static Task<IConnection> SharedConnectionAsync(string link) =>
-        Connections.GetOrAdd(link, l => new Lazy<Task<IConnection>>(() =>
-            new ConnectionFactory { Uri = new Uri(l), AutomaticRecoveryEnabled = true }.CreateConnectionAsync())).Value;
+        SharedAsync(Connections, link, () => new ConnectionFactory { Uri = new Uri(link), AutomaticRecoveryEnabled = true }.CreateConnectionAsync());
+
+    /// <summary>
+    /// One connection per link, made once; a connect that failed is dropped, so the next send tries again (the client's recovery
+    /// only heals a connection that was once made, and a broker down when the API started must not mean every command is a 503 for good).
+    /// </summary>
+    internal static async Task<T> SharedAsync<T>(ConcurrentDictionary<string, Lazy<Task<T>>> cache, string key, Func<Task<T>> connect)
+    {
+        var made = cache.GetOrAdd(key, _ => new Lazy<Task<T>>(connect));
+        try
+        {
+            return await made.Value;
+        }
+        catch
+        {
+            cache.TryRemove(KeyValuePair.Create(key, made));
+            throw;
+        }
+    }
 
     public static BasicProperties Properties() => new() { Persistent = true, ContentType = "application/json" };
 

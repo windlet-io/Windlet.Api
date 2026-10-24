@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json.Nodes;
 using Windlet.Api.Auth;
+using Windlet.Bus.RabbitMq;
 using Windlet.Contracts.Model;
 using Windlet.Services.Platform;
 
@@ -127,6 +129,88 @@ public class AccountingRouteTests
 
         var forged = await anyone.PostAsync("/api/best/auth/token", Testbed.Form(("grant_type", BestAuthControllerGrant), ("device_code", other + ".AAAA"), ("client_id", "best-mcp")));
         Assert.That((await Testbed.Json(forged)).GetProperty("error").GetString(), Is.EqualTo("invalid_grant"));
+    }
+
+    [Test]
+    public async Task A_store_that_cannot_answer_is_a_503_never_a_verdict_on_the_key()
+    {
+        var person = Guid.NewGuid().ToString();
+        var key = await Testbed.KeyFor(_factory, person);
+        _factory.Accounting.Readable = false;
+
+        using var agent = _factory.WithKey(key);
+        var read = await agent.GetAsync($"/api/best/tenants/{person}/queries/get-orders");
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), await read.Content.ReadAsStringAsync());
+        var said = await Testbed.Json(read);
+        Assert.That(said.GetProperty("error").GetProperty("code").GetString(), Is.EqualTo("UNAVAILABLE"));
+        Assert.That(said.GetProperty("error").GetProperty("message").GetString(), Does.Contain("do not register again"));
+
+        using var anyone = _factory.CreateClient();
+        var exchanged = await anyone.PostAsync("/api/best/auth/token", Testbed.Form(("grant_type", "client_credentials"), ("client_id", person), ("client_secret", key)));
+        Assert.That(exchanged.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        Assert.That((await Testbed.Json(exchanged)).GetProperty("error").GetString(), Is.EqualTo("temporarily_unavailable"));
+
+        _factory.Accounting.Readable = true;
+        Assert.That((await agent.GetAsync($"/api/best/tenants/{person}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "the same key, once the store answers");
+    }
+
+    [Test]
+    public async Task A_claim_that_lands_late_is_collected_by_a_later_poll_with_the_one_key_minted_for_it()
+    {
+        var person = Guid.NewGuid().ToString();
+        var pageKey = await Testbed.KeyFor(_factory, person);
+        using var anyone = _factory.CreateClient();
+        var asked = await Testbed.Json(await anyone.PostAsync("/api/best/auth/device", Testbed.Form(("client_id", "best-mcp"))));
+        var deviceCode = asked.GetProperty("device_code").GetString()!;
+        var userCode = asked.GetProperty("user_code").GetString()!;
+        using var session = _factory.WithSession(person);
+        var registrationId = (await Testbed.Json(await session.GetAsync($"/api/best/tenants/{person}/queries/get-registration?userCode={userCode}"))).GetProperty("registrationId").GetString()!;
+        var approved = await session.PostAsync($"/api/best/tenants/{person}/commands",
+            Testbed.Envelope("approve-registration", "ApproveRegistration", new { CorrelationId = registrationId, TenantId = person, UserCode = userCode }));
+        Assert.That(approved.StatusCode, Is.EqualTo(HttpStatusCode.Created), await approved.Content.ReadAsStringAsync());
+
+        Task<HttpResponseMessage> Redeem() =>
+            anyone.PostAsync("/api/best/auth/token", Testbed.Form(("grant_type", BestAuthControllerGrant), ("device_code", deviceCode), ("client_id", "best-mcp")));
+        int Claims() => _factory.Accounting.Sent.Count(s => s.DataSchema!.ToString() == "claim-registration/1.0");
+
+        // Accounting is down: the claim waits in its queue, and every poll until it lands says pending, with no second claim.
+        _factory.Accounting.Applies = false;
+        for (var poll = 0; poll < 2; poll++)
+        {
+            var pending = await Redeem();
+            Assert.That(pending.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), await pending.Content.ReadAsStringAsync());
+            Assert.That((await Testbed.Json(pending)).GetProperty("error").GetString(), Is.EqualTo("authorization_pending"));
+            await Task.Delay(1100);
+        }
+        Assert.That(Claims(), Is.EqualTo(1), "one key minted, one claim sent, however many polls");
+
+        // It is back: the next poll hands over the key the claim carried, the one the account now opens with.
+        _factory.Accounting.Deliver();
+        var redeemed = await Redeem();
+        Assert.That(redeemed.StatusCode, Is.EqualTo(HttpStatusCode.OK), await redeemed.Content.ReadAsStringAsync());
+        var key = (await Testbed.Json(redeemed)).GetProperty("access_token").GetString()!;
+        Assert.That(_factory.Accounting.Account(person)!.KeyHash, Is.EqualTo(AuthConstants.Sha256Hex(key)));
+        using var agent = _factory.WithKey(key);
+        Assert.That((await agent.GetAsync($"/api/best/tenants/{person}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        using var page = _factory.WithKey(pageKey);
+        Assert.That((await page.GetAsync($"/api/best/tenants/{person}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "one key per account");
+
+        await Task.Delay(1100);
+        Assert.That((await Testbed.Json(await Redeem())).GetProperty("error").GetString(), Is.EqualTo("invalid_grant"), "redeemed once");
+        Assert.That(Claims(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task A_broker_connect_that_failed_is_tried_again_on_the_next_send()
+    {
+        var cache = new ConcurrentDictionary<string, Lazy<Task<string>>>();
+        var attempts = 0;
+        Task<string> Connect() => ++attempts == 1 ? Task.FromException<string>(new InvalidOperationException("broker down")) : Task.FromResult("connection");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RabbitMqCommandBus.SharedAsync(cache, "amqp://broker", Connect));
+        Assert.That(await RabbitMqCommandBus.SharedAsync(cache, "amqp://broker", Connect), Is.EqualTo("connection"), "the failed connect is not kept");
+        Assert.That(await RabbitMqCommandBus.SharedAsync(cache, "amqp://broker", Connect), Is.EqualTo("connection"));
+        Assert.That(attempts, Is.EqualTo(2), "a connection made is shared");
     }
 
     private const string BestAuthControllerGrant = Api.Controllers.BestAuthController.DeviceCodeGrant;

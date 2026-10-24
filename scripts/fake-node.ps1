@@ -29,6 +29,14 @@ if (-not $up) {
     if (-not $up) { Write-Host 'the API did not come up' -ForegroundColor Red; exit 1 }
 }
 
+# THE RULE: nothing is published until Accounting consumes its queue, so the account cannot be made after the cleanup.
+$env:PYTHONIOENCODING = 'utf-8'
+python (Join-Path $root 'testbed/e2e_support.py') ready
+if ($LASTEXITCODE -ne 0) {
+    if ($api -and -not $api.HasExited) { Stop-Process -Id $api.Id -Force -ErrorAction SilentlyContinue }
+    exit 1
+}
+
 $account = "e2e-$([guid]::NewGuid())"
 $code = 1
 try {
@@ -46,7 +54,6 @@ finally {
     if ($api -and -not $api.HasExited) { Stop-Process -Id $api.Id -Force -ErrorAction SilentlyContinue }
     if ($Keep) { Write-Host "-Keep: $account left standing" }
     else {
-        $env:PYTHONIOENCODING = 'utf-8'
         python (Join-Path $root 'testbed/e2e_support.py') cleanup $account
         if ($LASTEXITCODE -ne 0) { $code = 1 }
     }

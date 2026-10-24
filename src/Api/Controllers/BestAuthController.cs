@@ -56,7 +56,10 @@ public class BestAuthController(
         if (string.IsNullOrWhiteSpace(settings.BestAuth.TokenSigningSecret)) return NotFound();
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
             return BadRequest(new { error = "invalid_request" });
-        if (!await dataReader.TryValidateApiKeyAsync(clientId, AuthConstants.Sha256Hex(clientSecret)))
+        bool valid;
+        try { valid = await dataReader.TryValidateApiKeyAsync(clientId, AuthConstants.Sha256Hex(clientSecret)); }
+        catch (PlatformUnavailableException) { return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" }); }
+        if (!valid)
             return Unauthorized(new { error = "invalid_client" });
         var ttl = TimeSpan.FromSeconds(Math.Max(60, settings.BestAuth.TokenTtlSeconds));
         var token = BestAccessToken.Issue(clientId, ttl, settings.BestAuth.TokenSigningSecret, DateTimeOffset.UtcNow);
@@ -86,9 +89,10 @@ public class BestAuthController(
                 return Refused(registrationId, "expired_token", "expired", new { error = "expired_token" });
             case RegistrationStatus.Denied:
                 return Refused(registrationId, "access_denied", "denied", new { error = "access_denied" });
-            case RegistrationStatus.Claimed:
+            case RegistrationStatus.Claimed when tracker.Issuing(registrationId) is null:
                 tracker.MarkClaimed(registrationId);
                 return Refused(registrationId, "invalid_grant", "claimed", new { error = "invalid_grant" });
+            case RegistrationStatus.Claimed:
             case RegistrationStatus.Approved:
                 break;
             default:
@@ -99,17 +103,21 @@ public class BestAuthController(
             logger.LogError("An approved registration names no tenant — refusing to mint");
             return Refused(registrationId, "invalid_grant", "approved without a tenant", new { error = "invalid_grant" });
         }
-        var (profileRead, account) = await dataReader.TryGetAccountAsync(registration.TenantId);
+        var tenantId = registration.TenantId;
+
+        // A key already on its way (an earlier poll timed out, or its caller went away): this poll collects it, never a second one.
+        if (tracker.Issuing(registrationId) is { } issuing)
+            return await HandOverAsync(registrationId, issuing, tenantId, registration);
+
+        var (profileRead, account) = await dataReader.TryGetAccountAsync(tenantId);
         if (!profileRead) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
         if (account?.ClosedAt is not null)
             return Refused(registrationId, "access_denied", "the account is closed", new { error = "access_denied", error_description = "This account is closed, so it takes no new key." });
 
-        // First writer wins: mark before minting so a concurrent second exchange is refused.
-        if (!tracker.TryClaim(registrationId))
-            return Refused(registrationId, "invalid_grant", "claimed by a concurrent exchange", new { error = "invalid_grant" });
-
+        // First writer wins: the key is held before its claim is sent, so a concurrent exchange waits for this one's.
         var key = PlatformCommands.MintKey();
-        var tenantId = registration.TenantId;
+        if (!tracker.TryBegin(registrationId, key))
+            return Pending(registrationId, "a concurrent exchange is issuing the key");
         try
         {
             await cloudEventsHandler.Process(new CloudEventRequest
@@ -130,25 +138,52 @@ public class BestAuthController(
         }
         catch (Exception ex)
         {
-            tracker.Release(registrationId);
+            tracker.Abandon(registrationId, key);
             logger.LogError(ex, "ClaimRegistration could not be dispatched");
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
         }
-        // The key is handed over once the account opens with it and the tenants root finds it. Past the bound the claim is
-        // released: the next poll reads the registration again, claimed if the claim landed late (the agent registers again).
+        return await HandOverAsync(registrationId, key, tenantId, registration);
+    }
+
+    /// <summary>
+    /// The key is handed over once the account opens with it and the tenants root finds it. Past the bound the key stays held
+    /// (as it does when the caller goes away): the claim is in Accounting's queue, so the next poll waits for the same key, and
+    /// no second claim is ever sent that could leave the account with a key nobody holds.
+    /// </summary>
+    private async Task<IActionResult> HandOverAsync(string registrationId, string key, string tenantId, Registration registration)
+    {
         var hash = AuthConstants.Sha256Hex(key);
-        if (!await Settle.UntilAsync(async () =>
-                await dataReader.TryValidateApiKeyAsync(tenantId, hash)
-                && (await dataReader.TryFindTenantByApiKeyHashAsync(hash)) is (true, var found) && found == tenantId,
-                TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds)), HttpContext.RequestAborted))
+        if (!await Settle.UntilAsync(() => KeyLandedAsync(tenantId, hash), TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds)), HttpContext.RequestAborted))
         {
-            tracker.Release(registrationId);
-            logger.LogError("Token exchange: the claimed key did not reach the store within {Seconds}s", settings.SettleSeconds);
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
+            logger.LogWarning("Token exchange: the claimed key did not reach the store within {Seconds}s; the next poll collects it", settings.SettleSeconds);
+            return Pending(registrationId, "approved; the key is being issued");
         }
+        if (!tracker.TryHandOver(registrationId, key))
+            return Refused(registrationId, "invalid_grant", "handed over to a concurrent exchange", new { error = "invalid_grant" });
         logger.LogInformation("Token exchange: an agent key was issued (label length {Len})", registration.AgentLabel.Length);
         return Ok(CredentialBlock(key, tenantId, registration));
     }
+
+    private async Task<bool> KeyLandedAsync(string tenantId, string hash)
+    {
+        try
+        {
+            return await dataReader.TryValidateApiKeyAsync(tenantId, hash)
+                   && (await dataReader.TryFindTenantByApiKeyHashAsync(hash)) is (true, var found) && found == tenantId;
+        }
+        catch (PlatformUnavailableException)
+        {
+            return false;
+        }
+    }
+
+    private IActionResult Pending(string registrationId, string why) =>
+        Refused(registrationId, "authorization_pending", why, new
+        {
+            error = "authorization_pending",
+            error_description = "Approved: the key is being issued. Poll again after the interval with the same device_code.",
+            interval = settings.Onboarding.PollIntervalSeconds
+        });
 
     /// <summary>The credential block (BEST Agent Registration): the key with the rule that comes with it, and both ways to use it.</summary>
     private object CredentialBlock(string key, string tenantId, Registration registration)

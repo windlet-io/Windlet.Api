@@ -100,6 +100,7 @@ public class Program
         .AddSession(builder.Configuration.GetSection("JwtSettings").Get<JwtSettings>() ?? new JwtSettings());
 
         builder.Services.AddAuthorization();
+        builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, KeyStoreUnavailableResultHandler>();
         builder.Services.AddHealthChecks();
 
         builder.Services.AddRateLimiter(options =>

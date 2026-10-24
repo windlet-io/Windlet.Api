@@ -82,8 +82,10 @@ production gets its values from the environment.
 
 A door that sends Accounting a command a caller waits on answers once its effect shows in the store, within
 `SettleSeconds` (20 by default), and 503 past it: the device endpoint (the registration and the code Accounting
-minted), the token endpoint (the key the account now opens with), a person's first call (the account it opens),
-generate-api-key and revoke-api-key (the key), approve- and deny-registration (the decision).
+minted), a person's first call (the account it opens), generate-api-key and revoke-api-key (the key), approve- and
+deny-registration (the decision). The token endpoint mints ONE key for a registration and answers `authorization_pending`
+past the bound: a later poll collects that same key once the account opens with it, so no second claim is ever sent. A
+store that cannot be read is a 503 with a retry, never a verdict on a key.
 
 The fake node, end to end (starts the API if none answers, registers a node on a dev account with the platform's dev
 credential, orders a small job as the account, runs it on the node through the real entry point):
@@ -92,7 +94,8 @@ credential, orders a small job as the account, runs it on the node through the r
 pwsh scripts/fake-node.ps1
 ```
 
-The local gate, the one CI runs: build, test, best-validate on the manifest of a host it starts, ending in `GATE GREEN`:
+The local gate, the one CI runs: build, test, best-validate on the manifest and the tenant surface of the real pipeline a
+test serves over the fake of Windlet.Accounting (`BestValidateTests`), ending in `GATE GREEN`:
 
 ```bash
 pwsh scripts/gate.ps1        # or scripts/gate.sh

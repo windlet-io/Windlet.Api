@@ -6,7 +6,11 @@ KurrentDB, then their documents are deleted from the index; a cleanup that could
 stream's events stay in $all until a scavenge, so a Synchroniser started within the day folds a run back: `sweep()` first
 deletes the e2e accounts and registrations whose stream is tombstoned.
 
-    python Windlet.Api/testbed/e2e_support.py cleanup <e2e-account> [<registration id> ...]   (a lane in another language)
+A lane's registration names its account in its label (`<e2e-account> ...`), so the cleanup finds it by that, whether or not
+the lane ever learned its id (a device endpoint that answered 503 had already queued it).
+
+    python Windlet.Api/testbed/e2e_support.py ready                                            (a lane in another language)
+    python Windlet.Api/testbed/e2e_support.py cleanup <e2e-account> [<registration id> ...]
 """
 import base64
 import json
@@ -95,6 +99,19 @@ def tombstoned(stream):
     return s in (404, 410)
 
 
+def labelled_registrations(prefix):
+    """The ids of the registrations whose label starts with `prefix` (an e2e account names its own); None when the index could not say."""
+    http("POST", f"{ES}/{INDEX}/_refresh")
+    s, r = http("POST", f"{ES}/{INDEX}/_search?size=500",
+                {"query": {"bool": {"filter": [{"term": {"partition.keyword": PLATFORM}}, {"term": {"docType.keyword": "Registration"}},
+                                               {"prefix": {"agentLabel.keyword": prefix}}]}}, "_source": ["id", "agentLabel"]})
+    if s == 404:
+        return {}
+    if s != 200 or not isinstance(r, dict):
+        return None
+    return {h["_source"]["id"]: h["_source"].get("agentLabel", "") for h in r["hits"]["hits"] if h["_source"].get("id")}
+
+
 def sweep():
     """The e2e accounts and registrations a Synchroniser restart folded back after their run tombstoned them."""
     s, r = http("POST", f"{ES}/{INDEX}/_search?size=0",
@@ -107,15 +124,13 @@ def sweep():
         partition = bucket["key"]
         if tombstoned(f"WindletAccounting-ManagingAccount-{partition}"):
             print(f"swept {delete_partition(partition)} document(s) of {partition}, folded back after its run")
-    # A lane's registration names its account in its label (`e2e-...`), since its id is a fresh uuid.
-    s, r = http("POST", f"{ES}/{INDEX}/_search?size=500",
-                {"query": {"bool": {"filter": [{"term": {"partition.keyword": PLATFORM}}, {"term": {"docType.keyword": "Registration"}},
-                                               {"prefix": {"agentLabel.keyword": "e2e-"}}]}}, "_source": ["id"]})
-    if s != 200:
-        return
-    for hit in r["hits"]["hits"]:
-        rid = hit["_source"].get("id")
-        if rid and tombstoned(f"WindletAccounting-Registering-{rid}"):
+    # A lane's registration names its account in its label (`e2e-<uuid> ...`), since its id is a fresh uuid: it goes once its
+    # own stream or its account's is tombstoned (one that landed after its run's cleanup).
+    for rid, label in (labelled_registrations("e2e-") or {}).items():
+        stream = f"WindletAccounting-Registering-{rid}"
+        if not tombstoned(stream) and tombstoned(f"WindletAccounting-ManagingAccount-{label[:40]}"):
+            http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(stream, safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
+        if tombstoned(stream):
             print(f"swept {delete_registration(rid)} registration document(s) of an e2e run")
 
 
@@ -185,6 +200,11 @@ class Cleanup:
             print(f"KEEP=1: {self.tenant} left standing")
             return
         problems = []
+        found = labelled_registrations(self.tenant)
+        if found is None:
+            problems.append("the index could not list the registrations labelled with the account")
+        else:
+            self.registrations |= set(found)
         # The account stream by name whatever the walk finds, so a walk that fails still tombstones the account; each step is
         # tried on its own, so one that fails does not leave the others undone.
         streams = {f"WindletAccounting-ManagingAccount-{self.tenant}"} | {f"WindletAccounting-Registering-{r}" for r in self.registrations}
@@ -230,9 +250,14 @@ class Cleanup:
 
 
 if __name__ == "__main__":
-    # A lane in another language (scripts/fake-node.ps1) hands its account here once it is done with it.
+    # A lane in another language (scripts/fake-node.ps1) asks here before it makes its account, and hands it here once done.
+    if sys.argv[1:] == ["ready"]:
+        require_consumer()
+        sweep()
+        print("READY")
+        sys.exit(0)
     if len(sys.argv) < 3 or sys.argv[1] != "cleanup" or not sys.argv[2].startswith("e2e-"):
-        print("usage: e2e_support.py cleanup <e2e-account> [<registration id> ...]")
+        print("usage: e2e_support.py ready | cleanup <e2e-account> [<registration id> ...]")
         sys.exit(2)
     run = Cleanup(sys.argv[2], walk=False)  # the caller names what it made; the account stream goes by name
     for rid in sys.argv[3:]:

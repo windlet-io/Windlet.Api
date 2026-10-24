@@ -46,11 +46,16 @@ public sealed class DeviceAuthorizations(AppSettings settings)
     }
 }
 
-/// <summary>In-process device-code bookkeeping: poll pacing (RFC 8628 slow_down) and single-use claims while a claim is on its way to the store, which then says claimed.</summary>
+/// <summary>
+/// In-process device-code bookkeeping: poll pacing (RFC 8628 slow_down), the ONE key minted for a registration while its claim is
+/// on its way to the store (a later poll collects that key, so no second key is ever minted and sent), and the codes already
+/// redeemed.
+/// </summary>
 public sealed class DeviceCodeTracker
 {
     private readonly ConcurrentDictionary<string, DateTime> _lastPoll = new();
     private readonly ConcurrentDictionary<string, byte> _claimed = new();
+    private readonly ConcurrentDictionary<string, string> _issuing = new();
 
     public bool MayPoll(string registrationId, TimeSpan interval)
     {
@@ -65,7 +70,24 @@ public sealed class DeviceCodeTracker
     }
 
     public bool IsClaimed(string registrationId) => _claimed.ContainsKey(registrationId);
-    public bool TryClaim(string registrationId) => _claimed.TryAdd(registrationId, 0);
+
+    /// <summary>The key minted for the registration whose claim has not shown in the store yet, if any.</summary>
+    public string? Issuing(string registrationId) => _issuing.TryGetValue(registrationId, out var key) ? key : null;
+
+    /// <summary>First writer wins: holds <paramref name="key"/> as the registration's one key; false when one is already held or it was redeemed.</summary>
+    public bool TryBegin(string registrationId, string key) => !_claimed.ContainsKey(registrationId) && _issuing.TryAdd(registrationId, key);
+
+    /// <summary>The claim never left (the bus refused it): the key goes, and the next poll mints afresh.</summary>
+    public void Abandon(string registrationId, string key) => _issuing.TryRemove(KeyValuePair.Create(registrationId, key));
+
+    /// <summary>The key is handed over, once: true for the one caller that takes it.</summary>
+    public bool TryHandOver(string registrationId, string key)
+    {
+        if (!_issuing.TryRemove(KeyValuePair.Create(registrationId, key))) return false;
+        _claimed.TryAdd(registrationId, 0);
+        return true;
+    }
+
+    /// <summary>The store says claimed and this process holds no key for it: redeemed elsewhere, or before a restart.</summary>
     public void MarkClaimed(string registrationId) => _claimed.TryAdd(registrationId, 0);
-    public void Release(string registrationId) => _claimed.TryRemove(registrationId, out _);
 }

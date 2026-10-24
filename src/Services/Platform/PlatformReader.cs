@@ -18,8 +18,13 @@ public sealed class PlatformReader(IAccountStore store, InMemoryPlatform market)
         return (true, account);
     }
 
-    public async Task<bool> TryValidateApiKeyAsync(string tenantId, string apiKeyHash) =>
-        await store.TryGetAccountAsync(tenantId) is (true, { } account) && account.OpensWith(apiKeyHash);
+    /// <summary>Whether the account opens with the key; a store that cannot answer throws, so a door answers 503, never "invalid key".</summary>
+    public async Task<bool> TryValidateApiKeyAsync(string tenantId, string apiKeyHash)
+    {
+        var (read, account) = await store.TryGetAccountAsync(tenantId);
+        if (!read) throw new PlatformUnavailableException("The account store could not be read, so the key could not be checked: retry in a few seconds.");
+        return account is not null && account.OpensWith(apiKeyHash);
+    }
 
     public async Task<(bool Success, NodeRecord? Node)> TryFindNodeByKeyHashAsync(string tenantId, string apiKeyHash)
     {
