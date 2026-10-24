@@ -170,6 +170,7 @@ public class ElasticMarketStoreTests
         Assert.That((await _store.TryGetNodeAsync("t-2", "lab-a", withReadings: true)).Success, Is.False, "devices it cannot read are no verdict");
         Assert.That((await _store.TryGetNodesAsync("t-2", withReadings: true)).Success, Is.False);
         Assert.That((await _store.TryGetAllNodesAsync()).Success, Is.False);
+        Assert.That((await _store.TryGetKeyedNodesAsync()).Success, Is.False, "the menu reads the devices");
     }
 
     [Test]

@@ -31,6 +31,7 @@ ES = os.environ.get("WINDLET_ES", "http://127.0.0.1:9200")
 API = os.environ.get("WINDLET_URL", "http://localhost:5180")
 INDEX = "windlet-platform-dev"
 TELEMETRY_INDEX = "windlet-telemetry-dev"
+TELEMETRY_QUEUE = "windlet-telemetry"
 QUEUE = "sbq-windlet-accounting"
 MARKET_QUEUE = "sbq-windlet-market"
 PLATFORM_KEY = os.environ.get("WINDLET_PLATFORM_KEY", "dev-only-platform-key-windlet")
@@ -98,7 +99,16 @@ def delete_partition(partition):
 
 
 def delete_readings(tenant):
-    """The account's nodes' readings in Windlet.Telemetry's index (a document per node, by its tenantId)."""
+    """The account's nodes' readings in Windlet.Telemetry's index (a document per node, by its tenantId), once the telemetry's
+    queue is read to its end, so no reading still queued lands after them; None when they could not be deleted."""
+    for _ in range(30):
+        try:
+            s, q = http("GET", f"{RABBIT}/api/queues/%2F/{TELEMETRY_QUEUE}", auth="guest:guest")
+        except Exception:
+            break
+        if s != 200 or not isinstance(q, dict) or (q.get("messages") or 0) == 0:
+            break
+        time.sleep(1)
     return delete_by_query({"term": {"tenantId": tenant}}, TELEMETRY_INDEX)
 
 
@@ -162,6 +172,13 @@ def sweep():
         partition = bucket["key"]
         if tombstoned(f"WindletAccounting-ManagingAccount-{partition}"):
             print(f"swept {delete_partition(partition)} document(s) of {partition}, folded back after its run")
+    # A node's readings that landed after its run's cleanup: its account's stream is tombstoned.
+    s, r = http("POST", f"{ES}/{TELEMETRY_INDEX}/_search?size=0",
+                {"query": {"prefix": {"tenantId": "e2e-"}}, "aggs": {"t": {"terms": {"field": "tenantId", "size": 500}}}})
+    if s == 200 and isinstance(r, dict):
+        for bucket in r["aggregations"]["t"]["buckets"]:
+            if tombstoned(f"WindletAccounting-ManagingAccount-{bucket['key']}"):
+                print(f"swept {delete_by_query({'term': {'tenantId': bucket['key']}}, TELEMETRY_INDEX)} readings document(s) of {bucket['key']}")
     # A lane's registration names its account in its label (`e2e-<uuid> ...`), since its id is a fresh uuid: it goes once its
     # own stream or its account's is tombstoned (one that landed after its run's cleanup).
     for rid, label in (labelled_registrations("e2e-") or {}).items():
@@ -291,7 +308,7 @@ class Cleanup:
             problems.append(f"the index did not delete {self.tenant}'s documents")
         else:
             print(f"deleted {deleted} document(s) of {self.tenant}")
-        # Last, so a reading still queued when the node's key was revoked has landed and goes too.
+        # Last, once the telemetry's queue is read, so a reading queued before the key was revoked goes too.
         try:
             readings = delete_readings(self.tenant)
         except Exception:

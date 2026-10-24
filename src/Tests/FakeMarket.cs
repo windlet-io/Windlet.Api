@@ -279,9 +279,9 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
         Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.NodeId is not null && o.IsLive).Select(o => Copy(o)!).ToList(), []);
 
     public Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetNodesAsync(string tenantId, bool withReadings = false) =>
-        Read<IReadOnlyList<NodeRecord>>(() => _nodes.Values.Where(n => n.AccountId == tenantId).Select(n => Copy(n)!).ToList(), []);
+        Read<IReadOnlyList<NodeRecord>>(() => _nodes.Values.Where(n => n.AccountId == tenantId).Select(n => Copy(n, withReadings)!).ToList(), []);
 
-    public Task<(bool Success, NodeRecord? Node)> TryGetNodeAsync(string tenantId, string name, bool withReadings = false) => Read(() => Copy(_nodes.GetValueOrDefault(NodeIdOf(tenantId, name))), null);
+    public Task<(bool Success, NodeRecord? Node)> TryGetNodeAsync(string tenantId, string name, bool withReadings = false) => Read(() => Copy(_nodes.GetValueOrDefault(NodeIdOf(tenantId, name)), withReadings), null);
 
     public Task<(bool Success, NodeRecord? Node)> TryFindNodeByKeyHashAsync(string keyHash) => Read(() => Copy(_nodes.Values.FirstOrDefault(n => n.KeyHash == keyHash)), null);
 
@@ -304,10 +304,11 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
         Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince
     };
 
-    private static NodeRecord? Copy(NodeRecord? n) => n is null ? null : new NodeRecord
+    /// <summary>A node as the store answers it: its readings only when asked for them, as the telemetry's index is joined in only then.</summary>
+    private static NodeRecord? Copy(NodeRecord? n, bool withReadings = true) => n is null ? null : new NodeRecord
     {
         Id = n.Id, Name = n.Name, AccountId = n.AccountId, KeyHash = n.KeyHash, KeyCreatedAt = n.KeyCreatedAt, RegisteredAt = n.RegisteredAt, State = n.State,
-        Driver = n.Driver, ObservedAt = n.ObservedAt, Devices = (JsonArray)n.Devices.DeepClone()
+        Driver = withReadings ? n.Driver : null, ObservedAt = withReadings ? n.ObservedAt : null, Devices = withReadings ? (JsonArray)n.Devices.DeepClone() : []
     };
 
     private static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;

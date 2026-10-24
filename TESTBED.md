@@ -113,7 +113,7 @@ A lane that makes an account makes a real one, in the store every testbed on the
 2. A test account is an `e2e-` id onboarded with an `@example.com` address, and nothing else ever is.
 3. The account lives in its streams, not in its document: the cleanup tombstones its `WindletAccounting-*` streams and its
    registrations' (`ES-HardDelete`), then deletes its partition and their documents from `windlet-platform-dev`, and its
-   nodes' readings from `windlet-telemetry-dev`. Until a scavenge drops the events, a
+   nodes' readings from `windlet-telemetry-dev` once the telemetry's queue is read (the sweep takes those that land later). Until a scavenge drops the events, a
    Synchroniser start within the day folds the run back (the `TestAccounts` rule: older test accounts are skipped), so
    every run first sweeps the index of the `e2e-` accounts whose stream is tombstoned. A cleanup that could not finish
    ends the run red (`CLEANUP RED`), whatever the lane said before. The fake-node lane's `-Keep` keeps its account too.

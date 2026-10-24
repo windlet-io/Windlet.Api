@@ -299,6 +299,19 @@ public class NodeTests
         var lost = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-lost", "MarkNodeLost", new { TenantId = _account, Node = _nodeName }));
         Assert.That(lost.StatusCode, Is.EqualTo(HttpStatusCode.Created), await lost.Content.ReadAsStringAsync());
         Assert.That(_factory.Market.Order(orderId)!.Reason, Is.EqualTo("no node could take it before its deadline"));
+
+        var nodeId = _factory.Market.Node(_account, _nodeName)!.Id;
+        foreach (var (schema, type, data) in new (string, string, object)[]
+        {
+            ("place-job", "PlaceJob", new { CorrelationId = orderId, TenantId = _account, NodeId = nodeId, Node = _nodeName, NodeTenantId = _account, Device = "gpu-0" }),
+            ("stop-overdue-job", "StopOverdueJob", new { CorrelationId = orderId, TenantId = _account }),
+            ("end-unconfirmed-stop", "EndUnconfirmedStop", new { CorrelationId = orderId, TenantId = _account }),
+            ("mark-node-up", "MarkNodeUp", new { TenantId = _account, Node = _nodeName })
+        })
+        {
+            var sent = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope(schema, type, data));
+            Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), $"{schema}: {await sent.Content.ReadAsStringAsync()}");
+        }
     }
 
     [Test]
