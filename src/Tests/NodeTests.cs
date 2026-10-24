@@ -88,7 +88,37 @@ public class NodeTests
         Assert.That(mine.GetProperty("driver").GetString(), Is.EqualTo("580.95"));
         Assert.That(mine.GetProperty("devices").EnumerateArray().Single().GetProperty("availability").GetProperty("state").GetString(), Is.EqualTo("free"));
         var account = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-account"));
-        Assert.That(account.GetProperty("keys").EnumerateArray().Any(k => k.GetProperty("kind").GetString() == "node" && k.GetProperty("node").GetString() == _nodeName), Is.True);
+        var nodeKey = account.GetProperty("keys").EnumerateArray().Single(k => k.GetProperty("kind").GetString() == "node" && k.GetProperty("node").GetString() == _nodeName);
+        Assert.That(nodeKey.GetProperty("last_used_at").ValueKind, Is.EqualTo(JsonValueKind.String), "the node's last report is its key's last use");
+    }
+
+    [Test]
+    public async Task Registering_a_node_answers_the_nodes_own_id_as_the_correlation_its_events_carry()
+    {
+        using var person = _factory.WithSession(_account);
+        var response = await person.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("register-node", "RegisterNode", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Name = "lab-c" }));
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Created), await response.Content.ReadAsStringAsync());
+        Assert.That((await Testbed.Json(response)).GetProperty("correlationId").GetString(), Is.EqualTo(FakeMarket.NodeIdOf(_account, "lab-c")));
+
+        var noId = await person.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("register-node", "RegisterNode", new { TenantId = _account, Name = "lab-d" }));
+        Assert.That(noId.StatusCode, Is.EqualTo(HttpStatusCode.Created), "the id is the market's to derive: a client need not mint one");
+    }
+
+    [Test]
+    public async Task A_name_or_an_image_the_market_would_refuse_is_refused_at_the_edge_in_words()
+    {
+        using var person = _factory.WithSession(_account);
+        var name = await person.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("register-node", "RegisterNode", new { TenantId = _account, Name = "lab-a\n" }));
+        Assert.That(name.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a trailing newline is not a name");
+        Assert.That(await name.Content.ReadAsStringAsync(), Does.Contain("Name"));
+
+        var image = await _agent.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "   " }));
+        Assert.That(image.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "blanks name no image");
+        Assert.That(await image.Content.ReadAsStringAsync(), Does.Contain("Image"));
     }
 
     [Test]

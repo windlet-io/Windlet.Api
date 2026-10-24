@@ -8,7 +8,7 @@ public interface ICloudEventsHandler
     Task<string> Process(CloudEventRequest? request, bool validate = true, CommandSender? sender = null);
 }
 
-/// <summary>Where a validated command goes: the seam a queue per component fills in a real platform; the spike applies it to the in-memory platform.</summary>
+/// <summary>Where a validated command goes: the seam a component's queue fills (Windlet.Accounting's, Windlet.Market's, through ICommandBus).</summary>
 public interface IMessageSender
 {
     Task SendAsync(CloudEventRequest request);

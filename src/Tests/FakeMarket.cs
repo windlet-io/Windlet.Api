@@ -128,7 +128,15 @@ public sealed class FakeMarket : IMarketStore
             case "JobFailed": Close(order, OrderOutcomes.Failed, d is null ? null : BestEvents.Text(d, "reason"), now); break;
             case "JobStopped": Close(order, OrderOutcomes.Stopped, d is null ? null : BestEvents.Text(d, "reason") ?? "stopped by its client", now); break;
         }
-        Feed.Retell(order.AccountId, fact, order.Id, order.NodeTenantId == order.AccountId ? order.NodeId : null);
+        var same = order.NodeTenantId == order.AccountId;
+        if (!same)
+        {
+            // As the Synchroniser re-tells it: another account's node is opaque to the orderer.
+            fact = (JsonObject)fact.DeepClone();
+            fact["source"] = "best-peer";
+            if (fact["data"] is JsonObject told) Opaque(told);
+        }
+        Feed.Retell(order.AccountId, fact, order.Id, same ? order.NodeId : null);
     }
 
     // ── the market's clock, as the test drives it ──
@@ -186,9 +194,17 @@ public sealed class FakeMarket : IMarketStore
     private void TellNode(Order order, string type, JsonObject data, DateTime now)
     {
         var same = order.NodeId is not null && order.NodeTenantId == order.AccountId;
-        Feed.Tell(order.AccountId, type, data, order.Id, now, node: same ? order.NodeId : null);
         if (order.NodeId is not null && !same)
             Feed.Tell(order.NodeTenantId!, type, (JsonObject)data.DeepClone(), order.Id, now, node: order.NodeId, nodeOnly: true);
+        if (order.NodeId is not null && !same) Opaque(data);
+        Feed.Tell(order.AccountId, type, data, order.Id, now, node: same ? order.NodeId : null);
+    }
+
+    /// <summary>The orderer's copy of a fact about another account's node: neither the node's name nor its device.</summary>
+    private static void Opaque(JsonObject told)
+    {
+        told.Remove("peer");
+        told.Remove("device");
     }
 
     private static JsonObject Receipt(Order o) => new() { ["size"] = o.Size, ["price_per_second"] = o.PricePerSecond, ["currency"] = o.Currency };

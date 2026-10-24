@@ -108,10 +108,13 @@ public sealed class MarketCommands(ICommandBus bus, IMarketStore market, Menu me
         payload["KeyHash"] = hash;
         await ForwardAsync(request, "register-node", payload);
         // The node's door finds its key by search, which lags the node's document by a refresh: both, before the key is answered.
+        string? nodeId = null;
         if (!await Settle.UntilAsync(async () =>
-                (await market.TryGetNodeAsync(tenant, name)) is (true, { } node) && node.KeyHash == hash
+                (await market.TryGetNodeAsync(tenant, name)) is (true, { } node) && node.KeyHash == hash && (nodeId = node.Id) is not null
                 && (await market.TryFindNodeByKeyHashAsync(hash)) is (true, { } found) && found.AccountId == tenant, Within))
             throw new PlatformUnavailableException("The node's key is not confirmed yet: read get-nodes in a moment, and register the node again if its key does not work.");
+        // The market derives the node's id from the account and the name: the 201 echoes it, the correlation the node's events carry.
+        if (request.Data is JsonObject data) data["CorrelationId"] = nodeId;
         answers.Put(request.Id, new JsonObject
         {
             ["access_token"] = key,

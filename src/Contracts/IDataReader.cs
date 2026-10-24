@@ -4,8 +4,8 @@ namespace Windlet.Contracts;
 
 /// <summary>
 /// The read side the doors and the queries need: accounts (the key's hash, the nodes), registrations. Every method answers
-/// <c>(Success, value)</c>: Success=false means the STORE could not answer, never that the value is absent. The spike's store is
-/// in memory, so it always answers; the shape stays so a real store can take its place.
+/// <c>(Success, value)</c>: Success=false means the STORE could not answer, never that the value is absent. Read from the
+/// Synchroniser's index (PlatformReader over IAccountStore and IMarketStore): a 503 when it cannot answer.
 /// </summary>
 public interface IDataReader
 {

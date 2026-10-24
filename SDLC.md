@@ -95,7 +95,7 @@
   projection is live before the edge that reads it and the edge before the page and the node. Pushes are
   fast-forwards. A red `main` is fixed before anything else is pushed.
 - **CI** builds the image `ghcr.io/amarcode-studios/windlet-<component>:<sha>` beside the gate (accounting,
-  synchroniser, api, ui; an image of a red gate may reach the registry, where nothing points at it) and, once the
+  market, synchroniser, api, ui; an image of a red gate may reach the registry, where nothing points at it) and, once the
   gate is green, opens one pull request on DotQuant.Iac moving
   `upcloud/windlet/<component>/base/deployment.yaml` to it (branch `update-windlet-<component>-image-<sha>`).
   Windlet.Node has no image: its push is its release, and a host owner builds the node from `main` (its README).

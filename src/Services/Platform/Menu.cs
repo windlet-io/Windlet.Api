@@ -41,6 +41,6 @@ public sealed class Menu
         return JsonSerializer.Deserialize<Menu>(File.ReadAllText(path), Json) ?? new Menu();
     }
 
-    /// <summary>The name shape a size (and a node) has: best-peer's NAME_SHAPE.</summary>
-    public static readonly System.Text.RegularExpressions.Regex NameShape = new("^[a-z0-9][a-z0-9-]{0,63}$", System.Text.RegularExpressions.RegexOptions.Compiled);
+    /// <summary>The name shape a size (and a node) has: best-peer's NAME_SHAPE (<c>\z</c>, since <c>$</c> also matches before a final newline).</summary>
+    public static readonly System.Text.RegularExpressions.Regex NameShape = new(@"^[a-z0-9][a-z0-9-]{0,63}\z", System.Text.RegularExpressions.RegexOptions.Compiled);
 }

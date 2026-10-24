@@ -1,7 +1,7 @@
 # Windlet.Api: the rules every change is held to
 
 Windlet.Api is the platform's edge: the BEST surface agents and the site read and send through, colocated with the site
-on windlet.io. How a change gets from a requirement to production, for the five Windlet repositories together, is the
+on windlet.io. How a change gets from a requirement to production, for the six Windlet repositories together, is the
 workspace's lifecycle, [`SDLC.md`](../../SDLC.md) in this repository; these are the rules of this repository's own that it
 holds every change to.
 
@@ -29,7 +29,7 @@ holds every change to.
 - The accounts, their keys and the registrations are Windlet.Accounting's, the orders and the nodes Windlet.Market's:
   commands go to their queues (`ICommandBus`, RabbitMQ), reads come from the Synchroniser's index (`IAccountStore`,
   `IMarketStore`, Elasticsearch), the events from its change stream (`IEventFeed`), and nothing of them is kept in this
-  host's memory. The components refuse silently, so the edge refuses in words first. Accounting answers nothing and refuses silently, so the edge refuses in words first, and a door
+  host's memory. The components answer nothing and refuse silently, so the edge refuses in words first, and a door
   a caller waits on answers once the store shows the effect, 503 past `SettleSeconds` (the token endpoint: pending,
   and the same one key on the next poll). A store that cannot be read is a 503, never "invalid key". A change keeps the seams and the
   shapes the UI reads (snake_case, best-peer's where they match, the hardware never on an

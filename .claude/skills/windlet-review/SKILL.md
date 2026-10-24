@@ -8,7 +8,7 @@ description: The review gate of the Windlet workspace (Windlet.Api/SDLC.md secti
 The review gate of the workspace's lifecycle (`Windlet.Api/SDLC.md` section 4). In these repositories the work is made on
 `main` itself; this review and the testbed's lanes gate the push. Nothing is pushed, deployed or deleted here.
 
-The workspace is the folder Windlet.Api is cloned in (`Windlet.Api/testbed/setup-workspace.ps1` puts the other four
+The workspace is the folder Windlet.Api is cloned in (`Windlet.Api/testbed/setup-workspace.ps1` puts the other five
 repositories beside it). DotQuant.Iac is the checkout at `<workspace>/../dotquant/DotQuant.Iac`, `<workspace>/DotQuant.Iac`
 or where `WINDLET_IAC` points; a contributor without it leaves it out.
 
