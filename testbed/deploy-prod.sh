@@ -58,8 +58,9 @@ for i in "${!comps[@]}"; do
   done
   [[ "$image" == *"$sha" ]] || { echo "$dep is not on ${sha:0:7} (it runs $image)"; exit 1; }
   kubectl rollout status -n windlet "deploy/$dep" --timeout=600s
-  # The rollout is done once the new pod is ready, while the old one still drains (its preStop sleep, until the ingress has
-  # dropped its address): wait until every pod left runs the sha, so nothing after this meets the old one.
+  # The rollout is done once the new pod is ready, while the old one is still terminating (windlet-ui's preStop sleep, which
+  # keeps it answering while the ingress learns it is going): wait until every pod left runs the sha, so nothing after
+  # this meets the old one.
   pods=""
   for _ in $(seq 1 60); do
     pods=$(kubectl get pods -n windlet -l "app=$dep" -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\n"}{end}')
