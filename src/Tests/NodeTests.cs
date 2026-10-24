@@ -187,6 +187,8 @@ public class NodeTests
         Assert.That(order.GetProperty("outcome").GetString(), Is.EqualTo("finished"));
 
         var detail = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-node?node={_nodeName}"));
+        Assert.That(detail.GetProperty("node").GetProperty("devices").EnumerateArray().Single().GetProperty("id").GetString(), Is.EqualTo("gpu-0"), "its readings, joined in");
+        Assert.That(detail.GetProperty("node").GetProperty("driver").GetString(), Is.EqualTo("580.95"));
         var workload = detail.GetProperty("workloads").EnumerateArray().Single(w => w.GetProperty("order").GetString() == orderId);
         Assert.That(workload.GetProperty("holder").GetString(), Is.EqualTo("self"));
         Assert.That(workload.GetProperty("node").GetString(), Is.EqualTo(_nodeName));
@@ -311,6 +313,7 @@ public class NodeTests
         {
             var sent = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope(schema, type, data));
             Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), $"{schema}: {await sent.Content.ReadAsStringAsync()}");
+            Assert.That(_factory.Market.SentOf(schema), Is.Not.Empty, $"{schema} reached the market");
         }
     }
 

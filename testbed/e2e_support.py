@@ -100,7 +100,8 @@ def delete_partition(partition):
 
 def delete_readings(tenant):
     """The account's nodes' readings in Windlet.Telemetry's index (a document per node, by its tenantId), once the telemetry's
-    queue is read to its end, so no reading still queued lands after them; None when they could not be deleted."""
+    queue is read to its end, so no reading still queued lands after them; None when they could not be deleted, or the queue
+    was still not read after 30 s (the telemetry stopped: its readings would land after the cleanup)."""
     for _ in range(30):
         try:
             s, q = http("GET", f"{RABBIT}/api/queues/%2F/{TELEMETRY_QUEUE}", auth="guest:guest")
@@ -109,6 +110,8 @@ def delete_readings(tenant):
         if s != 200 or not isinstance(q, dict) or (q.get("messages") or 0) == 0:
             break
         time.sleep(1)
+    else:
+        return None
     return delete_by_query({"term": {"tenantId": tenant}}, TELEMETRY_INDEX)
 
 
@@ -314,7 +317,7 @@ class Cleanup:
         except Exception:
             readings = None
         if readings is None:
-            problems.append(f"the telemetry index did not delete {self.tenant}'s nodes' readings")
+            problems.append(f"the telemetry did not read its queue within 30 s, or its index did not delete {self.tenant}'s nodes' readings")
         else:
             print(f"deleted {readings} readings document(s) of {self.tenant}")
         for rid in sorted(self.registrations):
