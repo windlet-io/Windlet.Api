@@ -25,3 +25,56 @@ jobs:
       # The same gate the author runs before the push: build, test, best-validate on a host started on the fakes.
       - name: Gate
         run: bash scripts/gate.sh
+
+  image:
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_PAT }}
+
+      # The Dockerfile's context is src/ (it copies Api/, Contracts/, Services/ and nuget.config from there).
+      - name: Build and push the image
+        run: |
+          REPO_OWNER_LC=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          IMAGE=ghcr.io/${REPO_OWNER_LC}/windlet-api:${{ github.sha }}
+          docker build -f src/Api/Dockerfile -t $IMAGE src
+          docker push $IMAGE
+
+  update-iac:
+    needs: image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout IaC repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.IAC_REPO }}
+          token: ${{ secrets.IAC_PAT }}
+          ref: ${{ secrets.IAC_BRANCH }}
+
+      - name: Update the image in deployment.yaml
+        run: |
+          REPO_OWNER_LC=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          FILE=upcloud/windlet/api/base/deployment.yaml
+          sed -i 's|^\([[:space:]]*\)image:.*|\1image: ghcr.io/'"$REPO_OWNER_LC"'/windlet-api:'"${{ github.sha }}"'|g' $FILE
+          grep 'image:' $FILE
+
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.IAC_PAT }}
+          commit-message: "Update Windlet API image to ${{ github.sha }}"
+          branch: update-windlet-api-image-${{ github.sha }}
+          base: ${{ secrets.IAC_BRANCH }}
+          title: "Update Windlet API image to ${{ github.sha }}"
+          body: "Automated update of the Windlet API image tag to ${{ github.sha }}"
+          committer: github-actions[bot] <github-actions[bot]@users.noreply.github.com>
+          author: github-actions[bot] <github-actions[bot]@users.noreply.github.com>
+          signoff: true
