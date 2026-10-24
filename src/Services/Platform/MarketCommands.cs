@@ -14,9 +14,10 @@ namespace Windlet.Services.Platform;
 /// order's floors and price from the menu, who sent it, a node key's hash (the key is minted here and shown once). The market
 /// refuses silently, so the edge refuses in words first, reading the orders and the nodes from the index. A command a person
 /// or an agent reads back at once (an order, a stop, a node's key) answers once its effect shows in the index; a node's own
-/// reports do not wait.
+/// reports do not wait, nor do the market's process manager's decisions (platform-scope: its next tick reads the board again).
+/// A node's readings are not the market's: they are telemetry, published to the readings exchange (<see cref="IReadingsBus"/>).
 /// </summary>
-public sealed class MarketCommands(ICommandBus bus, IMarketStore market, Menu menu, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
+public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, IMarketStore market, Menu menu, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
 {
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -25,13 +26,22 @@ public sealed class MarketCommands(ICommandBus bus, IMarketStore market, Menu me
         ["stop-job"] = ["CorrelationId", "TenantId"],
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
-        ["report-readings"] = ["TenantId", "Node", "Driver", "Devices"],
-        ["report-facts"] = ["TenantId", "Node", "Facts"]
+        ["report-facts"] = ["TenantId", "Node", "Facts"],
+        ["place-job"] = ["CorrelationId", "TenantId", "NodeId", "Node", "NodeTenantId", "Device"],
+        ["fail-job"] = ["CorrelationId", "TenantId", "Why"],
+        ["stop-overdue-job"] = ["CorrelationId", "TenantId"],
+        ["end-unconfirmed-stop"] = ["CorrelationId", "TenantId"],
+        ["mark-node-up"] = ["TenantId", "Node"],
+        ["mark-node-lost"] = ["TenantId", "Node"]
     };
+
+    /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
+    public const string ReportReadings = "report-readings";
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Devices"];
 
     public const string Source = "market";
 
-    public static bool Takes(string? schema) => schema is not null && Fields.ContainsKey(schema);
+    public static bool Takes(string? schema) => schema is not null && (Fields.ContainsKey(schema) || string.Equals(schema, ReportReadings, StringComparison.OrdinalIgnoreCase));
 
     private TimeSpan Within => TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds));
 
@@ -41,7 +51,7 @@ public sealed class MarketCommands(ICommandBus bus, IMarketStore market, Menu me
         if (!Takes(schema)) throw new InvalidPayloadException($"Windlet.Market takes no '{schema}'.");
         var data = request.Data as JsonObject ?? throw new InvalidPayloadException("The command carries no data.");
         var payload = new JsonObject();
-        foreach (var field in Fields[schema!])
+        foreach (var field in Fields.GetValueOrDefault(schema!) ?? ReadingsFields)
             if (data[field] is { } value) payload[field] = value.DeepClone();
 
         switch (schema!.ToLowerInvariant())
@@ -50,8 +60,9 @@ public sealed class MarketCommands(ICommandBus bus, IMarketStore market, Menu me
             case "stop-job": await StopJobAsync(request, payload); break;
             case "register-node": await RegisterNodeAsync(request, payload); break;
             case "revoke-node-key": await RevokeNodeKeyAsync(request, payload); break;
-            case "report-readings": await ReportReadingsAsync(request, payload); break;
+            case "report-readings": await ReportReadingsAsync(payload); break;
             case "report-facts": await ReportFactsAsync(request, payload); break;
+            default: await ForwardAsync(request, schema.ToLowerInvariant(), payload); break;
         }
     }
 
@@ -142,7 +153,28 @@ public sealed class MarketCommands(ICommandBus bus, IMarketStore market, Menu me
             throw new PlatformUnavailableException("The revocation is not confirmed yet: read get-nodes in a moment.");
     }
 
-    private Task ReportReadingsAsync(CloudEventRequest request, JsonObject payload) => ForwardAsync(request, "report-readings", payload);
+    /// <summary>
+    /// The node's readings, to the readings exchange with the node's id and the time the edge took them: the market never sees
+    /// them. A name no node of this account has is refused, as a fact's is; a broker that does not take them is a 503, and the
+    /// node's next report says the same.
+    /// </summary>
+    private async Task ReportReadingsAsync(JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        var name = Text(payload, "Node")!;
+        var (read, node) = await market.TryGetNodeAsync(tenant, name);
+        if (!read) throw new PlatformUnavailableException("The node could not be read; try again in a moment.");
+        if (node is null) throw new InvalidPayloadException("Node: no node of this account with this name.", new { field = "Node" });
+        try
+        {
+            await readings.PublishAsync(new NodeReadings(tenant, node.Id, node.Name, Text(payload, "Driver"), payload["Devices"] as JsonArray ?? [], DateTime.UtcNow));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Node {Node}'s readings could not be published", node.Id);
+            throw new PlatformUnavailableException("The platform could not take the readings; send the next ones as usual.");
+        }
+    }
 
     /// <summary>
     /// All or nothing: every fact is a CloudEvent with an id (the same one when told again), a type and the node's own source, and

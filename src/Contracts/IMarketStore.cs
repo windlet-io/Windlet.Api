@@ -6,7 +6,9 @@ namespace Windlet.Contracts;
 /// The orders and the nodes as Windlet.Market's facts left them: the read model Windlet.Synchroniser folds them into, in the
 /// index every account shares (an order in the ordering account's partition, a node in its operator's). Every method answers
 /// <c>(Success, value)</c>: Success=false means the STORE could not answer, never that the value is absent. Lists are newest
-/// first. A read lags the market's fact by the fold: a door that must see its command's effect waits for it (Settle).
+/// first. A read lags the market's fact by the fold: a door that must see its command's effect waits for it (Settle). A node's
+/// driver, devices and when it was last heard are not the market's: they are its latest readings, read from Windlet.Telemetry's
+/// index, every node's joined in.
 /// </summary>
 public interface IMarketStore
 {
@@ -31,4 +33,13 @@ public interface IMarketStore
 
     /// <summary>Every node that holds a key, every account: get-menu's offered and available_now.</summary>
     Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetKeyedNodesAsync();
+
+    /// <summary>Every account's orders not ended, oldest first: what the market's process manager supervises.</summary>
+    Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLiveOrdersAsync();
+
+    /// <summary>Every node of every account: what the market's process manager supervises.</summary>
+    Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetAllNodesAsync();
+
+    /// <summary>Windlet.Telemetry's own word on whether it is current; null when it never gave one.</summary>
+    Task<(bool Success, TelemetryPulse? Pulse)> TryGetTelemetryPulseAsync();
 }

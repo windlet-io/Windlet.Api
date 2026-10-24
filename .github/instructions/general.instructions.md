@@ -29,7 +29,10 @@ holds every change to.
 - The accounts, their keys and the registrations are Windlet.Accounting's, the orders and the nodes Windlet.Market's:
   commands go to their queues (`ICommandBus`, RabbitMQ), reads come from the Synchroniser's index (`IAccountStore`,
   `IMarketStore`, Elasticsearch), the events from its change stream (`IEventFeed`), and nothing of them is kept in this
-  host's memory. The components answer nothing and refuse silently, so the edge refuses in words first, and a door
+  host's memory. A node's readings are telemetry, never a market command or an event: `report-readings` publishes them
+  to the readings exchange (`IReadingsBus`) for Windlet.Telemetry, and the reads join its index in. When the market
+  acts is its process manager's (market-pm): it reads `get-market-board` and sends the `x-scope: platform` commands
+  with the platform's credential; no account or node key sends them. The components answer nothing and refuse silently, so the edge refuses in words first, and a door
   a caller waits on answers once the store shows the effect, 503 past `SettleSeconds` (the token endpoint: pending,
   and the same one key on the next poll). A store that cannot be read is a 503, never "invalid key". A change keeps the seams and the
   shapes the UI reads (snake_case, best-peer's where they match, the hardware never on an

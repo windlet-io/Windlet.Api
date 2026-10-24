@@ -82,9 +82,12 @@ public class NodeTests
 
         var readings = await Readings();
         Assert.That(readings.StatusCode, Is.EqualTo(HttpStatusCode.Created), await readings.Content.ReadAsStringAsync());
+        Assert.That(_factory.Market.SentOf("report-readings"), Is.Empty, "readings are telemetry: never the market's queue");
+        var published = _factory.Market.Published.Single();
+        Assert.That((published.TenantId, published.Node, published.NodeId), Is.EqualTo((_account, _nodeName, _factory.Market.Node(_account, _nodeName)!.Id)));
         var nodes = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-nodes"))).GetProperty("nodes").EnumerateArray().ToList();
         var mine = nodes.Single(n => n.GetProperty("name").GetString() == _nodeName);
-        Assert.That(mine.GetProperty("state").GetString(), Is.EqualTo("up"));
+        Assert.That(mine.GetProperty("state").GetString(), Is.EqualTo("registered"), "heard, not up until the market's process manager says so");
         Assert.That(mine.GetProperty("driver").GetString(), Is.EqualTo("580.95"));
         Assert.That(mine.GetProperty("devices").EnumerateArray().Single().GetProperty("availability").GetProperty("state").GetString(), Is.EqualTo("free"));
         var account = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-account"));
@@ -219,14 +222,19 @@ public class NodeTests
     public async Task A_silent_node_is_lost_and_the_order_that_ran_on_it_fails_with_its_own_terminal_event()
     {
         Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        using var pm = _factory.AsPlatform();
+        Assert.That((await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-up", "MarkNodeUp", new { TenantId = _account, Node = _nodeName }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var orderId = Guid.NewGuid().ToString();
         await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "small", Image = "x" }));
-        _factory.Market.Place(orderId, _account, _nodeName);
+        var nodeId = _factory.Market.Node(_account, _nodeName)!.Id;
+        var placed = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("place-job", "PlaceJob",
+            new { CorrelationId = orderId, TenantId = _account, NodeId = nodeId, Node = _nodeName, NodeTenantId = _account, Device = "gpu-0" }));
+        Assert.That(placed.StatusCode, Is.EqualTo(HttpStatusCode.Created), await placed.Content.ReadAsStringAsync());
         await Facts(Fact("JobStarted", orderId, new { job = orderId, order = orderId, peer = _nodeName, device = "gpu-0" }));
 
-        // Silence past the market's bound: the node is lost, and the account's order fails as its own event.
-        _factory.Market.Lose(_account, _nodeName);
-        _factory.Market.End(orderId, "lost", "the node that ran it was lost");
+        // Silence past the market's bound: its process manager loses the node, and the account's order fails as its own event.
+        await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-lost", "MarkNodeLost", new { TenantId = _account, Node = _nodeName }));
+        await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("fail-job", "FailJob", new { CorrelationId = orderId, TenantId = _account, Why = "node-lost" }));
         var stream = await Testbed.ReadStreamAsync(_agent, $"{Surface}/events/stream", events => events.Any(e => e.Type() == "JobFailed"), TimeSpan.FromSeconds(8), lastEventId: "0");
         Assert.That(stream.Select(e => e.Type()), Does.Contain("NodeStateChanged").And.Contain("JobFailed"));
         var lost = stream.Last(e => e.Type() == "NodeStateChanged").Data.GetProperty("data");
@@ -240,9 +248,41 @@ public class NodeTests
         var node = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-nodes"))).GetProperty("nodes").EnumerateArray().Single();
         Assert.That(node.GetProperty("state").GetString(), Is.EqualTo("lost"));
 
-        // Back: its readings bring it up again.
+        // Back: heard again, the process manager brings it up.
         await Readings();
+        await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-up", "MarkNodeUp", new { TenantId = _account, Node = _nodeName }));
         Assert.That((await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-nodes"))).GetProperty("nodes").EnumerateArray().Single().GetProperty("state").GetString(), Is.EqualTo("up"));
+    }
+
+    [Test]
+    public async Task The_market_process_managers_commands_and_board_are_the_platforms_alone()
+    {
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var orderId = Guid.NewGuid().ToString();
+        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "small", Image = "x" }));
+        foreach (var caller in new[] { _agent, _node })
+        {
+            var refused = await caller.PostAsync($"{Surface}/commands", Testbed.Envelope("fail-job", "FailJob", new { CorrelationId = orderId, TenantId = _account, Why = "no-node-in-time" }));
+            Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "an account or a node never decides for the market");
+            Assert.That((await caller.GetAsync($"{Surface}/queries/get-market-board")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nor reads every account's orders");
+        }
+        Assert.That(_factory.Market.SentOf("fail-job"), Is.Empty);
+
+        using var pm = _factory.AsPlatform();
+        _factory.Market.Pulse = new Contracts.TelemetryPulse(new DateTime(2026, 10, 24, 8, 0, 0, DateTimeKind.Utc), true);
+        var board = await Testbed.Json(await pm.GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
+        var order = board.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == orderId);
+        Assert.That((order.GetProperty("tenant_id").GetString(), order.GetProperty("memory_bytes").GetInt64(), order.GetProperty("compute_api").GetString()),
+            Is.EqualTo((_account, 8L * 1024 * 1024 * 1024, "cuda")), "the floors it was taken with");
+        var node = board.GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == _nodeName);
+        Assert.That((node.GetProperty("state").GetString(), node.GetProperty("holds_key").GetBoolean()), Is.EqualTo(("registered", true)));
+        Assert.That(node.GetProperty("heard_at").ValueKind, Is.EqualTo(JsonValueKind.String));
+        Assert.That(node.GetProperty("devices").EnumerateArray().Single().GetProperty("id").GetString(), Is.EqualTo("gpu-0"));
+        Assert.That(board.GetProperty("telemetry").GetProperty("caught_up").GetBoolean(), Is.True);
+
+        var failed = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("fail-job", "FailJob", new { CorrelationId = orderId, TenantId = _account, Why = "no-node-in-time" }));
+        Assert.That(failed.StatusCode, Is.EqualTo(HttpStatusCode.Created), await failed.Content.ReadAsStringAsync());
+        Assert.That(_factory.Market.Order(orderId)!.Reason, Is.EqualTo("no node could take it before its deadline"));
     }
 
     [Test]

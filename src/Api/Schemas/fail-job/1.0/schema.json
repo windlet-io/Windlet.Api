@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FailJob",
+  "description": "Ends a live order as failed, sent by the market's process manager: node-lost when the node it was placed on is lost, no-node-in-time when no node took it before its deadline (or the market's queue bound). An ended order, or a reason that does not fit it (node-lost on an order not placed, no-node-in-time on a placed one): nothing. Produces: JobFailedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, the CorrelationId of its run-job." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The ordering account." },
+    "Why": { "type": "string", "enum": ["node-lost", "no-node-in-time"], "description": "Which of the market's reasons." }
+  },
+  "required": ["CorrelationId", "TenantId", "Why"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "platform"
+}

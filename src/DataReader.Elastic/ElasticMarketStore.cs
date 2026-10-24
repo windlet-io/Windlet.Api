@@ -13,7 +13,8 @@ namespace Windlet.DataReader.Elastic;
 /// folded from Windlet.Market's facts: an order stored under <c>{ordering account}:{order id}</c>, a node under
 /// <c>{operator}:{node id}</c>. Every search filters on <c>docType.keyword</c>, and on <c>partition.keyword</c> where it is
 /// held to one account; lists are sorted newest first by the index, never cut before they are sorted. A search lags a write
-/// by a refresh: a key found by search is confirmed on the node's own document, as the account's is.
+/// by a refresh: a key found by search is confirmed on the node's own document, as the account's is. A node's driver, devices and
+/// when it was last heard are its latest readings, joined in from Windlet.Telemetry's index by the node's id.
 /// </summary>
 public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMarketStore> logger) : IMarketStore
 {
@@ -27,6 +28,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
     internal ElasticMarketStore(AppSettings settings, ILogger<ElasticMarketStore> logger, ElasticsearchClient client) : this(settings, logger) => _client = client;
 
     private string Index => settings.PlatformElasticSearchIndex;
+    private string Telemetry => settings.TelemetryElasticSearchIndex;
 
     public async Task<(bool Success, Order? Order)> TryGetOrderAsync(string orderId)
     {
@@ -57,13 +59,17 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
     public async Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetNodesAsync(string tenantId)
     {
         var (read, docs) = await SearchAsync("nodes", Window, "registeredAt", [Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Node)]);
-        return (read, docs.Select(ToNode).OrderBy(n => n.Name, StringComparer.Ordinal).ToList());
+        if (!read) return (false, []);
+        var (heard, nodes) = await WithReadingsAsync(docs);
+        return (heard, nodes.OrderBy(n => n.Name, StringComparer.Ordinal).ToList());
     }
 
     public async Task<(bool Success, NodeRecord? Node)> TryGetNodeAsync(string tenantId, string name)
     {
         var (read, docs) = await SearchAsync("node", 2, null, [Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Node), Term("name.keyword", name)]);
-        return (read, read ? docs.Select(ToNode).FirstOrDefault() : null);
+        if (!read) return (false, null);
+        var (heard, nodes) = await WithReadingsAsync(docs.Take(1).ToList());
+        return (heard, nodes.FirstOrDefault());
     }
 
     public async Task<(bool Success, NodeRecord? Node)> TryFindNodeByKeyHashAsync(string keyHash)
@@ -93,7 +99,75 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
     public async Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetKeyedNodesAsync()
     {
         var (read, docs) = await SearchAsync("keyed nodes", Window, "registeredAt", [Term("docType.keyword", DocTypes.Node), f => f.Exists(e => e.Field("keyHash"))]);
-        return (read, docs.Select(ToNode).ToList());
+        return read ? await WithReadingsAsync(docs) : (false, []);
+    }
+
+    public async Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLiveOrdersAsync()
+    {
+        var (read, docs) = await SearchAsync("live orders", Window, "queuedAt", [Term("docType.keyword", DocTypes.Order)], Term("phase.keyword", "ended"));
+        return (read, docs.Select(ToOrder).Reverse().ToList());
+    }
+
+    public async Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetAllNodesAsync()
+    {
+        var (read, docs) = await SearchAsync("every node", Window, "registeredAt", [Term("docType.keyword", DocTypes.Node)]);
+        return read ? await WithReadingsAsync(docs) : (false, []);
+    }
+
+    public async Task<(bool Success, TelemetryPulse? Pulse)> TryGetTelemetryPulseAsync()
+    {
+        try
+        {
+            var response = await Client.GetAsync<TelemetryDocument>(TelemetryDocument.PulseId, g => g.Index(Telemetry));
+            if (!response.IsValidResponse && response.ApiCallDetails?.HttpStatusCode != 404)
+            {
+                logger.LogError("The telemetry's pulse read failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+                return (false, null);
+            }
+            return (true, response.Found && response.Source?.PulseAt is { } at ? new TelemetryPulse(DateTime.SpecifyKind(at, DateTimeKind.Utc), response.Source.CaughtUp == true) : null);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The telemetry's pulse read failed");
+            return (false, null);
+        }
+    }
+
+    /// <summary>
+    /// The nodes with their latest readings joined in from the telemetry's index, by id: a node never heard has none. A telemetry
+    /// that does not answer fails the read, as the index would (a node's devices are what placement and the menu read).
+    /// </summary>
+    private async Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> WithReadingsAsync(IReadOnlyList<PlatformDocument> docs)
+    {
+        var nodes = docs.Select(ToNode).ToList();
+        if (nodes.Count == 0) return (true, nodes);
+        try
+        {
+            var response = await Client.SearchAsync<TelemetryDocument>(s => s.Indices(Telemetry).IgnoreUnavailable(true).Size(nodes.Count)
+                .Query(q => q.Ids(i => i.Values(new Ids(nodes.Select(n => new Id(n.Id)))))));
+            if (!response.IsValidResponse)
+            {
+                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, nodes);
+                logger.LogError("The readings search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+                return (false, []);
+            }
+            var readings = response.Hits.Where(h => h.Source is not null).ToDictionary(h => h.Id!, h => h.Source!, StringComparer.Ordinal);
+            foreach (var node in nodes)
+                if (readings.TryGetValue(node.Id, out var r)) WithReadings(node, r);
+            return (true, nodes);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The readings search failed");
+            return (false, []);
+        }
+    }
+
+    internal static void WithReadings(NodeRecord node, TelemetryDocument readings)
+    {
+        node.Driver = readings.Driver;
+        node.ObservedAt = readings.ReceivedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null;
+        node.Devices = Devices(readings.DevicesJson);
     }
 
     private static Action<QueryDescriptor<PlatformDocument>> Term(string field, string value) => f => f.Term(t => t.Field(field).Value(value));
@@ -140,6 +214,9 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         DeadlineSeconds = d.DeadlineSeconds,
         PricePerSecond = d.PricePerSecond ?? 0,
         Currency = d.Currency ?? "EUR",
+        MemoryBytes = d.MemoryBytes ?? 0,
+        ComputeApi = d.ComputeApi ?? string.Empty,
+        ComputeVersion = d.ComputeVersion,
         Phase = d.Phase ?? OrderPhases.Queued,
         Attempt = d.Attempt ?? 1,
         QueuedAt = d.QueuedAt ?? d.CreatedAt ?? default,
@@ -164,10 +241,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         KeyHash = d.KeyHash is { Length: > 0 } ? d.KeyHash : null,
         KeyCreatedAt = d.KeyCreatedAt,
         RegisteredAt = d.RegisteredAt ?? d.CreatedAt ?? default,
-        State = d.State ?? NodeStates.Registered,
-        Driver = d.Driver,
-        ObservedAt = d.ObservedAt,
-        Devices = Devices(d.DevicesJson)
+        State = d.State ?? NodeStates.Registered
     };
 
     private static JsonArray Devices(string? json)

@@ -38,6 +38,10 @@ public class AppSettings
     public string ElasticSearchUsername { get; set; } = string.Empty;
     public string ElasticSearchPassword { get; set; } = string.Empty;
     public string PlatformElasticSearchIndex { get; set; } = "windlet-platform";
+    /// <summary>Windlet.Telemetry's index: each node's latest readings, and its own pulse.</summary>
+    public string TelemetryElasticSearchIndex { get; set; } = "windlet-telemetry";
+    /// <summary>The fan-out exchange a node's readings are published to, for Windlet.Telemetry (and any other reader) to consume.</summary>
+    public string ReadingsExchange { get; set; } = "windlet-readings";
 
     /// <summary>
     /// How long a door waits for a command sent to Windlet.Accounting to show in the store before it answers: the registration

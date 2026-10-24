@@ -51,13 +51,32 @@ internal sealed class PlatformDocument
     public string? NodeName { get; set; }
     public string? NodeTenantId { get; set; }
     public string? Device { get; set; }
+    public long? MemoryBytes { get; set; }
+    public string? ComputeApi { get; set; }
+    public string? ComputeVersion { get; set; }
 
     public string? Name { get; set; }
     public string? State { get; set; }
-    public string? Driver { get; set; }
     public DateTime? RegisteredAt { get; set; }
-    public DateTime? ObservedAt { get; set; }
+}
+
+/// <summary>
+/// What this reader reads of Windlet.Telemetry's index: a node's latest readings under the node's id, camelCase as the client maps
+/// them, and the telemetry's own pulse under <see cref="PulseId"/> (<see cref="PulseAt"/> and <see cref="CaughtUp"/> set on it alone).
+/// </summary>
+internal sealed class TelemetryDocument
+{
+    public const string PulseId = "pulse";
+
+    public string? NodeId { get; set; }
+    public string? TenantId { get; set; }
+    public string? Node { get; set; }
+    public string? Driver { get; set; }
     public string? DevicesJson { get; set; }
+    public DateTime? ReceivedAt { get; set; }
+
+    public DateTime? PulseAt { get; set; }
+    public bool? CaughtUp { get; set; }
 }
 
 internal static class DocTypes

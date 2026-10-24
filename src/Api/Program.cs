@@ -58,6 +58,8 @@ public class Program
         builder.Services.AddSingleton<IAccountStore, Windlet.DataReader.Elastic.ElasticAccountStore>();
         builder.Services.AddSingleton<IMarketStore, Windlet.DataReader.Elastic.ElasticMarketStore>();
         builder.Services.AddSingleton<IEventFeed, Windlet.Bus.RabbitMq.StreamEventFeed>();
+        // A node's readings are telemetry: published to the readings exchange for Windlet.Telemetry, never to a queue.
+        builder.Services.AddSingleton<IReadingsBus, Windlet.Bus.RabbitMq.RabbitMqReadingsBus>();
         builder.Services.AddSingleton(_ => Menu.Load(Path.IsPathRooted(settings.MenuPath) ? settings.MenuPath : Path.Combine(AppContext.BaseDirectory, settings.MenuPath)));
         builder.Services.AddSingleton<IDataReader, PlatformReader>();
         builder.Services.AddSingleton<CommandAnswers>();
@@ -74,6 +76,7 @@ public class Program
             MenuQueries.RegisterWith(endpoint, menu, market, settings);
             AccountQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>(), settings);
             RegistrationQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>(), settings);
+            MarketBoardQueries.RegisterWith(endpoint, market);
             return endpoint;
         });
 

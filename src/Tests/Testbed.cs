@@ -65,10 +65,11 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
             // The components' queues, the index their facts are folded into and the change stream: the fakes, applied at once.
             // No broker, no Elasticsearch.
             foreach (var d in services.Where(d => d.ServiceType == typeof(ICommandBus) || d.ServiceType == typeof(IAccountStore)
-                         || d.ServiceType == typeof(IMarketStore) || d.ServiceType == typeof(IEventFeed)).ToList()) services.Remove(d);
+                         || d.ServiceType == typeof(IMarketStore) || d.ServiceType == typeof(IEventFeed) || d.ServiceType == typeof(IReadingsBus)).ToList()) services.Remove(d);
             services.AddSingleton<ICommandBus>(new FakeQueues(Accounting, Market));
             services.AddSingleton<IAccountStore>(Accounting);
             services.AddSingleton<IMarketStore>(Market);
+            services.AddSingleton<IReadingsBus>(Market);
             services.AddSingleton<IEventFeed>(Market.Feed);
         });
     }

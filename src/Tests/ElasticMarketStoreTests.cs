@@ -10,8 +10,8 @@ namespace Windlet.Tests;
 /// <summary>
 /// The adapter over the orders and the nodes Windlet.Synchroniser folds from Windlet.Market's facts, against a fake
 /// Elasticsearch: documents in the Synchroniser's shape read as the API's orders and nodes, every search filters by type (and
-/// by account where it is one account's), a key found by search is confirmed on the node's own document, and a store that
-/// cannot answer is never read as "absent".
+/// by account where it is one account's), a key found by search is confirmed on the node's own document, a node's readings are
+/// joined in from Windlet.Telemetry's index by its id, and a store that cannot answer is never read as "absent".
 /// </summary>
 [TestFixture]
 public class ElasticMarketStoreTests
@@ -23,7 +23,7 @@ public class ElasticMarketStoreTests
     public void SetUp()
     {
         _elastic = new ElasticAccountStoreTests.FakeElastic();
-        var settings = new AppSettings { PlatformElasticSearchIndex = "windlet-platform-test" };
+        var settings = new AppSettings { PlatformElasticSearchIndex = "windlet-platform-test", TelemetryElasticSearchIndex = "windlet-telemetry-test" };
         var client = new ElasticsearchClient(new ElasticsearchClientSettings(new SingleNodePool(new Uri("http://es.test:9200")),
             new HttpRequestInvoker((_, _) => _elastic)).EnableHttpCompression(false));
         _store = new ElasticMarketStore(settings, NullLogger<ElasticMarketStore>.Instance, client);
@@ -43,8 +43,13 @@ public class ElasticMarketStoreTests
     private static JsonObject Node(string id, string account = "t-2", string? keyHash = "abc123") => new()
     {
         ["id"] = id, ["docType"] = "Node", ["partition"] = account, ["tenantId"] = account, ["name"] = "lab-a", ["state"] = "up", ["keyHash"] = keyHash,
-        ["keyLabel"] = "lab-a", ["keyCreatedAt"] = "2026-10-24T07:00:00Z", ["registeredAt"] = "2026-10-24T06:00:00Z", ["driver"] = "580.95",
-        ["observedAt"] = "2026-10-24T08:00:00Z", ["devicesJson"] = "[{\"id\":\"gpu-0\",\"name\":\"a device\",\"availability\":{\"state\":\"free\"}}]"
+        ["keyLabel"] = "lab-a", ["keyCreatedAt"] = "2026-10-24T07:00:00Z", ["registeredAt"] = "2026-10-24T06:00:00Z"
+    };
+
+    /// <summary>A node's latest readings as Windlet.Telemetry keeps them, under the node's id.</summary>
+    private static JsonObject Readings(string nodeId, string devicesJson = "[{\"id\":\"gpu-0\",\"name\":\"a device\",\"availability\":{\"state\":\"free\"}}]") => new()
+    {
+        ["_id"] = nodeId, ["nodeId"] = nodeId, ["tenantId"] = "t-2", ["node"] = "lab-a", ["driver"] = "580.95", ["devicesJson"] = devicesJson, ["receivedAt"] = "2026-10-24T08:00:00Z"
     };
 
     [Test]
@@ -98,7 +103,6 @@ public class ElasticMarketStoreTests
             Assert.That(node.Name, Is.EqualTo("lab-a"));
             Assert.That(node.State, Is.EqualTo("up"));
             Assert.That(node.KeyCreatedAt, Is.EqualTo(new DateTime(2026, 10, 24, 7, 0, 0, DateTimeKind.Utc)));
-            Assert.That(node.Devices.Single()!["id"]!.GetValue<string>(), Is.EqualTo("gpu-0"));
             Assert.That(_elastic.Requests.Last(), Does.StartWith("GET /windlet-platform-test/_doc/t-2%3An-1"));
         });
 
@@ -110,11 +114,55 @@ public class ElasticMarketStoreTests
     }
 
     [Test]
-    public async Task Devices_the_index_cannot_parse_read_as_none_and_a_failing_store_is_no_verdict()
+    public async Task A_nodes_readings_are_its_latest_in_the_telemetry_and_a_node_never_heard_has_none()
     {
-        var broken = Node("n-1");
-        broken["devicesJson"] = "not json";
-        _elastic.Hits.Add(broken);
+        _elastic.Hits.Add(Node("n-1"));
+        _elastic.Hits.Add(Node("n-2"));
+        _elastic.HitsIn["windlet-telemetry-test"] = [Readings("n-1")];
+        var (read, nodes) = await _store.TryGetAllNodesAsync();
+        Assert.That(read, Is.True);
+        var heard = nodes.Single(n => n.Id == "n-1");
+        Assert.Multiple(() =>
+        {
+            Assert.That(heard.Driver, Is.EqualTo("580.95"));
+            Assert.That(heard.ObservedAt, Is.EqualTo(new DateTime(2026, 10, 24, 8, 0, 0, DateTimeKind.Utc)), "when the edge took them");
+            Assert.That(heard.Devices.Single()!["id"]!.GetValue<string>(), Is.EqualTo("gpu-0"));
+            Assert.That(nodes.Single(n => n.Id == "n-2").ObservedAt, Is.Null);
+            Assert.That(nodes.Single(n => n.Id == "n-2").Devices, Is.Empty);
+        });
+        Assert.That(_elastic.Requests.Last(), Does.StartWith("POST /windlet-telemetry-test/_search"));
+        Assert.That(_elastic.Bodies.Last(), Does.Contain("\"ids\"").And.Contain("\"n-1\"").And.Contain("\"n-2\""), "by the nodes' ids");
+    }
+
+    [Test]
+    public async Task The_telemetrys_pulse_is_read_by_its_id_and_none_yet_is_an_answer()
+    {
+        Assert.That(await _store.TryGetTelemetryPulseAsync(), Is.EqualTo((true, (Contracts.TelemetryPulse?)null)));
+        _elastic.Docs["pulse"] = new JsonObject { ["pulseAt"] = "2026-10-24T08:00:10Z", ["caughtUp"] = true };
+        Assert.That((await _store.TryGetTelemetryPulseAsync()).Pulse, Is.EqualTo(new Contracts.TelemetryPulse(new DateTime(2026, 10, 24, 8, 0, 10, DateTimeKind.Utc), true)));
+        Assert.That(_elastic.Requests.Last(), Does.StartWith("GET /windlet-telemetry-test/_doc/pulse"));
+    }
+
+    [Test]
+    public async Task Every_live_order_reads_oldest_first_with_its_floors()
+    {
+        var older = Order("o-1");
+        older["computeApi"] = "cuda";
+        older["computeVersion"] = "12.4";
+        _elastic.Hits.Add(Order("o-2"));
+        _elastic.Hits.Add(older);
+        var (read, orders) = await _store.TryGetLiveOrdersAsync();
+        Assert.That(read, Is.True);
+        Assert.That(orders.Select(o => o.Id), Is.EqualTo(new[] { "o-1", "o-2" }), "the index answers newest first");
+        Assert.That((orders[0].MemoryBytes, orders[0].ComputeApi, orders[0].ComputeVersion), Is.EqualTo((25769803776L, "cuda", "12.4")));
+        Assert.That(_elastic.Bodies.Single(), Does.Contain("must_not").And.Contain("\"ended\"").And.Not.Contain("partition.keyword"), "every account's");
+    }
+
+    [Test]
+    public async Task Devices_the_telemetry_cannot_parse_read_as_none_and_a_failing_store_is_no_verdict()
+    {
+        _elastic.Hits.Add(Node("n-1"));
+        _elastic.HitsIn["windlet-telemetry-test"] = [Readings("n-1", "not json")];
         Assert.That((await _store.TryGetNodeAsync("t-2", "lab-a")).Node!.Devices, Is.Empty);
 
         _elastic.Failing = true;
@@ -126,5 +174,8 @@ public class ElasticMarketStoreTests
         Assert.That((await _store.TryGetNodeAsync("t-2", "lab-a")).Success, Is.False);
         Assert.That((await _store.TryFindNodeByKeyHashAsync("abc123")).Success, Is.False);
         Assert.That((await _store.TryGetKeyedNodesAsync()).Success, Is.False);
+        Assert.That((await _store.TryGetLiveOrdersAsync()).Success, Is.False);
+        Assert.That((await _store.TryGetAllNodesAsync()).Success, Is.False);
+        Assert.That((await _store.TryGetTelemetryPulseAsync()).Success, Is.False);
     }
 }

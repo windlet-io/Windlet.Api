@@ -110,6 +110,7 @@ public class ManifestTests
             var readings = await peer.PostAsync($"/api/best/tenants/{operatorAccount}/commands",
                 Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = operatorAccount, Node = node, Devices = new[] { device } }));
             Assert.That(readings.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Created), await readings.Content.ReadAsStringAsync());
+            _factory.Market.Up(operatorAccount, node);
         }
 
         var menu = await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"));

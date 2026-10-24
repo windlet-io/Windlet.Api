@@ -1,0 +1,22 @@
+using System.Text.Json.Nodes;
+
+namespace Windlet.Contracts;
+
+/// <summary>
+/// Where a node's readings go: telemetry, never a command and never an event. Published to the readings exchange, which
+/// Windlet.Telemetry consumes into its index (each node's latest), and which nobody waits on: a reading that finds no consumer
+/// is gone, and the node's next one says the same.
+/// </summary>
+public interface IReadingsBus
+{
+    Task PublishAsync(NodeReadings readings);
+}
+
+/// <summary>One report of a node's, as the edge received it: the node (its account, id and name), its driver and devices verbatim, and when the edge took it.</summary>
+public sealed record NodeReadings(string TenantId, string NodeId, string Node, string? Driver, JsonArray Devices, DateTime ReceivedAt);
+
+/// <summary>
+/// Whether Windlet.Telemetry is keeping up: when it last said so, and whether it had read every reading the exchange held
+/// then. A node silent in the telemetry is silent only while the telemetry itself is current.
+/// </summary>
+public sealed record TelemetryPulse(DateTime PulseAt, bool CaughtUp);

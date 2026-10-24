@@ -44,9 +44,11 @@ public sealed class NodeRecord
     public DateTime? KeyCreatedAt { get; set; }
     /// <summary>registered (never heard yet) | up (readings recent) | lost (silent past the bound).</summary>
     public string State { get; set; } = NodeStates.Registered;
+    /// <summary>The driver of its latest readings (Windlet.Telemetry's).</summary>
     public string? Driver { get; set; }
+    /// <summary>When the edge took its latest readings: when the node was last heard. Null: never.</summary>
     public DateTime? ObservedAt { get; set; }
-    /// <summary>The devices as the node last reported them: best-peer's get-hardware-state device, verbatim, with availability.</summary>
+    /// <summary>The devices as the node last reported them (Windlet.Telemetry's): best-peer's get-hardware-state device, verbatim, with availability.</summary>
     public System.Text.Json.Nodes.JsonArray Devices { get; set; } = [];
 }
 

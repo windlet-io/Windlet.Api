@@ -124,6 +124,8 @@ public class ElasticAccountStoreTests
     {
         public Dictionary<string, JsonObject> Docs { get; } = new(StringComparer.Ordinal);
         public List<JsonObject> Hits { get; } = [];
+        /// <summary>The hits a search of one index answers (its <c>_id</c> each hit's own), instead of <see cref="Hits"/>.</summary>
+        public Dictionary<string, List<JsonObject>> HitsIn { get; } = new(StringComparer.Ordinal);
         public List<string> Requests { get; } = [];
         public List<string> Bodies { get; } = [];
         public bool Failing { get; set; }
@@ -135,20 +137,34 @@ public class ElasticAccountStoreTests
             if (Failing) return Answer(HttpStatusCode.InternalServerError, new JsonObject { ["error"] = "boom" });
             var path = request.RequestUri.AbsolutePath;
             if (path.Contains("/_search"))
+            {
+                var index = Uri.UnescapeDataString(path.TrimStart('/').Split('/')[0]);
+                var hits = HitsIn.TryGetValue(index, out var own)
+                    ? own.Select(h => (JsonNode)new JsonObject { ["_index"] = index, ["_id"] = h["_id"]!.GetValue<string>(), ["_score"] = 1.0, ["_source"] = Without(h, "_id") })
+                    : Hits.Select(h => (JsonNode)new JsonObject { ["_index"] = "windlet-platform-test", ["_id"] = $"{h["partition"]}:{h["id"]}", ["_score"] = 1.0, ["_source"] = h.DeepClone() });
+                var answered = hits.ToArray();
                 return Answer(HttpStatusCode.OK, new JsonObject
                 {
                     ["took"] = 1, ["timed_out"] = false,
                     ["_shards"] = new JsonObject { ["total"] = 1, ["successful"] = 1, ["skipped"] = 0, ["failed"] = 0 },
                     ["hits"] = new JsonObject
                     {
-                        ["total"] = new JsonObject { ["value"] = Hits.Count, ["relation"] = "eq" },
-                        ["hits"] = new JsonArray(Hits.Select(h => (JsonNode)new JsonObject { ["_index"] = "windlet-platform-test", ["_id"] = $"{h["partition"]}:{h["id"]}", ["_score"] = 1.0, ["_source"] = h.DeepClone() }).ToArray())
+                        ["total"] = new JsonObject { ["value"] = answered.Length, ["relation"] = "eq" },
+                        ["hits"] = new JsonArray(answered)
                     }
                 });
+            }
             var id = Uri.UnescapeDataString(path[(path.LastIndexOf('/') + 1)..]);
             return Docs.TryGetValue(id, out var doc)
                 ? Answer(HttpStatusCode.OK, new JsonObject { ["_index"] = "windlet-platform-test", ["_id"] = id, ["_version"] = 1, ["found"] = true, ["_source"] = doc.DeepClone() })
                 : Answer(HttpStatusCode.NotFound, new JsonObject { ["_index"] = "windlet-platform-test", ["_id"] = id, ["found"] = false });
+        }
+
+        private static JsonObject Without(JsonObject o, string name)
+        {
+            var copy = (JsonObject)o.DeepClone();
+            copy.Remove(name);
+            return copy;
         }
 
         private static HttpResponseMessage Answer(HttpStatusCode status, JsonObject body)

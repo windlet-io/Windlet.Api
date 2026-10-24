@@ -1,0 +1,70 @@
+using Windlet.Contracts;
+using Windlet.Contracts.Model.Platform;
+
+namespace Windlet.Services.Queries;
+
+/// <summary>
+/// What the market's process manager reads on every tick (market-pm, Windlet.ProcessManagers): every account's live orders with
+/// the floors they were taken with, every node with its state and its latest readings, and whether the telemetry is current.
+/// Served to the platform credential only: it names every account's orders and every node's hardware.
+/// </summary>
+public static class MarketBoardQueries
+{
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market)
+    {
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-market-board",
+            Version: "1.0",
+            Description: "The market as its process manager decides on it: every account's live orders (oldest first) with their floors, where each is placed and since when it is running or asked to stop; every node with its state, whether it holds a key, when it was last heard and its latest devices; and the telemetry's pulse (when it last said it was current, and whether it had read every reading by then). Platform only. Takes no parameters.",
+            ParametersSchema: """
+                {
+                  "description": "The market's board. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["orders", "nodes", "telemetry"],
+                    "properties": {
+                      "orders": { "type": "array", "items": { "type": "object", "properties": {
+                        "order": { "type": "string" }, "tenant_id": { "type": "string" }, "queued_at": { "type": "string", "format": "date-time" },
+                        "deadline_seconds": { "type": ["integer", "null"] }, "memory_bytes": { "type": "integer" }, "compute_api": { "type": "string" },
+                        "compute_version": { "type": ["string", "null"] }, "node_id": { "type": ["string", "null"] }, "device": { "type": ["string", "null"] },
+                        "started_at": { "type": ["string", "null"], "format": "date-time" }, "stopping_since": { "type": ["string", "null"], "format": "date-time" } } } },
+                      "nodes": { "type": "array", "items": { "type": "object", "properties": {
+                        "node_id": { "type": "string" }, "tenant_id": { "type": "string" }, "name": { "type": "string" }, "state": { "type": "string" },
+                        "holds_key": { "type": "boolean" }, "heard_at": { "type": ["string", "null"], "format": "date-time" }, "driver": { "type": ["string", "null"] },
+                        "devices": { "type": "array" } } } },
+                      "telemetry": { "type": "object", "properties": {
+                        "pulse_at": { "type": ["string", "null"], "format": "date-time" }, "caught_up": { "type": "boolean" } } }
+                    }
+                  }
+                }
+                """,
+            Execute: async (_, _) =>
+            {
+                var (ordersRead, orders) = await market.TryGetLiveOrdersAsync();
+                var (nodesRead, nodes) = await market.TryGetAllNodesAsync();
+                var (pulseRead, pulse) = await market.TryGetTelemetryPulseAsync();
+                if (!ordersRead || !nodesRead || !pulseRead) return QueryResult.Unavailable("UNAVAILABLE", "The market could not be read; try again in a moment.");
+                return QueryResult.Ok(new
+                {
+                    orders = orders.Select(Order).ToArray(),
+                    nodes = nodes.Select(Node).ToArray(),
+                    telemetry = new { pulse_at = pulse?.PulseAt, caught_up = pulse?.CaughtUp == true }
+                });
+            },
+            Scope: QueryLanes.Platform));
+    }
+
+    private static object Order(Order o) => new
+    {
+        order = o.Id, tenant_id = o.AccountId, queued_at = o.QueuedAt, deadline_seconds = o.DeadlineSeconds, memory_bytes = o.MemoryBytes,
+        compute_api = o.ComputeApi, compute_version = o.ComputeVersion, node_id = o.NodeId, device = o.Device, started_at = o.StartedAt,
+        stopping_since = o.StoppingSince
+    };
+
+    private static object Node(NodeRecord n) => new
+    {
+        node_id = n.Id, tenant_id = n.AccountId, name = n.Name, state = n.State, holds_key = n.KeyHash is not null, heard_at = n.ObservedAt,
+        driver = n.Driver, devices = n.Devices.DeepClone()
+    };
+}

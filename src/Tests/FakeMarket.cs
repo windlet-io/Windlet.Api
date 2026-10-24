@@ -10,11 +10,13 @@ namespace Windlet.Tests;
 /// <summary>
 /// Windlet.Market and what Windlet.Synchroniser makes of its facts, as one fake behind the seams the API sends and reads through:
 /// a command sent to the market's queue shows in the index at once (<see cref="IMarketStore"/>) and its fact on the account's
-/// stream (<see cref="Feed"/>), told as the Synchroniser tells it, addressed to the node that must act. The market's clock is
-/// the test's: <see cref="Place"/>, <see cref="End"/> and <see cref="Lose"/> are its decisions. <see cref="Applies"/> off: what is
-/// sent waits and nothing shows; <see cref="Readable"/> off: every read fails. Every envelope is checked as the component's own.
+/// stream (<see cref="Feed"/>), told as the Synchroniser tells it, addressed to the node that must act. The market's process
+/// manager is the test's: its commands are applied as the market applies them, and <see cref="Place"/>, <see cref="End"/>,
+/// <see cref="Up"/> and <see cref="Lose"/> are its decisions taken directly. A node's readings land as Windlet.Telemetry keeps
+/// them (<see cref="IReadingsBus"/>): its latest, with no change of state. <see cref="Applies"/> off: what is sent waits and
+/// nothing shows; <see cref="Readable"/> off: every read fails. Every envelope is checked as the component's own.
 /// </summary>
-public sealed class FakeMarket : IMarketStore
+public sealed class FakeMarket : IMarketStore, IReadingsBus
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, Order> _orders = new(StringComparer.Ordinal);
@@ -27,6 +29,26 @@ public sealed class FakeMarket : IMarketStore
 
     public bool Applies { get; set; } = true;
     public bool Readable { get; set; } = true;
+    /// <summary>The telemetry's pulse get-market-board serves.</summary>
+    public TelemetryPulse? Pulse { get; set; }
+    private readonly List<NodeReadings> _published = [];
+    public IReadOnlyList<NodeReadings> Published { get { lock (_gate) return _published.ToList(); } }
+
+    /// <summary>A node's readings as the telemetry keeps them: its latest driver and devices, and when the edge took them.</summary>
+    public Task PublishAsync(NodeReadings readings)
+    {
+        lock (_gate)
+        {
+            _published.Add(readings);
+            if (_nodes.TryGetValue(readings.NodeId, out var node))
+            {
+                node.Driver = readings.Driver;
+                node.Devices = (JsonArray)readings.Devices.DeepClone();
+                node.ObservedAt = readings.ReceivedAt;
+            }
+        }
+        return Task.CompletedTask;
+    }
 
     public IReadOnlyList<CloudEventRequest> Sent { get { lock (_gate) return _sent.ToList(); } }
 
@@ -68,7 +90,8 @@ public sealed class FakeMarket : IMarketStore
                 var order = new Order
                 {
                     Id = id, AccountId = tenant, Size = Text(data, "Size")!, Image = Text(data, "Image")!, DeadlineSeconds = data["DeadlineSeconds"]?.GetValue<int>(),
-                    PricePerSecond = data["PricePerSecond"]!.GetValue<double>(), Currency = Text(data, "Currency")!, QueuedAt = now
+                    PricePerSecond = data["PricePerSecond"]!.GetValue<double>(), Currency = Text(data, "Currency")!, QueuedAt = now,
+                    MemoryBytes = data["MemoryBytes"]!.GetValue<long>(), ComputeApi = Text(data, "ComputeApi")!, ComputeVersion = Text(data, "ComputeVersion")
                 };
                 _orders[id] = order;
                 _runs[id] = data;
@@ -98,14 +121,34 @@ public sealed class FakeMarket : IMarketStore
             case "revoke-node-key":
                 if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var revoked)) revoked.KeyHash = null;
                 break;
-            case "report-readings":
-                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var node))
+            case "place-job":
+                if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var toPlace) && toPlace.AccountId == tenant && toPlace.IsLive && toPlace.NodeId is null
+                    && _nodes.ContainsKey(Text(data, "NodeId")!))
+                    PlaceOrder(toPlace, _nodes[Text(data, "NodeId")!], Text(data, "Device")!);
+                break;
+            case "fail-job":
+                if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var toFail) && toFail.AccountId == tenant)
                 {
-                    node.Driver = Text(data, "Driver") ?? node.Driver;
-                    node.Devices = (JsonArray)data["Devices"]!.DeepClone();
-                    node.ObservedAt = now;
-                    if (node.State != NodeStates.Up) SetState(node, NodeStates.Up, now);
+                    if (Text(data, "Why") == "node-lost" && toFail.NodeId is not null) EndOrder(toFail, OrderOutcomes.Lost, "the node that ran it was lost", now);
+                    if (Text(data, "Why") == "no-node-in-time" && toFail.NodeId is null) EndOrder(toFail, OrderOutcomes.Failed, "no node could take it before its deadline", now);
                 }
+                break;
+            case "stop-overdue-job":
+                if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var overdue) && overdue.AccountId == tenant && overdue.IsLive && overdue.NodeId is not null && overdue.StoppingSince is null)
+                {
+                    overdue.StoppingSince = now;
+                    TellNode(overdue, "JobStopping", new JsonObject { ["job"] = overdue.Job ?? overdue.Id, ["order"] = overdue.Id, ["peer"] = overdue.Node, ["reason"] = "past its deadline_seconds" }, now);
+                }
+                break;
+            case "end-unconfirmed-stop":
+                if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var unconfirmed) && unconfirmed.AccountId == tenant && unconfirmed.StoppingSince is not null)
+                    EndOrder(unconfirmed, OrderOutcomes.Stopped, "the node did not confirm in time", now);
+                break;
+            case "mark-node-up":
+                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var heard) && heard.KeyHash is not null && heard.State != NodeStates.Up) SetState(heard, NodeStates.Up, now);
+                break;
+            case "mark-node-lost":
+                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var silent) && silent.State == NodeStates.Up) SetState(silent, NodeStates.Lost, now);
                 break;
             case "report-facts":
                 foreach (var fact in data["Facts"]!.AsArray().OfType<JsonObject>()) Record(fact, now);
@@ -139,22 +182,28 @@ public sealed class FakeMarket : IMarketStore
         Feed.Retell(order.AccountId, fact, order.Id, same ? order.NodeId : null);
     }
 
-    // ── the market's clock, as the test drives it ──
+    // ── the market's process manager, as the test drives it ──
 
-    /// <summary>Places the order on a node, as the clock would, and tells JobPlaced to the node.</summary>
+    /// <summary>Places the order on a node, as the process manager would, and tells JobPlaced to the node.</summary>
     public void Place(string orderId, string nodeTenant, string nodeName, string device = "gpu-0")
     {
-        lock (_gate)
+        lock (_gate) PlaceOrder(_orders[orderId], _nodes[NodeIdOf(nodeTenant, nodeName)], device);
+    }
+
+    private void PlaceOrder(Order order, NodeRecord node, string device)
+    {
+        order.Node = node.Name; order.NodeId = node.Id; order.NodeTenantId = node.AccountId; order.Device = device; order.PlacedAt = DateTime.UtcNow;
+        TellNode(order, "JobPlaced", new JsonObject
         {
-            var order = _orders[orderId];
-            var node = _nodes[NodeIdOf(nodeTenant, nodeName)];
-            order.Node = node.Name; order.NodeId = node.Id; order.NodeTenantId = nodeTenant; order.Device = device; order.PlacedAt = DateTime.UtcNow;
-            TellNode(order, "JobPlaced", new JsonObject
-            {
-                ["job"] = order.Id, ["order"] = order.Id, ["peer"] = node.Name, ["device"] = device, ["image"] = order.Image, ["args"] = _runs[orderId]["Args"]?.DeepClone(),
-                ["memory_bytes"] = _runs[orderId]["MemoryBytes"]?.DeepClone(), ["size"] = order.Size, ["deadline_seconds"] = order.DeadlineSeconds, ["receipt"] = Receipt(order)
-            }, DateTime.UtcNow);
-        }
+            ["job"] = order.Id, ["order"] = order.Id, ["peer"] = node.Name, ["device"] = device, ["image"] = order.Image, ["args"] = _runs[order.Id]["Args"]?.DeepClone(),
+            ["memory_bytes"] = _runs[order.Id]["MemoryBytes"]?.DeepClone(), ["size"] = order.Size, ["deadline_seconds"] = order.DeadlineSeconds, ["receipt"] = Receipt(order)
+        }, DateTime.UtcNow);
+    }
+
+    /// <summary>A node heard: up, as the process manager finds it.</summary>
+    public void Up(string tenant, string name)
+    {
+        lock (_gate) SetState(_nodes[NodeIdOf(tenant, name)], NodeStates.Up, DateTime.UtcNow);
     }
 
     /// <summary>The market ends the order (no node in time, its node lost, a stop never confirmed), and its node hears it.</summary>
@@ -239,9 +288,18 @@ public sealed class FakeMarket : IMarketStore
     public Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetKeyedNodesAsync() =>
         Read<IReadOnlyList<NodeRecord>>(() => _nodes.Values.Where(n => n.KeyHash is not null).Select(n => Copy(n)!).ToList(), []);
 
+    public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLiveOrdersAsync() =>
+        Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.IsLive).Select(o => Copy(o)!).ToList(), []);
+
+    public Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetAllNodesAsync() =>
+        Read<IReadOnlyList<NodeRecord>>(() => _nodes.Values.Select(n => Copy(n)!).ToList(), []);
+
+    public Task<(bool Success, TelemetryPulse? Pulse)> TryGetTelemetryPulseAsync() => Read(() => Pulse, null);
+
     private static Order? Copy(Order? o) => o is null ? null : new Order
     {
         Id = o.Id, AccountId = o.AccountId, Size = o.Size, Image = o.Image, DeadlineSeconds = o.DeadlineSeconds, PricePerSecond = o.PricePerSecond, Currency = o.Currency,
+        MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion,
         Phase = o.Phase, Attempt = o.Attempt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, Outcome = o.Outcome,
         Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince
     };

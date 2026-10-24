@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PlaceJob",
+  "description": "Places a queued order on a free device of a node that is up, holds a key and meets the order's floors, sent by the market's process manager, which found it so. An order placed already, ended, or of another account: nothing. Produces: JobPlacedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, the CorrelationId of its run-job." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The ordering account." },
+    "NodeId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The node's id, as the market keys it: made from its operator's account and its name." },
+    "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." },
+    "NodeTenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The node's operator's account." },
+    "Device": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 128, "description": "The device's id, as the node reported it." }
+  },
+  "required": ["CorrelationId", "TenantId", "NodeId", "Node", "NodeTenantId", "Device"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "platform"
+}
