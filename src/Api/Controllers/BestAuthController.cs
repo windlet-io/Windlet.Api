@@ -160,7 +160,9 @@ public class BestAuthController(
         {
             // Claimed, and the account, read whole, changed after the claim and still does not open with the key: the key went
             // before it was collected (or was never recorded), so no poll will ever collect it. A read that failed, or an account
-            // whose fold has not reached the claim yet, proves nothing: the next poll waits again.
+            // whose fold has not reached the claim yet, proves nothing: the next poll waits again. The registration was read
+            // claimed at the start of a poll after the one that sent the claim, and this poll settled too, so the claim is at
+            // least two bounds old here: a fact stamped after it but folded first is followed by the claim's own key at once.
             if (registration.EffectiveStatus(DateTime.UtcNow) == RegistrationStatus.Claimed && registration.ClaimedAt is { } claimedAt
                 && await dataReader.TryGetAccountAsync(tenantId) is (true, { } now) && !now.OpensWith(hash) && now.ChangedAt > claimedAt)
             {
