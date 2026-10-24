@@ -7,7 +7,9 @@ the Synchroniser projects into `windlet-platform-dev`. Free, seconds.
     python Windlet.Api/testbed/e2e-accounts.py           (KEEP=1 leaves the account standing)
 
 THE RULE: the run cleans up after itself, whatever happens (atexit): the account's WindletAccounting streams are tombstoned
-in KurrentDB, then its partition is deleted from the index, so the next catch-up has nothing to fold back.
+in KurrentDB, then its partition is deleted from the index; a cleanup that could not finish ends the run red. A tombstoned
+stream's events stay in $all until a scavenge, so a Synchroniser started within the day folds a run back (its TestAccounts
+rule); every run therefore starts by sweeping the index of the e2e accounts whose stream is tombstoned.
 """
 import atexit
 import base64
@@ -16,6 +18,7 @@ import json
 import os
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 import urllib.parse
 import urllib.request
 import uuid
@@ -26,6 +29,7 @@ ES = os.environ.get("WINDLET_ES", "http://127.0.0.1:9200")
 INDEX = "windlet-platform-dev"
 QUEUE = "sbq-windlet-accounting"
 TENANT = f"e2e-{uuid.uuid4()}"
+STARTED = datetime.now(timezone.utc) - timedelta(minutes=1)
 EMAIL = f"{TENANT}@example.com"
 
 
@@ -88,33 +92,90 @@ def fail(message):
     sys.exit(1)
 
 
-def cleanup():
-    if os.environ.get("KEEP") == "1":
-        print(f"KEEP=1: {TENANT} left standing")
-        return
-    atom = {"Accept": "application/vnd.eventstore.atom+json"}
+ATOM = {"Accept": "application/vnd.eventstore.atom+json"}
+
+
+def delete_partition(partition):
+    http("POST", f"{ES}/{INDEX}/_refresh")
+    s, r = http("POST", f"{ES}/{INDEX}/_delete_by_query?refresh=true", {"query": {"term": {"partition.keyword": partition}}})
+    if s != 200 or not isinstance(r, dict):
+        return None
+    return r.get("deleted", 0)
+
+
+def run_streams():
+    # The run's streams, walking $all back from its head to the moment the run started; None when the walk could not finish.
     streams, url = set(), f"{KURRENT}/streams/%24all/head/backward/500"
-    for _ in range(6):
-        s, page = http("GET", url, headers=atom, auth="admin:changeit")
+    for _ in range(200):
+        s, page = http("GET", url, headers=ATOM, auth="admin:changeit")
         if s != 200:
-            break
+            return None
         for e in page.get("entries", []):
             sid = e.get("title", "").split("@", 1)[-1]
             if sid.startswith("WindletAccounting-") and sid.endswith(TENANT):
                 streams.add(sid)
+            updated = e.get("updated", "")
+            if updated and datetime.fromisoformat(updated[:26].rstrip("Z") + "+00:00") < STARTED:
+                return streams
         nxt = [l["uri"] for l in page.get("links", []) if l.get("relation") == "next"]
         if not nxt:
-            break
+            return streams
         url = nxt[0]
-    for sid in sorted(streams):
-        s, _ = http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(sid, safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
-        print(f"tombstoned {sid}: {s}")
-    http("POST", f"{ES}/{INDEX}/_refresh")
-    s, r = http("POST", f"{ES}/{INDEX}/_delete_by_query?refresh=true",
-                {"query": {"term": {"partition.keyword": TENANT}}})
-    print(f"deleted {r.get('deleted') if isinstance(r, dict) else r} document(s) of {TENANT}")
+    return None
 
 
+def cleanup():
+    if os.environ.get("KEEP") == "1":
+        print(f"KEEP=1: {TENANT} left standing")
+        return
+    problems = []
+    try:
+        streams = run_streams()
+        if streams is None:
+            problems.append("could not walk $all back to the run's start")
+            streams = set()
+        for sid in sorted(streams):
+            s, _ = http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(sid, safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
+            print(f"tombstoned {sid}: {s}")
+            if s not in (204, 410):
+                problems.append(f"{sid} answered {s} to its tombstone")
+        deleted = delete_partition(TENANT)
+        if deleted is None:
+            problems.append(f"the index refused to delete {TENANT}'s documents")
+        else:
+            print(f"deleted {deleted} document(s) of {TENANT}")
+    except Exception as e:
+        problems.append(f"{type(e).__name__}: {e}")
+    if problems:
+        print(f"CLEANUP RED: {TENANT} may still stand: " + "; ".join(problems))
+        sys.stdout.flush()
+        os._exit(1)
+
+
+def sweep():
+    # The e2e accounts a Synchroniser restart folded back after their run tombstoned them.
+    s, r = http("POST", f"{ES}/{INDEX}/_search?size=0",
+                {"query": {"prefix": {"partition.keyword": "e2e-"}}, "aggs": {"p": {"terms": {"field": "partition.keyword", "size": 500}}}})
+    if s == 404:
+        return
+    if s != 200:
+        fail(f"could not list the leftover e2e accounts: {s} {r}")
+    for bucket in r["aggregations"]["p"]["buckets"]:
+        partition = bucket["key"]
+        s, _ = http("GET", f"{KURRENT}/streams/WindletAccounting-ManagingAccount-{partition}/head", headers=ATOM, auth="admin:changeit")
+        if s in (404, 410):
+            print(f"swept {delete_partition(partition)} document(s) of {partition}, folded back after its run")
+
+
+def require_consumer():
+    # A command published with nobody consuming would wait in the queue and make its account after the run cleaned up.
+    s, r = http("GET", f"{RABBIT}/api/queues/%2F/{QUEUE}", auth="guest:guest")
+    if s != 200 or not r.get("consumers"):
+        fail(f"Windlet.Accounting is not consuming {QUEUE} (start the testbed first): {s} {r if s != 200 else 'consumers=0'}")
+
+
+require_consumer()
+sweep()
 atexit.register(cleanup)
 print(f"account {TENANT}")
 

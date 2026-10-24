@@ -1,6 +1,6 @@
 # Starts the Windlet local testbed as OS-detached processes (they survive any Claude session): Accounting on its queue,
 # the Synchroniser (:5185), the API (:5180) and the UI (:5182, signing in with DotQuanto Local). TESTBED.md is the runbook.
-# Logs: Windlet.Api	estbed\logs\<name>.log   PIDs: Windlet.Api	estbed\pids.txt (both git-ignored)
+# Logs: Windlet.Api\testbed\logs\<name>.log   PIDs: Windlet.Api\testbed\pids.txt (both git-ignored)
 . "$PSScriptRoot\components.ps1"
 Remove-Item $TestbedPids -ErrorAction SilentlyContinue
 
@@ -16,10 +16,12 @@ foreach ($i in $Infra) {
 foreach ($name in $Components.Keys) {
     $c = $Components[$name]
     if ($c.Port -gt 0 -and (Test-Port $c.Port)) { Write-Host "STOP: :$($c.Port) is taken ($name); run stop-testbed.ps1 first"; exit 1 }
+    if ($c.Queue -and (Get-Consumers $c.Queue) -gt 0) { Write-Host "STOP: $($c.Queue) has a consumer already ($name); run stop-testbed.ps1 first"; exit 1 }
 }
 
 # 2. Each in the order a change ships in; the .NET hosts build on start (separate solutions, so in parallel is safe).
 foreach ($name in $Components.Keys) { Start-Component $name }
-foreach ($name in $Components.Keys) { Wait-Component $name | Out-Null }
+$down = @($Components.Keys | Where-Object { -not (Wait-Component $_) })
+if ($down.Count -gt 0) { Write-Host "STOP: $($down -join ', ') did not come up; its log is in testbed\logs"; exit 1 }
 
 Write-Host 'Launched. Verify with check-testbed.ps1: sbq-windlet-accounting consumers=1, the manifest on :5180, the site on :5182.'

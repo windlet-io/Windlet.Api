@@ -44,7 +44,9 @@ Logs: `Windlet.Api/testbed/logs/<name>.log`; PIDs: `Windlet.Api/testbed/pids.txt
 
 Windlet's ports are **5180–5189**: the API 5180, the API gate's own host 5181 (`scripts/gate.ps1`), the UI 5182, the
 Synchroniser 5185. Sudio holds 5300/7300, 5164/7275, 5065, 3399 and 5173; DotQuant 5041/7220, 5064/7175, 5196/7180, 5055,
-5067, 5099, 5198/5199 (its live UIs 5174/5175). Never move a Windlet process outside its block.
+5067, 5099, 5198/5199 (its live UIs 5174/5175). Never move a Windlet process outside its block. One sibling reaches in:
+the desktop preview of Sudio's workspace (its `.claude/launch.json`) serves a DotQuant UI on 5183, so Windlet leaves
+5183 unused.
 
 Sign-in: **DotQuanto Local** (`acf5d3eb-63f4-4392-af8a-626b0f147687`), the one Hanko project every local app shares; it
 allows `http://localhost:5182` for Windlet. The start script hands its URL to the UI (`VITE_HANKO_API_URL`, `HANKO_API_URL`),
@@ -70,7 +72,7 @@ take), then the lanes the change touches, all green, before the review and the p
 | `python Windlet.Api/testbed/e2e-accounts.py` | an account onboarded, keyed (its hash) and closed by commands straight on the queue, each step read back from the Synchroniser's document. Seconds | Windlet.Accounting, Windlet.Synchroniser |
 | the browser on `http://localhost:5182` | a page change in every state it adds, at desktop width and at 375 px; signing in is the person's own (Hanko email or passkey), an assistant drives everything around it | Windlet.Ui |
 | `bash Windlet.Node/scripts/gate.sh` | the node on its fakes: the card, the engine and the platform's surface faked, every order ending in a fact. Its local gate is its lane; no testbed process needed | Windlet.Node |
-| the node on a GPU host against the API on 5180 | a change to the card or the engine on a real card: the node registered on a testbed account (`WINDLET_URL=http://localhost:5180`, or the testbed's address over a VPN with `WINDLET_CLEARTEXT=vpn`, Windlet.Node's README), an order run to its fact. The proof goes in `Windlet.Node/acceptance/`, every key, UUID and address redacted. A rented card is the owner's call: say its time and cost first | Windlet.Node (card, engine) |
+| the node on a GPU host against the API on 5180 | a change to the card or the engine on a real card: the node registered on a testbed account (`WINDLET_URL=http://localhost:5180`; the API listens on loopback only, so a GPU host other than this machine forwards it first, `ssh -L 5180:localhost:5180 <this machine>`), an order run to its fact. The proof goes in `Windlet.Node/acceptance/`, every key, UUID and address redacted. A rented card is the owner's call: say its time and cost first | Windlet.Node (card, engine) |
 
 A lane prints `E2E GREEN` (the fake node `FAKE NODE: the order ran end to end`) or stops red at the first failed check.
 Set `PYTHONIOENCODING=utf-8` on Windows.
@@ -86,7 +88,9 @@ Set `PYTHONIOENCODING=utf-8` on Windows.
   session), zero is a dead one (read `accounting.log`).
 - A completed background task is not proof a host died: a wrapper can exit while its `dotnet` child keeps the port. The
   scripts stop a component by its log file, its apphost and its port.
-- The UI reloads on a source change by itself; a change to its environment needs `restart-component.ps1 ui`.
+- The UI reloads on a source change by itself; a change to its environment needs `restart-component.ps1 ui`. With
+  `WINDLET_UI_DIR` set to another checkout's `frontend` (a contributor's squash in a scratch worktree), the start and
+  restart scripts serve that one on 5182 instead.
 - `scripts/gate.ps1` of the API builds in Release and starts its own host on 5181, so the gate runs while the testbed does.
   Windlet.Ui's gate on Windows: two `.svelte.test.ts` files cannot load there (vite's module runner), so its check, test
   and build run in a `node:24` container from `git archive HEAD` and the image step on the host (Windlet.Ui's README).
@@ -100,8 +104,11 @@ A lane that makes an account makes a real one, in the store every testbed on the
 2. A test account is an `e2e-` id onboarded with an `@example.com` address, and nothing else ever is.
 3. The account lives in its streams, not in its document: the cleanup tombstones its `WindletAccounting-*` streams
    (`ES-HardDelete`), then deletes its partition from `windlet-platform-dev`. Until a scavenge drops the events, a
-   Synchroniser start within the day folds the run back (the `TestAccounts` rule: older test accounts are skipped).
-4. A new lane without its cleanup is not finished.
+   Synchroniser start within the day folds the run back (the `TestAccounts` rule: older test accounts are skipped), so
+   every run first sweeps the index of the `e2e-` accounts whose stream is tombstoned. A cleanup that could not finish
+   ends the run red (`CLEANUP RED`), whatever the lane said before.
+4. A lane publishes nothing until its consumer is there: a command left in a queue makes its account after the cleanup.
+5. A new lane without its cleanup is not finished.
 
 ## Deploying what was pushed
 

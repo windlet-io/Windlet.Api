@@ -12,13 +12,13 @@ $Hanko = 'https://acf5d3eb-63f4-4392-af8a-626b0f147687.hanko.io'
 # Start order = the order a change ships in: the component that appends, the projector, the edge, the page.
 # Match: the repository's apphost (bin\...) in a process command line, for restart and stop.
 $Components = [ordered]@{
-    accounting   = @{ Dir = "$WindletRoot\Windlet.Accounting\src\Host"; Port = 0; Queue = 'sbq-windlet-accounting'; Match = 'Windlet\.Accounting\\src\\Host\\bin\\'
+    accounting   = @{ Dir = "$WindletRoot\Windlet.Accounting\src\Host"; Port = 0; Queue = 'sbq-windlet-accounting'; Match = 'Windlet\.Accounting\\src\\Host\\bin\\Debug\\'
                       Cmd = 'dotnet run' }
-    synchroniser = @{ Dir = "$WindletRoot\Windlet.Synchroniser\src\Synchroniser"; Port = 5185; Match = 'Windlet\.Synchroniser\\src\\Synchroniser\\bin\\'
+    synchroniser = @{ Dir = "$WindletRoot\Windlet.Synchroniser\src\Synchroniser"; Port = 5185; Match = 'Windlet\.Synchroniser\\src\\Synchroniser\\bin\\Debug\\'
                       Cmd = "set HankoIssuer=$Hanko&& set HankoAudience=localhost&& set HankoJwksEndpoint=$Hanko/.well-known/jwks.json&& dotnet run" }
-    api          = @{ Dir = "$WindletRoot\Windlet.Api"; Port = 5180; Match = 'Windlet\.Api\\src\\Api\\bin\\'
+    api          = @{ Dir = "$WindletRoot\Windlet.Api"; Port = 5180; Match = 'Windlet\.Api\\src\\Api\\bin\\Debug\\'
                       Cmd = "set JwtSettings__Issuer=$Hanko&& set JwtSettings__Audience=localhost&& set JwtSettings__JwksEndpoint=$Hanko/.well-known/jwks.json&& dotnet run --project src/Api --launch-profile http" }
-    ui           = @{ Dir = "$WindletRoot\Windlet.Ui\frontend"; Port = 5182; Match = $null
+    ui           = @{ Dir = $(if ($env:WINDLET_UI_DIR) { $env:WINDLET_UI_DIR } else { "$WindletRoot\Windlet.Ui\frontend" }); Port = 5182; Match = $null
                       Cmd = "set MOCK_MODE=false&& set WINDLET_API_URL=http://localhost:5180&& set BEST_ENDPOINT=http://localhost:5180&& set SITE_URL=http://localhost:5182&& set VITE_HANKO_API_URL=$Hanko&& set HANKO_API_URL=$Hanko&& npx vite dev --port 5182 --strictPort" }
 }
 
@@ -41,11 +41,16 @@ function Wait-Port($port, $name, $tries = 80) {
     Write-Host "TIMEOUT waiting for $name on :$port"; return $false
 }
 
-# A worker has no port: it is up when its queue has exactly one consumer (RabbitMQ's management API, guest/guest locally).
-function Wait-Consumer($queue, $name, $tries = 80) {
+# A worker has no port: it is up when its queue has a consumer (RabbitMQ's management API, guest/guest locally); the start
+# script refuses to start one beside another, so it is the one.
+function Get-Consumers($queue) {
     $auth = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes('guest:guest')) }
+    try { return (Invoke-RestMethod -Uri "http://localhost:15672/api/queues/%2F/$queue" -Headers $auth).consumers } catch { return 0 }
+}
+
+function Wait-Consumer($queue, $name, $tries = 80) {
     for ($i = 0; $i -lt $tries; $i++) {
-        try { if ((Invoke-RestMethod -Uri "http://localhost:15672/api/queues/%2F/$queue" -Headers $auth).consumers -ge 1) { Write-Host "$name consuming $queue"; return $true } } catch { }
+        if ((Get-Consumers $queue) -ge 1) { Write-Host "$name consuming $queue"; return $true }
         Start-Sleep -Seconds 3
     }
     Write-Host "TIMEOUT waiting for $name to consume $queue"; return $false

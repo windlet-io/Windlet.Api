@@ -8,7 +8,7 @@ anything, and keep them the current rule when a change moves the process. What t
 fakes is [`README.md`](README.md). In short:
 
 - Every change is made on `main`, one commit per piece of work, the subject one plain sentence saying what changed and
-  why, with no type prefix. Commits end with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`. No branch,
+  why, with no type prefix; the one prefix is `Review:` on a commit that answers the review. Commits end with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`. No branch,
   no pull request. Open work is an issue on the Behavioralstate board (behavioralstate/spec, epic #55), never a plan
   file or a `TODO`.
 - Three gates before every push, in this order: the local gate, `scripts/gate.ps1` (or `scripts/gate.sh`), must

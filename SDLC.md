@@ -71,8 +71,8 @@
 
 - **Every change is made on `main`.** No feature branches: one commit per piece of work (or a few, when they are told
   apart better that way), the subject one plain sentence saying what changed and why, no type prefix; the one prefix
-  is `Review:` on a commit that answers the review. A commit that finishes an issue says so in its body and ends with
-  the repository's attribution line (its `CLAUDE.md`). `main` stays protected against deletion and force-pushes; it
+  is `Review:` on a commit that answers the review. A commit that finishes an issue says so in its body; a commit ends with
+  the repository's attribution line where its `CLAUDE.md` names one. `main` stays protected against deletion and force-pushes; it
   requires no pull request and no check, since the gates run before the push and CI checks the push.
 - **Pull first**: `git pull --rebase` in every repository the change touches before the gates, and again before the
   push if `origin/main` moved; after a rebase that brought commits in, the gates run again on the new head.
@@ -92,7 +92,8 @@
   projection is live before the edge that reads it and the edge before the page and the node. Pushes are
   fast-forwards. A red `main` is fixed before anything else is pushed.
 - **CI** builds the image `ghcr.io/amarcode-studios/windlet-<component>:<sha>` beside the gate (accounting,
-  synchroniser, api, ui) and, once the gate is green, opens one pull request on DotQuant.Iac moving
+  synchroniser, api, ui; an image of a red gate may reach the registry, where nothing points at it) and, once the
+  gate is green, opens one pull request on DotQuant.Iac moving
   `upcloud/windlet/<component>/base/deployment.yaml` to it (branch `update-windlet-<component>-image-<sha>`).
   Windlet.Node has no image: its push is its release, and a host owner builds the node from `main` (its README).
 - **The deploy follows at once**: `bash testbed/deploy-prod.sh <component> ...`, in the §3 order, by a maintainer with
@@ -109,7 +110,8 @@
   deploy after it. Its commit names the spec text it satisfies or the entry it adds to the spec follow-ups issue.
 - **A contributor without write access sends a pull request from a fork**, held to the same sections. A maintainer
   runs the repository's review on it (`/best-review <number>` in Windlet.Ui, which posts its findings on the pull
-  request; `/windlet-review` on its fetched head elsewhere, its findings posted as a review) and leaves the
+  request; elsewhere, Windlet.Node included, the reviewer `/windlet-review` names for it, on its fetched head, its
+  findings posted as a comment-only review) and leaves the
   findings for the contributor to answer. Once they are answered and the maintainer has read the diff, the maintainer
   runs the gates on what would land, its head squashed onto the current `main` (they build and run the contributor's
   code), and merges it as one commit when those and CI are green, pinned to the head that was gated

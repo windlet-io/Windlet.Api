@@ -34,14 +34,16 @@ Sort what it lists before reading any code:
 **Windlet.Ui** and **Windlet.Node** are reviewed by their own gates: when one has anything open, run its `best-review`
 skill in that repository (`Windlet.Ui/.claude/skills/best-review` section A; `Windlet.Node/.claude/skills/best-review`)
 and follow it to the end; its reviewer holds that repository's rules and pins its own model. Never review either twice.
+Both review commits and stop on uncommitted work, so the work in either is committed on `main` first (one commit per
+piece, as SDLC.md section 4 says), never stashed or left out.
 
 **Every other repository** (or branch) to review gets one `Agent` (general-purpose), all in ONE message so they run
 together, each with `model: "sonnet"` and `effort: "high"`, whatever this session runs on: a reviewer that has not seen the
 conversation that wrote the code. Each gets this prompt, filled in (`<branch>` is `main` in the normal case):
 
 > Review branch `<branch>` of `<repo path>` against `origin/main`: `git -C <repo> diff origin/main...<branch>` (with
-> `git -C <repo> diff` for what is uncommitted) and `git -C <repo> log origin/main..<branch>`; read the surrounding code and
-> its tests. The house rules are the repository's `CLAUDE.md`, `README.md` and `.github/instructions/*.md`, the
+> `git -C <repo> diff HEAD` for what is uncommitted, and every new file `git -C <repo> status --porcelain` lists as `??`,
+> read whole) and `git -C <repo> log origin/main..<branch>`; read the surrounding code and its tests. The house rules are the repository's `CLAUDE.md`, `README.md` and `.github/instructions/*.md`, the
 > workspace's lifecycle `Windlet.Api/SDLC.md` and testbed `Windlet.Api/TESTBED.md`, and these:
 > - BEST is the only surface: a capability is a schema, a catalogue entry, a recipe step where it belongs and a description
 >   an LLM can act on; no resource-style route. A command is in the host allow-list (Windlet.Api `appsettings.json`
@@ -59,6 +61,15 @@ conversation that wrote the code. Each gets this prompt, filled in (`<branch>` i
 > - A testbed lane that makes an account cleans up after itself from `atexit` (TESTBED.md, THE RULE).
 > Report only defects you can show: file:line, what is wrong, and a concrete failure (inputs/state → wrong result). No style
 > notes, no edits. Correctness first, then the house rules.
+
+**A contributor's pull request** (SDLC.md section 5) in Windlet.Ui is `/best-review <number>` there. In any other
+repository, Windlet.Node included, fetch its head without switching anything
+(`git -C <repo> fetch origin +refs/pull/<n>/head:refs/review/pr-<n>`) and give one reviewer the prompt above with
+`refs/review/pr-<n>` as `<branch>` (for Windlet.Node, the body of its `.claude/skills/best-reviewer/SKILL.md` on that ref
+instead, which holds the node's rules); post its findings on the pull request as one comment-only review
+(`gh api repos/<owner/repo>/pulls/<n>/reviews`, event `COMMENT`, body starting `**windlet-review** on <full head sha>`),
+and leave them for the contributor. Nothing of theirs runs until the findings are answered; then the gates on what would
+land, as SDLC.md section 5 says.
 
 ## 3. Verify, fix, prove
 

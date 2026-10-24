@@ -5,7 +5,8 @@
 #   bash Windlet.Api/testbed/deploy-prod.sh ui                          # the sha is the checkout's origin/main, as pushed
 #   bash Windlet.Api/testbed/deploy-prod.sh synchroniser api ui         # the order a change ships in: accounting, synchroniser, api, ui
 #   bash Windlet.Api/testbed/deploy-prod.sh api=<full sha>              # a sha of its own
-# Waits on CI's outcome and the pull request list, then on the deployed image; stops at a red CI run.
+# One component is live and checked before the next one's pull request is merged. Stops at a red CI run, and at a pull
+# request that is not CI's own image bump.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -23,7 +24,7 @@ done
 [ ${#comps[@]} -gt 0 ] || { echo "usage: deploy-prod.sh <component>[=<sha>] ..."; exit 1; }
 
 for i in "${!comps[@]}"; do
-  comp=${comps[$i]} sha=${shas[$i]}
+  comp=${comps[$i]} sha=${shas[$i]} dep="windlet-${comps[$i]}"
   branch="update-windlet-$comp-image-$sha"
   pr=""
   for _ in $(seq 1 120); do
@@ -37,15 +38,14 @@ for i in "${!comps[@]}"; do
   [ -n "$pr" ] || { echo "$comp: no pull request $branch after 20 minutes"; exit 1; }
   num=${pr%% *} state=${pr##* }
   echo "$comp: $iac#$num $state"
-  if [ "$state" = "OPEN" ]; then gh pr merge -R "$iac" "$num" --squash --delete-branch >/dev/null; echo "$comp: merged $iac#$num"; fi
-done
-
-for comp in "${comps[@]}"; do
-  kubectl annotate application -n argocd "windlet-$comp" argocd.argoproj.io/refresh=hard --overwrite >/dev/null
-done
-
-for i in "${!comps[@]}"; do
-  comp=${comps[$i]} sha=${shas[$i]} dep="windlet-${comps[$i]}"
+  if [ "$state" = "OPEN" ]; then
+    # Merged unread only when it is what CI opens: a branch of DotQuant.Iac itself, moving this component's image alone.
+    files=$(gh pr view -R "$iac" "$num" --json isCrossRepository,files --jq 'if .isCrossRepository then "FORK" else ([.files[].path] | join(" ")) end')
+    [ "$files" = "upcloud/windlet/$comp/base/deployment.yaml" ] || { echo "$comp: $iac#$num is not CI's image bump (it changes: $files); merge nothing"; exit 1; }
+    gh pr merge -R "$iac" "$num" --squash --delete-branch >/dev/null
+    echo "$comp: merged $iac#$num"
+  fi
+  kubectl annotate application -n argocd "$dep" argocd.argoproj.io/refresh=hard --overwrite >/dev/null
   image=""
   for _ in $(seq 1 60); do
     image=$(kubectl get deploy -n windlet "$dep" -o jsonpath='{.spec.template.spec.containers[0].image}')
