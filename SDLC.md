@@ -1,77 +1,143 @@
-# How Windlet.Api is built and shipped
+# How Windlet is built and shipped
 
-> Written 2026-10-23, when the API spike (behavioralstate/spec#121) started from a copy of Sudio's API and took Sudio's
-> lifecycle with it: every change on `main`, reviewed and proven locally before the push, and the push is the release.
-> This is the one place the lifecycle is written down. Open work of any kind (a task, a bug, an owner decision, the plan
-> of a feature) is an issue on the Behavioralstate board (behavioralstate/spec, the `windlet-01` epic #55 and its
-> slices), never a file.
+> The one lifecycle of Windlet: Windlet.Accounting, Windlet.Synchroniser, Windlet.Api, Windlet.Ui and Windlet.Node, and
+> Windlet's part of DotQuant.Iac. No other repository has an `SDLC.md`: each holds only its own design and build rules,
+> in `.github/instructions/general.instructions.md`, and points here. It lives in Windlet.Api with what it relies on —
+> the local testbed (`TESTBED.md`, `testbed/`) and the review gate (`.claude/skills/windlet-review`) — so every
+> contributor follows the same one from a clone. Every change is made on `main`, proven on the testbed and reviewed
+> before the push, and the push is the release. Open work of any kind (a slice, a bug, an owner decision, a spec gap)
+> is an issue on the [board](https://github.com/orgs/Amarcode-Studios/projects/4), never a file.
 
-## 1. Intake — a request becomes a plan before it becomes code
+## 1. Intake — a request becomes an issue before it becomes code
 
-- Requests arrive from the owner, from the UI's builder (what the page needs served, as a comment on the spike's
-  issue) and from the node's builder. Ambiguity is resolved by reading the live system and the spec, never by guessing.
-- Anything spanning more than one repository gets an issue on the board: the problem; the outcome from the agent's
-  side; numbered decisions; changes by repository; the order in slices; what waits on the owner. The issue IS the plan:
-  no plan, task list or TODO document is kept as a file, in any repository, because a file of open work goes stale the
-  day after it is written and then reads as true. When the feature is live the issue closes, and the principles it
-  established move into this file or the README.
-- **Status**: Backlog when it cannot start yet; Ready when it can be picked up; In progress once work starts; In
-  review from the review pass until the push (§4); Done when it closes.
+- Requests arrive from the owner, from a builder of another repository (what a page needs served, what a query needs
+  recorded, a change to the node's contract), from best-peer (a release of the crates the node is built on) and from
+  people and agents on windlet.io. Ambiguity is resolved by reading the live system (windlet.io, the pod logs, the
+  stored event), the spec and the code, never by guessing.
+- Work is a slice of the epic ([behavioralstate/spec#55](https://github.com/behavioralstate/spec/issues/55)), or an
+  issue filed next to it on the same board, with the problem, the outcome from the user's side (the agent's, the
+  person's, the host owner's), numbered decisions, the changes by repository, the order in deployable slices, what
+  waits on the owner and a "Done when" list. The issue IS the plan: no plan, task list or `TODO` is kept as a file, in
+  any repository, because a file of open work goes stale the day after it is written and then reads as true. When the
+  feature is live the issue closes, and the principles it established move into the instructions of the repositories
+  it touched, or here.
+- A spec gap met while implementing is an entry on the spec follow-ups issue
+  ([behavioralstate/spec#37](https://github.com/behavioralstate/spec/issues/37)), never a silent patch and never a spec
+  change up front. A surface one repository needs and another lacks is stated on the serving repository's issue first,
+  so both move together.
+- The board's **Status** says where each issue is: **Backlog** until its first change; **In progress** from the first
+  change until its code is pushed and deployed; **In review** once it is live on windlet.io, when all that is left is
+  the owner's acceptance; **Done** when the issue closes, every "Done when" ticked (an issue with nothing for the owner
+  to accept goes from In progress to Done). An epic is Backlog until any of its issues moves, In progress from then
+  until it closes, Done when its last issue does.
+- The board's **labels** say which epic an issue belongs to, and only that one: an epic carries `epic` and its own
+  label (the product's name and the epic's number: this epic's is `windlet-01`); every issue of the epic carries that
+  label and is its sub-issue. `bug` marks a bug beside it; `enhancement` is never used.
 
 ## 2. Design rules every change is held to
 
-- BEST is the surface, and the only surface: a capability exists only when it has a schema (`x-source`, `x-scope`,
-  `x-sender` where only the person sends it), a catalogue entry, a recipe step where it belongs, and a description an
-  LLM can act on. No resource-style route, ever: the UI reads the manifest and the catalogues, not paths. A refusal is
-  a 400 in the BEST error shape that says what to do.
-- Two deny-by-default gates in front of every command: the host allow-list and the schema's scope against the
-  credential. A person's act (approving an agent, minting a key, registering a node) is sent by the person's session,
-  never by a key. A node speaks for itself alone: the node a node command names is the key's own.
-- Facts are events on the account's stream, under the order's correlation, with an id that is their place in the
-  stream. A node's facts are re-told verbatim. Nothing an account reads names the hardware; an order names a size.
-- Credentials are hashed at rest, shown once, never logged, never served. No secret in any file of the repository:
-  settings come from the environment or from placeholders in `appsettings.Development.json`.
-- The spike serves from an in-memory platform behind the same seams a real one will fill (`IDataReader`,
-  `IEventFeed`, `IMessageSenderFactory`); a change keeps the seams and the shapes the UI reads.
+- BEST is the surface: a capability exists only when it has a schema, a catalogue entry, a recipe step where it
+  belongs and a description an LLM can act on; the site is a client of the platform like any agent. A refusal is a
+  400 that names the field and says what to do.
+- Facts are events, versioned and never changed; a redelivery is idempotent; nothing is clamped silently. Components
+  append under `Windlet*` categories; only Windlet.Synchroniser writes the read model; the node's facts are re-told
+  verbatim. Nothing an account reads names the hardware or a provider.
+- Credentials are hashed at rest, shown once, never logged, never served. No secret in any file of any repository:
+  settings come from the environment or from placeholders in the development settings; production's are sealed
+  secrets in DotQuant.Iac.
+- The infra is shared with Sudio and DotQuant, locally and in the cluster: Windlet stays apart by name (queues
+  `sbq-windlet-*`, categories `Windlet*`, index `windlet-platform*`, namespace `windlet`) and by port locally (5180–5189,
+  `TESTBED.md`). Never reuse a sibling's.
+- Low-level dependencies (a card, a container engine, a broker, a store) sit behind an abstraction the code owns; the
+  tests use a fake of it, never the dependency.
+- No code comments where a repository says so (the site, the node); the README, the instructions and the tests' names
+  carry the explanation. Instructions, READMEs and this file state the current rule, not its history.
+- Each repository's `.github/instructions/general.instructions.md` adds its own rules to these; its reviewer reads both.
 
 ## 3. Build — tests first, in a fixed order
 
-- Contracts (the seam, the model) → Services (the platform, the queries) → Api (the schema, the gate, the controller,
-  the recipe) → Tests → README.
-- A behavioural change is exercised against the running host: the fake node's run (`scripts/fake-node.ps1`) is the
-  spike's testbed lane, and `best-validate` on the manifest is the spec's.
-- A failing count is never reported as passing.
+- Across repositories, in the order a change ships in: Windlet.Accounting (the command, the aggregate, the event) →
+  Windlet.Synchroniser (the fold, the document, what the hub tells) → Windlet.Api (the schema, the gate, the query, the
+  recipe) → Windlet.Ui (what the page reads and sends) and Windlet.Node (what the node reads and reports). Within a
+  repository, its instructions file gives the order.
+- Tests first where one applies; a failing count is never reported as passing.
+- A behavioural change is exercised on the local testbed (`TESTBED.md`): the whole platform on one machine, beside the
+  siblings' testbeds, started by `testbed/start-testbed.ps1`, a changed component restarted by
+  `testbed/restart-component.ps1 <name>`, and the lanes its table names for each repository the change touched. A
+  change to the node's card or engine is proven on a GPU host against the testbed's API, the proof kept in
+  Windlet.Node's `acceptance/`.
 
-## 4. Ship — review, prove, push to `main`
+## 4. Ship — prove, review, push to `main`, deploy
 
-- **Every change is made on `main`.** No feature branches, no pull requests: one commit per piece of work, the subject
-  one plain sentence saying what changed and why, no type prefix. A commit that finishes an issue says so in its body
-  and ends with the Claude Code attribution line. `main` stays protected against deletion and force-pushes.
-- **Before the push, two gates, in this order; nothing is pushed while either is open.**
-  1. **The local gate**: `scripts/gate.ps1` (or `scripts/gate.sh`) builds, tests, starts the host on the fakes and
-     runs `best-validate` on its manifest with a tenant key, and must end in `GATE GREEN`. CI runs the same script on
-     the push.
-  2. **The review**: `/workspace-review` with this repository as its argument, a reviewer that has not seen the
-     conversation reading everything `main` holds that `origin/main` does not. The author's session verifies each
-     finding and fixes it on `main` with a test, or sets it aside with its reason; nothing is dropped silently. Work
-     changed after the review is reviewed again, for what is new. The local gate then runs on the head that is pushed.
-- **The push is the release**: `git push origin main`, a fast-forward. The first push of this repository is on the
-  owner's word.
-- CI (`.github/workflows/ci.yaml`) runs the gate on every push to `main`, then builds the image
-  `ghcr.io/amarcode-studios/windlet-api:<sha>`, pushes it to GHCR and opens the pull request on DotQuant.Iac that
-  moves `upcloud/windlet/api/base/deployment.yaml` to it. The owner merges that pull request and Argo CD deploys it to
-  the `windlet` namespace.
+- **Every change is made on `main`.** No feature branches: one commit per piece of work (or a few, when they are told
+  apart better that way), the subject one plain sentence saying what changed and why, no type prefix; the one prefix
+  is `Review:` on a commit that answers the review. A commit that finishes an issue says so in its body and ends with
+  the repository's attribution line (its `CLAUDE.md`). `main` stays protected against deletion and force-pushes; it
+  requires no pull request and no check, since the gates run before the push and CI checks the push.
+- **Pull first**: `git pull --rebase` in every repository the change touches before the gates, and again before the
+  push if `origin/main` moved; after a rebase that brought commits in, the gates run again on the new head.
+- **Before the push, three gates, in this order; nothing is pushed while one is open.**
+  1. **The local gate** of each repository the change touched: its `scripts/gate.ps1` or `scripts/gate.sh` (Windlet.Ui
+     `scripts/gate.sh all`) ending in `GATE GREEN`. CI runs the same script on the push.
+  2. **The testbed's lanes** the change touches (`TESTBED.md`, "Proving a change"), green against the new build, and a
+     page change seen in the browser on `http://localhost:5182` in every state it adds, at desktop width and at 375 px.
+  3. **The review**: `/windlet-review` (`.claude/skills/windlet-review`), of everything every repository's `main` holds
+     that `origin/main` does not and of every uncommitted change, by reviewers that have not seen the conversation, on
+     the model each pins. Windlet.Ui and Windlet.Node are reviewed by their own `best-review` skills, which it runs.
+     The author's session verifies each finding and fixes it on `main` with a test, or sets it aside with its reason
+     (in a `Review:` commit where the repository keeps them, empty when nothing changed); nothing is dropped silently.
+     Work changed after the review is reviewed again, for what is new, and the gates run again on the head that is
+     pushed.
+- **The push is the release**: `git push origin main` in every repository the work touched, in the §3 order, so a
+  projection is live before the edge that reads it and the edge before the page and the node. Pushes are
+  fast-forwards. A red `main` is fixed before anything else is pushed.
+- **CI** builds the image `ghcr.io/amarcode-studios/windlet-<component>:<sha>` beside the gate (accounting,
+  synchroniser, api, ui) and, once the gate is green, opens one pull request on DotQuant.Iac moving
+  `upcloud/windlet/<component>/base/deployment.yaml` to it (branch `update-windlet-<component>-image-<sha>`).
+  Windlet.Node has no image: its push is its release, and a host owner builds the node from `main` (its README).
+- **The deploy follows at once**: `bash testbed/deploy-prod.sh <component> ...`, in the §3 order, by a maintainer with
+  merge rights on DotQuant.Iac and the cluster's kube context. It waits for each pull request (stopping at a red CI
+  run), squash-merges it (the code was proven and reviewed before the push and the change is machine-written, so nobody
+  reads it twice), nudges the component's Argo CD Application (`refresh=hard`), waits for the rollout, checks that the
+  deployment runs the sha that was pushed, and runs the site lane on windlet.io. A change to DotQuant.Iac's Windlet
+  files by hand (a new setting, a sealed secret) is pushed to its `main` before the component that needs it, and Argo
+  CD is nudged the same way.
 
-## 5. Verify, then close the loop
+## 5. A change from another maintainer, or from a contributor
 
-- After a push the UI spike is run against the live API by its builder; what the page cannot read is a comment on
-  the spike's issue, answered here.
-- The spike's issue closes when the UI shows everything from this API and `best-validate` is green on the manifest.
+- **A maintainer works as the owner does**: on `main`, with write access, the three gates before every push, the
+  deploy after it. Its commit names the spec text it satisfies or the entry it adds to the spec follow-ups issue.
+- **A contributor without write access sends a pull request from a fork**, held to the same sections. A maintainer
+  runs the repository's review on it (`/best-review <number>` in Windlet.Ui, which posts its findings on the pull
+  request; `/windlet-review` on its fetched head elsewhere, its findings posted as a review) and leaves the
+  findings for the contributor to answer. Once they are answered and the maintainer has read the diff, the maintainer
+  runs the gates on what would land, its head squashed onto the current `main` (they build and run the contributor's
+  code), and merges it as one commit when those and CI are green, pinned to the head that was gated
+  (`gh pr merge --squash --match-head-commit <full sha>`); when `main` moved since, the gates run again first. Then the
+  deploy, as §4. A fork's first workflow run waits for a maintainer's approval on the Actions tab.
 
-## 6. What we do not do
+## 6. Verify in production, then close the loop
 
-- No release versions: the sha is the version. No staging: the host on the fakes is the testbed.
-- No force-pushes, no skipped hooks, no push with an unfixed review finding or a red gate.
-- No feature branches, no pull requests on this repository.
+- Every deploy is checked on windlet.io: `deploy-prod.sh` ends with `WINDLET_SITE=https://windlet.io python
+  testbed/e2e-site.py`, and a change a person or an agent meets is walked on windlet.io along the path they take. The
+  review does not replace the live check.
+- What a page or the node cannot read is a comment on the slice's issue, answered in the repository that serves it. A
+  slice's issue moves to In review once live and closes when every "Done when" line on it holds on windlet.io.
+
+## 7. What we do not do
+
+- No release versions: the sha is the version. No staging: the testbed is local, windlet.io is the only deployment.
+- No force-pushes, no skipped hooks, no push with a red gate, a red lane or an unanswered review finding, no push on
+  top of a red `main`.
+- No feature branches; the only pull requests are a contributor's from a fork and the ones CI opens on DotQuant.Iac,
+  merged by the deploy.
 - No open work kept as a document, no `TODO` in the code: an issue on the board.
 - No REST-style route beside the BEST surface, no second machine-readable description of the service.
+- No lifecycle, testbed, runbook or review of one repository's or one machine's: what every contributor follows is
+  here, in Windlet.Api, and each repository's instructions.
+
+## The repositories this applies to
+
+`Windlet.Accounting`, `Windlet.Synchroniser`, `Windlet.Api`, `Windlet.Ui`, `Windlet.Node` (all under
+`Amarcode-Studios`), cloned side by side by `testbed/setup-workspace.ps1`. `DotQuant.Iac` (shared with DotQuant and
+Sudio) holds the deployment under `upcloud/windlet`; its CI pull requests are merged by `testbed/deploy-prod.sh`.

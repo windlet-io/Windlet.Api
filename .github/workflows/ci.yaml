@@ -26,10 +26,10 @@ jobs:
       - name: Gate
         run: bash scripts/gate.sh
 
-  # A manual run on another ref runs the gate only: what ships is main, after the gate and the review.
+  # A manual run on another ref runs the gate only: what ships is main, after the gate and the review. The image builds
+  # beside the gate; only a green gate moves DotQuant.Iac to it.
   image:
     if: github.ref == 'refs/heads/main'
-    needs: gate
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -51,7 +51,7 @@ jobs:
           docker push $IMAGE
 
   update-iac:
-    needs: image
+    needs: [gate, image]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout IaC repo

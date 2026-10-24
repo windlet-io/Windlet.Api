@@ -84,5 +84,8 @@ pwsh scripts/gate.ps1        # or scripts/gate.sh
 
 ## How it is built and shipped
 
-[`SDLC.md`](SDLC.md) is the one place the lifecycle is written down: every change on `main` after the local gate and the
-review, no pull request. [`CLAUDE.md`](CLAUDE.md) is the assistant's reading of it.
+[`SDLC.md`](SDLC.md) is the lifecycle of the whole Windlet workspace, the five repositories together: every change on
+`main`, proven on the local testbed ([`TESTBED.md`](TESTBED.md), `testbed/`, set up from a clone by
+`testbed/setup-workspace.ps1`) and reviewed (`/windlet-review`) before the push, then deployed by `testbed/deploy-prod.sh`.
+This repository's own rules are [`.github/instructions/general.instructions.md`](.github/instructions/general.instructions.md); [`CLAUDE.md`](CLAUDE.md) is the
+assistant's reading of both.
