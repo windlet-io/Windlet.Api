@@ -103,8 +103,10 @@ def delete_partition(partition):
 
 
 def kurrent_time(entry):
-    updated = entry.get("updated", "")
-    return datetime.fromisoformat(updated[:26].rstrip("Z") + "+00:00") if updated else None
+    try:
+        return datetime.fromisoformat(entry["updated"][:26].rstrip("Z") + "+00:00")
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def kurrent_now():
@@ -116,8 +118,8 @@ def kurrent_now():
         return None
     if s != 200 or not isinstance(page, dict):
         return None
-    entries = page.get("entries", [])
-    return (kurrent_time(entries[0]) if entries else None) or datetime(1970, 1, 1, tzinfo=timezone.utc)
+    entries = page.get("entries") or []
+    return kurrent_time(entries[0]) if entries else datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 def run_streams():
@@ -155,7 +157,10 @@ def cleanup():
     # The account stream by name whatever the walk finds, so a walk that fails still tombstones the account; each step is
     # tried on its own, so one that fails does not leave the others undone.
     streams = {f"WindletAccounting-ManagingAccount-{TENANT}"}
-    walked = run_streams()
+    try:
+        walked = run_streams()
+    except Exception:
+        walked = None
     if walked is None:
         problems.append("could not walk $all back to the run's start, so only its account stream was tombstoned")
     else:
