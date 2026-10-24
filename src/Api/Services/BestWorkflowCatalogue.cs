@@ -26,7 +26,7 @@ public static class BestWorkflowCatalogue
             "Connect a machine as a node",
             "Register a machine of the person's as a node of their account, so the platform can place orders on it. The key the registration answers is the node's own, shown once: the person gives it to the machine's operator, never to you. Only the signed-in person may register a node.",
             [
-                new("command", "register-node", "The person sends it themselves, signed in: a fresh UUID as CorrelationId (the node's id), TenantId, Name (one word: lowercase letters, digits, hyphens). The 201 answers the node's key once, in answer.access_token; it is never shown again."),
+                new("command", "register-node", "The person sends it themselves, signed in: TenantId and Name (one word: lowercase letters, digits, hyphens). The 201 answers the node's key once, in answer.access_token; it is never shown again."),
                 new("query", "get-nodes", "The node appears as registered; once its readings arrive it is up, and get-node shows the workloads placed on it.")
             ]),
         new("io.windlet.workflows.revoke-this-agent",

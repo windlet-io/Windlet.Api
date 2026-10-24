@@ -156,7 +156,7 @@ public class BestController(
 
         // BEST 0.9.2: the 201 echoes the effective correlation identifier, the value events carry and ?correlationId= filters by.
         var correlationId = CloudEventTenant.ExtractString((object?)ce.Data, "CorrelationId", "correlationId") ?? result;
-        var body = new JsonObject { ["id"] = result, ["correlationId"] = correlationId };
+        var body = new JsonObject { ["id"] = correlationId, ["correlationId"] = correlationId };
         // What the command answers once (a key minted here): taken into this 201 and gone.
         if (answers.Take(ce.Id) is { } answer) body["answer"] = Completed(answer, tenantId);
         return StatusCode(StatusCodes.Status201Created, body);

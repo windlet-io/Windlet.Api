@@ -99,7 +99,9 @@ public class NodeTests
         var response = await person.PostAsync($"{Surface}/commands",
             Testbed.Envelope("register-node", "RegisterNode", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Name = "lab-c" }));
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Created), await response.Content.ReadAsStringAsync());
-        Assert.That((await Testbed.Json(response)).GetProperty("correlationId").GetString(), Is.EqualTo(FakeMarket.NodeIdOf(_account, "lab-c")));
+        var created = await Testbed.Json(response);
+        Assert.That(created.GetProperty("correlationId").GetString(), Is.EqualTo(FakeMarket.NodeIdOf(_account, "lab-c")));
+        Assert.That(created.GetProperty("id").GetString(), Is.EqualTo(created.GetProperty("correlationId").GetString()), "one identifier, as for every command");
 
         var noId = await person.PostAsync($"{Surface}/commands",
             Testbed.Envelope("register-node", "RegisterNode", new { TenantId = _account, Name = "lab-d" }));
@@ -119,6 +121,20 @@ public class NodeTests
             Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "   " }));
         Assert.That(image.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "blanks name no image");
         Assert.That(await image.Content.ReadAsStringAsync(), Does.Contain("Image"));
+
+        foreach (var blank in new[] { 0xA0, 0x3000, 0x01 }.Select(c => new string((char)c, 2)))
+        {
+            var unicode = await _agent.PostAsync($"{Surface}/commands",
+                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = blank }));
+            Assert.That(unicode.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), $"what the market strips leaves no image: {(int)blank[0]:x4}");
+            Assert.That(await unicode.Content.ReadAsStringAsync(), Does.Contain("Image"));
+        }
+
+        var empty = await _agent.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.Empty.ToString(), TenantId = _account, Size = "small", Image = "x" }));
+        Assert.That(empty.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the empty UUID is no order's id");
+        Assert.That(await empty.Content.ReadAsStringAsync(), Does.Contain("CorrelationId"));
+        Assert.That(_factory.Market.SentOf("run-job"), Is.Empty, "nothing the market would drop is sent to it");
     }
 
     [Test]

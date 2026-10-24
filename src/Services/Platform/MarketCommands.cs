@@ -60,6 +60,10 @@ public sealed class MarketCommands(ICommandBus bus, IMarketStore market, Menu me
     private async Task RunJobAsync(CloudEventRequest request, JsonObject payload)
     {
         var id = Text(payload, "CorrelationId")!;
+        if (Guid.TryParse(id, out var uuid) && uuid == Guid.Empty)
+            throw new InvalidPayloadException("CorrelationId: the empty UUID is no order's id; mint a fresh one.", new { field = "CorrelationId" });
+        if (InputText.Sanitise(Text(payload, "Image"), 512) is null)
+            throw new InvalidPayloadException("Image: name the container image as a registry names it, such as ghcr.io/acme/train:1.2; blanks and control characters name none.", new { field = "Image" });
         var sizeName = Text(payload, "Size");
         var size = menu.Find(sizeName)
             ?? throw new InvalidPayloadException($"Size: '{sizeName}' is not on the menu. The sizes are {string.Join(", ", menu.Sizes.Select(s => s.Name))}: read get-menu.", new { field = "Size" });
