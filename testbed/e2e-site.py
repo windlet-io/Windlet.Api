@@ -1,7 +1,7 @@
 """THE SITE AND ITS API AS A VISITOR AND AN AGENT MEET THEM: read-only, no account, free, seconds.
 
-The page answers its probe, serves the menu the API serves (every size by name), names the API's BEST surface in its MCP
-snippet, and serves the page an agent's device flow sends a person to; the API answers its manifest. Against windlet.io
+The page answers its probe, serves the menu the API serves (every size by name), gives the two lines that connect an agent
+(best-cli's installer, and `best login` naming the API's manifest), and serves the page an agent's device flow sends a person to; the API answers its manifest. Against windlet.io
 it also checks that www and http land on https://windlet.io with the path kept.
 
     python Windlet.Api/testbed/e2e-site.py                    (the testbed: the site :5182, the API :5180)
@@ -55,7 +55,9 @@ s, _, page = get(f"{SITE}/")
 check(s == 200, f"the home page answers 200 ({s})")
 missing = [n for n in sizes if f">{n}<" not in page]
 check(not missing, "the page shows every size the API serves" + (f" (missing {', '.join(missing)})" if missing else ""))
-check(f'"BEST_WINDLET_BASE_URL": "{API}"' in page, f"the MCP snippet names {API}")
+check("raw.githubusercontent.com/behavioralstate/best-cli/main/install.sh | sh" in page, "the page gives best-cli's installer")
+manifest = API.split("://", 1)[1] if API.startswith("https://") else f"{API}/.well-known/best"
+check(f"best login windlet --manifest {manifest}" in page, f"the sign-up line names {manifest}")
 
 s, _, _ = get(f"{SITE}/activate")
 check(s == 200, f"the device flow's page {SITE}/activate answers 200 ({s})")

@@ -67,7 +67,7 @@ take), then the lanes the change touches, all green, before the review and the p
 
 | Lane | What it proves | Run it after a change to |
 |---|---|---|
-| `python Windlet.Api/testbed/e2e-site.py` | the site answers, shows every size of the API's menu, names the API in its MCP snippet, serves the device flow's page; the API's manifest. Read-only, seconds. `WINDLET_SITE=https://windlet.io` runs it on production (also www and http landing on https://windlet.io) | Windlet.Ui, Windlet.Api |
+| `python Windlet.Api/testbed/e2e-site.py` | the site answers, shows every size of the API's menu, gives best-cli's installer and a `best login` naming the API's manifest, serves the device flow's page; the API's manifest. Read-only, seconds. `WINDLET_SITE=https://windlet.io` runs it on production (also www and http landing on https://windlet.io) | Windlet.Ui, Windlet.Api |
 | `pwsh Windlet.Api/scripts/fake-node.ps1` | an order end to end on the API: a node registered on a dev account, an order placed, run on the node through the real entry point, its end read back. Seconds | Windlet.Api |
 | `python Windlet.Api/testbed/e2e-accounts.py` | an account onboarded, keyed (its hash) and closed by commands straight on the queue, each step read back from the Synchroniser's document. Seconds | Windlet.Accounting, Windlet.Synchroniser |
 | the browser on `http://localhost:5182` | a page change in every state it adds, at desktop width and at 375 px; signing in is the person's own (Hanko email or passkey), an assistant drives everything around it | Windlet.Ui |
