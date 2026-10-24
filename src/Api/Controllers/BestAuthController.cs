@@ -158,9 +158,11 @@ public class BestAuthController(
         var hash = AuthConstants.Sha256Hex(key);
         if (!await Settle.UntilAsync(() => KeyLandedAsync(tenantId, hash), TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds)), HttpContext.RequestAborted))
         {
-            // Claimed, and still the account does not open with the key: Accounting took the claim and recorded no key (or the
-            // key went before it was collected), so no poll will ever collect it.
-            if (registration.EffectiveStatus(DateTime.UtcNow) == RegistrationStatus.Claimed)
+            // Claimed, and the account, read whole, changed after the claim and still does not open with the key: the key went
+            // before it was collected (or was never recorded), so no poll will ever collect it. A read that failed, or an account
+            // whose fold has not reached the claim yet, proves nothing: the next poll waits again.
+            if (registration.EffectiveStatus(DateTime.UtcNow) == RegistrationStatus.Claimed && registration.ClaimedAt is { } claimedAt
+                && await dataReader.TryGetAccountAsync(tenantId) is (true, { } now) && !now.OpensWith(hash) && now.ChangedAt > claimedAt)
             {
                 tracker.Abandon(registrationId, key);
                 tracker.MarkClaimed(registrationId);

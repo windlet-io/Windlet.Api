@@ -234,6 +234,28 @@ public class AccountingRouteTests
         Assert.That(_factory.Accounting.Sent.Count(s => s.DataSchema!.ToString() == "claim-registration/1.0"), Is.EqualTo(2), "one claim per registration");
     }
 
+    [Test]
+    public async Task A_claimed_registration_whose_account_has_not_folded_the_key_yet_stays_pending_and_hands_over_the_key_later()
+    {
+        var (anyone, deviceCode, person) = await Approved();
+        Task<HttpResponseMessage> Redeem() =>
+            anyone.PostAsync("/api/best/auth/token", Testbed.Form(("grant_type", BestAuthControllerGrant), ("device_code", deviceCode), ("client_id", "best-mcp")));
+
+        // The registration reads claimed while the account's fold trails: pending, never "start a new registration".
+        _factory.Accounting.AccountFoldLags = true;
+        var first = await Testbed.Json(await Redeem());
+        Assert.That(first.GetProperty("error").GetString(), Is.EqualTo("authorization_pending"), first.GetRawText());
+        await Task.Delay(1100);
+        var second = await Testbed.Json(await Redeem());
+        Assert.That(second.GetProperty("error").GetString(), Is.EqualTo("authorization_pending"), "claimed, and the account has not moved past the claim");
+
+        _factory.Accounting.Deliver();
+        await Task.Delay(1100);
+        var redeemed = await Redeem();
+        Assert.That(redeemed.StatusCode, Is.EqualTo(HttpStatusCode.OK), await redeemed.Content.ReadAsStringAsync());
+        Assert.That(_factory.Accounting.Account(person)!.KeyHash, Is.EqualTo(AuthConstants.Sha256Hex((await Testbed.Json(redeemed)).GetProperty("access_token").GetString()!)));
+    }
+
     /// <summary>An agent's registration, approved by a person on an account with a page key: the client, its device code and the account.</summary>
     private async Task<(HttpClient Anyone, string DeviceCode, string Person)> Approved()
     {

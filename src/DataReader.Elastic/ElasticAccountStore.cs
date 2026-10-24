@@ -143,7 +143,8 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         ClosedAt = d.ClosedAt,
         KeyHash = d.KeyHash is { Length: > 0 } ? d.KeyHash : null,
         KeyLabel = d.KeyLabel ?? string.Empty,
-        KeyCreatedAt = d.KeyCreatedAt
+        KeyCreatedAt = d.KeyCreatedAt,
+        ChangedAt = d.Applies
     };
 
     internal static Registration ToRegistration(PlatformDocument d) => new()

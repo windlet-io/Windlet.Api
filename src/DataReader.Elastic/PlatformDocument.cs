@@ -12,6 +12,7 @@ internal sealed class PlatformDocument
     public string? TenantId { get; set; }
 
     public string? Status { get; set; }
+    public DateTime? Applies { get; set; }
     public DateTime? CreatedAt { get; set; }
     public DateTime? ExpiresAt { get; set; }
     public string? Email { get; set; }

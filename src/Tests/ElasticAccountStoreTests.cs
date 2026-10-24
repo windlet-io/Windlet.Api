@@ -36,7 +36,7 @@ public class ElasticAccountStoreTests
     private static JsonObject Account(string id, string? keyHash = "abc123", string? closedAt = null) => new()
     {
         ["id"] = id, ["docType"] = "Account", ["partition"] = id, ["tenantId"] = id, ["kind"] = "individual",
-        ["email"] = "ada@example.test", ["createdAt"] = "2026-10-24T08:00:00Z",
+        ["email"] = "ada@example.test", ["createdAt"] = "2026-10-24T08:00:00Z", ["applies"] = "2026-10-24T09:00:00Z",
         ["keyHash"] = keyHash, ["keyLabel"] = "windlet-dev", ["keyCreatedAt"] = "2026-10-24T09:00:00Z", ["closedAt"] = closedAt
     };
 
@@ -61,6 +61,7 @@ public class ElasticAccountStoreTests
             Assert.That(account.KeyHash, Is.EqualTo("abc123"));
             Assert.That(account.KeyLabel, Is.EqualTo("windlet-dev"));
             Assert.That(account.KeyCreatedAt, Is.EqualTo(new DateTime(2026, 10, 24, 9, 0, 0, DateTimeKind.Utc)));
+            Assert.That(account.ChangedAt, Is.EqualTo(new DateTime(2026, 10, 24, 9, 0, 0, DateTimeKind.Utc)), "the document's applies");
             Assert.That(account.OpensWith("abc123"), Is.True);
             Assert.That(_elastic.Requests.Single(), Does.StartWith("GET /windlet-platform-test/_doc/t-1%3At-1"));
         });

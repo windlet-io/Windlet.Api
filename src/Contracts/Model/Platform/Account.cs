@@ -17,6 +17,8 @@ public sealed class Account
     public string KeyLabel { get; set; } = string.Empty;
     public DateTime? KeyCreatedAt { get; set; }
     public DateTime? KeyLastUsedAt { get; set; }
+    /// <summary>The instant of the account's last change, as the store folded it: what tells a fold that has not caught up from one that moved on.</summary>
+    public DateTime? ChangedAt { get; set; }
 
     public List<NodeRecord> Nodes { get; } = [];
 

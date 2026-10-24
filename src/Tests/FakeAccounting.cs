@@ -28,6 +28,11 @@ public sealed class FakeAccounting : ICommandBus, IAccountStore
     /// <summary>Off: every read of the store fails (Elasticsearch down), which is never the same as a document that is absent.</summary>
     public bool Readable { get; set; } = true;
 
+    /// <summary>On: a claim folds onto its registration at once and onto the account only at <see cref="Deliver"/> (two documents, two folds).</summary>
+    public bool AccountFoldLags { get; set; }
+
+    private readonly List<Action> _lagging = [];
+
     /// <summary>The component is back: what waited in the queue is applied, in order, and what comes next is applied at once.</summary>
     public void Deliver()
     {
@@ -36,6 +41,9 @@ public sealed class FakeAccounting : ICommandBus, IAccountStore
             Applies = true;
             foreach (var request in _held) Apply(request);
             _held.Clear();
+            AccountFoldLags = false;
+            foreach (var fold in _lagging) fold();
+            _lagging.Clear();
         }
     }
 
@@ -46,7 +54,7 @@ public sealed class FakeAccounting : ICommandBus, IAccountStore
     public Registration? Registration(string id) { lock (_gate) return _registrations.TryGetValue(id, out var r) ? Copy(r) : null; }
 
     /// <summary>Closes an account, as an administrator's close-account would.</summary>
-    public void Close(string id) { lock (_gate) { var a = _accounts[id]; a.ClosedAt = DateTime.UtcNow; a.KeyHash = null; } }
+    public void Close(string id) { lock (_gate) { var a = _accounts[id]; a.ClosedAt = DateTime.UtcNow; a.KeyHash = null; a.ChangedAt = a.ClosedAt; } }
 
     public Task SendAsync(CloudEventRequest request)
     {
@@ -80,7 +88,7 @@ public sealed class FakeAccounting : ICommandBus, IAccountStore
             {
                 case "onboard-individual":
                     if (!_accounts.ContainsKey(Text(data, "UserId")!))
-                        _accounts[Text(data, "UserId")!] = new Account { Id = Text(data, "UserId")!, Email = Text(data, "Email"), CreatedAt = now };
+                        _accounts[Text(data, "UserId")!] = new Account { Id = Text(data, "UserId")!, Email = Text(data, "Email"), CreatedAt = now, ChangedAt = now };
                     break;
                 case "generate-api-key":
                     if (_accounts.TryGetValue(Text(data, "TenantId")!, out var keyed) && keyed.ClosedAt is null)
@@ -88,6 +96,7 @@ public sealed class FakeAccounting : ICommandBus, IAccountStore
                         keyed.KeyHash = Text(data, "Hash");
                         keyed.KeyLabel = Text(data, "Label") ?? string.Empty;
                         keyed.KeyCreatedAt = now;
+                        keyed.ChangedAt = now;
                     }
                     break;
                 case "revoke-api-key":
@@ -96,6 +105,7 @@ public sealed class FakeAccounting : ICommandBus, IAccountStore
                         revoked.KeyHash = null;
                         revoked.KeyLabel = string.Empty;
                         revoked.KeyCreatedAt = null;
+                        revoked.ChangedAt = now;
                     }
                     break;
                 case "request-registration":
@@ -135,9 +145,10 @@ public sealed class FakeAccounting : ICommandBus, IAccountStore
                         claimed.ClaimedAt = now;
                         if (holder.ClosedAt is null)
                         {
-                            holder.KeyHash = Text(data, "KeyHash");
-                            holder.KeyLabel = Text(data, "KeyLabel") ?? string.Empty;
-                            holder.KeyCreatedAt = now;
+                            var (hash, label) = (Text(data, "KeyHash"), Text(data, "KeyLabel") ?? string.Empty);
+                            void Fold() { holder.KeyHash = hash; holder.KeyLabel = label; holder.KeyCreatedAt = now; holder.ChangedAt = now; }
+                            if (AccountFoldLags) _lagging.Add(Fold);
+                            else Fold();
                         }
                     }
                     break;
@@ -169,7 +180,8 @@ public sealed class FakeAccounting : ICommandBus, IAccountStore
 
     private static Account Copy(Account a) => new()
     {
-        Id = a.Id, Email = a.Email, CreatedAt = a.CreatedAt, ClosedAt = a.ClosedAt, KeyHash = a.KeyHash, KeyLabel = a.KeyLabel, KeyCreatedAt = a.KeyCreatedAt
+        Id = a.Id, Email = a.Email, CreatedAt = a.CreatedAt, ClosedAt = a.ClosedAt, KeyHash = a.KeyHash, KeyLabel = a.KeyLabel, KeyCreatedAt = a.KeyCreatedAt,
+        ChangedAt = a.ChangedAt
     };
 
     private static Registration Copy(Registration r) => new()
