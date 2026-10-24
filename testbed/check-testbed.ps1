@@ -8,8 +8,8 @@ foreach ($name in $Components.Keys) {
 try {
     $cred = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes('guest:guest'))
     $queues = Invoke-RestMethod -Uri 'http://localhost:15672/api/queues' -Headers @{ Authorization = "Basic $cred" }
-    $mine = @($queues | Where-Object { $_.name -like 'sbq-windlet*' -and $_.name -notlike '*-dlq' })
-    foreach ($q in @('sbq-windlet-accounting', 'sbq-windlet-market') | Where-Object { $_ -notin $mine.name }) { Write-Host "$q is not declared: its component has not started" }
+    $mine = @($queues | Where-Object { ($_.name -like 'sbq-windlet*' -or $_.name -eq 'windlet-telemetry') -and $_.name -notlike '*-dlq' })
+    foreach ($q in @('sbq-windlet-accounting', 'sbq-windlet-market', 'windlet-telemetry') | Where-Object { $_ -notin $mine.name }) { Write-Host "$q is not declared: its component has not started" }
     foreach ($q in $mine) {
         Write-Host ("{0,-28} consumers={1} messages={2}  {3}" -f $q.name, $q.consumers, $q.messages, $(if ($q.consumers -eq 1) { 'ok' } else { 'CHECK' }))
     }
@@ -24,3 +24,9 @@ try {
     $n = Invoke-RestMethod -Uri 'http://localhost:9200/windlet-platform-dev/_count' -TimeoutSec 5
     Write-Host "windlet-platform-dev: $($n.count) document(s)"
 } catch { Write-Host 'windlet-platform-dev: not created yet (the Synchroniser makes it on its first fold)' }
+try {
+    $pulse = Invoke-RestMethod -Uri 'http://localhost:9200/windlet-telemetry-dev/_doc/pulse' -TimeoutSec 5
+    Write-Host "windlet-telemetry-dev pulse: $($pulse._source.pulseAt), caught up: $($pulse._source.caughtUp)"
+} catch { Write-Host 'windlet-telemetry-dev: no pulse yet (Windlet.Telemetry writes it on start)' }
+$pm = Join-Path $TestbedLogs 'market-pm.log'
+if (Test-Path $pm) { Write-Host "market-pm: $((Get-Content $pm -Tail 1))" } else { Write-Host 'market-pm: no log (not started)' }

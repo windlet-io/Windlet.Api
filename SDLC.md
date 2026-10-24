@@ -1,6 +1,7 @@
 # How Windlet is built and shipped
 
-> The one lifecycle of Windlet: Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Api, Windlet.Ui and Windlet.Node, and
+> The one lifecycle of Windlet: Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.Api,
+> Windlet.ProcessManagers, Windlet.Ui and Windlet.Node, and
 > Windlet's part of DotQuant.Iac. No other repository has an `SDLC.md`: each holds only its own design and build rules,
 > in `.github/instructions/general.instructions.md`, and points here. It lives in Windlet.Api with what it relies on —
 > the local testbed (`TESTBED.md`, `testbed/`) and the review gate (`.claude/skills/windlet-review`) — so every
@@ -62,8 +63,9 @@
 ## 3. Build — tests first, in a fixed order
 
 - Across repositories, in the order a change ships in: Windlet.Accounting and Windlet.Market (the command, the aggregate, the event) →
-  Windlet.Synchroniser (the fold, the document, what the hub tells) → Windlet.Api (the schema, the gate, the query, the
-  recipe) → Windlet.Ui (what the page reads and sends) and Windlet.Node (what the node reads and reports). Within a
+  Windlet.Synchroniser (the fold, the document, what the hub tells) and Windlet.Telemetry (the readings it keeps) →
+  Windlet.Api (the schema, the gate, the query, the recipe) → Windlet.ProcessManagers (what decides when, through the
+  API) → Windlet.Ui (what the page reads and sends) and Windlet.Node (what the node reads and reports). Within a
   repository, its instructions file gives the order.
 - Tests first where one applies; a failing count is never reported as passing.
 - A behavioural change is exercised on the local testbed (`TESTBED.md`): the whole platform on one machine, beside the
@@ -97,7 +99,7 @@
   projection is live before the edge that reads it and the edge before the page and the node. Pushes are
   fast-forwards. A red `main` is fixed before anything else is pushed.
 - **CI** builds the image `ghcr.io/amarcode-studios/windlet-<component>:<sha>` beside the gate (accounting,
-  market, synchroniser, api, ui; an image of a red gate may reach the registry, where nothing points at it) and, once the
+  market, synchroniser, telemetry, api, market-pm, ui; an image of a red gate may reach the registry, where nothing points at it) and, once the
   gate is green, opens one pull request on DotQuant.Iac moving
   `upcloud/windlet/<component>/base/deployment.yaml` to it (branch `update-windlet-<component>-image-<sha>`).
   Windlet.Node has no image: its push is its release, and a host owner builds the node from `main` (its README).
@@ -145,6 +147,7 @@
 
 ## The repositories this applies to
 
-`Windlet.Accounting`, `Windlet.Market`, `Windlet.Synchroniser`, `Windlet.Api`, `Windlet.Ui`, `Windlet.Node` (all under
+`Windlet.Accounting`, `Windlet.Market`, `Windlet.Synchroniser`, `Windlet.Telemetry`, `Windlet.Api`, `Windlet.ProcessManagers`,
+`Windlet.Ui`, `Windlet.Node` (all under
 `Amarcode-Studios`), cloned side by side by `testbed/setup-workspace.ps1`. `DotQuant.Iac` (shared with DotQuant and
 Sudio) holds the deployment under `upcloud/windlet`; its CI pull requests are merged by `testbed/deploy-prod.sh`.

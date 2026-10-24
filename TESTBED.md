@@ -9,7 +9,7 @@ same one: it is this repository's `testbed/`, never a file of one machine's.
 
 ```powershell
 git clone git@github.com:Amarcode-Studios/Windlet.Api.git <workspace>/Windlet.Api
-pwsh <workspace>/Windlet.Api/testbed/setup-workspace.ps1      # clones the other five beside it, writes the workspace CLAUDE.md
+pwsh <workspace>/Windlet.Api/testbed/setup-workspace.ps1      # clones the other seven beside it, writes the workspace CLAUDE.md
 ```
 
 Then the infra, once per machine, as docker containers with the names the scripts know (on a machine that runs Sudio's or
@@ -25,7 +25,7 @@ Every command runs from the workspace folder.
 ```powershell
 pwsh Windlet.Api/testbed/start-testbed.ps1               # detached processes, survive Claude sessions
 pwsh Windlet.Api/testbed/check-testbed.ps1               # ports, the queue's consumer, the manifest, the site
-pwsh Windlet.Api/testbed/restart-component.ps1 api       # after a change: accounting, market, synchroniser, api, ui
+pwsh Windlet.Api/testbed/restart-component.ps1 api       # after a change: accounting, market, synchroniser, telemetry, api, market-pm, ui
 pwsh Windlet.Api/testbed/stop-testbed.ps1                # kills what the start script started, nothing else
 ```
 
@@ -38,9 +38,11 @@ Logs: `Windlet.Api/testbed/logs/<name>.log`; PIDs: `Windlet.Api/testbed/pids.txt
 |---|---|---|---|
 | Elasticsearch, KurrentDB, RabbitMQ | docker, SHARED with Sudio and DotQuant (`elasticsearch9`, `kurrentdb-node`, `rabbitmq`) | 9200, 2113, 5672 (mgmt 15672) | the start script starts a stopped container, never a new one |
 | Windlet.Accounting | `Windlet.Accounting/src/Host` (MUST run from there: it reads `appsettings.Development.json` from the working directory) | — | queue `sbq-windlet-accounting`, category `WindletAccounting`; writes no read model |
-| Windlet.Market | `Windlet.Market/src/Host` (MUST run from there, as Accounting) | — | queue `sbq-windlet-market`, category `WindletMarket`; its clock places, stops and loses; writes no read model |
+| Windlet.Market | `Windlet.Market/src/Host` (MUST run from there, as Accounting) | — | queue `sbq-windlet-market`, category `WindletMarket`; keeps no clock (market-pm decides when); writes no read model |
 | Windlet.Synchroniser | `Windlet.Synchroniser/src/Synchroniser` (its launch profile sets `ASPNETCORE_ENVIRONMENT=dev`) | 5185 (`/synchub`, `/health`) | the only writer of `windlet-platform-dev` and of the change stream `windlet-changes`; every start replays the whole history (`CatchUpFrom` 0) into the index and tells the stream from its own checkpoint (`windlet-changes-position`) |
 | Windlet.Api | `Windlet.Api`, `src/Api`, profile `http` | 5180 (`/.well-known/best`, `/api/best/...`) | the accounts, keys and registrations are Accounting's: sent to `sbq-windlet-accounting`, read from `windlet-platform-dev`; the orders and nodes are the Market's: sent to `sbq-windlet-market`, read from the same index; the events from `windlet-changes`; so it needs all three running; platform key `dev-only-platform-key-windlet` |
+| Windlet.Telemetry | `Windlet.Telemetry/src/Host` | — | queue `windlet-telemetry` bound to the API's exchange `windlet-readings`; the only writer of `windlet-telemetry-dev` (a node's latest readings, and the pulse) |
+| market-pm | `Windlet.ProcessManagers/src/MarketPm` | — | reads `get-market-board` every 2 s and sends the market's platform commands through the API on 5180 with its dev platform key (read from the API's Development settings); dispatch on in Development; up once its log says `market-pm: a tick every` |
 | Windlet.Ui | `Windlet.Ui/frontend` (vite) | 5182 | `MOCK_MODE=false` against the API on 5180; the only Hanko origin Windlet's dev project allows |
 
 Windlet's ports are **5180–5189**: the API 5180, the API gate's own host 5181 (`scripts/gate.ps1`), the UI 5182, the
@@ -69,7 +71,7 @@ take), then the lanes the change touches, all green, before the review and the p
 | Lane | What it proves | Run it after a change to |
 |---|---|---|
 | `python Windlet.Api/testbed/e2e-site.py` | the site answers, shows every size of the API's menu, gives best-cli's installer and a `best login` naming the API's manifest, serves the device flow's page; the API's manifest. Read-only, seconds. `WINDLET_SITE=https://windlet.io` runs it on production (also www and http landing on https://windlet.io) | Windlet.Ui, Windlet.Api |
-| `pwsh Windlet.Api/scripts/fake-node.ps1` | an order end to end on the real path: a throwaway account opened in Accounting, a node registered in the Market, its readings, an order placed by the Market's clock, read off the change stream, run on the node through the real entry point, its end read back from the index, the account cleaned up. Seconds | Windlet.Api, Windlet.Market, Windlet.Synchroniser |
+| `pwsh Windlet.Api/scripts/fake-node.ps1` | an order end to end on the real path: a throwaway account opened in Accounting, a node registered in the Market, its readings kept by Windlet.Telemetry, the node brought up and an order placed by market-pm, read off the change stream, run on the node through the real entry point, its end read back from the index, the account cleaned up. Seconds | Windlet.Api, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.ProcessManagers |
 | `python Windlet.Api/testbed/e2e-device.py` | the account's keys through the API, from Accounting's store: an account opened, a key minted as on the account page, an agent registered by the device flow and approved, its key replacing the first, found by the tenants root, revoked; a forged or reused device code refused. Seconds | Windlet.Api, Windlet.Accounting, Windlet.Synchroniser |
 | `python Windlet.Api/testbed/e2e-accounts.py` | an account onboarded, keyed (its hash) and closed by commands straight on the queue, each step read back from the Synchroniser's document. Seconds | Windlet.Accounting, Windlet.Synchroniser |
 | the browser on `http://localhost:5182` | a page change in every state it adds, at desktop width and at 375 px; signing in is the person's own (Hanko email or passkey), an assistant drives everything around it | Windlet.Ui |
@@ -124,7 +126,7 @@ A lane that makes an account makes a real one, in the store every testbed on the
 ## Deploying what was pushed
 
 A maintainer with merge rights on DotQuant.Iac and the cluster's kube context deploys (`SDLC.md` section 4):
-`bash Windlet.Api/testbed/deploy-prod.sh <component> ...` (accounting, market, synchroniser, api, ui, in that order) after the push.
+`bash Windlet.Api/testbed/deploy-prod.sh <component> ...` (accounting, market, synchroniser, telemetry, api, market-pm, ui, in that order) after the push.
 Windlet.Node has no deployment: its push is its release, and a host owner builds the node from `main`.
 For each it takes the sha the component's `origin/main` holds, waits for the DotQuant.Iac pull request CI opens for it
 (stopping at a red CI run), squash-merges it, nudges the component's Argo CD Application (`refresh=hard`), waits for the

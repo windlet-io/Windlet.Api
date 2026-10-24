@@ -2,7 +2,7 @@
 
 Every backend component of Windlet is exactly ONE of the kinds below, never two. These are the rules DotQuant and Sudio
 run on (DotQuant's workspace rules, `DotQuant.ProcessManagers`, `Synion.ProcessManagers`, `Synion.Synchroniser`), held
-here for the six Windlet repositories. Before a component takes on a new job, name its kind and check the job belongs
+here for the eight Windlet repositories. Before a component takes on a new job, name its kind and check the job belongs
 to it; if it does not, the job is another component's.
 
 ## Processing component (Windlet.Accounting, Windlet.Market)
@@ -27,7 +27,7 @@ A processing component owns the WORK.
   outcome) or when the exact command must stay replayable. A command a process manager sends again on its next tick
   needs neither: log it, acknowledge it, and the next tick is the retry. Operational noise is never domain history.
 
-## Process manager
+## Process manager (market-pm, Windlet.ProcessManagers)
 
 A process manager owns WHEN. It reacts to EVENTS and to TIME, and its ONLY output is COMMANDS.
 
@@ -65,6 +65,16 @@ The projector owns the read model.
   page reads by a search): the pages open now re-read, and a page opened later reads the index. The facts it tells as data on the change stream are a log: like every
   subscriber, the stream resumes from its own checkpoint, so what it tells after a restart starts where telling stopped,
   never "live only".
+
+## Telemetry (Windlet.Telemetry)
+
+Telemetry keeps what a node reports that is no fact: its readings.
+
+- It consumes its own queue, bound to the edge's readings exchange and bounded (the oldest dropped first), and keeps each
+  node's latest in its own index. It appends no event, sends no command, and never writes the Synchroniser's index.
+- It writes a pulse on an interval: when it last ran, and whether it had read every reading by then. Whatever decides on a
+  node's silence (the market's process manager) decides nothing while the pulse is stale or behind.
+- The edge joins the readings into what it serves; a process manager reads them only through the edge's queries.
 
 ## The edge (Windlet.Api)
 

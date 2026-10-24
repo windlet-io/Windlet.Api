@@ -8,9 +8,14 @@ $TestbedLogs = Join-Path $PSScriptRoot 'logs'
 $TestbedPids = Join-Path $PSScriptRoot 'pids.txt'
 # DotQuanto Local, the one Hanko project every local app signs in with; it allows http://localhost:5182 for Windlet's UI.
 $Hanko = 'https://acf5d3eb-63f4-4392-af8a-626b0f147687.hanko.io'
+# The API's dev-only platform credential, which market-pm sends its commands with: read from the API's Development settings,
+# so the two never differ.
+$PlatformKey = (Get-Content "$WindletRoot\Windlet.Api\src\Api\appsettings.Development.json" -Raw | ConvertFrom-Json).PlatformApiKey
 
-# Start order = the order a change ships in: the components that append, the projector, the edge, the page.
-# Match: the repository's apphost (bin\...) in a process command line, for restart and stop.
+# Start order = the order a change ships in: the components that append, the projector, the telemetry, the edge, the process
+# manager that drives the market through it, the page.
+# Match: the repository's apphost (bin\...) in a process command line, for restart and stop. Ready: a line of its log that
+# says a component with neither a port nor a queue of its own is running.
 $Components = [ordered]@{
     accounting   = @{ Dir = "$WindletRoot\Windlet.Accounting\src\Host"; Port = 0; Queue = 'sbq-windlet-accounting'; Match = 'Windlet\.Accounting\\src\\Host\\bin\\Debug\\[^\\]+\\Host\.exe"?\s*$'
                       Cmd = 'dotnet run' }
@@ -18,8 +23,12 @@ $Components = [ordered]@{
                       Cmd = 'dotnet run' }
     synchroniser = @{ Dir = "$WindletRoot\Windlet.Synchroniser\src\Synchroniser"; Port = 5185; Match = 'Windlet\.Synchroniser\\src\\Synchroniser\\bin\\Debug\\[^\\]+\\Synchroniser\.exe"?\s*$'
                       Cmd = "set HankoIssuer=$Hanko&& set HankoAudience=localhost&& set HankoJwksEndpoint=$Hanko/.well-known/jwks.json&& dotnet run" }
+    telemetry    = @{ Dir = "$WindletRoot\Windlet.Telemetry\src\Host"; Port = 0; Queue = 'windlet-telemetry'; Match = 'Windlet\.Telemetry\\src\\Host\\bin\\Debug\\[^\\]+\\Host\.exe"?\s*$'
+                      Cmd = 'dotnet run' }
     api          = @{ Dir = "$WindletRoot\Windlet.Api"; Port = 5180; Match = 'Windlet\.Api\\src\\Api\\bin\\Debug\\[^\\]+\\Api\.exe"?\s*$'
                       Cmd = "set JwtSettings__Issuer=$Hanko&& set JwtSettings__Audience=localhost&& set JwtSettings__JwksEndpoint=$Hanko/.well-known/jwks.json&& dotnet run --project src/Api --launch-profile http" }
+    'market-pm'  = @{ Dir = "$WindletRoot\Windlet.ProcessManagers\src\MarketPm"; Port = 0; Ready = 'market-pm: a tick every'; Match = 'Windlet\.ProcessManagers\\src\\MarketPm\\bin\\Debug\\[^\\]+\\MarketPm\.exe"?\s*$'
+                      Cmd = "set ProcessManager__BaasApiKey=$PlatformKey&& dotnet run" }
     ui           = @{ Dir = $(if ($env:WINDLET_UI_DIR) { $env:WINDLET_UI_DIR } else { "$WindletRoot\Windlet.Ui\frontend" }); Port = 5182; Match = $null
                       Cmd = "set MOCK_MODE=false&& set WINDLET_API_URL=http://localhost:5180&& set BEST_ENDPOINT=http://localhost:5180&& set SITE_URL=http://localhost:5182&& set VITE_HANKO_API_URL=$Hanko&& set HANKO_API_URL=$Hanko&& npx vite dev --port 5182 --strictPort" }
 }
@@ -58,11 +67,21 @@ function Wait-Consumer($queue, $name, $tries = 80) {
     Write-Host "TIMEOUT waiting for $name to consume $queue"; return $false
 }
 
-# Waits for what says a component is up: its port, or its queue's consumer.
+function Wait-Log($name, $ready, $tries = 80) {
+    $log = Join-Path $TestbedLogs "$name.log"
+    for ($i = 0; $i -lt $tries; $i++) {
+        if ((Test-Path $log) -and (Select-String -Path $log -SimpleMatch $ready -Quiet)) { Write-Host "$name running"; return $true }
+        Start-Sleep -Seconds 3
+    }
+    Write-Host "TIMEOUT waiting for $name to log '$ready'"; return $false
+}
+
+# Waits for what says a component is up: its port, its queue's consumer, or its log's ready line.
 function Wait-Component($name) {
     $c = $Components[$name]
     if ($c.Port -gt 0) { return Wait-Port $c.Port $name }
     if ($c.Queue) { return Wait-Consumer $c.Queue $name }
+    if ($c.Ready) { return Wait-Log $name $c.Ready }
     return $true
 }
 

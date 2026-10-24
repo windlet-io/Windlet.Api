@@ -1,4 +1,4 @@
-# Makes a Windlet workspace from a clone of Windlet.Api: the folder Windlet.Api sits in gets the other five repositories
+# Makes a Windlet workspace from a clone of Windlet.Api: the folder Windlet.Api sits in gets the other seven repositories
 # beside it, and a CLAUDE.md that points a session started there at the lifecycle. Run it once after the first clone, and
 # again whenever: it clones only what is missing, and writes the workspace CLAUDE.md afresh (it is generated, never edited).
 #   git clone git@github.com:Amarcode-Studios/Windlet.Api.git <workspace>\Windlet.Api
@@ -8,7 +8,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 # transport when it is Amarcode-Studios', else over https.
 $origin = (git -C (Split-Path -Parent $PSScriptRoot) remote get-url origin) -replace 'Windlet\.Api(\.git)?$', ''
 if ($origin -notmatch 'Amarcode-Studios/$') { $origin = 'https://github.com/Amarcode-Studios/' }
-foreach ($repo in 'Windlet.Accounting', 'Windlet.Market', 'Windlet.Synchroniser', 'Windlet.Ui', 'Windlet.Node') {
+foreach ($repo in 'Windlet.Accounting', 'Windlet.Market', 'Windlet.Synchroniser', 'Windlet.Telemetry', 'Windlet.ProcessManagers', 'Windlet.Ui', 'Windlet.Node') {
     $dir = Join-Path $root $repo
     if (Test-Path (Join-Path $dir '.git')) { Write-Host "$repo is there"; continue }
     git clone "$origin$repo.git" $dir
@@ -19,8 +19,9 @@ $claude = Join-Path $root 'CLAUDE.md'
 @'
 # CLAUDE.md
 
-This folder is a Windlet workspace: Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Api, Windlet.Ui and Windlet.Node side by side.
-How a change gets from a requirement to windlet.io is `Windlet.Api/SDLC.md`, the one lifecycle of the six repositories; the
+This folder is a Windlet workspace: Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.ProcessManagers,
+Windlet.Api, Windlet.Ui and Windlet.Node side by side.
+How a change gets from a requirement to windlet.io is `Windlet.Api/SDLC.md`, the one lifecycle of the eight repositories; the
 kinds of component (processing component, process manager, projector, edge) and what an event may record are
 `Windlet.Api/ARCHITECTURE.md`, read before giving any component a new job; the local testbed is `Windlet.Api/TESTBED.md`;
 the review gate is `/windlet-review` (`Windlet.Api/.claude/skills`). Each
