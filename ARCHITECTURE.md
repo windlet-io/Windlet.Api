@@ -70,8 +70,8 @@ The projector owns the read model.
 
 The edge validates and refuses in words, routes each command to its component's queue, serves queries from the read
 model and the account's events from the change stream. It keeps none of the components' state in its memory: what it
-serves comes from the read model, and what it holds is a request in flight (a key shown once until its answer is
-collected, a device code being redeemed).
+serves comes from the read model, and what it holds of its own is short-lived, such as a request in flight (a key shown
+once until its answer is collected) and its own pacing (refusals counted, poll times, open streams).
 
 ## Events: one aggregate, one stream, only real changes
 
