@@ -9,7 +9,7 @@ same one: it is this repository's `testbed/`, never a file of one machine's.
 
 ```powershell
 git clone git@github.com:Amarcode-Studios/Windlet.Api.git <workspace>/Windlet.Api
-pwsh <workspace>/Windlet.Api/testbed/setup-workspace.ps1      # clones the other four beside it, writes the workspace CLAUDE.md
+pwsh <workspace>/Windlet.Api/testbed/setup-workspace.ps1      # clones the other five beside it, writes the workspace CLAUDE.md
 ```
 
 Then the infra, once per machine, as docker containers with the names the scripts know (on a machine that runs Sudio's or
@@ -38,8 +38,9 @@ Logs: `Windlet.Api/testbed/logs/<name>.log`; PIDs: `Windlet.Api/testbed/pids.txt
 |---|---|---|---|
 | Elasticsearch, KurrentDB, RabbitMQ | docker, SHARED with Sudio and DotQuant (`elasticsearch9`, `kurrentdb-node`, `rabbitmq`) | 9200, 2113, 5672 (mgmt 15672) | the start script starts a stopped container, never a new one |
 | Windlet.Accounting | `Windlet.Accounting/src/Host` (MUST run from there: it reads `appsettings.Development.json` from the working directory) | — | queue `sbq-windlet-accounting`, category `WindletAccounting`; writes no read model |
-| Windlet.Synchroniser | `Windlet.Synchroniser/src/Synchroniser` (its launch profile sets `ASPNETCORE_ENVIRONMENT=dev`) | 5185 (`/synchub`, `/health`) | the only writer of `windlet-platform-dev`; every start replays the whole history (`CatchUpFrom` 0) |
-| Windlet.Api | `Windlet.Api`, `src/Api`, profile `http` | 5180 (`/.well-known/best`, `/api/best/...`) | the accounts, keys and registrations are Accounting's: sent to `sbq-windlet-accounting`, read from `windlet-platform-dev`, so it needs both running; the market (orders, nodes) is in memory and starts empty on every start; platform key `dev-only-platform-key-windlet` |
+| Windlet.Market | `Windlet.Market/src/Host` (MUST run from there, as Accounting) | — | queue `sbq-windlet-market`, category `WindletMarket`; its clock places, stops and loses; writes no read model |
+| Windlet.Synchroniser | `Windlet.Synchroniser/src/Synchroniser` (its launch profile sets `ASPNETCORE_ENVIRONMENT=dev`) | 5185 (`/synchub`, `/health`) | the only writer of `windlet-platform-dev` and of the change stream `windlet-changes`; every start replays the whole history (`CatchUpFrom` 0) into the index and tells the stream only what happens once it is live |
+| Windlet.Api | `Windlet.Api`, `src/Api`, profile `http` | 5180 (`/.well-known/best`, `/api/best/...`) | the accounts, keys and registrations are Accounting's: sent to `sbq-windlet-accounting`, read from `windlet-platform-dev`; the orders and nodes are the Market's: sent to `sbq-windlet-market`, read from the same index; the events from `windlet-changes`; so it needs all three running; platform key `dev-only-platform-key-windlet` |
 | Windlet.Ui | `Windlet.Ui/frontend` (vite) | 5182 | `MOCK_MODE=false` against the API on 5180; the only Hanko origin Windlet's dev project allows |
 
 Windlet's ports are **5180–5189**: the API 5180, the API gate's own host 5181 (`scripts/gate.ps1`), the UI 5182, the
@@ -68,7 +69,7 @@ take), then the lanes the change touches, all green, before the review and the p
 | Lane | What it proves | Run it after a change to |
 |---|---|---|
 | `python Windlet.Api/testbed/e2e-site.py` | the site answers, shows every size of the API's menu, gives best-cli's installer and a `best login` naming the API's manifest, serves the device flow's page; the API's manifest. Read-only, seconds. `WINDLET_SITE=https://windlet.io` runs it on production (also www and http landing on https://windlet.io) | Windlet.Ui, Windlet.Api |
-| `pwsh Windlet.Api/scripts/fake-node.ps1` | an order end to end on the API: a throwaway account opened in Accounting, a node registered on it, an order placed, run on the node through the real entry point, its end read back, the account cleaned up. Seconds | Windlet.Api |
+| `pwsh Windlet.Api/scripts/fake-node.ps1` | an order end to end on the real path: a throwaway account opened in Accounting, a node registered in the Market, its readings, an order placed by the Market's clock, read off the change stream, run on the node through the real entry point, its end read back from the index, the account cleaned up. Seconds | Windlet.Api, Windlet.Market, Windlet.Synchroniser |
 | `python Windlet.Api/testbed/e2e-device.py` | the account's keys through the API, from Accounting's store: an account opened, a key minted as on the account page, an agent registered by the device flow and approved, its key replacing the first, found by the tenants root, revoked; a forged or reused device code refused. Seconds | Windlet.Api, Windlet.Accounting, Windlet.Synchroniser |
 | `python Windlet.Api/testbed/e2e-accounts.py` | an account onboarded, keyed (its hash) and closed by commands straight on the queue, each step read back from the Synchroniser's document. Seconds | Windlet.Accounting, Windlet.Synchroniser |
 | the browser on `http://localhost:5182` | a page change in every state it adds, at desktop width and at 375 px; signing in is the person's own (Hanko email or passkey), an assistant drives everything around it | Windlet.Ui |
@@ -80,20 +81,22 @@ Set `PYTHONIOENCODING=utf-8` on Windows.
 
 ## Gotchas
 
-- The API's market is in memory: a restart forgets every order and node made on it. The accounts, keys and registrations
-  are Accounting's and outlive it, so every lane that opens one cleans it up (THE RULE below).
+- Nothing is kept in the API: the accounts, keys and registrations are Accounting's, the orders and nodes the Market's,
+  and they outlive every restart, so every lane that opens one cleans it up (THE RULE below).
+- The change stream is told live only: what the components decide while the Synchroniser is down is in the index after
+  its replay, but never on the stream. Restart the Synchroniser before a lane, not during one.
 - A command on the queue is the worker's own envelope, PascalCase (`Id`, `Time`, `Type`, `Source` = `accounting`,
   `DataSchema`, `DataContentType`, `Data`), as `testbed/e2e-accounts.py` publishes it. The CloudEvents spec's lowercase
   names bind nothing, and the worker fails the message on a null schema.
-- `sbq-windlet-accounting` must show exactly `consumers=1`: two is a second Accounting (a background `dotnet run` from a
-  session), zero is a dead one (read `accounting.log`).
+- `sbq-windlet-accounting` and `sbq-windlet-market` must each show exactly `consumers=1`: two is a second worker (a
+  background `dotnet run` from a session), zero is a dead one (read its log).
 - A completed background task is not proof a host died: a wrapper can exit while its `dotnet` child keeps the port. The
   scripts stop a component by its log file, its apphost and its port.
 - The UI reloads on a source change by itself; a change to its environment needs `restart-component.ps1 ui`. With
   `WINDLET_UI_DIR` set to another checkout's `frontend` (a contributor's squash in a scratch worktree), the start and
   restart scripts serve that one on 5182 instead.
 - `scripts/gate.ps1` of the API builds in Release and serves its best-validate host on 5181 from a test, over a fake of
-  Accounting, so the gate runs while the testbed does and needs none of it.
+  Accounting, the Market and the stream, so the gate runs while the testbed does and needs none of it.
   Windlet.Ui's gate on Windows: two `.svelte.test.ts` files cannot load there (vite's module runner), so its check, test
   and build run in a `node:24` container from `git archive HEAD` and the image step on the host (Windlet.Ui's README).
 

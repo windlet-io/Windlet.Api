@@ -1,8 +1,9 @@
 """What every testbed lane that makes an account shares: the HTTP helper, the stores' addresses, and THE RULE's cleanup.
 
 A lane's account is a real one in the store every testbed on the machine shares, so the lane registers `Cleanup.run` with
-atexit the moment the account exists: the account's (and its registrations') WindletAccounting streams are tombstoned in
-KurrentDB, then their documents are deleted from the index; a cleanup that could not finish ends the run red. A tombstoned
+atexit the moment the account exists: its nodes' keys are revoked through the API (so the market places nothing more on
+them), the account's (and its registrations') WindletAccounting streams and its orders' and nodes' WindletMarket streams
+are tombstoned in KurrentDB, then their documents are deleted from the index; a cleanup that could not finish ends the run red. A tombstoned
 stream's events stay in $all until a scavenge, so a Synchroniser started within the day folds a run back: `sweep()` first
 deletes the e2e accounts and registrations whose stream is tombstoned.
 
@@ -30,6 +31,8 @@ ES = os.environ.get("WINDLET_ES", "http://127.0.0.1:9200")
 API = os.environ.get("WINDLET_URL", "http://localhost:5180")
 INDEX = "windlet-platform-dev"
 QUEUE = "sbq-windlet-accounting"
+MARKET_QUEUE = "sbq-windlet-market"
+PLATFORM_KEY = os.environ.get("WINDLET_PLATFORM_KEY", "dev-only-platform-key-windlet")
 PLATFORM = "platform-001"
 E2E_ACCOUNT = re.compile(r"^e2e-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 ATOM = {"Accept": "application/vnd.eventstore.atom+json"}
@@ -73,9 +76,10 @@ def new_account():
 
 def require_consumer():
     # A command published with nobody consuming would wait in the queue and make its account after the run cleaned up.
-    s, r = http("GET", f"{RABBIT}/api/queues/%2F/{QUEUE}", auth="guest:guest")
-    if s != 200 or not r.get("consumers"):
-        fail(f"Windlet.Accounting is not consuming {QUEUE} (start the testbed first): {s} {r if s != 200 else 'consumers=0'}")
+    for queue, component in ((QUEUE, "Windlet.Accounting"), (MARKET_QUEUE, "Windlet.Market")):
+        s, r = http("GET", f"{RABBIT}/api/queues/%2F/{queue}", auth="guest:guest")
+        if s != 200 or not r.get("consumers"):
+            fail(f"{component} is not consuming {queue} (start the testbed first): {s} {r if s != 200 else 'consumers=0'}")
 
 
 def delete_by_query(query):
@@ -94,6 +98,32 @@ def delete_partition(partition):
 
 def delete_registration(registration_id):
     return delete_by_query({"bool": {"filter": [{"term": {"partition.keyword": PLATFORM}}, {"term": {"id.keyword": registration_id}}]}})
+
+
+def market_documents(partition):
+    """The account's orders and nodes in the index, as (docType, id, name); None when the index could not say."""
+    http("POST", f"{ES}/{INDEX}/_refresh")
+    s, r = http("POST", f"{ES}/{INDEX}/_search?size=1000",
+                {"query": {"bool": {"filter": [{"term": {"partition.keyword": partition}}, {"terms": {"docType.keyword": ["Order", "Node"]}}]}},
+                 "_source": ["docType", "id", "name"]})
+    if s == 404:
+        return []
+    if s != 200 or not isinstance(r, dict):
+        return None
+    return [(h["_source"]["docType"], h["_source"]["id"], h["_source"].get("name")) for h in r["hits"]["hits"] if h["_source"].get("id")]
+
+
+def revoke_node_key(tenant, name):
+    """The node's key revoked through the API, as the person would: the market then places nothing on it. The status, or the error."""
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "windlet-testbed", "type": "RevokeNodeKey",
+                "datacontenttype": "application/json", "dataschema": f"{API}/api/best/tenants/{tenant}/commands/revoke-node-key/1.0",
+                "data": {"TenantId": tenant, "Node": name}}
+    try:
+        s, _ = http("POST", f"{API}/api/best/tenants/{tenant}/commands", envelope,
+                    headers={"Content-Type": "application/cloudevents+json", "X-Api-Key": PLATFORM_KEY})
+        return s
+    except Exception as e:
+        return f"{type(e).__name__}"
 
 
 def tombstoned(stream):
@@ -216,6 +246,19 @@ class Cleanup:
         # The account stream by name whatever the walk finds, so a walk that fails still tombstones the account; each step is
         # tried on its own, so one that fails does not leave the others undone.
         streams = {f"WindletAccounting-ManagingAccount-{self.tenant}"} | {f"WindletAccounting-Registering-{r}" for r in self.registrations}
+        # The market's streams are named by the order's and the node's ids, which the index holds under the account.
+        try:
+            market = market_documents(self.tenant)
+        except Exception:
+            market = None
+        if market is None:
+            problems.append("the index could not list the account's orders and nodes, so their market streams may still stand")
+        else:
+            for kind, mid, name in market:
+                if kind == "Node" and name:
+                    # Not a failure when it does not answer: the market forgets a node whose stream is gone once it is silent.
+                    print(f"revoked node {name}'s key: {revoke_node_key(self.tenant, name)}")
+                streams.add(f"WindletMarket-{'Ordering' if kind == 'Order' else 'Hosting'}-{mid}")
         try:
             walked = self._run_streams() if self.walk else set()
         except Exception:
@@ -230,7 +273,7 @@ class Cleanup:
             except Exception as e:
                 s = f"{type(e).__name__}: {e}"
             # A registration id is a secret until claimed: the log names the stream's kind, not the id.
-            shown = sid if self.tenant in sid else sid.rsplit("-", 5)[0] + "-<registration>"
+            shown = sid.rsplit("-", 5)[0] + "-<registration>" if sid.startswith("WindletAccounting-Registering-") else sid
             print(f"tombstoned {shown}: {s}")
             if s not in (204, 404, 410):
                 problems.append(f"{shown} answered {s} to its tombstone")

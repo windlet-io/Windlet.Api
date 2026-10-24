@@ -2,17 +2,19 @@
 # Windlet's ports are 5180-5189: the API 5180 (its gate's own host 5181), the UI 5182, the Synchroniser 5185. They are clear of
 # Sudio's (5300/7300, 5164/7275, 5065, 3399, 5173) and DotQuant's (5041/7220, 5064/7175, 5196/7180, 5055, 5067, 5099,
 # 5198/5199), so the three testbeds run side by side on the shared docker infra.
-# The workspace: the folder the four repositories are cloned into side by side (testbed\setup-workspace.ps1), whatever its name.
+# The workspace: the folder the repositories are cloned into side by side (testbed\setup-workspace.ps1), whatever its name.
 $WindletRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $TestbedLogs = Join-Path $PSScriptRoot 'logs'
 $TestbedPids = Join-Path $PSScriptRoot 'pids.txt'
 # DotQuanto Local, the one Hanko project every local app signs in with; it allows http://localhost:5182 for Windlet's UI.
 $Hanko = 'https://acf5d3eb-63f4-4392-af8a-626b0f147687.hanko.io'
 
-# Start order = the order a change ships in: the component that appends, the projector, the edge, the page.
+# Start order = the order a change ships in: the components that append, the projector, the edge, the page.
 # Match: the repository's apphost (bin\...) in a process command line, for restart and stop.
 $Components = [ordered]@{
     accounting   = @{ Dir = "$WindletRoot\Windlet.Accounting\src\Host"; Port = 0; Queue = 'sbq-windlet-accounting'; Match = 'Windlet\.Accounting\\src\\Host\\bin\\Debug\\[^\\]+\\Host\.exe"?\s*$'
+                      Cmd = 'dotnet run' }
+    market       = @{ Dir = "$WindletRoot\Windlet.Market\src\Host"; Port = 0; Queue = 'sbq-windlet-market'; Match = 'Windlet\.Market\\src\\Host\\bin\\Debug\\[^\\]+\\Host\.exe"?\s*$'
                       Cmd = 'dotnet run' }
     synchroniser = @{ Dir = "$WindletRoot\Windlet.Synchroniser\src\Synchroniser"; Port = 5185; Match = 'Windlet\.Synchroniser\\src\\Synchroniser\\bin\\Debug\\[^\\]+\\Synchroniser\.exe"?\s*$'
                       Cmd = "set HankoIssuer=$Hanko&& set HankoAudience=localhost&& set HankoJwksEndpoint=$Hanko/.well-known/jwks.json&& dotnet run" }

@@ -1,6 +1,6 @@
 ---
 name: windlet-review
-description: The review gate of the Windlet workspace (Windlet.Api/SDLC.md section 4), mandatory before every push to main of Windlet.Accounting, Windlet.Synchroniser, Windlet.Api, Windlet.Ui or Windlet.Node and of DotQuant.Iac's upcloud/windlet. Reviews every unpushed change (main's commits ahead of origin, any leftover branch, every uncommitted change) with reviewers that have not seen the conversation, verifies each finding, fixes the real ones on main with a test, proves them on the Windlet testbed (Windlet.Api/TESTBED.md), commits, and reports what is ready to push. Use whenever a contributor types /windlet-review or asks to review the open work, the batch, or what is waiting to be pushed in Windlet.
+description: The review gate of the Windlet workspace (Windlet.Api/SDLC.md section 4), mandatory before every push to main of Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Api, Windlet.Ui or Windlet.Node and of DotQuant.Iac's upcloud/windlet. Reviews every unpushed change (main's commits ahead of origin, any leftover branch, every uncommitted change) with reviewers that have not seen the conversation, verifies each finding, fixes the real ones on main with a test, proves them on the Windlet testbed (Windlet.Api/TESTBED.md), commits, and reports what is ready to push. Use whenever a contributor types /windlet-review or asks to review the open work, the batch, or what is waiting to be pushed in Windlet.
 ---
 
 # Windlet review
@@ -15,7 +15,7 @@ or where `WINDLET_IAC` points; a contributor without it leaves it out.
 ## 1. What is open
 
 ```bash
-PYTHONIOENCODING=utf-8 python Windlet.Api/.claude/skills/windlet-review/open_branches.py <workspace>/Windlet.Accounting <workspace>/Windlet.Synchroniser <workspace>/Windlet.Api <workspace>/Windlet.Ui <workspace>/Windlet.Node <DotQuant.Iac>:windlet/
+PYTHONIOENCODING=utf-8 python Windlet.Api/.claude/skills/windlet-review/open_branches.py <workspace>/Windlet.Accounting <workspace>/Windlet.Market <workspace>/Windlet.Synchroniser <workspace>/Windlet.Api <workspace>/Windlet.Ui <workspace>/Windlet.Node <DotQuant.Iac>:windlet/
 ```
 
 It prints, per repository, `main`'s commits not yet on origin, each other local branch ahead of origin/main (its pull
@@ -101,6 +101,6 @@ One block per reviewed repository, and nothing longer:
 ```
 
 `no findings` when there are none; Windlet.Ui's and Windlet.Node's blocks are their own skills'. Then one line listing the leftovers, and one
-line saying what is ready to push, by repository, in the order a change ships in (Windlet.Accounting,
+line saying what is ready to push, by repository, in the order a change ships in (Windlet.Accounting, Windlet.Market,
 Windlet.Synchroniser, Windlet.Api, Windlet.Ui, Windlet.Node; DotQuant.Iac's Windlet files before the component that needs them), with
 the lanes that ran green and any that still have to run. Push nothing.

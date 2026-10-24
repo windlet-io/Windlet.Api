@@ -9,7 +9,7 @@ try {
     $cred = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes('guest:guest'))
     $queues = Invoke-RestMethod -Uri 'http://localhost:15672/api/queues' -Headers @{ Authorization = "Basic $cred" }
     $mine = @($queues | Where-Object { $_.name -like 'sbq-windlet*' -and $_.name -notlike '*-dlq' })
-    if ($mine.Count -eq 0) { Write-Host 'sbq-windlet-accounting is not declared: Accounting has not started' }
+    foreach ($q in @('sbq-windlet-accounting', 'sbq-windlet-market') | Where-Object { $_ -notin $mine.name }) { Write-Host "$q is not declared: its component has not started" }
     foreach ($q in $mine) {
         Write-Host ("{0,-28} consumers={1} messages={2}  {3}" -f $q.name, $q.consumers, $q.messages, $(if ($q.consumers -eq 1) { 'ok' } else { 'CHECK' }))
     }

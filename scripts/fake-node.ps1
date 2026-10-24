@@ -1,7 +1,7 @@
-# The fake node, end to end: starts the API (unless one answers already; it needs the testbed's Accounting, Synchroniser,
-# broker and Elasticsearch), opens a throwaway account in Windlet.Accounting (`e2e-<uuid>`, an @example.com address),
-# registers a node on it, places one order as the account, runs it on the node through the real entry point and shows the
-# order's end. `pwsh scripts/fake-node.ps1` runs once and exits 0 when the order finished; `-Keep` leaves the node running
+# The fake node, end to end: starts the API (unless one answers already; it needs the testbed's Accounting, Market,
+# Synchroniser, broker and Elasticsearch), opens a throwaway account in Windlet.Accounting (`e2e-<uuid>`, an @example.com
+# address), registers a node on it in Windlet.Market, places one order as the account, which the market's clock places on
+# the node, runs it there through the real entry point and shows the order's end. `pwsh scripts/fake-node.ps1` runs once and exits 0 when the order finished; `-Keep` leaves the node running
 # and the account standing. THE RULE (TESTBED.md): the account is cleaned up afterwards, whatever happened
 # (testbed/e2e_support.py), and a cleanup that could not finish fails the run.
 param([switch]$Keep)
@@ -51,11 +51,12 @@ try {
     if ($code -eq 0) { Write-Host 'FAKE NODE: the order ran end to end' -ForegroundColor Green } else { Write-Host 'FAKE NODE: the order did not finish' -ForegroundColor Red }
 }
 finally {
-    if ($api -and -not $api.HasExited) { Stop-Process -Id $api.Id -Force -ErrorAction SilentlyContinue }
+    # The cleanup revokes the node's key through the API, so it runs before the API this script started stops.
     if ($Keep) { Write-Host "-Keep: $account left standing" }
     else {
         python (Join-Path $root 'testbed/e2e_support.py') cleanup $account
         if ($LASTEXITCODE -ne 0) { $code = 1 }
     }
+    if ($api -and -not $api.HasExited) { Stop-Process -Id $api.Id -Force -ErrorAction SilentlyContinue }
 }
 exit $code

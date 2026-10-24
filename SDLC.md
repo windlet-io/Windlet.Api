@@ -1,6 +1,6 @@
 # How Windlet is built and shipped
 
-> The one lifecycle of Windlet: Windlet.Accounting, Windlet.Synchroniser, Windlet.Api, Windlet.Ui and Windlet.Node, and
+> The one lifecycle of Windlet: Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Api, Windlet.Ui and Windlet.Node, and
 > Windlet's part of DotQuant.Iac. No other repository has an `SDLC.md`: each holds only its own design and build rules,
 > in `.github/instructions/general.instructions.md`, and points here. It lives in Windlet.Api with what it relies on —
 > the local testbed (`TESTBED.md`, `testbed/`) and the review gate (`.claude/skills/windlet-review`) — so every
@@ -59,7 +59,7 @@
 
 ## 3. Build — tests first, in a fixed order
 
-- Across repositories, in the order a change ships in: Windlet.Accounting (the command, the aggregate, the event) →
+- Across repositories, in the order a change ships in: Windlet.Accounting and Windlet.Market (the command, the aggregate, the event) →
   Windlet.Synchroniser (the fold, the document, what the hub tells) → Windlet.Api (the schema, the gate, the query, the
   recipe) → Windlet.Ui (what the page reads and sends) and Windlet.Node (what the node reads and reports). Within a
   repository, its instructions file gives the order.
@@ -143,6 +143,6 @@
 
 ## The repositories this applies to
 
-`Windlet.Accounting`, `Windlet.Synchroniser`, `Windlet.Api`, `Windlet.Ui`, `Windlet.Node` (all under
+`Windlet.Accounting`, `Windlet.Market`, `Windlet.Synchroniser`, `Windlet.Api`, `Windlet.Ui`, `Windlet.Node` (all under
 `Amarcode-Studios`), cloned side by side by `testbed/setup-workspace.ps1`. `DotQuant.Iac` (shared with DotQuant and
 Sudio) holds the deployment under `upcloud/windlet`; its CI pull requests are merged by `testbed/deploy-prod.sh`.
