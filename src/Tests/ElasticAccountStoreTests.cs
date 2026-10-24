@@ -129,6 +129,8 @@ public class ElasticAccountStoreTests
         public List<string> Requests { get; } = [];
         public List<string> Bodies { get; } = [];
         public bool Failing { get; set; }
+        /// <summary>The one index whose searches fail, the others answering.</summary>
+        public string? FailingIndex { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -139,6 +141,7 @@ public class ElasticAccountStoreTests
             if (path.Contains("/_search"))
             {
                 var index = Uri.UnescapeDataString(path.TrimStart('/').Split('/')[0]);
+                if (index == FailingIndex) return Answer(HttpStatusCode.ServiceUnavailable, new JsonObject { ["error"] = "no shard", ["status"] = 503 });
                 var hits = HitsIn.TryGetValue(index, out var own)
                     ? own.Select(h => (JsonNode)new JsonObject { ["_index"] = index, ["_id"] = h["_id"]!.GetValue<string>(), ["_score"] = 1.0, ["_source"] = Without(h, "_id") })
                     : Hits.Select(h => (JsonNode)new JsonObject { ["_index"] = "windlet-platform-test", ["_id"] = $"{h["partition"]}:{h["id"]}", ["_score"] = 1.0, ["_source"] = h.DeepClone() });

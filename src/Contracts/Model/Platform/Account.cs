@@ -42,7 +42,7 @@ public sealed class NodeRecord
     public DateTime RegisteredAt { get; init; }
     /// <summary>When the node's current key was issued: at its registration, or when its name was registered again.</summary>
     public DateTime? KeyCreatedAt { get; set; }
-    /// <summary>registered (never heard yet) | up (readings recent) | lost (silent past the bound).</summary>
+    /// <summary>registered (not brought up yet) | up (the market found it heard) | lost (the market found it silent past the bound).</summary>
     public string State { get; set; } = NodeStates.Registered;
     /// <summary>The driver of its latest readings (Windlet.Telemetry's).</summary>
     public string? Driver { get; set; }

@@ -35,6 +35,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, IMark
         ["mark-node-lost"] = ["TenantId", "Node"]
     };
 
+    /// <summary>The market's process manager's decisions (x-scope platform): sent for an order or a node whatever its account's state.</summary>
+    public static readonly IReadOnlySet<string> PlatformDecisions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        { "place-job", "fail-job", "stop-overdue-job", "end-unconfirmed-stop", "mark-node-up", "mark-node-lost" };
+
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
     public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Devices"];

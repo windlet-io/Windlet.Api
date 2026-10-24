@@ -278,10 +278,10 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
     public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLivePlacedOrdersAsync() =>
         Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.NodeId is not null && o.IsLive).Select(o => Copy(o)!).ToList(), []);
 
-    public Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetNodesAsync(string tenantId) =>
+    public Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetNodesAsync(string tenantId, bool withReadings = false) =>
         Read<IReadOnlyList<NodeRecord>>(() => _nodes.Values.Where(n => n.AccountId == tenantId).Select(n => Copy(n)!).ToList(), []);
 
-    public Task<(bool Success, NodeRecord? Node)> TryGetNodeAsync(string tenantId, string name) => Read(() => Copy(_nodes.GetValueOrDefault(NodeIdOf(tenantId, name))), null);
+    public Task<(bool Success, NodeRecord? Node)> TryGetNodeAsync(string tenantId, string name, bool withReadings = false) => Read(() => Copy(_nodes.GetValueOrDefault(NodeIdOf(tenantId, name))), null);
 
     public Task<(bool Success, NodeRecord? Node)> TryFindNodeByKeyHashAsync(string keyHash) => Read(() => Copy(_nodes.Values.FirstOrDefault(n => n.KeyHash == keyHash)), null);
 

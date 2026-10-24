@@ -14,7 +14,8 @@ namespace Windlet.DataReader.Elastic;
 /// <c>{operator}:{node id}</c>. Every search filters on <c>docType.keyword</c>, and on <c>partition.keyword</c> where it is
 /// held to one account; lists are sorted newest first by the index, never cut before they are sorted. A search lags a write
 /// by a refresh: a key found by search is confirmed on the node's own document, as the account's is. A node's driver, devices and
-/// when it was last heard are its latest readings, joined in from Windlet.Telemetry's index by the node's id.
+/// when it was last heard are its latest readings, joined in from Windlet.Telemetry's index by the node's id where they are
+/// read (the menu, the board, get-nodes, get-node, get-account), never where only the node's key or state is.
 /// </summary>
 public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMarketStore> logger) : IMarketStore
 {
@@ -56,18 +57,19 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         return (read, docs.Select(ToOrder).ToList());
     }
 
-    public async Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetNodesAsync(string tenantId)
+    public async Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetNodesAsync(string tenantId, bool withReadings = false)
     {
         var (read, docs) = await SearchAsync("nodes", Window, "registeredAt", [Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Node)]);
         if (!read) return (false, []);
-        var (heard, nodes) = await WithReadingsAsync(docs);
+        var (heard, nodes) = withReadings ? await WithReadingsAsync(docs) : (true, docs.Select(ToNode).ToList());
         return (heard, nodes.OrderBy(n => n.Name, StringComparer.Ordinal).ToList());
     }
 
-    public async Task<(bool Success, NodeRecord? Node)> TryGetNodeAsync(string tenantId, string name)
+    public async Task<(bool Success, NodeRecord? Node)> TryGetNodeAsync(string tenantId, string name, bool withReadings = false)
     {
         var (read, docs) = await SearchAsync("node", 2, null, [Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Node), Term("name.keyword", name)]);
         if (!read) return (false, null);
+        if (!withReadings) return (true, docs.Select(ToNode).FirstOrDefault());
         var (heard, nodes) = await WithReadingsAsync(docs.Take(1).ToList());
         return (heard, nodes.FirstOrDefault());
     }

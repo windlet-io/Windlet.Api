@@ -24,9 +24,11 @@ public interface IMarketStore
     /// <summary>The orders placed on a node and not ended, every node: what get-menu's available_now leaves free.</summary>
     Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLivePlacedOrdersAsync();
 
-    Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetNodesAsync(string tenantId);
+    /// <summary>The account's nodes; with <paramref name="withReadings"/>, their latest readings joined in (and the read fails when the telemetry does not answer).</summary>
+    Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetNodesAsync(string tenantId, bool withReadings = false);
 
-    Task<(bool Success, NodeRecord? Node)> TryGetNodeAsync(string tenantId, string name);
+    /// <summary>One node of the account by name; with <paramref name="withReadings"/>, its latest readings joined in.</summary>
+    Task<(bool Success, NodeRecord? Node)> TryGetNodeAsync(string tenantId, string name, bool withReadings = false);
 
     /// <summary>The node whose current key has this hash, whichever account it is: the node's door.</summary>
     Task<(bool Success, NodeRecord? Node)> TryFindNodeByKeyHashAsync(string keyHash);

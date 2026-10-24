@@ -133,12 +133,17 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
 
 /// <summary>
 /// Sends each command to the component that takes it: the account's to Windlet.Accounting, the market's (orders, nodes) to
-/// Windlet.Market, and those only for an account Accounting holds open.
+/// Windlet.Market, and those only for an account Accounting holds open; the market's process manager's decisions whatever the
+/// account's state, so an order of an account closed since still ends.
 /// </summary>
 public sealed class PlatformRouter(AccountingCommands accounting, MarketCommands market, IAccountStore store) : IMessageSenderFactory
 {
-    public IMessageSender Build(CloudEventRequest request) =>
-        AccountingCommands.Takes(BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString()).Item1) ? accounting : new OpenAccountsOnly(market, store);
+    public IMessageSender Build(CloudEventRequest request)
+    {
+        var schema = BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString()).Item1;
+        if (AccountingCommands.Takes(schema)) return accounting;
+        return schema is not null && MarketCommands.PlatformDecisions.Contains(schema) ? market : new OpenAccountsOnly(market, store);
+    }
 
     private sealed class OpenAccountsOnly(MarketCommands market, IAccountStore store) : IMessageSender
     {

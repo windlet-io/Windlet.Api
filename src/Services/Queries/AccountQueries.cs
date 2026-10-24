@@ -106,7 +106,13 @@ public static class AccountQueries
             {
                 var (read, account) = await reader.TryGetAccountAsync(tenant);
                 if (!read) return QueryResult.Unavailable("UNAVAILABLE", "The account could not be read; try again in a moment.");
-                return account is not null ? QueryResult.Ok(Views.Account(account)) : QueryResult.Missing("ACCOUNT_NOT_FOUND", "No account with this id.");
+                if (account is null) return QueryResult.Missing("ACCOUNT_NOT_FOUND", "No account with this id.");
+                // A node key's last use is when the node last reported: its readings.
+                var (nodesRead, nodes) = await market.TryGetNodesAsync(tenant, withReadings: true);
+                if (!nodesRead) return QueryResult.Unavailable("UNAVAILABLE", "The account could not be read; try again in a moment.");
+                account.Nodes.Clear();
+                account.Nodes.AddRange(nodes);
+                return QueryResult.Ok(Views.Account(account));
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -202,7 +208,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-nodes",
             Version: "1.0",
-            Description: "The account's nodes: the machines its operator registered (register-node), each with its state (registered: never heard yet; up: its readings are recent; lost: silent past the bound), its driver, when it was registered and last heard, and its devices as it last reported them. Takes no parameters.",
+            Description: "The account's nodes: the machines its operator registered (register-node), each with its state (registered: not brought up yet, its first readings take up to a few seconds to count; up: the market hears it; lost: silent past the bound, up again once heard), its driver, when it was registered and last heard, and its devices as it last reported them. Takes no parameters.",
             ParametersSchema: $$"""
                 {
                   "description": "The account's nodes. Takes no parameters.",
@@ -212,7 +218,7 @@ public static class AccountQueries
                 """,
             Execute: async (tenant, _) =>
             {
-                var (read, nodes) = await market.TryGetNodesAsync(tenant);
+                var (read, nodes) = await market.TryGetNodesAsync(tenant, withReadings: true);
                 return read ? QueryResult.Ok(new { nodes = nodes.Select(Views.Node).ToArray() }) : Unreadable();
             }));
 
@@ -235,7 +241,7 @@ public static class AccountQueries
             {
                 var name = QueryParameters.Get(p, "node");
                 if (name is null) return QueryResult.Error("INVALID_PARAMETER", "node is required: the name given on register-node (get-nodes lists them).");
-                var (read, node) = await market.TryGetNodeAsync(tenant, name);
+                var (read, node) = await market.TryGetNodeAsync(tenant, name, withReadings: true);
                 if (!read) return Unreadable();
                 if (node is null) return QueryResult.Missing("NODE_NOT_FOUND", $"No node '{name}' on this account. get-nodes lists them.");
                 var (ordersRead, orders) = await market.TryGetOrdersOnNodeAsync(node.Id, 200);

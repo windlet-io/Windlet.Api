@@ -1,9 +1,9 @@
 """What every testbed lane that makes an account shares: the HTTP helper, the stores' addresses, and THE RULE's cleanup.
 
 A lane's account is a real one in the store every testbed on the machine shares, so the lane registers `Cleanup.run` with
-atexit the moment the account exists: its nodes' keys are revoked through the API (so the market places nothing more on
+atexit the moment the account exists: its nodes' keys are revoked through the API (so market-pm places nothing more on
 them), the account's (and its registrations') WindletAccounting streams and its orders' and nodes' WindletMarket streams
-are tombstoned in KurrentDB, then their documents are deleted from the index; a cleanup that could not finish ends the run red. A tombstoned
+are tombstoned in KurrentDB, then their documents are deleted from the index and its nodes' readings from the telemetry's; a cleanup that could not finish ends the run red. A tombstoned
 stream's events stay in $all until a scavenge, so a Synchroniser started within the day folds a run back: `sweep()` first
 deletes the e2e accounts and registrations whose stream is tombstoned.
 
@@ -30,6 +30,7 @@ KURRENT = os.environ.get("WINDLET_KURRENT", "http://127.0.0.1:2113")
 ES = os.environ.get("WINDLET_ES", "http://127.0.0.1:9200")
 API = os.environ.get("WINDLET_URL", "http://localhost:5180")
 INDEX = "windlet-platform-dev"
+TELEMETRY_INDEX = "windlet-telemetry-dev"
 QUEUE = "sbq-windlet-accounting"
 MARKET_QUEUE = "sbq-windlet-market"
 PLATFORM_KEY = os.environ.get("WINDLET_PLATFORM_KEY", "dev-only-platform-key-windlet")
@@ -82,9 +83,9 @@ def require_consumer():
             fail(f"{component} is not consuming {queue} (start the testbed first): {s} {r if s != 200 else 'consumers=0'}")
 
 
-def delete_by_query(query):
-    http("POST", f"{ES}/{INDEX}/_refresh")
-    s, r = http("POST", f"{ES}/{INDEX}/_delete_by_query?refresh=true", {"query": query})
+def delete_by_query(query, index=INDEX):
+    http("POST", f"{ES}/{index}/_refresh")
+    s, r = http("POST", f"{ES}/{index}/_delete_by_query?refresh=true", {"query": query})
     if s == 404:
         return 0
     if s != 200 or not isinstance(r, dict):
@@ -94,6 +95,11 @@ def delete_by_query(query):
 
 def delete_partition(partition):
     return delete_by_query({"term": {"partition.keyword": partition}})
+
+
+def delete_readings(tenant):
+    """The account's nodes' readings in Windlet.Telemetry's index (a document per node, by its tenantId)."""
+    return delete_by_query({"term": {"tenantId": tenant}}, TELEMETRY_INDEX)
 
 
 def delete_registration(registration_id):
@@ -285,6 +291,15 @@ class Cleanup:
             problems.append(f"the index did not delete {self.tenant}'s documents")
         else:
             print(f"deleted {deleted} document(s) of {self.tenant}")
+        # Last, so a reading still queued when the node's key was revoked has landed and goes too.
+        try:
+            readings = delete_readings(self.tenant)
+        except Exception:
+            readings = None
+        if readings is None:
+            problems.append(f"the telemetry index did not delete {self.tenant}'s nodes' readings")
+        else:
+            print(f"deleted {readings} readings document(s) of {self.tenant}")
         for rid in sorted(self.registrations):
             try:
                 gone = delete_registration(rid)

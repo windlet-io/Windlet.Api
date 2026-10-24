@@ -286,6 +286,22 @@ public class NodeTests
     }
 
     [Test]
+    public async Task The_market_process_managers_decisions_go_through_for_an_account_closed_since()
+    {
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var orderId = Guid.NewGuid().ToString();
+        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "small", Image = "x" }));
+        _factory.Accounting.Close(_account);
+
+        using var pm = _factory.AsPlatform();
+        var failed = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("fail-job", "FailJob", new { CorrelationId = orderId, TenantId = _account, Why = "no-node-in-time" }));
+        Assert.That(failed.StatusCode, Is.EqualTo(HttpStatusCode.Created), "refused, the order would be queued and tried every tick for ever: " + await failed.Content.ReadAsStringAsync());
+        var lost = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-lost", "MarkNodeLost", new { TenantId = _account, Node = _nodeName }));
+        Assert.That(lost.StatusCode, Is.EqualTo(HttpStatusCode.Created), await lost.Content.ReadAsStringAsync());
+        Assert.That(_factory.Market.Order(orderId)!.Reason, Is.EqualTo("no node could take it before its deadline"));
+    }
+
+    [Test]
     public async Task The_person_revokes_the_nodes_key_and_registering_the_name_again_replaces_it()
     {
         Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));

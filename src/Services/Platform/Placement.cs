@@ -6,7 +6,7 @@ namespace Windlet.Services.Platform;
 /// <summary>
 /// What get-menu says of a size, read off the nodes the index holds: offered when some node holding a key has a device that
 /// meets its floors, available now when such a device is on a node that is up, is free and runs no live order. The same
-/// rules Windlet.Market's clock places by (its Placement); the market decides, this only answers the menu.
+/// rules market-pm places by (Windlet.ProcessManagers, its Fit); market-pm decides, this only answers the menu.
 /// </summary>
 public static class Placement
 {

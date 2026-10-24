@@ -159,11 +159,25 @@ public class ElasticMarketStoreTests
     }
 
     [Test]
+    public async Task A_telemetry_that_does_not_answer_fails_only_the_reads_that_show_readings()
+    {
+        _elastic.Hits.Add(Node("n-1"));
+        _elastic.FailingIndex = "windlet-telemetry-test";
+        Assert.That((await _store.TryGetNodeAsync("t-2", "lab-a")).Node?.Id, Is.EqualTo("n-1"), "a node's key and state are the index's: a fact's door, a revoke, the account");
+        Assert.That((await _store.TryGetNodesAsync("t-2")).Nodes.Single().Id, Is.EqualTo("n-1"));
+        Assert.That(_elastic.Requests.Any(r => r.Contains("windlet-telemetry-test")), Is.False, "nor asked");
+
+        Assert.That((await _store.TryGetNodeAsync("t-2", "lab-a", withReadings: true)).Success, Is.False, "devices it cannot read are no verdict");
+        Assert.That((await _store.TryGetNodesAsync("t-2", withReadings: true)).Success, Is.False);
+        Assert.That((await _store.TryGetAllNodesAsync()).Success, Is.False);
+    }
+
+    [Test]
     public async Task Devices_the_telemetry_cannot_parse_read_as_none_and_a_failing_store_is_no_verdict()
     {
         _elastic.Hits.Add(Node("n-1"));
         _elastic.HitsIn["windlet-telemetry-test"] = [Readings("n-1", "not json")];
-        Assert.That((await _store.TryGetNodeAsync("t-2", "lab-a")).Node!.Devices, Is.Empty);
+        Assert.That((await _store.TryGetNodeAsync("t-2", "lab-a", withReadings: true)).Node!.Devices, Is.Empty);
 
         _elastic.Failing = true;
         Assert.That((await _store.TryGetOrderAsync("o-1")).Success, Is.False);
