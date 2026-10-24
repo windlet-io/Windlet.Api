@@ -42,7 +42,8 @@ for i in "${!comps[@]}"; do
     # Merged unread only when it is what CI opens: a branch of DotQuant.Iac itself, moving this component's image alone.
     files=$(gh pr view -R "$iac" "$num" --json isCrossRepository,files --jq 'if .isCrossRepository then "FORK" else ([.files[].path] | join(" ")) end')
     [ "$files" = "upcloud/windlet/$comp/base/deployment.yaml" ] || { echo "$comp: $iac#$num is not CI's image bump (it changes: $files); merge nothing"; exit 1; }
-    other=$(gh pr diff -R "$iac" "$num" | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' | grep -vE "^[-+] *image: ghcr\.io/amarcode-studios/windlet-$comp:[0-9a-f]{40}$" || true)
+    diff=$(gh pr diff -R "$iac" "$num") && [ -n "$diff" ] || { echo "$comp: could not read $iac#$num's diff; merge nothing"; exit 1; }
+    other=$(printf '%s\n' "$diff" | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' | grep -vE "^[-+] *image: ghcr\.io/amarcode-studios/windlet-$comp:[0-9a-f]{40}$" || true)
     [ -z "$other" ] || { echo "$comp: $iac#$num changes more than the image line; merge nothing"; echo "$other"; exit 1; }
     gh pr merge -R "$iac" "$num" --squash --delete-branch >/dev/null
     echo "$comp: merged $iac#$num"

@@ -108,18 +108,29 @@ def kurrent_time(entry):
 
 
 def kurrent_now():
-    # The store's own clock (its newest event), so the walk back to the run's start never compares two machines' clocks.
-    s, page = http("GET", f"{KURRENT}/streams/%24all/head/backward/1", headers=ATOM, auth="admin:changeit")
-    entries = page.get("entries", []) if s == 200 and isinstance(page, dict) else []
+    # The store's own clock (its newest event), so the walk back to the run's start never compares two machines' clocks;
+    # None when the store could not be read.
+    try:
+        s, page = http("GET", f"{KURRENT}/streams/%24all/head/backward/1", headers=ATOM, auth="admin:changeit")
+    except Exception:
+        return None
+    if s != 200 or not isinstance(page, dict):
+        return None
+    entries = page.get("entries", [])
     return (kurrent_time(entries[0]) if entries else None) or datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 def run_streams():
-    # The run's streams: its account stream by name, and any other of its streams, walking $all back from its head to the
-    # store's time when the run started; None when the walk could not finish.
-    streams, url = {f"WindletAccounting-ManagingAccount-{TENANT}"}, f"{KURRENT}/streams/%24all/head/backward/500"
+    # The run's other streams, walking $all back from its head to the store's time when the run started; None when the walk
+    # could not finish.
+    if STARTED is None:
+        return None
+    streams, url = set(), f"{KURRENT}/streams/%24all/head/backward/500"
     for _ in range(200):
-        s, page = http("GET", url, headers=ATOM, auth="admin:changeit")
+        try:
+            s, page = http("GET", url, headers=ATOM, auth="admin:changeit")
+        except Exception:
+            return None
         if s != 200:
             return None
         for e in page.get("entries", []):
@@ -141,23 +152,30 @@ def cleanup():
         print(f"KEEP=1: {TENANT} left standing")
         return
     problems = []
-    try:
-        streams = run_streams()
-        if streams is None:
-            problems.append("could not walk $all back to the run's start")
-            streams = set()
-        for sid in sorted(streams):
+    # The account stream by name whatever the walk finds, so a walk that fails still tombstones the account; each step is
+    # tried on its own, so one that fails does not leave the others undone.
+    streams = {f"WindletAccounting-ManagingAccount-{TENANT}"}
+    walked = run_streams()
+    if walked is None:
+        problems.append("could not walk $all back to the run's start, so only its account stream was tombstoned")
+    else:
+        streams |= walked
+    for sid in sorted(streams):
+        try:
             s, _ = http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(sid, safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
-            print(f"tombstoned {sid}: {s}")
-            if s not in (204, 404, 410):
-                problems.append(f"{sid} answered {s} to its tombstone")
+        except Exception as e:
+            s = f"{type(e).__name__}: {e}"
+        print(f"tombstoned {sid}: {s}")
+        if s not in (204, 404, 410):
+            problems.append(f"{sid} answered {s} to its tombstone")
+    try:
         deleted = delete_partition(TENANT)
-        if deleted is None:
-            problems.append(f"the index refused to delete {TENANT}'s documents")
-        else:
-            print(f"deleted {deleted} document(s) of {TENANT}")
     except Exception as e:
-        problems.append(f"{type(e).__name__}: {e}")
+        deleted = None
+    if deleted is None:
+        problems.append(f"the index did not delete {TENANT}'s documents")
+    else:
+        print(f"deleted {deleted} document(s) of {TENANT}")
     if problems:
         print(f"CLEANUP RED: {TENANT} may still stand: " + "; ".join(problems))
         sys.stdout.flush()
@@ -188,7 +206,8 @@ def require_consumer():
 
 require_consumer()
 sweep()
-STARTED = kurrent_now() - timedelta(seconds=5)
+STARTED = kurrent_now()
+STARTED = STARTED - timedelta(seconds=5) if STARTED else None
 atexit.register(cleanup)
 print(f"account {TENANT}")
 

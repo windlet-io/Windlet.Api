@@ -9,10 +9,12 @@ $url = if ($env:WINDLET_URL) { $env:WINDLET_URL } else { 'http://localhost:5180'
 
 $api = $null
 $up = $false
-# Built every time: the fake node runs from its binary whether or not an API answers already.
-dotnet build (Join-Path $src 'Windlet.Api.slnx') --nologo -v q
-if ($LASTEXITCODE -ne 0) { exit 1 }
 try { $up = (Invoke-WebRequest -Uri "$url/healthz" -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $up = $false }
+# Built every time, since the fake node runs from its binary: the whole solution when this script starts the API, the fake
+# node alone when an API answers already (the testbed's holds its own Debug binaries).
+$build = if ($up) { Join-Path $src 'FakeNode/FakeNode.csproj' } else { Join-Path $src 'Windlet.Api.slnx' }
+dotnet build $build --nologo -v q
+if ($LASTEXITCODE -ne 0) { exit 1 }
 if (-not $up) {
     Write-Host "== starting the API at $url" -ForegroundColor Cyan
     $api = Start-Process -FilePath 'dotnet' -ArgumentList @('run', '--project', (Join-Path $src 'Api/Api.csproj'), '--no-build', '--urls', $url) `

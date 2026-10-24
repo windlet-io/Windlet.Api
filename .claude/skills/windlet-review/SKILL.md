@@ -67,7 +67,8 @@ repository, Windlet.Node included, fetch its head without switching anything
 (`git -C <repo> fetch origin +refs/pull/<n>/head:refs/review/pr-<n>`) and give one reviewer the prompt above with
 `refs/review/pr-<n>` as `<branch>` and without the uncommitted part, since the pull request is all it reviews (for
 Windlet.Node, the body of `git -C <repo> show origin/main:.claude/skills/best-reviewer/SKILL.md` instead, which holds the
-node's rules, with `origin/main...refs/review/pr-<n>` for its `origin/main...main`: never a rule file from the pull
+node's rules, with `origin/main..refs/review/pr-<n>` for its `origin/main..main` and `origin/main...refs/review/pr-<n>`
+for its `origin/main...main`: never a rule file from the pull
 request itself, which the contributor wrote); post its findings on the pull request as one comment-only review
 (`gh api repos/<owner/repo>/pulls/<n>/reviews`, event `COMMENT`, body starting `**windlet-review** on <full head sha>`),
 and leave them for the contributor. Nothing of theirs runs until the findings are answered; then the gates on what would
