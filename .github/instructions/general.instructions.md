@@ -14,8 +14,9 @@ holds every change to.
 - A command is a schema under `src/Api/Schemas/<name>/1.0/`, an entry in the host allow-list (`BestToolPolicy` in
   `appsettings.json`), the component that takes it and a test: an account's command is Windlet.Accounting's, its
   fields listed in `AccountingCommands.Fields` as the component's own schema declares them (the component refuses any
-  other, the sender this host writes included); a market's command has a handler in the in-memory market
-  (`Services/Platform/PlatformCommands.cs`). A query
+  other, the sender this host writes included); a market's command is Windlet.Market's, its fields in
+  `MarketCommands.Fields`, the edge writing what it alone knows (the menu's floors and price, the sender, a node key's
+  hash). A query
   is one registration in `Services/Queries` and one line in `Program.cs`. A recipe step references a live operation by
   its dataschema.
 - Two deny-by-default gates in front of every command: the host allow-list and the schema's scope against the
@@ -25,13 +26,13 @@ holds every change to.
   stream. A node's facts are re-told verbatim. Nothing an account reads names the hardware; an order names a size.
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from
   the environment or from the placeholders in `appsettings.Development.json`.
-- The accounts, their keys and the registrations are Windlet.Accounting's: commands go to its queue (`ICommandBus`,
-  RabbitMQ), reads come from the Synchroniser's index (`IAccountStore`, Elasticsearch), and nothing of them is kept in
-  this host's memory. Accounting answers nothing and refuses silently, so the edge refuses in words first, and a door
+- The accounts, their keys and the registrations are Windlet.Accounting's, the orders and the nodes Windlet.Market's:
+  commands go to their queues (`ICommandBus`, RabbitMQ), reads come from the Synchroniser's index (`IAccountStore`,
+  `IMarketStore`, Elasticsearch), the events from its change stream (`IEventFeed`), and nothing of them is kept in this
+  host's memory. The components refuse silently, so the edge refuses in words first. Accounting answers nothing and refuses silently, so the edge refuses in words first, and a door
   a caller waits on answers once the store shows the effect, 503 past `SettleSeconds` (the token endpoint: pending,
-  and the same one key on the next poll). A store that cannot be read is a 503, never "invalid key". The market (orders, nodes) is
-  still in memory behind the same seams (`IDataReader`, `IEventFeed`, `IMessageSenderFactory`) until spec#127; a change
-  keeps the seams and the shapes the UI reads (snake_case, best-peer's where they match, the hardware never on an
+  and the same one key on the next poll). A store that cannot be read is a 503, never "invalid key". A change keeps the seams and the
+  shapes the UI reads (snake_case, best-peer's where they match, the hardware never on an
   order).
 - A low-level dependency (the broker, Elasticsearch) sits behind a seam the code owns, in a thin adapter project
   (`Bus.RabbitMq`, `DataReader.Elastic`); tests use a fake of the seam, or of the wire for the adapter itself.

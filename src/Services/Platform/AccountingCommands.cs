@@ -64,8 +64,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         if (account is null) throw new InvalidPayloadException("This account is not open yet: sign in on the website once, then try again.");
         if (account.ClosedAt is not null) throw new InvalidPayloadException("This account is closed, so it takes no new key.");
 
-        var key = PlatformCommands.MintKey();
-        var hash = PlatformCommands.Sha256Hex(key);
+        var key = Keys.Mint();
+        var hash = Keys.Sha256Hex(key);
         var label = Text(payload, "Label") ?? PageKeyLabel;
         payload["Hash"] = hash;
         payload["Label"] = label;
@@ -119,7 +119,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         };
         try
         {
-            await bus.SendAsync(command);
+            await bus.SendAsync(command, settings.AccountingQueue);
         }
         catch (Exception ex)
         {
@@ -132,15 +132,15 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
 }
 
 /// <summary>
-/// Sends each command to the component that takes it: the account's to Windlet.Accounting, the market's (orders, nodes) to the
-/// in-memory market, and those only for an account Accounting holds open.
+/// Sends each command to the component that takes it: the account's to Windlet.Accounting, the market's (orders, nodes) to
+/// Windlet.Market, and those only for an account Accounting holds open.
 /// </summary>
-public sealed class PlatformRouter(AccountingCommands accounting, PlatformCommands market, IAccountStore store) : IMessageSenderFactory
+public sealed class PlatformRouter(AccountingCommands accounting, MarketCommands market, IAccountStore store) : IMessageSenderFactory
 {
     public IMessageSender Build(CloudEventRequest request) =>
         AccountingCommands.Takes(BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString()).Item1) ? accounting : new OpenAccountsOnly(market, store);
 
-    private sealed class OpenAccountsOnly(PlatformCommands market, IAccountStore store) : IMessageSender
+    private sealed class OpenAccountsOnly(MarketCommands market, IAccountStore store) : IMessageSender
     {
         public async Task SendAsync(CloudEventRequest request)
         {

@@ -51,30 +51,28 @@ public class Program
         builder.Services.AddSingleton<IPayloadValidator, AltPayloadValidator>();
         builder.Services.AddSingleton<ICloudEventsHandler, CloudEventsHandler>();
 
-        // The accounts, their keys and the registrations are Windlet.Accounting's: its commands go to its queue on RabbitMQ, and
-        // they are read where Windlet.Synchroniser folds its facts, in Elasticsearch. Behind two seams, so the tests run on fakes.
+        // The accounts, their keys and the registrations are Windlet.Accounting's, the orders and the nodes Windlet.Market's: their
+        // commands go to their queues on RabbitMQ, and they are read where Windlet.Synchroniser folds their facts, in Elasticsearch;
+        // the accounts' events are read off the Synchroniser's change stream. Behind seams, so the tests run on fakes.
         builder.Services.AddSingleton<ICommandBus, Windlet.Bus.RabbitMq.RabbitMqCommandBus>();
         builder.Services.AddSingleton<IAccountStore, Windlet.DataReader.Elastic.ElasticAccountStore>();
-        // The market (orders, nodes) is still this host's, in memory, until it is a component (behavioralstate/spec#127): its
-        // store, the event log, its command handlers and its clock.
-        builder.Services.AddSingleton<AccountEventLog>();
-        builder.Services.AddSingleton<IEventFeed>(sp => sp.GetRequiredService<AccountEventLog>());
-        builder.Services.AddSingleton<InMemoryPlatform>();
+        builder.Services.AddSingleton<IMarketStore, Windlet.DataReader.Elastic.ElasticMarketStore>();
+        builder.Services.AddSingleton<IEventFeed, Windlet.Bus.RabbitMq.StreamEventFeed>();
+        builder.Services.AddSingleton(_ => Menu.Load(Path.IsPathRooted(settings.MenuPath) ? settings.MenuPath : Path.Combine(AppContext.BaseDirectory, settings.MenuPath)));
         builder.Services.AddSingleton<IDataReader, PlatformReader>();
         builder.Services.AddSingleton<CommandAnswers>();
         builder.Services.AddSingleton<AccountingCommands>();
-        builder.Services.AddSingleton<PlatformCommands>();
+        builder.Services.AddSingleton<MarketCommands>();
         builder.Services.AddSingleton<IMessageSenderFactory, PlatformRouter>();
-        builder.Services.AddSingleton<Market>();
-        builder.Services.AddHostedService(sp => sp.GetRequiredService<Market>());
 
         // The query catalogue. Adding a query = one RegisterWith line here.
         builder.Services.AddSingleton<IQueryEndpoint>(sp =>
         {
             var endpoint = new QueryEndpoint();
-            var platform = sp.GetRequiredService<InMemoryPlatform>();
-            MenuQueries.RegisterWith(endpoint, platform, sp.GetRequiredService<Market>(), settings);
-            AccountQueries.RegisterWith(endpoint, platform, sp.GetRequiredService<IDataReader>(), settings);
+            var menu = sp.GetRequiredService<Menu>();
+            var market = sp.GetRequiredService<IMarketStore>();
+            MenuQueries.RegisterWith(endpoint, menu, market, settings);
+            AccountQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>(), settings);
             RegistrationQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>(), settings);
             return endpoint;
         });

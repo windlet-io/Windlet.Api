@@ -6,7 +6,7 @@ namespace Windlet.Contracts;
 /// <summary>
 /// The accounts, their agent keys and the agents' registrations as Windlet.Accounting's facts left them: the read model
 /// Windlet.Synchroniser folds them into. Every method answers <c>(Success, value)</c>: Success=false means the STORE could not
-/// answer, never that the value is absent. An account comes without its nodes, which the market keeps.
+/// answer, never that the value is absent. An account comes without its nodes, which are the market's (<see cref="IMarketStore"/>).
 /// </summary>
 public interface IAccountStore
 {
@@ -19,8 +19,8 @@ public interface IAccountStore
     Task<(bool Success, Registration? Registration)> TryGetPendingRegistrationByUserCodeAsync(string normalizedUserCode);
 }
 
-/// <summary>Windlet.Accounting's queue: a command sent here is applied by the component, and its facts reach the store a moment later.</summary>
+/// <summary>The components' queues (Windlet.Accounting's, Windlet.Market's): a command sent to one is applied by its component, and its facts reach the store a moment later.</summary>
 public interface ICommandBus
 {
-    Task SendAsync(CloudEventRequest request);
+    Task SendAsync(CloudEventRequest request, string queue);
 }

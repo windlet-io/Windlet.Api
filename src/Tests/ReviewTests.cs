@@ -58,7 +58,7 @@ public class ReviewTests
         var node = _factory.WithKey(key);
         Assert.That((await Readings(node, account, nodeName)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var orderId = await Order(agent, account, "medium");
-        Assert.That(await Testbed.Eventually(() => Task.FromResult(_factory.Platform.Locked(() => _factory.Platform.Order(orderId)?.Node == nodeName)), TimeSpan.FromSeconds(5)), Is.True);
+        _factory.Market.Place(orderId, account, nodeName);
         return (account, agent, node, orderId);
     }
 
@@ -75,10 +75,7 @@ public class ReviewTests
         using var agentB = _factory.WithKey(await Testbed.KeyFor(_factory, b));
         var theirs = await Testbed.Json(await agentB.GetAsync($"/api/best/tenants/{b}/queries/get-node?node=lab-a"));
         Assert.That(theirs.GetProperty("workloads").GetArrayLength(), Is.EqualTo(0), "A's order is on A's lab-a, not B's");
-
-        using var person = _factory.WithSession(b);
-        var reserved = await person.PostAsync($"/api/best/tenants/{b}/commands", Testbed.Envelope("register-node", "RegisterNode", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = b, Name = PlatformCommands.SimulatedNode }));
-        Assert.That(reserved.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the platform's own capacity is nobody's node");
+        Assert.That(_factory.Market.SentOf("report-facts"), Is.Empty, "a refused batch is never sent to the market");
         agentA.Dispose();
     }
 
@@ -122,14 +119,14 @@ public class ReviewTests
             ["id"] = "gpu-0", ["memory"] = new JsonObject { ["total_bytes"] = gib * 1024 * 1024 * 1024, ["free_bytes"] = gib * 1024 * 1024 * 1024 },
             ["compute"] = new JsonArray(new JsonObject { ["api"] = api, ["version"] = version })
         };
-        Assert.That(Market.Fits(Device("cuda", "13.0", 32), medium), Is.True);
-        Assert.That(Market.Fits(Device("cuda", "12.8", 32), medium), Is.True);
-        Assert.That(Market.Fits(Device("cuda", "11.0", 32), medium), Is.False, "the compute version is a floor");
-        Assert.That(Market.Fits(Device("cuda", "12.10", 32), medium), Is.True, "dotted numbers, not text");
-        Assert.That(Market.Fits(Device("rocm", "6.0", 32), medium), Is.False);
-        Assert.That(Market.Fits(Device("cuda", "13.0", 16), medium), Is.False, "the memory is a floor");
-        Assert.That(Market.VersionAtLeast("12", "12.8"), Is.False);
-        Assert.That(Market.VersionAtLeast(null, null), Is.True);
+        Assert.That(Placement.Fits(Device("cuda", "13.0", 32), medium), Is.True);
+        Assert.That(Placement.Fits(Device("cuda", "12.8", 32), medium), Is.True);
+        Assert.That(Placement.Fits(Device("cuda", "11.0", 32), medium), Is.False, "the compute version is a floor");
+        Assert.That(Placement.Fits(Device("cuda", "12.10", 32), medium), Is.True, "dotted numbers, not text");
+        Assert.That(Placement.Fits(Device("rocm", "6.0", 32), medium), Is.False);
+        Assert.That(Placement.Fits(Device("cuda", "13.0", 16), medium), Is.False, "the memory is a floor");
+        Assert.That(Placement.VersionAtLeast("12", "12.8"), Is.False);
+        Assert.That(Placement.VersionAtLeast(null, null), Is.True);
     }
 
     [Test]
@@ -199,7 +196,9 @@ public class ReviewTests
         Assert.That(streamed.Select(e => e.Type()), Is.EqualTo(new[] { "JobStarted" }));
 
         var bounded = await Order(agent, a, "small", deadline: 60.0);
-        Assert.That(_factory.Platform.Locked(() => _factory.Platform.Order(bounded)!.DeadlineSeconds), Is.EqualTo(60));
+        Assert.That(_factory.Market.Order(bounded)!.DeadlineSeconds, Is.EqualTo(60));
+        var sentDeadline = _factory.Market.SentOf("run-job").Single(p => p["CorrelationId"]!.GetValue<string>() == bounded)["DeadlineSeconds"]!.ToJsonString();
+        Assert.That(sentDeadline, Is.EqualTo("60"), "sent on as the integer its schema declares");
         agent.Dispose(); node.Dispose();
     }
 
@@ -217,7 +216,7 @@ public class ReviewTests
         Assert.That((await Readings(nodeB, b, "lab-a")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
 
         var orderId = await Order(agentA, a, "medium");
-        Assert.That(await Testbed.Eventually(() => Task.FromResult(_factory.Platform.Locked(() => _factory.Platform.Order(orderId)?.Node == "lab-a")), TimeSpan.FromSeconds(5)), Is.True);
+        _factory.Market.Place(orderId, b, "lab-a");
 
         var heardByA = await Testbed.ReadStreamAsync(nodeA, $"/api/best/tenants/{a}/events/stream", events => events.Any(e => e.Type() == "JobPlaced"), TimeSpan.FromSeconds(1), lastEventId: "0");
         Assert.That(heardByA.Select(e => e.Type()), Does.Not.Contain("JobPlaced"), "A's own lab-a is not the node the order went to");
@@ -259,7 +258,8 @@ public class ReviewTests
     {
         var (a, agent, node, orderId) = await PlacedOnOwnNode("lab-a");
         Assert.That((await Facts(node, a, "lab-a", Fact("JobStarted", orderId, "lab-a", new { job = orderId, order = orderId, peer = "lab-a" }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
-        // Silent past the bound: the platform ends the order as lost, and the node, back, reads that end on its stream.
+        // Silent past the bound: the market ends the order as lost, and the node, back, reads that end on its stream.
+        _factory.Market.End(orderId, "lost", "the node that ran it was lost");
         var heard = await Testbed.ReadStreamAsync(node, $"/api/best/tenants/{a}/events/stream", events => events.Any(e => e.Type() == "JobFailed"), TimeSpan.FromSeconds(6), lastEventId: "0");
         var failed = heard.SingleOrDefault(e => e.Type() == "JobFailed");
         Assert.That(failed, Is.Not.Null, string.Join(",", heard.Select(e => e.Type())));
@@ -276,32 +276,16 @@ public class ReviewTests
             var refused = await Facts(node, a, "lab-a", new { specversion = "1.0", id, source, type = "JobStarted", correlationid = orderId, data = new { job = orderId } });
             Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), $"id '{id}', source '{source}'");
         }
-        Assert.That(_factory.Platform.Locked(() => _factory.Platform.Order(orderId)!.Phase), Is.Not.EqualTo("running"), "nothing of a refused batch applied");
+        Assert.That(_factory.Market.SentOf("report-facts"), Is.Empty, "nothing of a refused batch is sent");
+        Assert.That(_factory.Market.Order(orderId)!.Phase, Is.Not.EqualTo("running"));
         agent.Dispose(); node.Dispose();
     }
 
     [Test]
-    public async Task A_public_query_ignores_the_token_a_client_carries_and_a_keepalive_is_no_use_of_the_key()
+    public async Task A_public_query_ignores_the_token_a_client_carries()
     {
         using var anyone = _factory.CreateClient();
         Assert.That((await anyone.GetAsync("/api/best/public/queries/get-menu?access_token=abc")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
-
-        // The node's key: the account's agent key has no last use any more (Accounting records none), a node's still has.
-        var a = Guid.NewGuid().ToString();
-        var (nodeKey, _, _) = await Testbed.NodeKeyFor(_factory, a, "lab-k");
-        using var node = _factory.WithKey(nodeKey);
-        var opened = DateTime.UtcNow;
-        Api.Controllers.EventsController.KeepAlive = TimeSpan.FromMilliseconds(100);
-        try
-        {
-            await Testbed.ReadStreamAsync(node, $"/api/best/tenants/{a}/events/stream", _ => false, TimeSpan.FromMilliseconds(600));
-        }
-        finally
-        {
-            Api.Controllers.EventsController.KeepAlive = TimeSpan.FromSeconds(15);
-        }
-        var after = _factory.Platform.Locked(() => _factory.Platform.Node(a, "lab-k")!.KeyLastUsedAt);
-        Assert.That(after, Is.EqualTo(opened).Within(TimeSpan.FromMilliseconds(300)), "opening the stream uses the key once; its keepalives do not");
     }
 
     [Test]
@@ -316,6 +300,7 @@ public class ReviewTests
         var listening = Testbed.ReadStreamAsync(nodeA, $"/api/best/tenants/{a}/events/stream", events => events.Any(e => e.Type() == "JobPlaced"), TimeSpan.FromSeconds(5));
         await Task.Delay(150);
         var orderId = await Order(agentB, b, "medium");
+        _factory.Market.Place(orderId, a, "lab-a");
         var heard = await listening;
         var placed = heard.Single(e => e.Type() == "JobPlaced").Data;
         Assert.That(placed.GetProperty("correlationid").GetString(), Is.EqualTo(orderId), "the node's account's stream carries the placement it must act on");
@@ -325,8 +310,8 @@ public class ReviewTests
 
         using var person = _factory.WithSession(a);
         Assert.That((await person.PostAsync($"/api/best/tenants/{a}/commands", Testbed.Envelope("revoke-node-key", "RevokeNodeKey", new { TenantId = a, Node = "lab-a" }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
-        var next = await Order(agentB, b, "medium");
-        Assert.That(await Testbed.Eventually(() => Task.FromResult(_factory.Platform.Locked(() => _factory.Platform.Order(next)?.Node is not null)), TimeSpan.FromSeconds(5)), Is.True);
-        Assert.That(_factory.Platform.Locked(() => _factory.Platform.Order(next)!.Node), Is.EqualTo(PlatformCommands.SimulatedNode), "a node without a key cannot read its stream, so it takes no order");
+        var shut = await nodeA.GetAsync($"/api/best/tenants/{a}/events/stream");
+        Assert.That(shut.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "a node without a key cannot read its stream");
+        Assert.That(_factory.Market.Node(a, "lab-a")!.KeyHash, Is.Null, "and the market holds it keyless, so it places nothing there");
     }
 }

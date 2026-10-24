@@ -9,12 +9,12 @@ namespace Windlet.Tests;
 
 /// <summary>
 /// Windlet.Accounting and the store Windlet.Synchroniser folds its facts into, as one fake behind the two seams the API sends and
-/// reads through (<see cref="ICommandBus"/>, <see cref="IAccountStore"/>). A command is applied as the component applies it,
+/// reads through (its queue on <see cref="ICommandBus"/>, by <see cref="FakeQueues"/>; <see cref="IAccountStore"/>). A command is applied as the component applies it,
 /// silently refused where it refuses, and shows in the store at once, unless <see cref="Applies"/> is off, when what is sent
 /// waits in the queue until <see cref="Deliver"/>; a store that cannot answer is <see cref="Readable"/> off. Every envelope is checked as the component's own: source accounting, the schema's dataschema, a time, and only
 /// the fields the component's schema declares.
 /// </summary>
-public sealed class FakeAccounting : ICommandBus, IAccountStore
+public sealed class FakeAccounting : IAccountStore
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, Account> _accounts = new(StringComparer.Ordinal);

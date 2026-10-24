@@ -120,7 +120,7 @@ public class ElasticAccountStoreTests
     }
 
     /// <summary>Elasticsearch as the client sees it over HTTP: GET by stored id from <see cref="Docs"/>, every search answers <see cref="Hits"/>.</summary>
-    private sealed class FakeElastic : HttpMessageHandler
+    internal sealed class FakeElastic : HttpMessageHandler
     {
         public Dictionary<string, JsonObject> Docs { get; } = new(StringComparer.Ordinal);
         public List<JsonObject> Hits { get; } = [];

@@ -112,10 +112,10 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
         return new EmptyResult();
     }
 
-    /// <summary>GET /events: the newest events of the account, newest first, filtered as asked.</summary>
+    /// <summary>GET /events: the newest events of the account the stream still keeps (a day), newest first, filtered as asked.</summary>
     [HttpGet("")]
-    public IActionResult List(string tenantId, [FromQuery] string? type, [FromQuery] string? correlationId, [FromQuery] string? source,
-        [FromQuery] string? from, [FromQuery] string? to, [FromQuery] int? limit, [FromQuery] string? after)
+    public async Task<IActionResult> List(string tenantId, [FromQuery] string? type, [FromQuery] string? correlationId, [FromQuery] string? source,
+        [FromQuery] string? from, [FromQuery] string? to, [FromQuery] int? limit, [FromQuery] string? after, CancellationToken ct)
     {
         if (string.Equals(tenantId, settings.PlatformTenantId, StringComparison.OrdinalIgnoreCase)) return NotFound(BestError.From("NOT_FOUND", "The platform has no events: read an account's."));
         if (!string.IsNullOrEmpty(after)) return BadRequest(BestError.From("INVALID_PARAMETER", "after: this log has one page, the newest events (limit, at most 200); there is no next page to ask for."));
@@ -129,7 +129,8 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
         var node = CallerNodeId;
 
         var events = new JsonArray();
-        foreach (var told in feed.Newest(tenantId, 200))
+        if (!feed.IsOn) return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", "The events are not available here yet: read with the queries."));
+        foreach (var told in await feed.NewestAsync(tenantId, 200, ct))
         {
             var envelope = told.Envelope;
             if (type is not null && !string.Equals(BestEvents.Text(envelope, "type"), type, StringComparison.Ordinal)) continue;

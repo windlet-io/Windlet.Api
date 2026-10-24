@@ -4,8 +4,8 @@ using System.Text.Json;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The authenticated space: the account's commands and queries answered from the in-memory platform, an order advancing
-/// through its phases on the market's clock, and the event stream telling them with ids a reader resumes from.
+/// The authenticated space: the account's commands sent to the components and its queries answered from the index, an order
+/// advancing through its phases as the market and a node tell them, and the event stream telling them with ids a reader resumes from.
 /// </summary>
 [TestFixture]
 public class AccountSurfaceTests
@@ -68,16 +68,42 @@ public class AccountSurfaceTests
         Assert.That(noParam.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
     }
 
+    /// <summary>The order placed on the account's own node, which runs it to its end and tells each step as best-peer would.</summary>
+    private async Task RunOnOwnNode(string id, TimeSpan? running = null)
+    {
+        var (key, node, _) = await Testbed.NodeKeyFor(_factory, _account, "lab-s");
+        using var peer = _factory.WithKey(key);
+        _factory.Market.Place(id, _account, node);
+        async Task Tell(string type, object data)
+        {
+            var told = await peer.PostAsync($"{Surface}/commands", Testbed.Envelope("report-facts", "ReportFacts", new
+            {
+                TenantId = _account, Node = node,
+                Facts = new[] { new { specversion = "1.0", id = Guid.NewGuid().ToString(), source = $"best-peer/{node}", type, time = DateTime.UtcNow.ToString("O"), correlationid = id, data } }
+            }));
+            Assert.That(told.StatusCode, Is.EqualTo(HttpStatusCode.Created), await told.Content.ReadAsStringAsync());
+        }
+        await Tell("ImagePulling", new { job = id, peer = node, progress_pct = 0 });
+        await Tell("ImagePulled", new { job = id, peer = node });
+        await Tell("JobStarted", new { job = id, order = id, peer = node, device = "gpu-0" });
+        await Task.Delay(running ?? TimeSpan.FromMilliseconds(400));
+        await Tell("JobFinished", new { job = id, order = id, peer = node, exit_code = 0 });
+    }
+
     [Test]
     public async Task An_order_by_size_is_queued_placed_pulled_started_and_finished_on_the_stream_and_the_reads_follow()
     {
         var streaming = Testbed.ReadStreamAsync(_agent, $"{Surface}/events/stream", events => events.Any(e => e.Type() is "JobFinished"), TimeSpan.FromSeconds(10));
         await Task.Delay(150);
         var id = await Order();
+        var run = _factory.Market.SentOf("run-job").Single();
+        Assert.That(run["PricePerSecond"]!.GetValue<double>(), Is.EqualTo(0.00004).Within(1e-9), "the price is the menu's, written at the edge");
+        Assert.That(run["MemoryBytes"]!.GetValue<long>(), Is.GreaterThan(0), "and the size's floors");
 
         var live = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-workloads"));
         Assert.That(live.GetProperty("workloads").EnumerateArray().Select(w => w.GetProperty("order").GetString()), Does.Contain(id));
 
+        await RunOnOwnNode(id);
         var events = await streaming;
         var types = events.Where(e => e.Data.GetProperty("correlationid").GetString() == id).Select(e => e.Type()).ToList();
         Assert.That(types, Is.EqualTo(new[] { "JobQueued", "JobPlaced", "ImagePulling", "ImagePulled", "JobStarted", "JobFinished" }), string.Join(",", types));
@@ -87,7 +113,7 @@ public class AccountSurfaceTests
         Assert.That(queued.GetProperty("data").GetProperty("receipt").GetProperty("price_per_second").GetDouble(), Is.EqualTo(0.00004).Within(1e-9));
         Assert.That(queued.GetProperty("source").GetString(), Is.EqualTo("io.windlet.platform"));
         var placed = events.First(e => e.Type() == "JobPlaced").Data.GetProperty("data");
-        Assert.That(placed.GetProperty("peer").GetString(), Is.EqualTo("windlet-sim"));
+        Assert.That(placed.GetProperty("peer").GetString(), Is.EqualTo("lab-s"));
         Assert.That(placed.GetProperty("image").GetString(), Is.EqualTo("ghcr.io/example/train:1"));
 
         var order = await OrderView(id);
@@ -95,7 +121,7 @@ public class AccountSurfaceTests
         Assert.That(order.GetProperty("outcome").GetString(), Is.EqualTo("finished"));
         Assert.That(order.GetProperty("started_at").GetString(), Is.Not.Null);
         Assert.That(order.GetProperty("receipt").GetProperty("size").GetString(), Is.EqualTo("small"));
-        Assert.That(order.GetRawText(), Does.Not.Contain("windlet-sim").And.Not.Contain("gpu-0"), "an account's order never names its node or device");
+        Assert.That(order.GetRawText(), Does.Not.Contain("lab-s").And.Not.Contain("gpu-0"), "an account's order never names its node or device");
 
         var after = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-workloads"));
         Assert.That(after.GetProperty("workloads").GetArrayLength(), Is.EqualTo(0));
@@ -113,10 +139,9 @@ public class AccountSurfaceTests
     }
 
     [Test]
-    public async Task A_running_order_is_stopped_by_its_client_and_a_deadline_stops_one_that_overruns()
+    public async Task An_order_not_placed_yet_is_stopped_at_once_and_one_that_ended_has_nothing_left_to_stop()
     {
         var id = await Order();
-        Assert.That(await Testbed.Eventually(async () => (await OrderView(id)).GetProperty("phase").GetString() == "running", TimeSpan.FromSeconds(5)), Is.True);
         var stopped = await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("stop-job", "StopJob", new { CorrelationId = id, TenantId = _account }));
         Assert.That(stopped.StatusCode, Is.EqualTo(HttpStatusCode.Created), await stopped.Content.ReadAsStringAsync());
         var order = await OrderView(id);
@@ -124,27 +149,14 @@ public class AccountSurfaceTests
         Assert.That(order.GetProperty("reason").GetString(), Is.EqualTo("stopped by its client"));
         var again = await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("stop-job", "StopJob", new { CorrelationId = id, TenantId = _account }));
         Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "nothing left to stop");
-
-        // A job that would run five seconds, bounded to one: stopped past its deadline.
-        using var slow = new WindletServerFactory { Settings = { ["Fake:JobSeconds"] = "5" } };
-        var account = Guid.NewGuid().ToString();
-        using var agent = slow.WithKey(await Testbed.KeyFor(slow, account));
-        var bounded = Guid.NewGuid().ToString();
-        var sent = await agent.PostAsync($"/api/best/tenants/{account}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = bounded, TenantId = account, Size = "small", Image = "x", DeadlineSeconds = 1 }));
-        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
-        async Task<JsonElement> View() => (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{account}/queries/get-orders"))).GetProperty("orders").EnumerateArray().Single();
-        Assert.That(await Testbed.Eventually(async () => (await View()).GetProperty("phase").GetString() == "ended", TimeSpan.FromSeconds(8)), Is.True);
-        var overrun = await View();
-        Assert.That(overrun.GetProperty("outcome").GetString(), Is.EqualTo("stopped"));
-        Assert.That(overrun.GetProperty("reason").GetString(), Does.Contain("deadline"));
+        Assert.That(_factory.Market.SentOf("stop-job"), Has.Count.EqualTo(1), "the refusal is the edge's, in words; nothing more reaches the market");
     }
 
     [Test]
     public async Task The_stream_resumes_from_the_last_event_id_and_filters_by_correlation()
     {
         var first = await Order();
-        Assert.That(await Testbed.Eventually(async () => (await OrderView(first)).GetProperty("phase").GetString() == "ended", TimeSpan.FromSeconds(8)), Is.True);
+        await RunOnOwnNode(first, TimeSpan.Zero);
         var all = _factory.Events.All(_account);
         Assert.That(all, Has.Count.GreaterThanOrEqualTo(6));
         var middle = all[2].Id;
@@ -153,7 +165,7 @@ public class AccountSurfaceTests
         Assert.That(resumed.Select(e => long.Parse(e.Id!)), Is.EqualTo(all.Skip(3).Select(e => e.Id)), "everything after the id, nothing before");
 
         var second = await Order();
-        var filtered = await Testbed.ReadStreamAsync(_agent, $"{Surface}/events/stream?correlationId={second}", events => events.Any(e => e.Type() == "JobFinished"), TimeSpan.FromSeconds(8), lastEventId: "0");
+        var filtered = await Testbed.ReadStreamAsync(_agent, $"{Surface}/events/stream?correlationId={second}", events => events.Any(e => e.Type() == "JobQueued"), TimeSpan.FromSeconds(3), lastEventId: "0");
         Assert.That(filtered.Select(e => e.Data.GetProperty("correlationid").GetString()).Distinct().Single(), Is.EqualTo(second));
 
         var wrongType = await _agent.GetAsync($"{Surface}/events/stream?type=Nope");
@@ -161,6 +173,29 @@ public class AccountSurfaceTests
         var badId = new HttpRequestMessage(HttpMethod.Get, $"{Surface}/events/stream");
         badId.Headers.Add("Last-Event-ID", "abc");
         Assert.That((await _agent.SendAsync(badId)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
+    [Test]
+    public async Task The_reads_and_the_orders_answer_503_when_the_index_or_the_stream_cannot()
+    {
+        _factory.Market.Readable = false;
+        foreach (var query in new[] { "get-orders", "get-workloads", "get-usage", "get-nodes" })
+            Assert.That((await _agent.GetAsync($"{Surface}/queries/{query}")).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), query);
+        var unread = await _agent.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "x" }));
+        Assert.That(unread.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), "an order is never taken blind");
+        Assert.That(_factory.Market.SentOf("run-job"), Is.Empty);
+        _factory.Market.Readable = true;
+
+        _factory.Market.Applies = false;
+        var unconfirmed = await _agent.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "x" }));
+        Assert.That(unconfirmed.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), "sent, but not seen in the index within the bound");
+        Assert.That((await Testbed.Json(unconfirmed)).GetProperty("error").GetProperty("message").GetString(), Does.Contain("same CorrelationId"));
+        _factory.Market.Applies = true;
+
+        _factory.Events.IsOn = false;
+        Assert.That((await _agent.GetAsync($"{Surface}/events")).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
     }
 
     [Test]

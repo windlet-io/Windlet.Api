@@ -1,0 +1,198 @@
+using System.Text.Json.Nodes;
+using CloudEventData;
+using Microsoft.Extensions.Logging;
+using Windlet.Contracts;
+using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
+
+namespace Windlet.Services.Platform;
+
+/// <summary>
+/// Where a validated command of the MARKET goes: to Windlet.Market's queue, as the component's own command (behavioralstate/spec#127).
+/// The envelope is the component's (source <c>market</c>, the schema's dataschema, the platform's clock as its <c>time</c>) and
+/// the payload only the fields the component's schema declares. The edge writes what it alone knows after validation: an
+/// order's floors and price from the menu, who sent it, a node key's hash (the key is minted here and shown once). The market
+/// refuses silently, so the edge refuses in words first, reading the orders and the nodes from the index. A command a person
+/// or an agent reads back at once (an order, a stop, a node's key) answers once its effect shows in the index; a node's own
+/// reports do not wait.
+/// </summary>
+public sealed class MarketCommands(ICommandBus bus, IMarketStore market, Menu menu, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
+{
+    /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "PricePerSecond", "Currency", CommandSender.IdField, CommandSender.KindField],
+        ["stop-job"] = ["CorrelationId", "TenantId"],
+        ["register-node"] = ["TenantId", "Name", "KeyHash"],
+        ["revoke-node-key"] = ["TenantId", "Node"],
+        ["report-readings"] = ["TenantId", "Node", "Driver", "Devices"],
+        ["report-facts"] = ["TenantId", "Node", "Facts"]
+    };
+
+    public const string Source = "market";
+
+    public static bool Takes(string? schema) => schema is not null && Fields.ContainsKey(schema);
+
+    private TimeSpan Within => TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds));
+
+    public async Task SendAsync(CloudEventRequest request)
+    {
+        var (schema, _) = BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString());
+        if (!Takes(schema)) throw new InvalidPayloadException($"Windlet.Market takes no '{schema}'.");
+        var data = request.Data as JsonObject ?? throw new InvalidPayloadException("The command carries no data.");
+        var payload = new JsonObject();
+        foreach (var field in Fields[schema!])
+            if (data[field] is { } value) payload[field] = value.DeepClone();
+
+        switch (schema!.ToLowerInvariant())
+        {
+            case "run-job": await RunJobAsync(request, payload); break;
+            case "stop-job": await StopJobAsync(request, payload); break;
+            case "register-node": await RegisterNodeAsync(request, payload); break;
+            case "revoke-node-key": await RevokeNodeKeyAsync(request, payload); break;
+            case "report-readings": await ReportReadingsAsync(request, payload); break;
+            case "report-facts": await ReportFactsAsync(request, payload); break;
+        }
+    }
+
+    // ── orders ──
+
+    private async Task RunJobAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var id = Text(payload, "CorrelationId")!;
+        var sizeName = Text(payload, "Size");
+        var size = menu.Find(sizeName)
+            ?? throw new InvalidPayloadException($"Size: '{sizeName}' is not on the menu. The sizes are {string.Join(", ", menu.Sizes.Select(s => s.Name))}: read get-menu.", new { field = "Size" });
+        var (read, existing) = await market.TryGetOrderAsync(id);
+        if (!read) throw new PlatformUnavailableException("The orders could not be read; try again in a moment.");
+        if (existing is not null) throw new InvalidPayloadException("CorrelationId: an order with this id exists; mint a fresh one for a new order.", new { field = "CorrelationId" });
+        // JSON Schema's integer is a number with no fraction: 600 and 600.0 alike, sent on as the integer.
+        if (payload["DeadlineSeconds"] is JsonValue deadline && deadline.TryGetValue<double>(out var seconds)) payload["DeadlineSeconds"] = (int)seconds;
+        payload["MemoryBytes"] = size.MemoryBytes;
+        payload["ComputeApi"] = size.Compute.Api;
+        if (size.Compute.Version is { Length: > 0 } version) payload["ComputeVersion"] = version;
+        payload["PricePerSecond"] = size.PricePerSecond;
+        payload["Currency"] = menu.Currency;
+        await ForwardAsync(request, "run-job", payload);
+        var tenant = Text(payload, "TenantId");
+        if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } order) && order.AccountId == tenant, Within))
+            throw new PlatformUnavailableException("The order is not confirmed yet: read get-orders in a moment before you order it again (with the same CorrelationId, it is never taken twice).");
+    }
+
+    private async Task StopJobAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var id = Text(payload, "CorrelationId")!;
+        var (read, order) = await market.TryGetOrderAsync(id);
+        if (!read) throw new PlatformUnavailableException("The orders could not be read; try again in a moment.");
+        if (order is null || !string.Equals(order.AccountId, Text(payload, "TenantId"), StringComparison.Ordinal))
+            throw new InvalidPayloadException("CorrelationId: no order of this account with this id. get-orders lists them.", new { field = "CorrelationId" });
+        if (!order.IsLive)
+            throw new InvalidPayloadException($"Order {order.Id} has ended already ({order.Outcome}); there is nothing to stop.", new { field = "CorrelationId" });
+        await ForwardAsync(request, "stop-job", payload);
+        // Not placed yet: it ends at once. Placed: its node is asked, and its JobStopped (or the market, after a grace) ends it.
+        if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } o) && (!o.IsLive || o.StoppingSince is not null), Within))
+            throw new PlatformUnavailableException("The stop is not confirmed yet: read get-orders in a moment.");
+    }
+
+    // ── nodes ──
+
+    /// <summary>The node's key: minted here, its hash to the market, the key in the 201 once the node opens with it.</summary>
+    private async Task RegisterNodeAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        var name = Text(payload, "Name")!;
+        if (!Menu.NameShape.IsMatch(name))
+            throw new InvalidPayloadException("Name: a node's name is one word of lowercase letters, digits and hyphens, such as lab-a.", new { field = "Name" });
+        var key = Keys.Mint();
+        var hash = Keys.Sha256Hex(key);
+        payload["KeyHash"] = hash;
+        await ForwardAsync(request, "register-node", payload);
+        // The node's door finds its key by search, which lags the node's document by a refresh: both, before the key is answered.
+        if (!await Settle.UntilAsync(async () =>
+                (await market.TryGetNodeAsync(tenant, name)) is (true, { } node) && node.KeyHash == hash
+                && (await market.TryFindNodeByKeyHashAsync(hash)) is (true, { } found) && found.AccountId == tenant, Within))
+            throw new PlatformUnavailableException("The node's key is not confirmed yet: read get-nodes in a moment, and register the node again if its key does not work.");
+        answers.Put(request.Id, new JsonObject
+        {
+            ["access_token"] = key,
+            ["token_type"] = "apikey",
+            ["tenant_id"] = tenant,
+            ["node"] = name,
+            ["note"] = SignInGuidance.Token + " This is a NODE's key: it opens the node's own commands (report-readings, report-facts) and the account's event stream filtered to the node, nothing else. Give it to the node's operator once; it is never shown again. Registering the same name again replaces it."
+        });
+    }
+
+    private async Task RevokeNodeKeyAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        var name = Text(payload, "Node")!;
+        var (read, node) = await market.TryGetNodeAsync(tenant, name);
+        if (!read) throw new PlatformUnavailableException("The nodes could not be read; try again in a moment.");
+        if (node is null) throw new InvalidPayloadException("Node: no node of this account with this name. get-nodes lists them.", new { field = "Node" });
+        await ForwardAsync(request, "revoke-node-key", payload);
+        if (node.KeyHash is null) return;
+        if (!await Settle.UntilAsync(async () => (await market.TryGetNodeAsync(tenant, name)) is (true, { } n) && n.KeyHash is null, Within))
+            throw new PlatformUnavailableException("The revocation is not confirmed yet: read get-nodes in a moment.");
+    }
+
+    private Task ReportReadingsAsync(CloudEventRequest request, JsonObject payload) => ForwardAsync(request, "report-readings", payload);
+
+    /// <summary>
+    /// All or nothing: every fact is a CloudEvent with an id (the same one when told again), a type and the node's own source, and
+    /// names an order placed on THIS node (by the node's id: a name is one account's), before any is sent. A fact told again, or
+    /// about an order that has ended, is sent and recorded at most once by the market.
+    /// </summary>
+    private async Task ReportFactsAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        var name = Text(payload, "Node")!;
+        if (payload["Facts"] is not JsonArray facts || facts.Count == 0)
+            throw new InvalidPayloadException("Facts: at least one CloudEvent the node told.", new { field = "Facts" });
+        var (read, node) = await market.TryGetNodeAsync(tenant, name);
+        if (!read) throw new PlatformUnavailableException("The node could not be read; try again in a moment.");
+        if (node is null) throw new InvalidPayloadException("Node: no node of this account with this name.", new { field = "Node" });
+        foreach (var item in facts)
+        {
+            if (item is not JsonObject fact) throw new InvalidPayloadException("Facts: each fact is a CloudEvent object.", new { field = "Facts" });
+            var type = BestEvents.Text(fact, "type") ?? throw new InvalidPayloadException("Facts: a fact has no type.", new { field = "Facts" });
+            if (BestEvents.Text(fact, "id") is null)
+                throw new InvalidPayloadException($"Facts: '{type}' has no id; every fact carries the CloudEvent id it was told with, the same one when told again.", new { field = "Facts", type });
+            var source = BestEvents.Text(fact, "source")
+                ?? throw new InvalidPayloadException($"Facts: '{type}' has no source; a node's fact carries the node's own, such as best-peer/{node.Name}.", new { field = "Facts", type });
+            if (source.StartsWith("io.windlet", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidPayloadException($"Facts: '{type}' names the platform as its source; a node's fact carries the node's own source, such as best-peer/{node.Name}.", new { field = "Facts", type });
+            var factData = fact["data"] as JsonObject;
+            var orderId = (factData is null ? null : BestEvents.Text(factData, "order") ?? BestEvents.Text(factData, "job")) ?? BestEvents.Text(fact, "correlationid");
+            var (orderRead, order) = orderId is null ? (true, null) : await market.TryGetOrderAsync(orderId);
+            if (!orderRead) throw new PlatformUnavailableException("The orders could not be read; try again in a moment.");
+            if (order is null || !string.Equals(order.NodeId, node.Id, StringComparison.Ordinal))
+                throw new InvalidPayloadException($"Facts: '{type}' names no order placed on node {node.Name} (data.order, data.job or correlationid = the order's id from JobPlaced).", new { field = "Facts", type });
+        }
+        await ForwardAsync(request, "report-facts", payload);
+    }
+
+    private async Task ForwardAsync(CloudEventRequest request, string schema, JsonObject payload)
+    {
+        var command = new CloudEventRequest
+        {
+            Id = request.Id,
+            Time = DateTime.UtcNow,
+            Type = request.Type,
+            Source = new Uri(Source, UriKind.Relative),
+            DataContentType = "application/json",
+            DataSchema = new Uri($"{schema}/1.0", UriKind.Relative),
+            Data = payload
+        };
+        try
+        {
+            await bus.SendAsync(command, settings.MarketQueue);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "{Schema} could not be sent to Windlet.Market", schema);
+            throw new PlatformUnavailableException("The platform could not take the command; try again in a moment.");
+        }
+    }
+
+    private static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
+}

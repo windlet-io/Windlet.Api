@@ -14,7 +14,8 @@ public interface IEventSubscription : IAsyncDisposable
 
 /// <summary>
 /// The account's event stream: the facts of its orders and nodes, appended as they happen, kept so a reader resumes from the
-/// id it last saw (Last-Event-ID). The spike keeps it in memory; a store that outlives the host takes its place behind this seam.
+/// id it last saw (Last-Event-ID). Windlet.Synchroniser appends it to a RabbitMQ stream (behavioralstate/spec#124), kept a day;
+/// the API reads it behind this seam.
 /// </summary>
 public interface IEventFeed
 {
@@ -23,6 +24,6 @@ public interface IEventFeed
     /// <summary>Reading when it returns: the account's events after <paramref name="after"/> (an id an earlier read gave), or from now on when null.</summary>
     Task<IEventSubscription> OpenAsync(string tenantId, long? after, CancellationToken ct);
 
-    /// <summary>The newest events of the account, newest first, at most <paramref name="limit"/>.</summary>
-    IReadOnlyList<ToldEvent> Newest(string tenantId, int limit);
+    /// <summary>The newest events of the account the stream still keeps, newest first, at most <paramref name="limit"/>.</summary>
+    Task<IReadOnlyList<ToldEvent>> NewestAsync(string tenantId, int limit, CancellationToken ct);
 }

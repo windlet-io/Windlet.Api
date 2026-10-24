@@ -100,20 +100,25 @@ public class UnitTests
     }
 
     [Test]
-    public void The_event_log_numbers_each_accounts_events_from_one_and_replays_after_an_id()
+    public void A_change_stream_message_is_read_as_the_accounts_event_with_its_offset_as_its_id_and_anyone_elses_is_dropped()
     {
-        var log = new AccountEventLog();
-        var a1 = log.Tell("a", "JobQueued", new JsonObject { ["order"] = "o1" }, "o1");
-        var b1 = log.Tell("b", "JobQueued", new JsonObject { ["order"] = "o2" }, "o2");
-        var a2 = log.Tell("a", "JobPlaced", new JsonObject { ["order"] = "o1" }, "o1");
-        Assert.That((a1.Id, b1.Id, a2.Id), Is.EqualTo((1L, 1L, 2L)));
-        Assert.That(a2.Envelope["id"]!.GetValue<string>(), Is.EqualTo("2"));
-        Assert.That(log.Newest("a", 10).Select(e => e.Id), Is.EqualTo(new[] { 2L, 1L }));
-        var subscription = log.OpenAsync("a", 1, CancellationToken.None).Result;
-        Assert.That(subscription.Events.TryRead(out var replayed), Is.True);
-        Assert.That(replayed!.Id, Is.EqualTo(2));
-        log.Tell("a", "JobStarted", new JsonObject(), "o1");
-        Assert.That(subscription.Events.TryRead(out var live) && live!.Id == 3, Is.True);
+        static RabbitMQ.Client.Events.BasicDeliverEventArgs Delivery(string body, long? offset)
+        {
+            var properties = new RabbitMQ.Client.BasicProperties { Headers = new Dictionary<string, object?>() };
+            if (offset is { } o) properties.Headers["x-stream-offset"] = o;
+            return new RabbitMQ.Client.Events.BasicDeliverEventArgs("c", 1, false, "", "windlet-changes", properties, System.Text.Encoding.UTF8.GetBytes(body));
+        }
+        const string message = "{\"tenantId\":\"Acc-1\",\"event\":{\"specversion\":\"1.0\",\"id\":\"evento-7\",\"type\":\"JobQueued\",\"source\":\"io.windlet.platform\",\"correlationid\":\"o1\",\"data\":{\"order\":\"o1\"}}}";
+
+        var told = Bus.RabbitMq.StreamEventFeed.Read(Delivery(message, 42), "acc-1");
+        Assert.That(told, Is.Not.Null);
+        Assert.That(told!.Id, Is.EqualTo(42));
+        Assert.That(told.Envelope["id"]!.GetValue<string>(), Is.EqualTo("42"), "the id a reader resumes from is the stream's offset");
+        Assert.That(told.Envelope["type"]!.GetValue<string>(), Is.EqualTo("JobQueued"));
+        Assert.That(Bus.RabbitMq.StreamEventFeed.Read(Delivery(message, 42), "acc-2"), Is.Null, "the broker's filter is approximate: another account's is dropped here");
+        Assert.That(Bus.RabbitMq.StreamEventFeed.Read(Delivery(message, null), "acc-1"), Is.Null, "no offset, no place to resume from");
+        Assert.That(Bus.RabbitMq.StreamEventFeed.Read(Delivery("not json", 1), "acc-1"), Is.Null);
+        Assert.That(Bus.RabbitMq.StreamEventFeed.Read(Delivery("{\"tenantId\":\"acc-1\"}", 1), "acc-1"), Is.Null, "no event, nothing to tell");
     }
 
     [Test]

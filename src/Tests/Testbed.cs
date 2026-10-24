@@ -15,10 +15,10 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The host under test: the real pipeline (auth schemes, filters, rate limiter, the one entry point, the router, the in-memory
-/// market) over a fake of Windlet.Accounting and its store (<see cref="FakeAccounting"/>), with the schema catalogue pointed at
-/// the real src/Api/Schemas files, Hanko's settings pointed at a test issuer whose key set is a test key, and the market's clock
-/// sped up so a simulated order ends within a second.
+/// The host under test: the real pipeline (auth schemes, filters, rate limiter, the one entry point, the router) over fakes of
+/// the components and what the Synchroniser folds of them: Windlet.Accounting and its store (<see cref="FakeAccounting"/>),
+/// Windlet.Market and its index (<see cref="FakeMarket"/>), the change stream (<see cref="FakeEventFeed"/>). The schema
+/// catalogue is the real src/Api/Schemas files; Hanko's settings point at a test issuer whose key set is a test key.
 /// </summary>
 public class WindletServerFactory : WebApplicationFactory<Api.Program>
 {
@@ -30,21 +30,18 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
 
     public Dictionary<string, string?> Settings { get; } = new();
 
-    public InMemoryPlatform Platform => Services.GetRequiredService<InMemoryPlatform>();
     /// <summary>Windlet.Accounting and its store, faked behind the API's two seams to them.</summary>
     public FakeAccounting Accounting { get; } = new();
-    public AccountEventLog Events => Services.GetRequiredService<AccountEventLog>();
+    /// <summary>Windlet.Market, its index and the clock that places and ends orders: the test's.</summary>
+    public FakeMarket Market { get; } = new();
+    /// <summary>The change stream the market's facts are told on.</summary>
+    public FakeEventFeed Events => Market.Feed;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Test");
         builder.UseSetting("Schema:PathRoot", Testbed.SchemasDir());
-        builder.UseSetting("Fake:MenuPath", Testbed.MenuPath());
-        builder.UseSetting("Fake:TickMilliseconds", "40");
-        builder.UseSetting("Fake:PlaceAfterSeconds", "0.1");
-        builder.UseSetting("Fake:StepSeconds", "0.1");
-        builder.UseSetting("Fake:JobSeconds", "0.6");
-        builder.UseSetting("Fake:NodeSilenceSeconds", "1");
+        builder.UseSetting("MenuPath", Testbed.MenuPath());
         builder.UseSetting("Onboarding:PollIntervalSeconds", "1");
         builder.UseSetting("Onboarding:VerificationUri", "https://windlet.test/activate");
         builder.UseSetting("SiteUrl", "https://windlet.test");
@@ -65,10 +62,14 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
             foreach (var d in services.Where(d => d.ServiceType == typeof(IHankoKeys) || d.ServiceType == typeof(IHankoPeople)).ToList()) services.Remove(d);
             services.AddSingleton<IHankoKeys>(new TestKeys());
             services.AddSingleton<IHankoPeople>(new TestPeople());
-            // Accounting's queue and the store its facts are folded into: the fake, applied at once. No broker, no Elasticsearch.
-            foreach (var d in services.Where(d => d.ServiceType == typeof(ICommandBus) || d.ServiceType == typeof(IAccountStore)).ToList()) services.Remove(d);
-            services.AddSingleton<ICommandBus>(Accounting);
+            // The components' queues, the index their facts are folded into and the change stream: the fakes, applied at once.
+            // No broker, no Elasticsearch.
+            foreach (var d in services.Where(d => d.ServiceType == typeof(ICommandBus) || d.ServiceType == typeof(IAccountStore)
+                         || d.ServiceType == typeof(IMarketStore) || d.ServiceType == typeof(IEventFeed)).ToList()) services.Remove(d);
+            services.AddSingleton<ICommandBus>(new FakeQueues(Accounting, Market));
             services.AddSingleton<IAccountStore>(Accounting);
+            services.AddSingleton<IMarketStore>(Market);
+            services.AddSingleton<IEventFeed>(Market.Feed);
         });
     }
 

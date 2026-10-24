@@ -1,0 +1,55 @@
+using System.Text.Json.Nodes;
+using Windlet.Contracts.Model.Platform;
+
+namespace Windlet.Services.Platform;
+
+/// <summary>
+/// What get-menu says of a size, read off the nodes the index holds: offered when some node holding a key has a device that
+/// meets its floors, available now when such a device is on a node that is up, is free and runs no live order. The same
+/// rules Windlet.Market's clock places by (its Placement); the market decides, this only answers the menu.
+/// </summary>
+public static class Placement
+{
+    public static (bool Offered, bool AvailableNow) Room(Size size, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced)
+    {
+        var offered = keyedNodes.Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
+        var available = keyedNodes.Where(n => n.State == NodeStates.Up).Any(n => n.Devices.OfType<JsonObject>().Any(d =>
+            Fits(d, size)
+            && !(d["availability"] is JsonObject a && BestEvents.Text(a, "state") == "busy")
+            && BestEvents.Text(d, "id") is { } id
+            && !livePlaced.Any(o => o.NodeId == n.Id && o.Device == id)));
+        return (offered, available);
+    }
+
+    /// <summary>
+    /// Whether a reported device meets the size's floors it can be held to: its memory, and the compute API at the size's version
+    /// or newer. The host's memory and disk are not in a device's readings, so a size's host_memory_bytes and disk_bytes are not
+    /// checked here.
+    /// </summary>
+    public static bool Fits(JsonObject device, Size size)
+    {
+        var total = device["memory"] is JsonObject m && m["total_bytes"] is JsonValue t && t.TryGetValue<long>(out var bytes) ? bytes : 0;
+        if (total < size.MemoryBytes) return false;
+        if (device["compute"] is not JsonArray apis) return false;
+        return apis.OfType<JsonObject>().Any(c =>
+            string.Equals(BestEvents.Text(c, "api"), size.Compute.Api, StringComparison.OrdinalIgnoreCase)
+            && VersionAtLeast(BestEvents.Text(c, "version"), size.Compute.Version));
+    }
+
+    /// <summary>Dotted numbers compared part by part: 13.0 is at least 12.8, 12 is not; a size that names no version takes any; a device that names none meets only that.</summary>
+    public static bool VersionAtLeast(string? offered, string? wanted)
+    {
+        if (string.IsNullOrWhiteSpace(wanted)) return true;
+        if (string.IsNullOrWhiteSpace(offered)) return false;
+        var have = offered.Split('.').Select(p => int.TryParse(p, out var n) ? n : -1).ToArray();
+        var need = wanted.Split('.').Select(p => int.TryParse(p, out var n) ? n : -1).ToArray();
+        if (have.Any(n => n < 0) || need.Any(n => n < 0)) return false;
+        for (var i = 0; i < Math.Max(have.Length, need.Length); i++)
+        {
+            var h = i < have.Length ? have[i] : 0;
+            var n = i < need.Length ? need[i] : 0;
+            if (h != n) return h > n;
+        }
+        return true;
+    }
+}

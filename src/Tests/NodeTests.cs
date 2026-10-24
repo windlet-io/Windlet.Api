@@ -101,6 +101,7 @@ public class NodeTests
         var sent = await _agent.PostAsync($"{Surface}/commands",
             Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "medium", Image = "ghcr.io/example/train:1" }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        _factory.Market.Place(orderId, _account, _nodeName);
 
         var seen = await nodeStream;
         Assert.That(seen.Select(e => e.Type()), Does.Not.Contain("JobQueued"), "the node reads only what concerns it");
@@ -156,6 +157,7 @@ public class NodeTests
         var sent = await otherAgent.PostAsync($"/api/best/tenants/{other}/commands",
             Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = other, Size = "large", Image = "x" }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Place(orderId, _account, _nodeName);
         Assert.That(await Testbed.Eventually(async () =>
         {
             var detail = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-node?node={_nodeName}"));
@@ -173,10 +175,12 @@ public class NodeTests
         Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var orderId = Guid.NewGuid().ToString();
         await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "small", Image = "x" }));
-        Assert.That(await Testbed.Eventually(() => Task.FromResult(_factory.Platform.Locked(() => _factory.Platform.Order(orderId)?.Node == _nodeName)), TimeSpan.FromSeconds(5)), Is.True);
+        _factory.Market.Place(orderId, _account, _nodeName);
         await Facts(Fact("JobStarted", orderId, new { job = orderId, order = orderId, peer = _nodeName, device = "gpu-0" }));
 
-        // Silence past the bound (one second here): the node is lost, and the account's order fails as its own event.
+        // Silence past the market's bound: the node is lost, and the account's order fails as its own event.
+        _factory.Market.Lose(_account, _nodeName);
+        _factory.Market.End(orderId, "lost", "the node that ran it was lost");
         var stream = await Testbed.ReadStreamAsync(_agent, $"{Surface}/events/stream", events => events.Any(e => e.Type() == "JobFailed"), TimeSpan.FromSeconds(8), lastEventId: "0");
         Assert.That(stream.Select(e => e.Type()), Does.Contain("NodeStateChanged").And.Contain("JobFailed"));
         var lost = stream.Last(e => e.Type() == "NodeStateChanged").Data.GetProperty("data");

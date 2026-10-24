@@ -25,6 +25,13 @@ public class AppSettings
     public string BUS_LINK { get; set; } = string.Empty;
     /// <summary>Windlet.Accounting's queue.</summary>
     public string AccountingQueue { get; set; } = "sbq-windlet-accounting";
+    /// <summary>Windlet.Market's queue: the orders and the nodes.</summary>
+    public string MarketQueue { get; set; } = "sbq-windlet-market";
+
+    /// <summary>The menu the platform sells from, a JSON file beside the host.</summary>
+    public string MenuPath { get; set; } = "menu.json";
+    /// <summary>The spending cap get-usage shows for every account, in the menu's currency, until an account's own cap is a fact.</summary>
+    public double SpendingCapAmount { get; set; } = 50;
 
     /// <summary>The Elasticsearch Windlet.Synchroniser folds the facts into, and the one index it keeps them in.</summary>
     public string ElasticSearch_Link { get; set; } = string.Empty;
@@ -40,7 +47,6 @@ public class AppSettings
 
     public BestAuthSettings BestAuth { get; set; } = new();
     public OnboardingSettings Onboarding { get; set; } = new();
-    public FakeSettings Fake { get; set; } = new();
 }
 
 public class SchemaSettings
@@ -65,25 +71,6 @@ public class OnboardingSettings
     public int PollIntervalSeconds { get; set; } = 5;
     public string TermsUrl { get; set; } = "https://windlet.io/terms";
     public string PrivacyUrl { get; set; } = "https://windlet.io/privacy";
-}
-
-/// <summary>The in-memory platform the spike serves from: how fast a simulated order advances, when a silent node is lost, the cap it shows.</summary>
-public class FakeSettings
-{
-    /// <summary>The menu the platform sells from, a JSON file beside the host.</summary>
-    public string MenuPath { get; set; } = "menu.json";
-    /// <summary>How often the market looks at its orders and nodes.</summary>
-    public int TickMilliseconds { get; set; } = 250;
-    /// <summary>A queued order with no real node to take it is placed on the platform's simulated capacity after this long.</summary>
-    public double PlaceAfterSeconds { get; set; } = 1;
-    /// <summary>Each step of a simulated run (pulling, pulled, started) takes this long.</summary>
-    public double StepSeconds { get; set; } = 2;
-    /// <summary>A simulated job runs this long before it finishes (or its deadline, when shorter).</summary>
-    public double JobSeconds { get; set; } = 15;
-    /// <summary>A node whose readings are older than this is lost: its orders fail, and NodeStateChanged says so.</summary>
-    public double NodeSilenceSeconds { get; set; } = 90;
-    /// <summary>The spending cap get-usage shows for every account, in the menu's currency.</summary>
-    public double CapAmount { get; set; } = 50;
 }
 
 public class RateLimitSettings

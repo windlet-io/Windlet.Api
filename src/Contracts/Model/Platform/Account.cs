@@ -31,7 +31,7 @@ public sealed class Account
         ClosedAt is null ? Nodes.FirstOrDefault(n => n.KeyHash is { Length: > 0 } h && string.Equals(h, apiKeyHash, StringComparison.Ordinal)) : null;
 }
 
-/// <summary>A machine at the edge that registered with the platform as this account's node, with a node-scoped key of its own.</summary>
+/// <summary>A machine at the edge that registered with the platform as this account's node, with a node-scoped key of its own: Windlet.Market's, read from the index.</summary>
 public sealed class NodeRecord
 {
     public required string Id { get; init; }
@@ -40,7 +40,8 @@ public sealed class NodeRecord
     /// <summary>SHA-256 hex of the node's key. NEVER served. Null once revoked.</summary>
     public string? KeyHash { get; set; }
     public DateTime RegisteredAt { get; init; }
-    public DateTime? KeyLastUsedAt { get; set; }
+    /// <summary>When the node's current key was issued: at its registration, or when its name was registered again.</summary>
+    public DateTime? KeyCreatedAt { get; set; }
     /// <summary>registered (never heard yet) | up (readings recent) | lost (silent past the bound).</summary>
     public string State { get; set; } = NodeStates.Registered;
     public string? Driver { get; set; }

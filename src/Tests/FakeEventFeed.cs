@@ -2,14 +2,16 @@ using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Windlet.Contracts;
 
-namespace Windlet.Services.Platform;
+using Windlet.Services;
+
+namespace Windlet.Tests;
 
 /// <summary>
-/// Every account's event stream, in this host's memory: the facts of its orders and nodes, each with an id that is its place
-/// in the stream (monotonic per account, opaque to the reader), kept so a reader resumes from the id it last saw. A real
-/// platform keeps it in a log that outlives the host; the seam (<see cref="IEventFeed"/>) is the same.
+/// Windlet.Synchroniser's change stream, in the test's memory: every account's events, each with an id that is its place in the
+/// stream, as the API reads them through <see cref="IEventFeed"/>. <see cref="Tell"/> and <see cref="Retell"/> append as the
+/// Synchroniser tells; <see cref="IsOn"/> off is a host with no stream.
 /// </summary>
-public sealed class AccountEventLog : IEventFeed
+public sealed class FakeEventFeed : IEventFeed
 {
     /// <summary>How many events an account keeps: past it, the oldest go, and a reader whose Last-Event-ID is older than the oldest reads on from what is kept.</summary>
     public const int Kept = 10_000;
@@ -17,7 +19,7 @@ public sealed class AccountEventLog : IEventFeed
     private readonly object _gate = new();
     private readonly Dictionary<string, Log> _logs = new(StringComparer.Ordinal);
 
-    public bool IsOn => true;
+    public bool IsOn { get; set; } = true;
 
     /// <summary>
     /// Appends one of the platform's own facts to the account's stream. <paramref name="node"/> addresses it to one node (the
@@ -85,6 +87,8 @@ public sealed class AccountEventLog : IEventFeed
         }
     }
 
+    public Task<IReadOnlyList<ToldEvent>> NewestAsync(string tenantId, int limit, CancellationToken ct) => Task.FromResult(Newest(tenantId, limit));
+
     public IReadOnlyList<ToldEvent> Newest(string tenantId, int limit)
     {
         lock (_gate)
@@ -118,7 +122,7 @@ public sealed class AccountEventLog : IEventFeed
         public readonly List<Channel<ToldEvent>> Readers = [];
     }
 
-    private sealed class Subscription(AccountEventLog log, string tenantId, Channel<ToldEvent> channel) : IEventSubscription
+    private sealed class Subscription(FakeEventFeed log, string tenantId, Channel<ToldEvent> channel) : IEventSubscription
     {
         public ChannelReader<ToldEvent> Events => channel.Reader;
 

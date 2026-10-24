@@ -10,7 +10,7 @@ using Windlet.Contracts.Model;
 namespace Windlet.Bus.RabbitMq;
 
 /// <summary>
-/// Windlet.Accounting's queue on RabbitMQ, as Sudio's Api.Baas sends to its components: one shared connection for the process
+/// The components' queues on RabbitMQ (Windlet.Accounting's, Windlet.Market's), as Sudio's Api.Baas sends to its components: one shared connection for the process
 /// (a connection per publish stalls the broker), a channel per publish, the queue and its dead-letter exchange declared with the
 /// arguments the component declares them with, and every message persistent, so a command sent while the component rolls out
 /// waits for it.
@@ -46,11 +46,10 @@ public sealed class RabbitMqCommandBus(AppSettings settings, ILogger<RabbitMqCom
     public static string HostOf(string? link) =>
         Uri.TryCreate(link, UriKind.Absolute, out var uri) ? $"{uri.Scheme}://{uri.Host}{(uri.Port > 0 ? $":{uri.Port}" : "")}" : "(not a broker address)";
 
-    public async Task SendAsync(CloudEventRequest request)
+    public async Task SendAsync(CloudEventRequest request, string queue)
     {
         if (string.IsNullOrWhiteSpace(settings.BUS_LINK))
-            throw new InvalidOperationException("BUS_LINK is not set: no command can reach Windlet.Accounting.");
-        var queue = settings.AccountingQueue;
+            throw new InvalidOperationException($"BUS_LINK is not set: no command can reach {queue}.");
         try
         {
             var connection = await SharedConnectionAsync(settings.BUS_LINK);

@@ -94,6 +94,24 @@ public class ManifestTests
         Assert.That(schema.Content.Headers.ContentType!.MediaType, Is.EqualTo("application/schema+json"));
         Assert.That((await Testbed.Json(schema)).TryGetProperty("response", out _), Is.True);
 
+        var bare = (await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"))).GetProperty("sizes").EnumerateArray().First();
+        Assert.That(bare.GetProperty("offered").GetBoolean(), Is.False, "no node holds a key: nothing is offered");
+
+        // One node with a 32 GiB device, up and free: the sizes it meets are offered and available now.
+        var operatorAccount = Guid.NewGuid().ToString();
+        var (key, node, _) = await Testbed.NodeKeyFor(_factory, operatorAccount, "lab-m");
+        using (var peer = _factory.WithKey(key))
+        {
+            var device = new
+            {
+                id = "gpu-0", name = "a test device", memory = new { total_bytes = 32L * 1024 * 1024 * 1024, free_bytes = 32L * 1024 * 1024 * 1024 },
+                compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
+            };
+            var readings = await peer.PostAsync($"/api/best/tenants/{operatorAccount}/commands",
+                Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = operatorAccount, Node = node, Devices = new[] { device } }));
+            Assert.That(readings.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Created), await readings.Content.ReadAsStringAsync());
+        }
+
         var menu = await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"));
         Assert.That(menu.GetProperty("currency").GetString(), Is.EqualTo("EUR"));
         var sizes = menu.GetProperty("sizes").EnumerateArray().ToList();
@@ -104,7 +122,11 @@ public class ManifestTests
         Assert.That(small.GetProperty("compute").GetProperty("api").GetString(), Is.EqualTo("cuda"));
         Assert.That(small.GetProperty("offered").GetBoolean(), Is.True);
         Assert.That(small.GetProperty("available_now").GetBoolean(), Is.True);
-        Assert.That(sizes[3].GetProperty("offered").GetBoolean(), Is.False, "nothing of the platform holds 80 GiB yet");
+        Assert.That(sizes[3].GetProperty("offered").GetBoolean(), Is.False, "no node holds 80 GiB");
+        _factory.Market.Readable = false;
+        var blind = (await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"))).GetProperty("sizes").EnumerateArray().First();
+        Assert.That(blind.GetProperty("offered").GetBoolean(), Is.False, "an index that cannot answer offers nothing it did not see, and the menu still reads");
+        _factory.Market.Readable = true;
         Assert.That(small.GetRawText(), Does.Not.Contain("gpu").And.Not.Contain("RTX"), "a size never names the hardware");
 
         var facts = await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-onboarding-info"));

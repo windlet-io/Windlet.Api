@@ -26,7 +26,7 @@ public static class MenuQueries
         }
         """;
 
-    public static void RegisterWith(QueryEndpoint endpoint, InMemoryPlatform platform, Market market, AppSettings settings)
+    public static void RegisterWith(QueryEndpoint endpoint, Menu menu, IMarketStore market, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-menu",
@@ -47,7 +47,13 @@ public static class MenuQueries
                   }
                 }
                 """,
-            Execute: (_, _) => Task.FromResult(QueryResult.Ok(Views.MenuView(platform.Menu, market.Room))),
+            Execute: async (_, _) =>
+            {
+                // A store that cannot answer leaves the menu readable: nothing is said to be offered or free that was not seen.
+                var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
+                var (ordersRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
+                return QueryResult.Ok(Views.MenuView(menu, size => nodesRead && ordersRead ? Placement.Room(size, nodes, placed) : (false, false)));
+            },
             Scope: QueryLanes.Public));
 
         endpoint.Register(new QueryRegistration(

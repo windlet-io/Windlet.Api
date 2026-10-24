@@ -27,8 +27,7 @@ public sealed class Order
     public required string AccountId { get; init; }
     public string Cloud { get; set; } = "windlet";
     public required string Size { get; init; }
-    public required string Image { get; init; }
-    public List<string> Args { get; init; } = [];
+    public string Image { get; init; } = string.Empty;
     public int? DeadlineSeconds { get; init; }
     public double PricePerSecond { get; init; }
     public string Currency { get; init; } = "EUR";
@@ -44,15 +43,13 @@ public sealed class Order
 
     /// <summary>The job's id once the node started it (best-peer's job), else the order's own.</summary>
     public string? Job { get; set; }
-    /// <summary>The node it was placed on: a registered node's name, or the platform's simulated capacity.</summary>
+    /// <summary>The node it was placed on, by the name its operator gave it.</summary>
     public string? Node { get; set; }
-    /// <summary>The node's id (a name is unique per account only; the id is the platform's), or the simulated capacity's.</summary>
+    /// <summary>The node's id (a name is unique per account only; the id is the platform's).</summary>
     public string? NodeId { get; set; }
+    /// <summary>The account the node is of: the ordering account's own, or another's.</summary>
+    public string? NodeTenantId { get; set; }
     public string? Device { get; set; }
-    /// <summary>The ids of the node's facts applied to this order: a fact told again is accepted and not re-told.</summary>
-    public HashSet<string> FactIds { get; } = new(StringComparer.Ordinal);
-    /// <summary>True when the platform's own simulated capacity runs it (no real node took it).</summary>
-    public bool Simulated { get; set; }
     /// <summary>Set when the platform asked the node to stop it (JobStopping) and waits for the node's JobStopped.</summary>
     public DateTime? StoppingSince { get; set; }
 

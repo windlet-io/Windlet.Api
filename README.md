@@ -10,9 +10,11 @@ stream, by name through the catalogues; there is no resource-style route.
 
 The accounts, their agent keys and the agents' registrations are **Windlet.Accounting**'s (behavioralstate/spec#126): the
 API sends their commands to its queue on RabbitMQ and reads them where **Windlet.Synchroniser** folds its facts, one
-Elasticsearch index. The market (orders by size, the nodes that run them, the account's event stream) is still this
-host's **in-memory platform** until it is a component of its own (spec#127); it serves the nodes (Windlet.Node, built
-on best-peer) the same way: a node is an agent of the platform with a `node`-scoped key.
+Elasticsearch index. The market (orders by size, the nodes that run them, the clock that places and ends orders) is
+**Windlet.Market**'s (spec#127), the same way: its commands go to its queue, its orders and nodes are read from the
+same index, and the account's event stream is the Synchroniser's change stream (`windlet-changes`, a RabbitMQ stream kept
+a day, spec#124). It serves the nodes (Windlet.Node, built on best-peer) the same way: a node is an agent of the platform
+with a `node`-scoped key.
 
 ```text
 Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node key)  ·  the platform's own credential
@@ -23,12 +25,14 @@ Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node k
 │            the token endpoint, the Hanko session, the event stream     │
 │ Services   the plumbing (validator, schema catalogue, ingestion), the  │
 │            router (an account's command to Accounting, the market's    │
-│            to the in-memory market: orders, nodes, the market's clock, │
-│            the per-account event log) and the queries                  │
-│ Contracts  the seams: IDataReader, IAccountStore, ICommandBus,         │
-│            IEventFeed, the models                                      │
-│ Bus.RabbitMq        ICommandBus: Windlet.Accounting's queue            │
-│ DataReader.Elastic  IAccountStore: the Synchroniser's index            │
+│            to Windlet.Market, each validated and refused in words      │
+│            first) and the queries                                      │
+│ Contracts  the seams: IDataReader, IAccountStore, IMarketStore,        │
+│            ICommandBus, IEventFeed, the models                         │
+│ Bus.RabbitMq        ICommandBus: the components' queues; IEventFeed:   │
+│                     the Synchroniser's change stream                   │
+│ DataReader.Elastic  IAccountStore, IMarketStore: the Synchroniser's    │
+│                     index                                              │
 │ FakeNode   a node in the small, for the end-to-end run                 │
 │ Tests      NUnit over the real pipeline                                │
 └───────────────────────────────────────────────────────────────────────┘
@@ -53,9 +57,10 @@ Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node k
 
 The stream tells `JobQueued, JobPlaced, ImagePulling, ImagePulled, JobStarted, JobFinished, JobFailed, JobStopped`
 under the order's correlation, with best-peer's data (`peer` is the node's name), `JobStopping` when the platform asks a
-node to stop a job, and `NodeStateChanged { node, state }` for the account's nodes. An order with no real node to take
-it runs on the platform's simulated capacity (`windlet-sim`) and advances on a timer; an order a registered node took is
-advanced by the facts the node reports. A node silent past the bound is lost and its orders end with `JobFailed`.
+node to stop a job, and `NodeStateChanged { node, state }` for the account's nodes. The market places an order on a
+node that holds a key, is up and has a free device meeting the size's floors; the node advances it by the facts it
+reports. An order no node takes in time ends with `JobFailed`; a node silent past the bound is lost and its orders end
+with `JobFailed`. `get-menu` says a size is offered when some keyed node meets its floors.
 
 Nothing of Windlet is a workspace, and nothing an account reads names the hardware: an order names a size, and the
 receipt names the size and its price.
@@ -69,10 +74,11 @@ dotnet test Windlet.Api.slnx
 dotnet run --project Api        # http://localhost:5180 — GET /.well-known/best
 ```
 
-The tests need nothing: they run the real pipeline over a fake of Accounting and its store (`Tests/FakeAccounting.cs`,
-behind `ICommandBus` and `IAccountStore`), and the Elasticsearch adapter against a fake Elasticsearch
-(`ElasticAccountStoreTests`). The host needs what the testbed runs (`TESTBED.md`): RabbitMQ, Elasticsearch, KurrentDB,
-Windlet.Accounting and Windlet.Synchroniser. The Development settings hold the testbed's local defaults for them
+The tests need nothing: they run the real pipeline over fakes of the components and what the Synchroniser folds of them
+(`Tests/FakeAccounting.cs`, `Tests/FakeMarket.cs`, `Tests/FakeEventFeed.cs`, behind `ICommandBus`, `IAccountStore`,
+`IMarketStore` and `IEventFeed`), and the Elasticsearch adapters against a fake Elasticsearch (`ElasticAccountStoreTests`,
+`ElasticMarketStoreTests`). The host needs what the testbed runs (`TESTBED.md`): RabbitMQ, Elasticsearch, KurrentDB,
+Windlet.Accounting, Windlet.Market and Windlet.Synchroniser. The Development settings hold the testbed's local defaults for them
 (`BUS_LINK`, `ElasticSearch_Link`, `ElasticSearchUsername`, `ElasticSearchPassword`, `PlatformElasticSearchIndex`
 `windlet-platform-dev`), placeholders for Hanko (`JwtSettings`: the project's issuer, audience and JWKS endpoint; fill
 them from your Hanko project, or set them as environment variables `JwtSettings__Issuer` and so on), a dev-only platform

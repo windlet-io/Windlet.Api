@@ -5,7 +5,7 @@ using Windlet.Services.Platform;
 
 namespace Windlet.Services.Queries;
 
-/// <summary>The account's reads: itself (Windlet.Accounting's, through the read seam), its orders and workloads, its usage, its nodes (the market's). Every one partitioned by the route's tenant.</summary>
+/// <summary>The account's reads: itself (Windlet.Accounting's, through the read seam), its orders and workloads, its usage, its nodes (Windlet.Market's, from the index). Every one partitioned by the route's tenant.</summary>
 public static class AccountQueries
 {
     private const string OrderSchema = """
@@ -76,7 +76,9 @@ public static class AccountQueries
         }
         """;
 
-    public static void RegisterWith(QueryEndpoint endpoint, InMemoryPlatform platform, IDataReader reader, AppSettings settings)
+    private static QueryResult Unreadable() => QueryResult.Unavailable("UNAVAILABLE", "The orders and nodes could not be read; try again in a moment.");
+
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-account",
@@ -125,16 +127,14 @@ public static class AccountQueries
                   "response": { "type": "object", "required": ["orders"], "properties": { "orders": { "type": "array", "items": {{OrderSchema}} } } }
                 }
                 """,
-            Execute: (tenant, p) =>
+            Execute: async (tenant, p) =>
             {
                 var phase = QueryParameters.Get(p, "phase");
                 if (phase is not null && phase is not (OrderPhases.Queued or OrderPhases.Pulling or OrderPhases.Running or OrderPhases.Ended))
-                    return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "phase: one of queued, pulling, running, ended."));
+                    return QueryResult.Error("INVALID_PARAMETER", "phase: one of queued, pulling, running, ended.");
                 var limit = QueryParameters.GetInt(p, "limit", 100);
-                return Task.FromResult(platform.Locked(() => QueryResult.Ok(new
-                {
-                    orders = platform.OrdersOf(tenant).Where(o => phase is null || o.Phase == phase).Reverse().Take(limit).Select(Views.Order).ToArray()
-                })));
+                var (read, orders) = await market.TryGetOrdersAsync(tenant, phase, liveOnly: false, limit);
+                return read ? QueryResult.Ok(new { orders = orders.Select(Views.Order).ToArray() }) : Unreadable();
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -148,10 +148,11 @@ public static class AccountQueries
                   "response": { "type": "object", "required": ["workloads"], "properties": { "workloads": { "type": "array", "items": {{OrderSchema}} } } }
                 }
                 """,
-            Execute: (tenant, _) => Task.FromResult(platform.Locked(() => QueryResult.Ok(new
+            Execute: async (tenant, _) =>
             {
-                workloads = platform.OrdersOf(tenant).Where(o => o.IsLive).Reverse().Select(Views.Order).ToArray()
-            })))));
+                var (read, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: true, 500);
+                return read ? QueryResult.Ok(new { workloads = orders.Select(Views.Order).ToArray() }) : Unreadable();
+            }));
 
         endpoint.Register(new QueryRegistration(
             Schema: "get-usage",
@@ -187,14 +188,15 @@ public static class AccountQueries
                   }
                 }
                 """,
-            Execute: (tenant, p) =>
+            Execute: async (tenant, p) =>
             {
-                if (!QueryParameters.TryGetTime(p, "from", out var from)) return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "from: an RFC 3339 instant, such as 2026-10-23T08:00:00Z."));
-                if (!QueryParameters.TryGetTime(p, "to", out var to)) return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "to: an RFC 3339 instant, such as 2026-10-23T08:00:00Z."));
+                if (!QueryParameters.TryGetTime(p, "from", out var from)) return QueryResult.Error("INVALID_PARAMETER", "from: an RFC 3339 instant, such as 2026-10-23T08:00:00Z.");
+                if (!QueryParameters.TryGetTime(p, "to", out var to)) return QueryResult.Error("INVALID_PARAMETER", "to: an RFC 3339 instant, such as 2026-10-23T08:00:00Z.");
                 var now = DateTime.UtcNow;
                 var end = to ?? now;
-                if (from is { } f && f > end) return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "from: after to; the window is empty."));
-                return Task.FromResult(platform.Locked(() => QueryResult.Ok(Views.Usage(platform.OrdersOf(tenant), from, end, now, settings.Fake.CapAmount, platform.Menu.Currency))));
+                if (from is { } f && f > end) return QueryResult.Error("INVALID_PARAMETER", "from: after to; the window is empty.");
+                var (read, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: false, 10_000);
+                return read ? QueryResult.Ok(Views.Usage(orders.Reverse(), from, end, now, settings.SpendingCapAmount, menu.Currency)) : Unreadable();
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -208,10 +210,11 @@ public static class AccountQueries
                   "response": { "type": "object", "required": ["nodes"], "properties": { "nodes": { "type": "array", "items": {{NodeSchema}} } } }
                 }
                 """,
-            Execute: (tenant, _) => Task.FromResult(platform.Locked(() => QueryResult.Ok(new
+            Execute: async (tenant, _) =>
             {
-                nodes = (platform.Account(tenant)?.Nodes ?? []).Select(Views.Node).ToArray()
-            })))));
+                var (read, nodes) = await market.TryGetNodesAsync(tenant);
+                return read ? QueryResult.Ok(new { nodes = nodes.Select(Views.Node).ToArray() }) : Unreadable();
+            }));
 
         endpoint.Register(new QueryRegistration(
             Schema: "get-node",
@@ -228,20 +231,16 @@ public static class AccountQueries
                   }
                 }
                 """,
-            Execute: (tenant, p) =>
+            Execute: async (tenant, p) =>
             {
                 var name = QueryParameters.Get(p, "node");
-                if (name is null) return Task.FromResult(QueryResult.Error("INVALID_PARAMETER", "node is required: the name given on register-node (get-nodes lists them)."));
-                return Task.FromResult(platform.Locked(() =>
-                {
-                    var node = platform.Node(tenant, name);
-                    if (node is null) return QueryResult.Missing("NODE_NOT_FOUND", $"No node '{name}' on this account. get-nodes lists them.");
-                    return QueryResult.Ok(new
-                    {
-                        node = Views.Node(node),
-                        workloads = platform.OrdersOn(node.Id).Reverse().Take(200).Select(o => Views.Workload(o, tenant)).ToArray()
-                    });
-                }));
+                if (name is null) return QueryResult.Error("INVALID_PARAMETER", "node is required: the name given on register-node (get-nodes lists them).");
+                var (read, node) = await market.TryGetNodeAsync(tenant, name);
+                if (!read) return Unreadable();
+                if (node is null) return QueryResult.Missing("NODE_NOT_FOUND", $"No node '{name}' on this account. get-nodes lists them.");
+                var (ordersRead, orders) = await market.TryGetOrdersOnNodeAsync(node.Id, 200);
+                if (!ordersRead) return Unreadable();
+                return QueryResult.Ok(new { node = Views.Node(node), workloads = orders.Select(o => Views.Workload(o, tenant)).ToArray() });
             }));
     }
 }

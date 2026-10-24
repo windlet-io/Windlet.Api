@@ -63,7 +63,7 @@ public static class Views
         if (a.KeyHash is { Length: > 0 })
             keys.Add(new { label = a.KeyLabel, kind = "agent", created_at = a.KeyCreatedAt, last_used_at = a.KeyLastUsedAt });
         foreach (var n in a.Nodes.Where(n => n.KeyHash is { Length: > 0 }))
-            keys.Add(new { label = n.Name, kind = "node", node = n.Name, created_at = (DateTime?)n.RegisteredAt, last_used_at = n.KeyLastUsedAt });
+            keys.Add(new { label = n.Name, kind = "node", node = n.Name, created_at = n.KeyCreatedAt ?? n.RegisteredAt, last_used_at = (DateTime?)null });
         return new { account_id = a.Id, created_at = a.CreatedAt, email = a.Email, keys };
     }
 

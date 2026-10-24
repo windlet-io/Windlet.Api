@@ -118,7 +118,7 @@ public class BestAuthController(
             return await HandOverAsync(registrationId, issuing, tenantId, registration);
 
         // First writer wins: the key is held before its claim is sent, so a concurrent exchange waits for this one's.
-        var key = PlatformCommands.MintKey();
+        var key = Windlet.Services.Platform.Keys.Mint();
         if (!tracker.TryBegin(registrationId, key))
             return Pending(registrationId, "a concurrent exchange is issuing the key");
         try

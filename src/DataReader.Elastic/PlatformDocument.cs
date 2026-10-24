@@ -1,8 +1,8 @@
 namespace Windlet.DataReader.Elastic;
 
 /// <summary>
-/// What this reader reads of Windlet.Synchroniser's one flat document (its <c>PlatformDoc</c>): the fields of an Account and of
-/// a Registration, camelCase in the index as the client maps them. A field another entity does not use stays null.
+/// What this reader reads of Windlet.Synchroniser's one flat document (its <c>PlatformDoc</c>): the fields of an Account, a Registration,
+/// an Order and a Node, camelCase in the index as the client maps them. A field another entity does not use stays null.
 /// </summary>
 internal sealed class PlatformDocument
 {
@@ -29,10 +29,41 @@ internal sealed class PlatformDocument
     public DateTime? ApprovedAt { get; set; }
     public DateTime? DeniedAt { get; set; }
     public DateTime? ClaimedAt { get; set; }
+
+    // An order (the ordering account's partition) and a node (its operator's), as the Synchroniser folds Windlet.Market's facts.
+    public string? Cloud { get; set; }
+    public string? Size { get; set; }
+    public string? Phase { get; set; }
+    public string? Outcome { get; set; }
+    public string? Reason { get; set; }
+    public int? Attempt { get; set; }
+    public int? DeadlineSeconds { get; set; }
+    public double? PricePerSecond { get; set; }
+    public string? Currency { get; set; }
+    public DateTime? QueuedAt { get; set; }
+    public DateTime? PlacedAt { get; set; }
+    public DateTime? StartedAt { get; set; }
+    public DateTime? EndedAt { get; set; }
+    public DateTime? StoppingSince { get; set; }
+    public string? Job { get; set; }
+    public string? Image { get; set; }
+    public string? NodeId { get; set; }
+    public string? NodeName { get; set; }
+    public string? NodeTenantId { get; set; }
+    public string? Device { get; set; }
+
+    public string? Name { get; set; }
+    public string? State { get; set; }
+    public string? Driver { get; set; }
+    public DateTime? RegisteredAt { get; set; }
+    public DateTime? ObservedAt { get; set; }
+    public string? DevicesJson { get; set; }
 }
 
 internal static class DocTypes
 {
     public const string Account = "Account";
     public const string Registration = "Registration";
+    public const string Order = "Order";
+    public const string Node = "Node";
 }
