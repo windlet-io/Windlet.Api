@@ -61,15 +61,17 @@ The projector owns the read model.
   index. It is the only writer of the read model.
 - It sends no command, keeps no process state, and consumes nothing but the store's events. Commands come from clients:
   a person, an agent, a node, or a process manager.
-- It nudges the account's group on the hub, ids and a status, once the document is searchable: the pages open now re-read,
-  and a page opened later reads the index. The facts it tells as data on the change stream are a log: like every
+- It nudges the account's group on the hub, ids and a status, once the document has landed (and is searchable, where the
+  page reads by a search): the pages open now re-read, and a page opened later reads the index. The facts it tells as data on the change stream are a log: like every
   subscriber, the stream resumes from its own checkpoint, so what it tells after a restart starts where telling stopped,
   never "live only".
 
 ## The edge (Windlet.Api)
 
 The edge validates and refuses in words, routes each command to its component's queue, serves queries from the read
-model and the account's events from the change stream. It keeps nothing of the components in its memory.
+model and the account's events from the change stream. It keeps none of the components' state in its memory: what it
+serves comes from the read model, and what it holds is a request in flight (a key shown once until its answer is
+collected, a device code being redeemed).
 
 ## Events: one aggregate, one stream, only real changes
 

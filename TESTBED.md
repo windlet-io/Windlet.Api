@@ -25,7 +25,7 @@ Every command runs from the workspace folder.
 ```powershell
 pwsh Windlet.Api/testbed/start-testbed.ps1               # detached processes, survive Claude sessions
 pwsh Windlet.Api/testbed/check-testbed.ps1               # ports, the queue's consumer, the manifest, the site
-pwsh Windlet.Api/testbed/restart-component.ps1 api       # after a change: accounting, synchroniser, api, ui
+pwsh Windlet.Api/testbed/restart-component.ps1 api       # after a change: accounting, market, synchroniser, api, ui
 pwsh Windlet.Api/testbed/stop-testbed.ps1                # kills what the start script started, nothing else
 ```
 
@@ -39,7 +39,7 @@ Logs: `Windlet.Api/testbed/logs/<name>.log`; PIDs: `Windlet.Api/testbed/pids.txt
 | Elasticsearch, KurrentDB, RabbitMQ | docker, SHARED with Sudio and DotQuant (`elasticsearch9`, `kurrentdb-node`, `rabbitmq`) | 9200, 2113, 5672 (mgmt 15672) | the start script starts a stopped container, never a new one |
 | Windlet.Accounting | `Windlet.Accounting/src/Host` (MUST run from there: it reads `appsettings.Development.json` from the working directory) | — | queue `sbq-windlet-accounting`, category `WindletAccounting`; writes no read model |
 | Windlet.Market | `Windlet.Market/src/Host` (MUST run from there, as Accounting) | — | queue `sbq-windlet-market`, category `WindletMarket`; its clock places, stops and loses; writes no read model |
-| Windlet.Synchroniser | `Windlet.Synchroniser/src/Synchroniser` (its launch profile sets `ASPNETCORE_ENVIRONMENT=dev`) | 5185 (`/synchub`, `/health`) | the only writer of `windlet-platform-dev` and of the change stream `windlet-changes`; every start replays the whole history (`CatchUpFrom` 0) into the index and tells the stream only what happens once it is live |
+| Windlet.Synchroniser | `Windlet.Synchroniser/src/Synchroniser` (its launch profile sets `ASPNETCORE_ENVIRONMENT=dev`) | 5185 (`/synchub`, `/health`) | the only writer of `windlet-platform-dev` and of the change stream `windlet-changes`; every start replays the whole history (`CatchUpFrom` 0) into the index and tells the stream from its own checkpoint (`windlet-changes-position`) |
 | Windlet.Api | `Windlet.Api`, `src/Api`, profile `http` | 5180 (`/.well-known/best`, `/api/best/...`) | the accounts, keys and registrations are Accounting's: sent to `sbq-windlet-accounting`, read from `windlet-platform-dev`; the orders and nodes are the Market's: sent to `sbq-windlet-market`, read from the same index; the events from `windlet-changes`; so it needs all three running; platform key `dev-only-platform-key-windlet` |
 | Windlet.Ui | `Windlet.Ui/frontend` (vite) | 5182 | `MOCK_MODE=false` against the API on 5180; the only Hanko origin Windlet's dev project allows |
 
@@ -123,7 +123,7 @@ A lane that makes an account makes a real one, in the store every testbed on the
 ## Deploying what was pushed
 
 A maintainer with merge rights on DotQuant.Iac and the cluster's kube context deploys (`SDLC.md` section 4):
-`bash Windlet.Api/testbed/deploy-prod.sh <component> ...` (accounting, synchroniser, api, ui, in that order) after the push.
+`bash Windlet.Api/testbed/deploy-prod.sh <component> ...` (accounting, market, synchroniser, api, ui, in that order) after the push.
 Windlet.Node has no deployment: its push is its release, and a host owner builds the node from `main`.
 For each it takes the sha the component's `origin/main` holds, waits for the DotQuant.Iac pull request CI opens for it
 (stopping at a red CI run), squash-merges it, nudges the component's Argo CD Application (`refresh=hard`), waits for the
