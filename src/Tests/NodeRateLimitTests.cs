@@ -101,16 +101,18 @@ public class NodeRateLimitTests
     [Test]
     public async Task A_slowed_node_is_told_when_its_next_permit_comes_and_is_let_through_then()
     {
-        using var limited = new WindletServerFactory { Settings = { ["RateLimit:NodePermitLimit"] = "6", ["RateLimit:GlobalWindowSeconds"] = "6" } };
+        using var limited = new WindletServerFactory { Settings = { ["RateLimit:NodePermitLimit"] = "240", ["RateLimit:AccountNodesPermitLimit"] = "2400" } };
         var account = Guid.NewGuid().ToString();
         var (key, name, _) = await Testbed.NodeKeyFor(limited, account, "lab-a");
         using var node = limited.WithKey(key);
 
-        for (var i = 0; i < 6; i++) Assert.That((await Readings(node, account, name)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "a burst of its whole allowance");
-        var refused = await Readings(node, account, name);
+        HttpResponseMessage refused;
+        var sent = 0;
+        while ((refused = await Readings(node, account, name)).StatusCode == HttpStatusCode.Created && ++sent < 1000) { }
+        Assert.That(sent, Is.InRange(240, 999), "a burst of its whole allowance, as shipped");
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
         var wait = refused.Headers.RetryAfter?.Delta;
-        Assert.That(wait, Is.Not.Null.And.LessThanOrEqualTo(TimeSpan.FromSeconds(2)), "a sixth of the window comes back each sixth of it, not the whole window after the burst");
+        Assert.That(wait, Is.Not.Null.And.LessThanOrEqualTo(TimeSpan.FromSeconds(1)), "a permit comes back each quarter second, not the whole window after the burst");
         await Task.Delay(wait!.Value);
         Assert.That((await Readings(node, account, name)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "heard again when it was told");
     }
@@ -151,7 +153,9 @@ public class NodeRateLimitTests
         using var limiter = new NodeAwareRateLimiter(new RateLimitSettings { NodePermitLimit = limit, AccountNodesPermitLimit = 100_000, GlobalWindowSeconds = 1 });
         var lab = AsNode(Guid.NewGuid().ToString(), "lab-a");
         while (limiter.AttemptAcquire(lab) is { IsAcquired: true } lease) lease.Dispose();
-        await Task.Delay(TimeSpan.FromMilliseconds(1150));
+        await Task.Delay(TimeSpan.FromMilliseconds(550));
+        Assert.That(limiter.GetStatistics(lab)?.CurrentAvailablePermits, Is.InRange((long)Math.Floor(limit * 0.4), (long)Math.Ceiling(limit * 0.7)), "half a window gives back about half its limit");
+        await Task.Delay(TimeSpan.FromMilliseconds(600));
         Assert.That(limiter.GetStatistics(lab)?.CurrentAvailablePermits, Is.EqualTo(perWindow), "a whole window gives back its limit, no more and no less");
     }
 
