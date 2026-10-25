@@ -2,6 +2,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Windlet.Api.Auth;
 using Windlet.Api.Controllers;
 using Windlet.Api.Filters;
@@ -60,6 +61,9 @@ public class Program
         builder.Services.AddSingleton<IEventFeed, Windlet.Bus.RabbitMq.StreamEventFeed>();
         // A node's readings are telemetry: published to the readings exchange for Windlet.Telemetry, never to a queue.
         builder.Services.AddSingleton<IReadingsBus, Windlet.Bus.RabbitMq.RabbitMqReadingsBus>();
+        // The edge's pulse on the same exchange, so a reader of it tells an edge outage from a node gone silent.
+        builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddHostedService<EdgePulse>();
         builder.Services.AddSingleton(_ => Menu.Load(Path.IsPathRooted(settings.MenuPath) ? settings.MenuPath : Path.Combine(AppContext.BaseDirectory, settings.MenuPath)));
         builder.Services.AddSingleton<IDataReader, PlatformReader>();
         builder.Services.AddSingleton<CommandAnswers>();

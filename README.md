@@ -14,10 +14,11 @@ Elasticsearch index. The market (orders by size and the nodes that run them) is 
 same way: its commands go to its queue, its orders and nodes are read from the same index, and the account's event stream
 is the Synchroniser's change stream (`windlet-changes`, a RabbitMQ stream kept a day, spec#124). When an order is placed,
 failed or stopped for its deadline, and when a node is up or lost, is decided by the market's process manager (market-pm,
-Windlet.ProcessManagers), which reads `get-market-board` and sends the market's commands here with the platform's
-credential. It serves the nodes (Windlet.Node, built on best-peer) the same way: a node is an agent of the platform
+Windlet.ProcessManagers), which follows the market's events and the readings exchange, reads `get-market-board` only to
+align, and sends the market's commands here with the platform's credential. It serves the nodes (Windlet.Node, built on best-peer) the same way: a node is an agent of the platform
 with a `node`-scoped key. A node's readings are telemetry, never an event: they go to the `windlet-readings` exchange,
-**Windlet.Telemetry** keeps each node's latest in its own index (`windlet-telemetry`), and the reads join them in.
+**Windlet.Telemetry** keeps each node's latest in its own index (`windlet-telemetry`), and the reads join them in. The API
+pulses on the same exchange every `EdgePulseSeconds` (10), so market-pm can tell a node's silence from the edge's.
 
 ```text
 Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node key)  ·  the platform's own credential

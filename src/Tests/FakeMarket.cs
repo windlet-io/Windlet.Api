@@ -33,6 +33,15 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
     public TelemetryPulse? Pulse { get; set; }
     private readonly List<NodeReadings> _published = [];
     public IReadOnlyList<NodeReadings> Published { get { lock (_gate) return _published.ToList(); } }
+    private readonly List<DateTime> _pulses = [];
+    /// <summary>The edge's pulses, as the readings exchange got them.</summary>
+    public IReadOnlyList<DateTime> Pulses { get { lock (_gate) return _pulses.ToList(); } }
+
+    public Task PublishPulseAsync(DateTime at)
+    {
+        lock (_gate) _pulses.Add(at);
+        return Task.CompletedTask;
+    }
 
     /// <summary>A node's readings as the telemetry keeps them: its latest driver and devices, and when the edge took them.</summary>
     public Task PublishAsync(NodeReadings readings)

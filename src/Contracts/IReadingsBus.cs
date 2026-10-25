@@ -4,12 +4,18 @@ namespace Windlet.Contracts;
 
 /// <summary>
 /// Where a node's readings go: telemetry, never a command and never an event. Published to the readings exchange, which
-/// Windlet.Telemetry consumes into its index (each node's latest), and which nobody waits on: a reading that finds no consumer
-/// is gone, and the node's next one says the same.
+/// Windlet.Telemetry consumes into its index (each node's latest) and market-pm reads live, and which nobody waits on: a reading
+/// that finds no consumer is gone, and the node's next one says the same.
 /// </summary>
 public interface IReadingsBus
 {
     Task PublishAsync(NodeReadings readings);
+
+    /// <summary>
+    /// The edge's pulse on the same exchange: this host is up and takes readings. A reader of the exchange counts a node's silence
+    /// only while the pulse is fresh, so an outage of the edge, when no node can report, never reads as every node gone silent.
+    /// </summary>
+    Task PublishPulseAsync(DateTime at);
 }
 
 /// <summary>One report of a node's, as the edge received it: the node (its account, id and name), its driver and devices verbatim, and when the edge took it.</summary>

@@ -42,6 +42,8 @@ public class AppSettings
     public string TelemetryElasticSearchIndex { get; set; } = "windlet-telemetry";
     /// <summary>The fan-out exchange a node's readings are published to, for Windlet.Telemetry (and any other reader) to consume.</summary>
     public string ReadingsExchange { get; set; } = "windlet-readings";
+    /// <summary>How often this host's pulse goes on the readings exchange: a reader counts a node's silence only while it is fresh.</summary>
+    public int EdgePulseSeconds { get; set; } = 10;
 
     /// <summary>
     /// How long a door waits for a command sent to Windlet.Accounting to show in the store before it answers: the registration
