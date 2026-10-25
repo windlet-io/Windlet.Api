@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -112,41 +111,20 @@ public class Program
         builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, KeyStoreUnavailableResultHandler>();
         builder.Services.AddHealthChecks();
 
+        var globalLimiter = new NodeAwareRateLimiter(settings.RateLimit);
+        builder.Services.AddSingleton(globalLimiter);
         builder.Services.AddRateLimiter(options =>
         {
             var rl = settings.RateLimit;
 
-            // Global: sliding window per CALLER (a node by its own key, else the account when the request proves one, else the address); the platform credential its own bucket.
-            // A node talks every few seconds (readings every 5, logs every 2 while a job writes, its facts), so each node counts apart from its
-            // siblings and from its account's people and agents, and all of an account's nodes together count again, so more nodes never mean an
-            // unbounded account. The node's own bucket is asked first: a node refused there spends nothing of its account's.
-            static string? NodeBucket(ClaimsPrincipal user) =>
-                user.HasClaim("AuthType", AuthTypes.NodeKey) && user.FindFirst("NodeId")?.Value is { Length: > 0 } node ? $"node:{node}" : null;
+            // Global: per CALLER, a node by its own key and its account's nodes together (NodeAwareRateLimiter).
+            options.GlobalLimiter = globalLimiter;
 
-            var perCaller = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-            {
-                if (ctx.User.HasClaim("AuthType", AuthTypes.PlatformApiKey))
-                    return RateLimitPartition.GetSlidingWindowLimiter("platform",
-                        _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.PlatformGlobalPermitLimit, Window = TimeSpan.FromSeconds(rl.GlobalWindowSeconds), SegmentsPerWindow = 6 });
-                if (NodeBucket(ctx.User) is { } node)
-                    return RateLimitPartition.GetSlidingWindowLimiter(node,
-                        _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.NodePermitLimit, Window = TimeSpan.FromSeconds(rl.GlobalWindowSeconds), SegmentsPerWindow = 6 });
-                var account = ctx.User.FindFirst("TenantId")?.Value;
-                return RateLimitPartition.GetSlidingWindowLimiter(account is { Length: > 0 } ? $"tenant:{account}" : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                    _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.GlobalPermitLimit, Window = TimeSpan.FromSeconds(rl.GlobalWindowSeconds), SegmentsPerWindow = 6 });
-            });
-            var accountNodes = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-                NodeBucket(ctx.User) is not null && ctx.User.FindFirst("TenantId")?.Value is { Length: > 0 } account
-                    ? RateLimitPartition.GetSlidingWindowLimiter($"nodes:{account}",
-                        _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.AccountNodesPermitLimit, Window = TimeSpan.FromSeconds(rl.GlobalWindowSeconds), SegmentsPerWindow = 6 })
-                    : RateLimitPartition.GetNoLimiter("not-a-node"));
-            options.GlobalLimiter = PartitionedRateLimiter.CreateChained(perCaller, accountNodes);
-
-            // Writes per account; a node's are counted by its own buckets above, every request of it a write or a read of its stream.
+            // Writes per account; a node's are counted by its buckets in the global limiter, every request of it a write or a read of its stream.
             options.AddPolicy("write", httpContext =>
             {
                 var user = httpContext.User;
-                if (NodeBucket(user) is not null) return RateLimitPartition.GetNoLimiter("node");
+                if (NodeAwareRateLimiter.NodeOf(user) is not null) return RateLimitPartition.GetNoLimiter("node");
                 if (user.HasClaim("AuthType", AuthTypes.PlatformApiKey))
                     return RateLimitPartition.GetSlidingWindowLimiter("platform",
                         _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.PlatformWritePermitLimit, Window = TimeSpan.FromSeconds(rl.WriteWindowSeconds), SegmentsPerWindow = 6 });
@@ -164,21 +142,12 @@ public class Program
                 RateLimitPartition.GetSlidingWindowLimiter($"public-read:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}",
                     _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.PublicReadPermitLimit, Window = TimeSpan.FromSeconds(rl.PublicReadWindowSeconds), SegmentsPerWindow = 6 }));
 
-            // A sliding window's refusal carries no RetryAfter: a permit comes back each segment (a sixth of the window), so that is the wait
-            // told, the endpoint's policy's when it has one (the longer), never the whole window, which would keep a node silent past being marked lost.
             options.OnRejected = async (ctx, ct) =>
             {
-                var window = ctx.HttpContext.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName switch
-                {
-                    "write" => Math.Max(rl.WriteWindowSeconds, rl.GlobalWindowSeconds),
-                    "public-write" => Math.Max(rl.PublicWriteWindowSeconds, rl.GlobalWindowSeconds),
-                    "public-read" => Math.Max(rl.PublicReadWindowSeconds, rl.GlobalWindowSeconds),
-                    _ => rl.GlobalWindowSeconds
-                };
                 ctx.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
                 ctx.HttpContext.Response.Headers.RetryAfter = ctx.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
                     ? ((int)retryAfter.TotalSeconds + 1).ToString()
-                    : ((window + 5) / 6).ToString();
+                    : settings.RateLimit.GlobalWindowSeconds.ToString();
                 await ctx.HttpContext.Response.WriteAsJsonAsync(BestError.From("RATE_LIMITED", "Too many requests. Please slow down."), ct);
             };
         });

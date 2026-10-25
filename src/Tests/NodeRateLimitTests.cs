@@ -1,4 +1,9 @@
 using System.Net;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Windlet.Services;
+using Windlet.Api.Middleware;
 
 namespace Windlet.Tests;
 
@@ -73,16 +78,39 @@ public class NodeRateLimitTests
     }
 
     [Test]
-    public async Task A_slowed_node_is_told_to_come_back_within_a_segment_of_the_window_well_before_it_would_be_marked_lost()
+    public async Task A_node_the_accounts_node_allowance_refuses_keeps_its_own_for_when_the_account_frees()
     {
-        using var limited = new WindletServerFactory { Settings = { ["RateLimit:NodePermitLimit"] = "1" } };
+        using var limited = Limited(node: 3, accountNodes: 5);
+        var account = Guid.NewGuid().ToString();
+        var (keyA, nameA, _) = await Testbed.NodeKeyFor(limited, account, "lab-a");
+        var (keyB, nameB, _) = await Testbed.NodeKeyFor(limited, account, "lab-b");
+        using var nodeA = limited.WithKey(keyA);
+        using var nodeB = limited.WithKey(keyB);
+
+        for (var i = 0; i < 3; i++) Assert.That((await Readings(nodeA, account, nameA)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "lab-a within its allowance");
+        for (var i = 0; i < 2; i++) Assert.That((await Readings(nodeB, account, nameB)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "lab-b within the account's");
+        for (var i = 0; i < 4; i++) Assert.That((await Readings(nodeB, account, nameB)).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests), "the account's nodes together are at theirs");
+
+        var asB = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim("AuthType", AuthTypes.NodeKey), new Claim("TenantId", account), new Claim("NodeId", FakeMarket.NodeIdOf(account, nameB))], "test")) };
+        Assert.That(limited.Services.GetRequiredService<NodeAwareRateLimiter>().GetStatistics(asB)?.CurrentAvailablePermits, Is.EqualTo(1),
+            "lab-b's own allowance spent only on what was let through");
+    }
+
+    [Test]
+    public async Task A_slowed_node_is_told_when_its_next_permit_comes_and_is_let_through_then()
+    {
+        using var limited = new WindletServerFactory { Settings = { ["RateLimit:NodePermitLimit"] = "6", ["RateLimit:GlobalWindowSeconds"] = "6" } };
         var account = Guid.NewGuid().ToString();
         var (key, name, _) = await Testbed.NodeKeyFor(limited, account, "lab-a");
         using var node = limited.WithKey(key);
 
-        Assert.That((await Readings(node, account, name)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        for (var i = 0; i < 6; i++) Assert.That((await Readings(node, account, name)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "a burst of its whole allowance");
         var refused = await Readings(node, account, name);
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
-        Assert.That(refused.Headers.RetryAfter?.Delta, Is.Not.Null.And.LessThanOrEqualTo(TimeSpan.FromSeconds(10)), "one segment of the 60 s window, not the whole of it");
+        var wait = refused.Headers.RetryAfter?.Delta;
+        Assert.That(wait, Is.Not.Null.And.LessThanOrEqualTo(TimeSpan.FromSeconds(2)), "a sixth of the window comes back each sixth of it, not the whole window after the burst");
+        await Task.Delay(wait!.Value);
+        Assert.That((await Readings(node, account, name)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "heard again when it was told");
     }
 }

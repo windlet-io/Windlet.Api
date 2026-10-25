@@ -80,9 +80,10 @@ Every caller is held to a sliding window a minute long (`RateLimit`): an account
 (`GlobalPermitLimit` 120, its writes `WritePermitLimit` 120), the platform's credential apart. A node talks every few
 seconds (readings every 5, logs every 2 while a job writes, its facts, one long-lived stream, about 45 a minute), so each node key
 counts on its own (`NodePermitLimit` 240) and never against its siblings or its account's people and agents, and an
-account's nodes together count again (`AccountNodesPermitLimit` 2400); a node refused its own spends nothing of its
-account's. A refusal is a 429 whose `Retry-After` is a sixth of the window (10 seconds), well inside the 90 seconds of
-silence that mark a node lost.
+account's nodes together count again (`AccountNodesPermitLimit` 2400); a refusal by either spends nothing of the other.
+A node's two are token buckets given back a sixth each sixth of the window, so a refused node's 429 says in its
+`Retry-After` when its next permit comes (10 seconds at most), well inside the 90 seconds of silence that mark a node
+lost; every other refusal says the window.
 
 Nothing of Windlet is a workspace, and nothing an account reads names the hardware: an order names a size, and the
 receipt names the size and its price.
