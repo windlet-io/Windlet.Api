@@ -9,23 +9,28 @@ namespace Windlet.Api.Middleware;
 /// The host's global limiter, per CALLER: the platform credential its own bucket; a node by its own key, and all of its account's
 /// nodes together again; else the account when the request proves one, else the address. A node talks every few seconds (readings
 /// every 5, logs every 2 while a job writes, its facts), so it counts apart from its siblings and from its account's people and
-/// agents, and more nodes never mean an unbounded account. A node's buckets are token buckets refilled a sixth of the window each
-/// sixth of it, so a refused node is told when its next permit comes (a sliding window frees a burst only a whole window later).
-/// Neither of a node's buckets spends on what the other refuses: its own is looked at first, then the account's is taken, then its own.
+/// agents, and more nodes never mean an unbounded account. A node's buckets are token buckets refilled in up to six equal parts of
+/// the window (the most that divide its limit evenly), so a refused node is told when its next permit comes (a sliding window frees a
+/// burst only a whole window later). Neither of a node's buckets spends on what the other refuses: under one lock, its own is looked
+/// at first, then the account's is taken, then its own.
 /// </summary>
 public sealed class NodeAwareRateLimiter : PartitionedRateLimiter<HttpContext>
 {
     private const int Segments = 6;
     private readonly PartitionedRateLimiter<HttpContext> _perCaller;
     private readonly PartitionedRateLimiter<HttpContext> _accountNodes;
+    private readonly Lock _nodes = new();
 
     public NodeAwareRateLimiter(RateLimitSettings rl)
     {
+        if (rl.NodePermitLimit < 1) throw new ArgumentException($"RateLimit:NodePermitLimit is {rl.NodePermitLimit}: set it to 1 or more, the requests one node may send a window.");
+        if (rl.AccountNodesPermitLimit < 1) throw new ArgumentException($"RateLimit:AccountNodesPermitLimit is {rl.AccountNodesPermitLimit}: set it to 1 or more, the requests an account's nodes may send together a window.");
         var window = TimeSpan.FromSeconds(rl.GlobalWindowSeconds);
-        TokenBucketRateLimiterOptions Bucket(int limit) => new()
+        TokenBucketRateLimiterOptions Bucket(int limit)
         {
-            TokenLimit = limit, TokensPerPeriod = Math.Max(1, limit / Segments), ReplenishmentPeriod = window / Segments, AutoReplenishment = true
-        };
+            var parts = Enumerable.Range(1, Segments).Last(p => limit % p == 0);
+            return new() { TokenLimit = limit, TokensPerPeriod = limit / parts, ReplenishmentPeriod = window / parts, AutoReplenishment = true };
+        }
 
         _perCaller = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
         {
@@ -55,7 +60,12 @@ public sealed class NodeAwareRateLimiter : PartitionedRateLimiter<HttpContext>
 
     protected override RateLimitLease AttemptAcquireCore(HttpContext resource, int permitCount)
     {
-        // Two requests of one node racing for its last permit may spend one of the account's; never more than that.
+        if (NodeOf(resource.User) is null) return _perCaller.AttemptAcquire(resource, permitCount);
+        lock (_nodes) return AcquireForNode(resource, permitCount);
+    }
+
+    private RateLimitLease AcquireForNode(HttpContext resource, int permitCount)
+    {
         if (_perCaller.GetStatistics(resource) is { } own && own.CurrentAvailablePermits < permitCount)
             return _perCaller.AttemptAcquire(resource, permitCount);
         var account = _accountNodes.AttemptAcquire(resource, permitCount);

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Windlet.Services;
 using Windlet.Api.Middleware;
+using Windlet.Contracts.Model;
 
 namespace Windlet.Tests;
 
@@ -112,5 +113,52 @@ public class NodeRateLimitTests
         Assert.That(wait, Is.Not.Null.And.LessThanOrEqualTo(TimeSpan.FromSeconds(2)), "a sixth of the window comes back each sixth of it, not the whole window after the burst");
         await Task.Delay(wait!.Value);
         Assert.That((await Readings(node, account, name)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "heard again when it was told");
+    }
+
+    private static DefaultHttpContext AsNode(string account, string name) => new()
+    {
+        User = new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim("AuthType", AuthTypes.NodeKey), new Claim("TenantId", account), new Claim("NodeId", FakeMarket.NodeIdOf(account, name))], "test"))
+    };
+
+    [Test]
+    public void Requests_of_one_node_racing_for_its_last_permit_spend_one_of_its_accounts_and_no_more()
+    {
+        for (var trial = 0; trial < 50; trial++)
+        {
+            using var limiter = new NodeAwareRateLimiter(new RateLimitSettings { NodePermitLimit = 1, AccountNodesPermitLimit = 3 });
+            var account = Guid.NewGuid().ToString();
+            var lab = AsNode(account, "lab-a");
+            using var start = new Barrier(16);
+            var acquired = new bool[16];
+            var racers = Enumerable.Range(0, 16).Select(i => new Thread(() => { start.SignalAndWait(); using var lease = limiter.AttemptAcquire(lab); acquired[i] = lease.IsAcquired; })).ToArray();
+            foreach (var racer in racers) racer.Start();
+            foreach (var racer in racers) racer.Join();
+            var won = acquired.Count(a => a);
+            Assert.That(won, Is.EqualTo(1), "one permit of lab-a's own");
+            using var b = limiter.AttemptAcquire(AsNode(account, "lab-b"));
+            using var c = limiter.AttemptAcquire(AsNode(account, "lab-c"));
+            Assert.That((b.IsAcquired, c.IsAcquired), Is.EqualTo((true, true)), $"the account's other two permits still there (trial {trial})");
+        }
+    }
+
+    [TestCase(3, 3)]
+    [TestCase(8, 8)]
+    [TestCase(11, 11)]
+    [TestCase(240, 240)]
+    public async Task A_nodes_allowance_comes_back_at_the_rate_it_is_set_whatever_the_limit(int limit, int perWindow)
+    {
+        using var limiter = new NodeAwareRateLimiter(new RateLimitSettings { NodePermitLimit = limit, AccountNodesPermitLimit = 100_000, GlobalWindowSeconds = 1 });
+        var lab = AsNode(Guid.NewGuid().ToString(), "lab-a");
+        while (limiter.AttemptAcquire(lab) is { IsAcquired: true } lease) lease.Dispose();
+        await Task.Delay(TimeSpan.FromMilliseconds(1150));
+        Assert.That(limiter.GetStatistics(lab)?.CurrentAvailablePermits, Is.EqualTo(perWindow), "a whole window gives back its limit, no more and no less");
+    }
+
+    [Test]
+    public void A_node_limit_under_one_is_refused_at_start_naming_the_setting()
+    {
+        var refused = Assert.Throws<ArgumentException>(() => new NodeAwareRateLimiter(new RateLimitSettings { NodePermitLimit = 0 }).Dispose());
+        Assert.That(refused!.Message, Does.Contain("RateLimit:NodePermitLimit"));
     }
 }
