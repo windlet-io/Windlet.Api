@@ -86,7 +86,7 @@ public static class JobQueries
                             next = page.Lines.Count > 0 ? page.Lines[^1].Seq : after,
                             complete,
                             dropped_bytes = page.DroppedBytes,
-                            kept_until = (order.StartedAt ?? order.PlacedAt)?.AddDays(settings.LogsDays)
+                            kept_until = order.PlacedAt?.AddDays(settings.LogsDays)
                         });
                     var wait = until - now;
                     await Task.Delay(wait < FollowEvery ? wait : FollowEvery);

@@ -151,7 +151,9 @@ public class ElasticTelemetryReaderTests
 
         var search = JsonNode.Parse(_elastic.Bodies.Single())!;
         Assert.That(search["aggs"]!["series"]!["date_histogram"]!["offset"]!.GetValue<string>(), Is.EqualTo("7000ms"), "09:00:07 is 7 s past a 12 s bucket of the epoch");
-        Assert.That(search["query"]!["bool"]!["filter"]!.ToJsonString(), Does.Contain("\"lt\":\"2026-10-25T10:00:07.0000000Z\""), "300 buckets of 12 s from its start, never a 301st");
+        var bounds = search["aggs"]!["series"]!["date_histogram"]!["hard_bounds"]!;
+        Assert.That((bounds["min"]!.GetValue<string>(), bounds["max"]!.GetValue<string>()), Is.EqualTo(("2026-10-25T09:00:07.0000000Z", "2026-10-25T10:00:06.9990000Z")), "300 buckets of 12 s from its start, never a 301st");
+        Assert.That(search["query"]!["bool"]!["filter"]!.ToJsonString(), Does.Contain("\"lte\":\"2026-10-25T10:00:07.0000000Z\""), "the summary reads the reading at its end too");
     }
 
     [Test]

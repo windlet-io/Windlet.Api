@@ -85,7 +85,8 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
 
     /// <summary>
     /// The search of a device's window: the series' buckets start at <paramref name="from"/> (the histogram's offset) and end
-    /// before <paramref name="points"/> intervals from it, so a window is never cut into more than its points.
+    /// before <paramref name="points"/> intervals from it (its hard bounds), so a window is never cut into more than its points,
+    /// while the summary reads every reading of the window.
     /// </summary>
     internal static JsonObject ReadingsSearch(string nodeId, string device, DateTime from, DateTime to, int interval, int points) => new()
     {
@@ -98,8 +99,7 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
                 ["filter"] = new JsonArray(
                     new JsonObject { ["term"] = new JsonObject { ["nodeId"] = nodeId } },
                     new JsonObject { ["term"] = new JsonObject { ["device"] = device } },
-                    new JsonObject { ["range"] = new JsonObject { ["@timestamp"] = new JsonObject { ["gte"] = from.ToUniversalTime().ToString("O"), ["lte"] = to.ToUniversalTime().ToString("O") } } },
-                    new JsonObject { ["range"] = new JsonObject { ["@timestamp"] = new JsonObject { ["lt"] = from.ToUniversalTime().AddSeconds((double)interval * Math.Max(1, points)).ToString("O") } } })
+                    new JsonObject { ["range"] = new JsonObject { ["@timestamp"] = new JsonObject { ["gte"] = from.ToUniversalTime().ToString("O"), ["lte"] = to.ToUniversalTime().ToString("O") } } })
             }
         },
         ["aggs"] = new JsonObject
@@ -112,7 +112,8 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
             ["energy"] = new JsonObject { ["stats"] = new JsonObject { ["field"] = "energyJ" } },
             ["series"] = new JsonObject
             {
-                ["date_histogram"] = new JsonObject { ["field"] = "@timestamp", ["fixed_interval"] = $"{interval}s", ["offset"] = $"{new DateTimeOffset(from.ToUniversalTime()).ToUnixTimeMilliseconds() % (interval * 1000L)}ms", ["min_doc_count"] = 1 },
+                ["date_histogram"] = new JsonObject { ["field"] = "@timestamp", ["fixed_interval"] = $"{interval}s", ["offset"] = $"{new DateTimeOffset(from.ToUniversalTime()).ToUnixTimeMilliseconds() % (interval * 1000L)}ms", ["min_doc_count"] = 1,
+                    ["hard_bounds"] = new JsonObject { ["min"] = from.ToUniversalTime().ToString("O"), ["max"] = from.ToUniversalTime().AddSeconds((double)interval * Math.Max(1, points)).AddMilliseconds(-1).ToString("O") } },
                 ["aggs"] = new JsonObject
                 {
                     ["utilisation"] = new JsonObject { ["avg"] = new JsonObject { ["field"] = "utilisationPct" } },
