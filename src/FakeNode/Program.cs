@@ -9,11 +9,12 @@ namespace Windlet.FakeNode;
 /// <summary>
 /// A fake node: what Windlet.Node will be, in the small. Started by scripts/fake-node.ps1 against a running API, it registers
 /// a node on an account with the platform's credential (the person's act, done by the operator's script here), signs in
-/// with the node's key, holds the account's event stream open filtered to itself, reports readings every few seconds (giving
-/// each job <see cref="JobMemoryBytes"/> of host memory, as a node on a 64 GiB host does by default), and when an order is placed
-/// on it pulls, starts and finishes the job by reporting the facts a real node would tell. With --order it also orders, as the
-/// account, a large job (whose 64 GiB of host memory this node does not give, so it must fail unplaced once its wait is over)
-/// and then a medium one (whose 32 GiB it gives) and waits for that to end, so one run proves the loop end to end.
+/// with the node's key, holds the account's event stream open filtered to itself, reports readings every few seconds (two
+/// devices, whose jobs share <see cref="JobsMemoryBytes"/> of host memory, as a node on a 64 GiB host does by default), and when
+/// an order is placed on it pulls, starts and finishes the job by reporting the facts a real node would tell. With --order it
+/// also orders, as the account, a large job (whose 64 GiB of host memory this node never has, so it must fail unplaced once its
+/// wait is over) and then two medium ones at once (32 GiB each: the pool holds one, so the second waits for the first to end
+/// though a device is free) and waits for both to end, so one run proves the loop end to end.
 ///
 /// Settings, by environment: WINDLET_URL (http://localhost:5180), WINDLET_PLATFORM_KEY (the dev key), WINDLET_ACCOUNT (the
 /// account, opened in Windlet.Accounting: scripts/fake-node.ps1 makes an e2e- one and cleans it up), WINDLET_EMAIL (its
@@ -24,8 +25,10 @@ public static class Program
     /// <summary>The schemas are PascalCase: no naming policy, and no nulls (a schema refuses them).</summary>
     private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
-    /// <summary>The host memory this node gives each job: medium's floor, under large's.</summary>
-    private const long JobMemoryBytes = 32L * 1024 * 1024 * 1024;
+    /// <summary>The host memory this node's jobs share: one medium's floor, under large's.</summary>
+    private const long JobsMemoryBytes = 32L * 1024 * 1024 * 1024;
+
+    private static readonly string[] Devices = ["gpu-0", "gpu-1"];
 
     public static async Task<int> Main(string[] args)
     {
@@ -58,15 +61,18 @@ public static class Program
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; stopping.Cancel(); };
         // The runs in flight, by order: touched by the stream's reader, each run's task and the readings loop.
         var runs = new System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource>(StringComparer.Ordinal);
-        var placedHere = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
-        var ended = new TaskCompletionSource<string>();
+        var placedHere = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        var endings = new System.Collections.Concurrent.ConcurrentDictionary<string, TaskCompletionSource<string>>(StringComparer.Ordinal);
+        TaskCompletionSource<string> Ending(string order) => endings.GetOrAdd(order, _ => new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously));
+        // Set when an order is placed here while another runs: two mediums at once are more than the pool holds.
+        var overlapped = false;
 
         // 3. Readings every few seconds: the node is up while they come.
         var readings = Task.Run(async () =>
         {
             while (!stopping.IsCancellationRequested)
             {
-                await Send(node, surface, "report-readings", "ReportReadings", new { TenantId = account, Node = nodeName, Driver = "580.95", Devices = new[] { Device(runs.Count > 0) }, HostMemoryBytes = JobMemoryBytes }, quiet: true);
+                await Send(node, surface, "report-readings", "ReportReadings", new { TenantId = account, Node = nodeName, Driver = "580.95", Devices = Devices.Select(d => Device(d, placedHere.Any(p => p.Value == d && runs.ContainsKey(p.Key)))).ToArray(), HostMemoryBytes = JobsMemoryBytes }, quiet: true);
                 try { await Task.Delay(TimeSpan.FromSeconds(5), stopping.Token); } catch (OperationCanceledException) { }
             }
         });
@@ -115,9 +121,15 @@ public static class Program
             switch (type)
             {
                 case "JobPlaced" when payload["peer"]?.GetValue<string>() == nodeName:
-                    placedHere[order] = true;
+                    var device = payload["device"]?.GetValue<string>() ?? "?";
+                    placedHere[order] = device;
+                    if (!runs.IsEmpty && !runs.ContainsKey(order))
+                    {
+                        overlapped = true;
+                        Console.WriteLine($"order {order}: placed on {device} while {string.Join(", ", runs.Keys)} runs, past the host memory this node's jobs share");
+                    }
                     var run = new CancellationTokenSource();
-                    if (runs.TryAdd(order, run)) _ = Run(order, payload["image"]?.GetValue<string>() ?? "?", run.Token);
+                    if (runs.TryAdd(order, run)) _ = Run(order, payload["image"]?.GetValue<string>() ?? "?", device, run.Token);
                     break;
                 case "JobStopping" when payload["peer"]?.GetValue<string>() == nodeName:
                     // The platform asks: the run is cancelled, and JobStopped is the node's word that it is.
@@ -125,18 +137,18 @@ public static class Program
                     _ = Facts(order, Fact("JobStopped", order, new { job = order, order, peer = nodeName, reason = payload["reason"]?.GetValue<string>() ?? "stopped by its client" }));
                     break;
                 case "JobFinished" or "JobFailed" or "JobStopped":
-                    ended.TrySetResult(type);
+                    Ending(order).TrySetResult(type);
                     break;
             }
         }
 
-        async Task Run(string order, string image, CancellationToken cancel)
+        async Task Run(string order, string image, string device, CancellationToken cancel)
         {
             try
             {
                 await Facts(order, Fact("ImagePulling", order, new { job = order, peer = nodeName, image, progress_pct = 0 }));
                 await Task.Delay(500, cancel);
-                await Facts(order, Fact("ImagePulled", order, new { job = order, peer = nodeName, image }), Fact("JobStarted", order, new { job = order, order, peer = nodeName, device = "gpu-0", image }));
+                await Facts(order, Fact("ImagePulled", order, new { job = order, peer = nodeName, image }), Fact("JobStarted", order, new { job = order, order, peer = nodeName, device, image }));
                 await Task.Delay(TimeSpan.FromSeconds(jobSeconds), cancel);
                 if (runs.TryRemove(order, out _))
                     await Facts(order, Fact("JobFinished", order, new { job = order, order, peer = nodeName, exit_code = 0 }));
@@ -155,8 +167,8 @@ public static class Program
 
         if (placeOrder)
         {
-            // 5. As the account (the platform acting for it), order a large job: its 64 GiB of host memory are more than this node
-            // gives a job, so the market never places it here, and it fails once its wait of 10 s is over.
+            // 5. As the account (the platform acting for it), order a large job: its 64 GiB of host memory are more than this node's
+            // jobs share, so the market never places it here, and it fails once its wait of 10 s is over.
             await Task.Delay(1500);
             var largeId = Guid.NewGuid().ToString();
             await Send(platform, surface, "run-job", "RunJob", new { CorrelationId = largeId, TenantId = account, Size = "large", Image = "ghcr.io/example/hello:1", DeadlineSeconds = 10 });
@@ -166,22 +178,32 @@ public static class Program
             Console.WriteLine($"order {largeId}: phase {large?["phase"]} outcome {large?["outcome"]} ({large?["reason"]}), placed here: {placedHere.ContainsKey(largeId)}");
             if (large?["outcome"]?.GetValue<string>() != "failed" || placedHere.ContainsKey(largeId))
             {
-                Console.WriteLine("the large order was not refused for the host memory this node gives");
+                Console.WriteLine("the large order was not refused for the host memory this node's jobs share");
                 stopping.Cancel();
                 return 1;
             }
 
-            // 6. Then a medium job, whose 32 GiB of host memory this node gives: the market places it here.
-            var orderId = Guid.NewGuid().ToString();
-            await Send(platform, surface, "run-job", "RunJob", new { CorrelationId = orderId, TenantId = account, Size = "medium", Image = "ghcr.io/example/hello:1", Args = new[] { "--once" }, DeadlineSeconds = 120 });
-            Console.WriteLine($"order {orderId}: placed by the account");
-            var outcome = await Task.WhenAny(ended.Task, Task.Delay(TimeSpan.FromSeconds(60)));
-            if (outcome != ended.Task) { Console.WriteLine("the order did not end in time"); stopping.Cancel(); return 1; }
-            var mine = await OrderOf(orderId);
-            Console.WriteLine($"order {orderId}: phase {mine?["phase"]} outcome {mine?["outcome"]} (ended by {ended.Task.Result})");
+            // 6. Then two medium jobs at once, 32 GiB of host memory each: the pool holds one, so the market places one here and the
+            // other only once the first has ended, though the second device is free all along.
+            var mediums = new[] { Guid.NewGuid().ToString(), Guid.NewGuid().ToString() };
+            foreach (var id in mediums)
+            {
+                await Send(platform, surface, "run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "medium", Image = "ghcr.io/example/hello:1", Args = new[] { "--once" }, DeadlineSeconds = 120 });
+                Console.WriteLine($"order {id}: medium, placed by the account");
+            }
+            var both = Task.WhenAll(mediums.Select(id => Ending(id).Task));
+            if (await Task.WhenAny(both, Task.Delay(TimeSpan.FromSeconds(90))) != both) { Console.WriteLine("the medium orders did not both end in time"); stopping.Cancel(); return 1; }
+            var finished = true;
+            foreach (var id in mediums)
+            {
+                var mine = await OrderOf(id);
+                Console.WriteLine($"order {id}: phase {mine?["phase"]} outcome {mine?["outcome"]} (ended by {Ending(id).Task.Result}), on {placedHere.GetValueOrDefault(id)}");
+                finished &= mine?["outcome"]?.GetValue<string>() == "finished";
+            }
+            if (overlapped) { Console.WriteLine("two medium orders ran at once on a node whose jobs share one medium's host memory"); finished = false; }
             var detail = await platform.GetFromJsonAsync<JsonObject>($"{surface}/queries/get-node?node={nodeName}");
             Console.WriteLine($"node {nodeName}: state {detail?["node"]?["state"]}, {detail?["workloads"]?.AsArray().Count} workload(s) seen");
-            if (once) { stopping.Cancel(); return mine?["outcome"]?.GetValue<string>() == "finished" ? 0 : 1; }
+            if (once) { stopping.Cancel(); return finished ? 0 : 1; }
         }
 
         Console.WriteLine("running; Ctrl+C stops");
@@ -189,9 +211,9 @@ public static class Program
         return 0;
     }
 
-    private static object Device(bool busy) => new
+    private static object Device(string id, bool busy) => new
     {
-        id = "gpu-0", vendor = "nvidia", name = "NVIDIA GeForce RTX 5090",
+        id, vendor = "nvidia", name = "NVIDIA GeForce RTX 5090",
         memory = new { total_bytes = 32L * 1024 * 1024 * 1024, free_bytes = busy ? 8L * 1024 * 1024 * 1024 : 32L * 1024 * 1024 * 1024 },
         compute = new[] { new { api = "cuda", version = "13.0" } },
         temperature_c = busy ? 61 : 36, power_w = busy ? 310 : 24, utilisation_pct = busy ? 92 : 0,

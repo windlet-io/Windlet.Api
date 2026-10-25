@@ -99,7 +99,7 @@ public class AccountSurfaceTests
         var run = _factory.Market.SentOf("run-job").Single();
         Assert.That(run["PricePerSecond"]!.GetValue<double>(), Is.EqualTo(0.00004).Within(1e-9), "the price is the menu's, written at the edge");
         Assert.That(run["MemoryBytes"]!.GetValue<long>(), Is.GreaterThan(0), "and the size's floors");
-        Assert.That(run.ContainsKey("HostMemoryBytes"), Is.False, "small has no host memory floor");
+        Assert.That(run["HostMemoryBytes"]!.GetValue<long>(), Is.EqualTo(16L * 1024 * 1024 * 1024), "small's host memory floor, twice its card");
 
         var live = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-workloads"));
         Assert.That(live.GetProperty("workloads").EnumerateArray().Select(w => w.GetProperty("order").GetString()), Does.Contain(id));

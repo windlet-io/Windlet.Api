@@ -1,7 +1,7 @@
 # The fake node, end to end: starts the API (unless one answers already; it needs the testbed's Accounting, Market,
 # Synchroniser, Telemetry, market-pm, broker and Elasticsearch), opens a throwaway account in Windlet.Accounting
-# (`e2e-<uuid>`, an @example.com address), registers a node on it in Windlet.Market, places a large order the node's host memory refuses (it fails unplaced) and a medium one as the account, which
-# market-pm places on the node once its readings bring it up, runs it there through the real entry point and shows the order's end. `pwsh scripts/fake-node.ps1` runs once and exits 0 when the order finished; `-Keep` leaves the node running
+# (`e2e-<uuid>`, an @example.com address), registers a node on it in Windlet.Market, places a large order the node's host memory refuses (it fails unplaced) and two medium ones as the account, which
+# market-pm places on the node once its readings bring it up, one at a time since its two devices' jobs share one medium's host memory, runs them there through the real entry point and shows each order's end. `pwsh scripts/fake-node.ps1` runs once and exits 0 when both finished, never at once; `-Keep` leaves the node running
 # and the account standing. THE RULE (TESTBED.md): the account is cleaned up afterwards, whatever happened
 # (testbed/e2e_support.py), and a cleanup that could not finish fails the run.
 param([switch]$Keep)
@@ -48,7 +48,7 @@ try {
     if (-not $Keep) { $args += '--once' }
     & dotnet @args
     $code = $LASTEXITCODE
-    if ($code -eq 0) { Write-Host 'FAKE NODE: the order ran end to end' -ForegroundColor Green } else { Write-Host 'FAKE NODE: the order did not finish' -ForegroundColor Red }
+    if ($code -eq 0) { Write-Host 'FAKE NODE: the order ran end to end' -ForegroundColor Green } else { Write-Host 'FAKE NODE: the orders did not finish one at a time' -ForegroundColor Red }
 }
 finally {
     # The cleanup revokes the node's key through the API, so it runs before the API this script started stops.

@@ -5,7 +5,7 @@ namespace Windlet.Services.Queries;
 
 /// <summary>
 /// What the market's process manager reads when it aligns (market-pm, Windlet.ProcessManagers): every account's live orders with
-/// the floors they were taken with, every node with its state, its latest readings and the host memory it gives each job, and
+/// the floors they were taken with, every node with its state, its latest readings and the host memory its jobs share, and
 /// whether the telemetry is current.
 /// Served to the platform credential only: it names every account's orders and every node's hardware.
 /// </summary>
@@ -16,7 +16,7 @@ public static class MarketBoardQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-market-board",
             Version: "1.0",
-            Description: "The market as its process manager decides on it: every account's live orders (oldest first) with their floors (host_memory_bytes null when the size has none), where each is placed and since when it is running or asked to stop; every node with its state, whether it holds a key, when it was last heard, its latest devices and the host memory it gives each job (null when its readings said none); and the telemetry's pulse (when it last said it was current, and whether it had read every reading by then). Platform only. Takes no parameters.",
+            Description: "The market as its process manager decides on it: every account's live orders (oldest first) with their floors (host_memory_bytes null when the size has none), where each is placed and since when it is running or asked to stop; every node with its state, whether it holds a key, when it was last heard, its latest devices and the host memory its jobs share (null when its readings said none); and the telemetry's pulse (when it last said it was current, and whether it had read every reading by then). Platform only. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The market's board. Takes no parameters.",

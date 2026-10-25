@@ -20,7 +20,7 @@ public interface IReadingsBus
 
 /// <summary>
 /// One report of a node's, as the edge received it: the node (its account, id and name), its driver and devices verbatim, when the
-/// edge took it, and the host memory the node gives each job (null when it said none).
+/// edge took it, and the host memory the node's jobs share (null when it said none).
 /// </summary>
 public sealed record NodeReadings(string TenantId, string NodeId, string Node, string? Driver, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null);
 

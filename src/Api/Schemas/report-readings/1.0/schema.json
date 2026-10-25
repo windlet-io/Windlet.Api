@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ReportReadings",
-  "description": "A node's periodic snapshot of itself, sent with its node key every few seconds: its driver, its devices as get-hardware-state tells them (id, vendor, name, memory, compute, readings, availability) and the host memory it gives each job's container (HostMemoryBytes: a size with a host memory floor is placed only on a node that says it gives that much). Telemetry, never an event: the platform keeps each node's latest snapshot, and a node heard is brought up, one silent past the bound lost and its orders failed. Node is the key's own: the platform writes it from the credential.",
+  "description": "A node's periodic snapshot of itself, sent with its node key every few seconds: its driver, its devices as get-hardware-state tells them (id, vendor, name, memory, compute, readings, availability) and the host memory its jobs share (HostMemoryBytes: a size with a host memory floor is placed only where that, less the floors of the orders the node runs, still holds it). Telemetry, never an event: the platform keeps each node's latest snapshot, and a node heard is brought up, one silent past the bound lost and its orders failed. Node is the key's own: the platform writes it from the credential.",
   "type": "object",
   "properties": {
     "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
     "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
     "Driver": { "type": ["string", "null"], "maxLength": 64 },
-    "HostMemoryBytes": { "type": ["integer", "null"], "minimum": 0, "maximum": 1125899906842624, "description": "The host memory the node gives each job's container, in bytes (1 PiB at most): its ceiling, not what is free now. Left out or null, the node takes only sizes with no host memory floor." },
+    "HostMemoryBytes": { "type": ["integer", "null"], "minimum": 0, "maximum": 1125899906842624, "description": "The host memory the node's jobs share, in bytes (1 PiB at most): the pool it caps each order's container inside at the order's own floor, not what is free now. Left out or null, the node takes only sizes with no host memory floor." },
     "Devices": {
       "type": "array",
       "maxItems": 64,

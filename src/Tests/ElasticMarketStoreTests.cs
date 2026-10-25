@@ -127,7 +127,7 @@ public class ElasticMarketStoreTests
         Assert.Multiple(() =>
         {
             Assert.That(heard.Driver, Is.EqualTo("580.95"));
-            Assert.That(heard.HostMemoryBytes, Is.EqualTo(31586676736L), "the host memory it gives each job");
+            Assert.That(heard.HostMemoryBytes, Is.EqualTo(31586676736L), "the host memory its jobs share");
             Assert.That(nodes.Single(n => n.Id == "n-2").HostMemoryBytes, Is.Null);
             Assert.That(heard.ObservedAt, Is.EqualTo(new DateTime(2026, 10, 24, 8, 0, 0, DateTimeKind.Utc)), "when the edge took them");
             Assert.That(heard.Devices.Single()!["id"]!.GetValue<string>(), Is.EqualTo("gpu-0"));

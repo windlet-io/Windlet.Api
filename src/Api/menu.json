@@ -1,7 +1,7 @@
 {
   "currency": "EUR",
   "sizes": [
-    { "name": "small", "description": "Inference of small models, notebooks, short fine-tunes.", "memory_bytes": 8589934592, "compute": { "api": "cuda", "version": "12" }, "share": 1, "price_per_second": 0.00004, "disk_bytes": 21474836480 },
+    { "name": "small", "description": "Inference of small models, notebooks, short fine-tunes.", "memory_bytes": 8589934592, "compute": { "api": "cuda", "version": "12" }, "host_memory_bytes": 17179869184, "share": 1, "price_per_second": 0.00004, "disk_bytes": 21474836480 },
     { "name": "medium", "description": "Most open models at 4-bit, LoRA training.", "memory_bytes": 25769803776, "compute": { "api": "cuda", "version": "12.8" }, "host_memory_bytes": 34359738368, "share": 1, "price_per_second": 0.00011, "disk_bytes": 53687091200 },
     { "name": "large", "description": "A whole 32 GiB card: larger models, longer renders.", "memory_bytes": 34359738368, "compute": { "api": "cuda", "version": "12.8" }, "host_memory_bytes": 68719476736, "share": 1, "price_per_second": 0.00019, "disk_bytes": 107374182400 },
     { "name": "xlarge", "description": "A data-centre card with 80 GiB or more.", "memory_bytes": 85899345920, "compute": { "api": "cuda", "version": "12" }, "host_memory_bytes": 137438953472, "share": 1, "price_per_second": 0.0006, "disk_bytes": 214748364800 }

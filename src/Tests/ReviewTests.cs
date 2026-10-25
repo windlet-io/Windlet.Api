@@ -139,6 +139,29 @@ public class ReviewTests
     }
 
     [Test]
+    public void A_size_is_available_now_only_where_the_host_memory_the_nodes_jobs_share_still_holds_its_floor_after_its_live_orders()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var small = new Size("small", null, 8 * GiB, new Compute("cuda", "12"), 16 * GiB, 1, 0.00004, null);
+        var medium = new Size("medium", null, 24 * GiB, new Compute("cuda", "12.8"), 32 * GiB, 1, 0.00011, null);
+        JsonObject Device(string id) => new()
+        {
+            ["id"] = id, ["memory"] = new JsonObject { ["total_bytes"] = 40 * GiB, ["free_bytes"] = 40 * GiB },
+            ["compute"] = new JsonArray(new JsonObject { ["api"] = "cuda", ["version"] = "12.8" })
+        };
+        var node = new NodeRecord { Id = "n-1", Name = "lab-a", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 48 * GiB, Devices = [Device("gpu-0"), Device("gpu-1"), Device("gpu-2")] };
+        Order Live(string device, long? floor) => new() { Id = Guid.NewGuid().ToString(), AccountId = "t-2", Size = "x", NodeId = "n-1", Device = device, HostMemoryBytes = floor };
+
+        Assert.That(Placement.Room(medium, [node], []), Is.EqualTo((true, true)));
+        Assert.That(Placement.Room(medium, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, false)), "16 GiB left of 48, two devices free");
+        Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "small's 16 GiB still fits");
+        Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", 16 * GiB)]), Is.EqualTo((true, false)), "the pool is all held, a device still free");
+        Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", null)]), Is.EqualTo((true, true)), "an order queued before the floors holds none");
+        var other = new NodeRecord { Id = "n-2", Name = "lab-b", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 32 * GiB, Devices = [Device("gpu-0")] };
+        Assert.That(Placement.Room(medium, [node, other], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "another node's pool is its own");
+    }
+
+    [Test]
     public async Task The_bill_runs_on_the_platforms_clock_not_the_nodes()
     {
         var (a, agent, node, orderId) = await PlacedOnOwnNode("lab-a");

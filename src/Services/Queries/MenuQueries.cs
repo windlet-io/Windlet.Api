@@ -20,8 +20,8 @@ public static class MenuQueries
             "share": { "type": "number", "description": "The part of a card's compute the size stands for: 1 for a whole card" },
             "price_per_second": { "type": "number", "description": "What a second costs, in the menu's currency, the fee included" },
             "disk_bytes": { "type": "integer" },
-            "offered": { "type": "boolean", "description": "Whether some device of the platform could hold it" },
-            "available_now": { "type": "boolean", "description": "Whether one has the room now" }
+            "offered": { "type": "boolean", "description": "Whether some device of the platform could hold it, on a node whose jobs share at least its host memory" },
+            "available_now": { "type": "boolean", "description": "Whether one has the room now: a free device, on a node whose running orders leave its host memory free" }
           }
         }
         """;

@@ -87,7 +87,7 @@ public class NodeTests
         Assert.That(_factory.Market.SentOf("report-readings"), Is.Empty, "readings are telemetry: never the market's queue");
         var published = _factory.Market.Published.Single();
         Assert.That((published.TenantId, published.Node, published.NodeId), Is.EqualTo((_account, _nodeName, _factory.Market.Node(_account, _nodeName)!.Id)));
-        Assert.That(published.HostMemoryBytes, Is.EqualTo(31586676736L), "the host memory the node gives each job");
+        Assert.That(published.HostMemoryBytes, Is.EqualTo(31586676736L), "the host memory the node's jobs share");
         var message = JsonNode.Parse(RabbitMqReadingsBus.Message(published).Body)!;
         Assert.That(message["hostMemoryBytes"]!.GetValue<long>(), Is.EqualTo(31586676736L), "on the exchange, for the telemetry and market-pm");
         var refused = await _node.PostAsync($"{Surface}/commands",
@@ -293,8 +293,8 @@ public class NodeTests
         Assert.That((node.GetProperty("state").GetString(), node.GetProperty("holds_key").GetBoolean()), Is.EqualTo(("registered", true)));
         Assert.That(node.GetProperty("heard_at").ValueKind, Is.EqualTo(JsonValueKind.String));
         Assert.That(node.GetProperty("devices").EnumerateArray().Single().GetProperty("id").GetString(), Is.EqualTo("gpu-0"));
-        Assert.That(node.GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(31586676736L), "the host memory it gives each job");
-        Assert.That(order.GetProperty("host_memory_bytes").ValueKind, Is.EqualTo(JsonValueKind.Null), "small has no host floor");
+        Assert.That(node.GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(31586676736L), "the host memory its jobs share");
+        Assert.That(order.GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(16L * 1024 * 1024 * 1024), "small's host floor");
         Assert.That(board.GetProperty("telemetry").GetProperty("caught_up").GetBoolean(), Is.True);
 
         var large = Guid.NewGuid().ToString();
