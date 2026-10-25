@@ -8,7 +8,8 @@ Remove-Item $TestbedPids -ErrorAction SilentlyContinue
 foreach ($i in $Infra) {
     if (Test-Port $i.Port) { continue }
     Write-Host "$($i.Name) is not listening on :$($i.Port); starting the docker container $($i.Container)"
-    docker start $i.Container | Out-Null
+    docker start $i.Container 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0 -and $i.Create) { Write-Host "no container $($i.Container) yet; making it"; docker @($i.Create) | Out-Null }
     if (-not (Wait-Port $i.Port $i.Name 40)) { Write-Host "STOP: $($i.Name) did not come up on :$($i.Port)"; exit 1 }
 }
 

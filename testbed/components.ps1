@@ -33,9 +33,14 @@ $Components = [ordered]@{
                       Cmd = "set MOCK_MODE=false&& set WINDLET_API_URL=http://localhost:5180&& set BEST_ENDPOINT=http://localhost:5180&& set SITE_URL=http://localhost:5182&& set VITE_HANKO_API_URL=$Hanko&& set HANKO_API_URL=$Hanko&& npx vite dev --port 5182 --strictPort" }
 }
 
-# The shared infra (docker, SHARED with Sudio and DotQuant): port, what it is, the container that serves it on this machine.
+# The infra (docker): port, what it is, the container that serves it on this machine. All SHARED with Sudio and DotQuant but
+# the telemetry store, Windlet's own (as windlet.io's telemetry-elasticsearch is apart from the read models' store), in
+# Windlet's port block: Create makes it when it is not there yet.
 $Infra = @(
     @{ Port = 9200; Name = 'Elasticsearch'; Container = 'elasticsearch9' },
+    @{ Port = 5188; Name = 'Telemetry ES'; Container = 'windlet-telemetry-es'
+       Create = @('run', '-d', '--name', 'windlet-telemetry-es', '-p', '5188:9200', '-e', 'discovery.type=single-node', '-e', 'xpack.security.enabled=false',
+                  '-e', 'ES_JAVA_OPTS=-Xms512m -Xmx512m', '-e', 'cluster.name=windlet-telemetry-testbed', 'docker.elastic.co/elasticsearch/elasticsearch:9.2.0') },
     @{ Port = 2113; Name = 'KurrentDB'; Container = 'kurrentdb-node' },
     @{ Port = 5672; Name = 'RabbitMQ'; Container = 'rabbitmq' }
 )

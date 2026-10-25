@@ -3,7 +3,8 @@
 A lane's account is a real one in the store every testbed on the machine shares, so the lane registers `Cleanup.run` with
 atexit the moment the account exists: its nodes' keys are revoked through the API (so market-pm places nothing more on
 them), the account's (and its registrations') WindletAccounting streams and its orders' and nodes' WindletMarket streams
-are tombstoned in KurrentDB, then their documents are deleted from the index and its nodes' readings from the telemetry's; a cleanup that could not finish ends the run red. A tombstoned
+are tombstoned in KurrentDB, then their documents are deleted from the index, and from the telemetry store its nodes'
+readings (the latest and the history) and its jobs' logs; a cleanup that could not finish ends the run red. A tombstoned
 stream's events stay in $all until a scavenge, so a Synchroniser started within the day folds a run back: `sweep()` first
 deletes the e2e accounts and registrations whose stream is tombstoned.
 
@@ -30,8 +31,12 @@ KURRENT = os.environ.get("WINDLET_KURRENT", "http://127.0.0.1:2113")
 ES = os.environ.get("WINDLET_ES", "http://127.0.0.1:9200")
 API = os.environ.get("WINDLET_URL", "http://localhost:5180")
 INDEX = "windlet-platform-dev"
+# The telemetry store, Windlet's own on :5188, apart from the read models' store above.
+TELEMETRY_ES = os.environ.get("WINDLET_TELEMETRY_ES", "http://127.0.0.1:5188")
 TELEMETRY_INDEX = "windlet-telemetry-dev"
-TELEMETRY_QUEUE = "windlet-telemetry"
+HISTORY_STREAM = "windlet-readings-history"
+LOGS_STREAM = "windlet-logs"
+TELEMETRY_QUEUES = ("windlet-telemetry", "windlet-telemetry-logs")
 QUEUE = "sbq-windlet-accounting"
 MARKET_QUEUE = "sbq-windlet-market"
 PLATFORM_KEY = os.environ.get("WINDLET_PLATFORM_KEY", "dev-only-platform-key-windlet")
@@ -84,9 +89,10 @@ def require_consumer():
             fail(f"{component} is not consuming {queue} (start the testbed first): {s} {r if s != 200 else 'consumers=0'}")
 
 
-def delete_by_query(query, index=INDEX):
-    http("POST", f"{ES}/{index}/_refresh")
-    s, r = http("POST", f"{ES}/{index}/_delete_by_query?refresh=true", {"query": query})
+def delete_by_query(query, index=INDEX, es=None):
+    es = es or ES
+    http("POST", f"{es}/{index}/_refresh")
+    s, r = http("POST", f"{es}/{index}/_delete_by_query?refresh=true", {"query": query})
     if s == 404:
         return 0
     if s != 200 or not isinstance(r, dict):
@@ -98,21 +104,41 @@ def delete_partition(partition):
     return delete_by_query({"term": {"partition.keyword": partition}})
 
 
-def delete_readings(tenant):
-    """The account's nodes' readings in Windlet.Telemetry's index (a document per node, by its tenantId), once the telemetry's
-    queue is read to its end, so no reading still queued lands after them; None when they could not be deleted, or the queue
-    was still not read after 30 s (the telemetry stopped: its readings would land after the cleanup)."""
-    for _ in range(30):
-        try:
-            s, q = http("GET", f"{RABBIT}/api/queues/%2F/{TELEMETRY_QUEUE}", auth="guest:guest")
-        except Exception:
-            break
-        if s != 200 or not isinstance(q, dict) or (q.get("messages") or 0) == 0:
-            break
-        time.sleep(1)
-    else:
+def delete_telemetry(tenant):
+    """What the telemetry store keeps of the account: its nodes' latest readings (a document per node, by its tenantId), their
+    devices' history (by the nodes' ids) and its jobs' logs (by its tenantId); None when any could not be deleted."""
+    http("POST", f"{TELEMETRY_ES}/{TELEMETRY_INDEX}/_refresh")
+    s, r = http("POST", f"{TELEMETRY_ES}/{TELEMETRY_INDEX}/_search?size=1000", {"query": {"term": {"tenantId": tenant}}, "_source": False})
+    nodes = [h["_id"] for h in r["hits"]["hits"]] if s == 200 and isinstance(r, dict) else [] if s == 404 else None
+    if nodes is None:
         return None
-    return delete_by_query({"term": {"tenantId": tenant}}, TELEMETRY_INDEX)
+    total = 0
+    for query, index in (({"term": {"tenantId": tenant}}, TELEMETRY_INDEX), ({"terms": {"nodeId": nodes}}, HISTORY_STREAM), ({"term": {"tenantId": tenant}}, LOGS_STREAM)):
+        if index == HISTORY_STREAM and not nodes:
+            continue
+        deleted = delete_by_query(query, index, TELEMETRY_ES)
+        if deleted is None:
+            return None
+        total += deleted
+    return total
+
+
+def delete_readings(tenant):
+    """The account's telemetry (delete_telemetry), once the telemetry's queues are read to their end, so nothing still queued
+    lands after it; None when it could not be deleted, or a queue was still not read after 30 s (the telemetry stopped: what it
+    holds would land after the cleanup)."""
+    for queue in TELEMETRY_QUEUES:
+        for _ in range(30):
+            try:
+                s, q = http("GET", f"{RABBIT}/api/queues/%2F/{queue}", auth="guest:guest")
+            except Exception:
+                break
+            if s != 200 or not isinstance(q, dict) or (q.get("messages") or 0) == 0:
+                break
+            time.sleep(1)
+        else:
+            return None
+    return delete_telemetry(tenant)
 
 
 def delete_registration(registration_id):
@@ -176,12 +202,12 @@ def sweep():
         if tombstoned(f"WindletAccounting-ManagingAccount-{partition}"):
             print(f"swept {delete_partition(partition)} document(s) of {partition}, folded back after its run")
     # A node's readings that landed after its run's cleanup: its account's stream is tombstoned.
-    s, r = http("POST", f"{ES}/{TELEMETRY_INDEX}/_search?size=0",
+    s, r = http("POST", f"{TELEMETRY_ES}/{TELEMETRY_INDEX}/_search?size=0",
                 {"query": {"prefix": {"tenantId": "e2e-"}}, "aggs": {"t": {"terms": {"field": "tenantId", "size": 500}}}})
     if s == 200 and isinstance(r, dict):
         for bucket in r["aggregations"]["t"]["buckets"]:
             if tombstoned(f"WindletAccounting-ManagingAccount-{bucket['key']}"):
-                print(f"swept {delete_by_query({'term': {'tenantId': bucket['key']}}, TELEMETRY_INDEX)} readings document(s) of {bucket['key']}")
+                print(f"swept {delete_telemetry(bucket['key'])} telemetry document(s) of {bucket['key']}")
     # A lane's registration names its account in its label (`e2e-<uuid> ...`), since its id is a fresh uuid: it goes once its
     # own stream or its account's is tombstoned (one that landed after its run's cleanup).
     for rid, label in (labelled_registrations("e2e-") or {}).items():
@@ -317,9 +343,9 @@ class Cleanup:
         except Exception:
             readings = None
         if readings is None:
-            problems.append(f"the telemetry did not read its queue within 30 s, or its index did not delete {self.tenant}'s nodes' readings")
+            problems.append(f"the telemetry did not read its queues within 30 s, or its store did not delete {self.tenant}'s readings and logs")
         else:
-            print(f"deleted {readings} readings document(s) of {self.tenant}")
+            print(f"deleted {readings} telemetry document(s) of {self.tenant}")
         for rid in sorted(self.registrations):
             try:
                 gone = delete_registration(rid)

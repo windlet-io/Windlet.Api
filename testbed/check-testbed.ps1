@@ -25,8 +25,13 @@ try {
     Write-Host "windlet-platform-dev: $($n.count) document(s)"
 } catch { Write-Host 'windlet-platform-dev: not created yet (the Synchroniser makes it on its first fold)' }
 try {
-    $pulse = Invoke-RestMethod -Uri 'http://localhost:9200/windlet-telemetry-dev/_doc/pulse' -TimeoutSec 5
+    $pulse = Invoke-RestMethod -Uri 'http://localhost:5188/windlet-telemetry-dev/_doc/pulse' -TimeoutSec 5
     Write-Host "windlet-telemetry-dev pulse: $($pulse._source.pulseAt), caught up: $($pulse._source.caughtUp)"
 } catch { Write-Host 'windlet-telemetry-dev: no pulse yet (Windlet.Telemetry writes it on start)' }
+try {
+    $streams = Invoke-RestMethod -Uri 'http://localhost:5188/_data_stream/windlet-*' -TimeoutSec 5
+    foreach ($ds in $streams.data_streams) { Write-Host "$($ds.name): $($ds.status), kept by $($ds.ilm_policy)" }
+    if (-not $streams.data_streams) { Write-Host 'windlet-readings-history, windlet-logs: not made yet (Windlet.Telemetry makes each on its first write)' }
+} catch { Write-Host "the telemetry store on :5188 is not answering: $($_.Exception.Message)" }
 $pm = Join-Path $TestbedLogs 'market-pm.log'
 if (Test-Path $pm) { Write-Host "market-pm: $((Get-Content $pm -Tail 1))" } else { Write-Host 'market-pm: no log (not started)' }

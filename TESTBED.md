@@ -14,7 +14,9 @@ pwsh <workspace>/Windlet.Api/testbed/setup-workspace.ps1      # clones the other
 
 Then the infra, once per machine, as docker containers with the names the scripts know (on a machine that runs Sudio's or
 DotQuant's testbed they are there already): `elasticsearch9` (one node, security off, `:9200`), `kurrentdb-node` (insecure,
-`:2113`, admin/changeit) and `rabbitmq` (`rabbitmq:4.3.6-management`, `:5672` and `:15672`, guest/guest). .NET 10, Node 24,
+`:2113`, admin/changeit) and `rabbitmq` (`rabbitmq:4.3.6-management`, `:5672` and `:15672`, guest/guest). Windlet's
+own telemetry store, `windlet-telemetry-es` (Elasticsearch 9.2.0, one node, security off, `:5188`), the start script makes
+when it is not there. .NET 10, Node 24,
 Python 3 and PowerShell 7 on the path. A session started in the workspace folder has `/windlet-review` (this repository's
 `.claude/skills`) and each repository's own skills.
 
@@ -37,11 +39,12 @@ Logs: `Windlet.Api/testbed/logs/<name>.log`; PIDs: `Windlet.Api/testbed/pids.txt
 | Process | Repo / dir | Port | Notes |
 |---|---|---|---|
 | Elasticsearch, KurrentDB, RabbitMQ | docker, SHARED with Sudio and DotQuant (`elasticsearch9`, `kurrentdb-node`, `rabbitmq`) | 9200, 2113, 5672 (mgmt 15672) | the start script starts a stopped container, never a new one |
+| Telemetry Elasticsearch | docker, Windlet's own (`windlet-telemetry-es`) | 5188 | the telemetry's store, as on the cluster: the start script starts it, or makes it once; `check-testbed.ps1` reads the pulse and the data streams' health from it |
 | Windlet.Accounting | `Windlet.Accounting/src/Host` (MUST run from there: it reads `appsettings.Development.json` from the working directory) | — | queue `sbq-windlet-accounting`, category `WindletAccounting`; writes no read model |
 | Windlet.Market | `Windlet.Market/src/Host` (MUST run from there, as Accounting) | — | queue `sbq-windlet-market`, category `WindletMarket`; keeps no clock (market-pm decides when); writes no read model |
 | Windlet.Synchroniser | `Windlet.Synchroniser/src/Synchroniser` (its launch profile sets `ASPNETCORE_ENVIRONMENT=dev`) | 5185 (`/synchub`, `/health`) | the only writer of `windlet-platform-dev` and of the change stream `windlet-changes`; every start replays the whole history (`CatchUpFrom` 0) into the index and tells the stream from its own checkpoint (`windlet-changes-position`) |
 | Windlet.Api | `Windlet.Api`, `src/Api`, profile `http` | 5180 (`/.well-known/best`, `/api/best/...`) | the accounts, keys and registrations are Accounting's: sent to `sbq-windlet-accounting`, read from `windlet-platform-dev`; the orders and nodes are the Market's: sent to `sbq-windlet-market`, read from the same index; the events from `windlet-changes`; so it needs all three running; platform key `dev-only-platform-key-windlet` |
-| Windlet.Telemetry | `Windlet.Telemetry/src/Host` | — | queue `windlet-telemetry` bound to the API's exchange `windlet-readings`; the only writer of `windlet-telemetry-dev` (a node's latest readings, and the pulse) |
+| Windlet.Telemetry | `Windlet.Telemetry/src/Host` | — | on the store on 5188: queue `windlet-telemetry` bound to the API's exchange `windlet-readings`, the only writer of `windlet-telemetry-dev` (a node's latest readings, and the pulse) and of the data stream `windlet-readings-history` (14 days); queue `windlet-telemetry-logs` bound to `windlet-logs`, the only writer of the data stream `windlet-logs` (7 days) |
 | market-pm | `Windlet.ProcessManagers/src/MarketPm` | — | follows the market's events (a live subscription to `WindletMarket-*` on the local KurrentDB) and the readings and the API's pulse (a queue of its own on `windlet-readings`), reads `get-market-board` only to align (2 s after the subscription is confirmed and once 15 s later), and sends the market's platform commands through the API on 5180 with its dev platform key (read from the API's Development settings); dispatch on in Development; up once its log says `market-pm: event-driven on` |
 | Windlet.Ui | `Windlet.Ui/frontend` (vite) | 5182 | `MOCK_MODE=false` against the API on 5180; the only Hanko origin Windlet's dev project allows |
 
@@ -71,7 +74,7 @@ take), then the lanes the change touches, all green, before the review and the p
 | Lane | What it proves | Run it after a change to |
 |---|---|---|
 | `python Windlet.Api/testbed/e2e-site.py` | the site answers, shows every size of the API's menu, gives best-cli's installer and a `best login` naming the API's manifest, serves the device flow's page; the API's manifest. Read-only, seconds. `WINDLET_SITE=https://windlet.io` runs it on production (also www and http landing on https://windlet.io) | Windlet.Ui, Windlet.Api |
-| `pwsh Windlet.Api/scripts/fake-node.ps1` | an order end to end on the real path: a throwaway account opened in Accounting, a node registered in the Market, its readings kept by Windlet.Telemetry, the node brought up, a large order whose host memory it does not have failing unplaced, and two medium orders placed by market-pm one at a time on its two devices, since their jobs share one medium's host memory, read off the change stream, run on the node through the real entry point, their ends read back from the index, the account cleaned up. Seconds | Windlet.Api, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.ProcessManagers |
+| `pwsh Windlet.Api/scripts/fake-node.ps1` | an order end to end on the real path: a throwaway account opened in Accounting, a node registered in the Market, its readings kept by Windlet.Telemetry, each order's job's logs sent by `report-logs` and read back complete by `get-job-logs`, its stats by `get-job-stats`, the node brought up, a large order whose host memory it does not have failing unplaced, and two medium orders placed by market-pm one at a time on its two devices, since their jobs share one medium's host memory, read off the change stream, run on the node through the real entry point, their ends read back from the index, the account cleaned up. Seconds | Windlet.Api, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.ProcessManagers |
 | `python Windlet.Api/testbed/e2e-device.py` | the account's keys through the API, from Accounting's store: an account opened, a key minted as on the account page, an agent registered by the device flow and approved, its key replacing the first, found by the tenants root, revoked; a forged or reused device code refused. Seconds | Windlet.Api, Windlet.Accounting, Windlet.Synchroniser |
 | `python Windlet.Api/testbed/e2e-accounts.py` | an account onboarded, keyed (its hash) and closed by commands straight on the queue, each step read back from the Synchroniser's document. Seconds | Windlet.Accounting, Windlet.Synchroniser |
 | the browser on `http://localhost:5182` | a page change in every state it adds, at desktop width and at 375 px; signing in is the person's own (Hanko email or passkey), an assistant drives everything around it | Windlet.Ui |
@@ -113,7 +116,8 @@ A lane that makes an account makes a real one, in the store every testbed on the
 2. A test account is an `e2e-` id onboarded with an `@example.com` address, and nothing else ever is.
 3. The account lives in its streams, not in its document: the cleanup tombstones its `WindletAccounting-*` streams and its
    registrations' (`ES-HardDelete`), then deletes its partition and their documents from `windlet-platform-dev`, and its
-   nodes' readings from `windlet-telemetry-dev` once the telemetry's queue is read (the sweep takes those that land later). Until a scavenge drops the events, a
+   nodes' readings (`windlet-telemetry-dev` and their history) and its jobs' logs from the telemetry's store on 5188 once
+   the telemetry's queues are read (the sweep takes those that land later). Until a scavenge drops the events, a
    Synchroniser start within the day folds the run back (the `TestAccounts` rule: older test accounts are skipped), so
    every run first sweeps the index of the `e2e-` accounts whose stream is tombstoned. A cleanup that could not finish
    ends the run red (`CLEANUP RED`), whatever the lane said before. The fake-node lane's `-Keep` keeps its account too.
