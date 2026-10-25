@@ -14,7 +14,7 @@ namespace Windlet.DataReader.Elastic;
 /// <c>{operator}:{node id}</c>. Every search filters on <c>docType.keyword</c>, and on <c>partition.keyword</c> where it is
 /// held to one account; lists are sorted newest first by the index, never cut before they are sorted. A search lags a write
 /// by a refresh: a key found by search is confirmed on the node's own document, as the account's is. A node's driver, devices and
-/// when it was last heard are its latest readings, joined in from Windlet.Telemetry's index by the node's id where they are
+/// when it was last heard are its latest readings, joined in from Windlet.Telemetry's index on the telemetry store by the node's id where they are
 /// read (the menu, the board, get-nodes, get-node, get-account), never where only the node's key or state is.
 /// </summary>
 public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMarketStore> logger) : IMarketStore
@@ -24,9 +24,12 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
 
     private ElasticsearchClient? _client;
     private ElasticsearchClient Client => _client ??= ElasticAccountStore.Create(settings);
+    private ElasticsearchClient? _telemetryClient;
+    /// <summary>The telemetry store, where Windlet.Telemetry keeps each node's latest readings and its pulse.</summary>
+    private ElasticsearchClient TelemetryClient => _telemetryClient ??= ElasticAccountStore.CreateTelemetry(settings);
 
-    /// <summary>Over a client the caller made: the tests' over a fake Elasticsearch.</summary>
-    internal ElasticMarketStore(AppSettings settings, ILogger<ElasticMarketStore> logger, ElasticsearchClient client) : this(settings, logger) => _client = client;
+    /// <summary>Over a client the caller made, both stores one: the tests' over a fake Elasticsearch.</summary>
+    internal ElasticMarketStore(AppSettings settings, ILogger<ElasticMarketStore> logger, ElasticsearchClient client) : this(settings, logger) => _client = _telemetryClient = client;
 
     private string Index => settings.PlatformElasticSearchIndex;
     private string Telemetry => settings.TelemetryElasticSearchIndex;
@@ -120,7 +123,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
     {
         try
         {
-            var response = await Client.GetAsync<TelemetryDocument>(TelemetryDocument.PulseId, g => g.Index(Telemetry));
+            var response = await TelemetryClient.GetAsync<TelemetryDocument>(TelemetryDocument.PulseId, g => g.Index(Telemetry));
             if (!response.IsValidResponse && response.ApiCallDetails?.HttpStatusCode != 404)
             {
                 logger.LogError("The telemetry's pulse read failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
@@ -145,7 +148,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         if (nodes.Count == 0) return (true, nodes);
         try
         {
-            var response = await Client.SearchAsync<TelemetryDocument>(s => s.Indices(Telemetry).IgnoreUnavailable(true).Size(nodes.Count)
+            var response = await TelemetryClient.SearchAsync<TelemetryDocument>(s => s.Indices(Telemetry).IgnoreUnavailable(true).Size(nodes.Count)
                 .Query(q => q.Ids(i => i.Values(new Ids(nodes.Select(n => new Id(n.Id)))))));
             if (!response.IsValidResponse)
             {

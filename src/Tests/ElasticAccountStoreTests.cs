@@ -131,6 +131,10 @@ public class ElasticAccountStoreTests
         public bool Failing { get; set; }
         /// <summary>The one index whose searches fail, the others answering.</summary>
         public string? FailingIndex { get; set; }
+        /// <summary>The whole answer a search of one index gives (its hits and aggregations), instead of hits.</summary>
+        public Dictionary<string, JsonObject> AnswerIn { get; } = new(StringComparer.Ordinal);
+        /// <summary>The one index not made yet: its searches answer 404.</summary>
+        public string? MissingIndex { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -142,6 +146,8 @@ public class ElasticAccountStoreTests
             {
                 var index = Uri.UnescapeDataString(path.TrimStart('/').Split('/')[0]);
                 if (index == FailingIndex) return Answer(HttpStatusCode.ServiceUnavailable, new JsonObject { ["error"] = "no shard", ["status"] = 503 });
+                if (index == MissingIndex) return Answer(HttpStatusCode.NotFound, new JsonObject { ["error"] = new JsonObject { ["type"] = "index_not_found_exception" }, ["status"] = 404 });
+                if (AnswerIn.TryGetValue(index, out var whole)) return Answer(HttpStatusCode.OK, (JsonObject)whole.DeepClone());
                 var hits = HitsIn.TryGetValue(index, out var own)
                     ? own.Select(h => (JsonNode)new JsonObject { ["_index"] = index, ["_id"] = h["_id"]!.GetValue<string>(), ["_score"] = 1.0, ["_source"] = Without(h, "_id") })
                     : Hits.Select(h => (JsonNode)new JsonObject { ["_index"] = "windlet-platform-test", ["_id"] = $"{h["partition"]}:{h["id"]}", ["_score"] = 1.0, ["_source"] = h.DeepClone() });

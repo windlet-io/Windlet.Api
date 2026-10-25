@@ -26,6 +26,17 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
     private string Index => settings.PlatformElasticSearchIndex;
 
     /// <summary>The cluster's Elasticsearch presents a private CA; the Synchroniser accepts it the same way.</summary>
+    /// <summary>The telemetry store's client: its own link and user, or the read models' store's while it has none of its own.</summary>
+    internal static ElasticsearchClient CreateTelemetry(AppSettings settings)
+    {
+        if (string.IsNullOrWhiteSpace(settings.TelemetryElastic_Link)) return Create(settings);
+        var config = new ElasticsearchClientSettings(new Uri(settings.TelemetryElastic_Link))
+            .ServerCertificateValidationCallback((_, _, _, _) => true);
+        if (!string.IsNullOrEmpty(settings.TelemetryElasticUsername))
+            config = config.Authentication(new BasicAuthentication(settings.TelemetryElasticUsername, settings.TelemetryElasticPassword));
+        return new ElasticsearchClient(config);
+    }
+
     internal static ElasticsearchClient Create(AppSettings settings)
     {
         if (string.IsNullOrWhiteSpace(settings.ElasticSearch_Link))

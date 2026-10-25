@@ -29,6 +29,7 @@ fakes is [`README.md`](README.md). In short:
 - The accounts, keys and registrations are Windlet.Accounting's, the orders and nodes Windlet.Market's (sent through
   `ICommandBus`, read through `IAccountStore` and `IMarketStore` from the Synchroniser's index, the events off its change
   stream through `IEventFeed`), never kept in memory; a node's readings are Windlet.Telemetry's (`IReadingsBus`, never a
-  stream). Keep the seams (`IDataReader`, `IEventFeed`, `IMessageSenderFactory`,
-  `ICommandBus`, `IReadingsBus`, `IAccountStore`, `IMarketStore`)
+  stream), and so is a job's output (`ILogsBus`, read back through `ITelemetryReader`). Keep the seams (`IDataReader`,
+  `IEventFeed`, `IMessageSenderFactory`, `ICommandBus`, `IReadingsBus`, `ILogsBus`, `ITelemetryReader`, `IAccountStore`,
+  `IMarketStore`)
   and the wire shapes the UI reads (snake_case, best-peer's where they match, the hardware never on an order).

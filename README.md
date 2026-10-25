@@ -17,8 +17,11 @@ failed or stopped for its deadline, and when a node is up or lost, is decided by
 Windlet.ProcessManagers), which follows the market's events and the readings exchange, reads `get-market-board` only to
 align, and sends the market's commands here with the platform's credential. It serves the nodes (Windlet.Node, built on best-peer) the same way: a node is an agent of the platform
 with a `node`-scoped key. A node's readings are telemetry, never an event: they go to the `windlet-readings` exchange,
-**Windlet.Telemetry** keeps each node's latest in its own index (`windlet-telemetry`), and the reads join them in. The API
-pulses on the same exchange every `EdgePulseSeconds` (10), so market-pm can tell a node's silence from the edge's.
+**Windlet.Telemetry** keeps each node's latest in its own index (`windlet-telemetry`) and each device's readings in a
+history kept 14 days, on a store of its own (`TelemetryElastic_Link`, apart from the read models'), and the reads join them
+in. A job's output is telemetry too: its node sends `report-logs` (a piece numbered by `seq`, out or err, its own time), the
+API publishes it to the `windlet-logs` exchange under the order's account, and the telemetry keeps it 7 days; `get-job-logs`
+and `get-job-stats` read them back (spec#132). The API pulses on the same exchange every `EdgePulseSeconds` (10), so market-pm can tell a node's silence from the edge's.
 
 ```text
 Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node key)  ·  the platform's own credential
@@ -32,12 +35,14 @@ Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node k
 │            to Windlet.Market, each validated and refused in words      │
 │            first) and the queries                                      │
 │ Contracts  the seams: IDataReader, IAccountStore, IMarketStore,        │
-│            ICommandBus, IReadingsBus, IEventFeed, the models           │
-│ Bus.RabbitMq        ICommandBus: the components' queues; IReadingsBus: │
-│                     the readings exchange; IEventFeed: the             │
-│                     Synchroniser's change stream                       │
+│            ICommandBus, IReadingsBus, ILogsBus, ITelemetryReader,      │
+│            IEventFeed, the models                                      │
+│ Bus.RabbitMq        ICommandBus: the components' queues; IReadingsBus, │
+│                     ILogsBus: the readings and logs exchanges;         │
+│                     IEventFeed: the Synchroniser's change stream       │
 │ DataReader.Elastic  IAccountStore, IMarketStore: the Synchroniser's    │
-│                     index, with the telemetry's readings joined in     │
+│                     index, with the telemetry's readings joined in;    │
+│                     ITelemetryReader: the telemetry's logs and history │
 │ FakeNode   a node in the small, for the end-to-end run                 │
 │ Tests      NUnit over the real pipeline                                │
 └───────────────────────────────────────────────────────────────────────┘
@@ -55,9 +60,10 @@ Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node k
 | Kind | Name | Who sends it |
 |---|---|---|
 | query | `get-account`, `get-orders`, `get-workloads`, `get-usage`, `get-nodes`, `get-node` (`node=`), `get-menu`, `get-registration` (`userCode=`) | the account's key, the person's session |
+| query | `get-job-logs` (`order=`, `after=` a seq, `from=end` for a tail, `limit=`, `wait_seconds=` up to 25 to follow), `get-job-stats` (`order=`, `points=`: run and billed seconds, the cost, the device's readings in the job's window, summarised and as a series), an order of another account answering `ORDER_NOT_FOUND` | the account's key, the person's session |
 | command | `run-job`, `stop-job`, `revoke-api-key` | the account's key, the person's session |
 | command | `approve-registration`, `deny-registration`, `generate-api-key`, `register-node`, `revoke-node-key` | the person's session only (`x-sender: person`) |
-| command | `report-readings` (to the telemetry, never the market's queue), `report-facts` | a node's key only (`x-scope: node`) |
+| command | `report-readings`, `report-logs` (to the telemetry, never the market's queue; logs only for an order placed on that node, live or ended within 5 minutes), `report-facts` | a node's key only (`x-scope: node`) |
 | command | `place-job`, `fail-job`, `stop-overdue-job`, `end-unconfirmed-stop`, `mark-node-up`, `mark-node-lost` | the platform's credential only (`x-scope: platform`): the market's process manager |
 | query | `get-market-board` (every account's live orders with their floors, the host memory one included, every node with its state, latest readings and the host memory its jobs share, the telemetry's pulse), on the platform's tenant | the platform's credential only |
 | events | `GET /events/stream` (SSE, `id` on every event, `Last-Event-ID` resumes), `GET /events` (the newest) | all of them; a node reads the stream filtered to itself |
@@ -84,11 +90,13 @@ dotnet run --project Api        # http://localhost:5180 — GET /.well-known/bes
 
 The tests need nothing: they run the real pipeline over fakes of the components and what the Synchroniser folds of them
 (`Tests/FakeAccounting.cs`, `Tests/FakeMarket.cs`, `Tests/FakeEventFeed.cs`, behind `ICommandBus`, `IAccountStore`,
-`IMarketStore`, `IReadingsBus` and `IEventFeed`), and the Elasticsearch adapters against a fake Elasticsearch (`ElasticAccountStoreTests`,
-`ElasticMarketStoreTests`). The host needs what the testbed runs (`TESTBED.md`): RabbitMQ, Elasticsearch, KurrentDB,
+`IMarketStore`, `IReadingsBus` and `IEventFeed`; `Tests/FakeTelemetry.cs` behind `ILogsBus` and `ITelemetryReader`), and the
+Elasticsearch adapters against a fake Elasticsearch (`ElasticAccountStoreTests`, `ElasticMarketStoreTests`,
+`ElasticTelemetryReaderTests`). The host needs what the testbed runs (`TESTBED.md`): RabbitMQ, Elasticsearch, KurrentDB,
 Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry and market-pm. The Development settings hold the testbed's local defaults for them
 (`BUS_LINK`, `ElasticSearch_Link`, `ElasticSearchUsername`, `ElasticSearchPassword`, `PlatformElasticSearchIndex`
-`windlet-platform-dev`), placeholders for Hanko (`JwtSettings`: the project's issuer, audience and JWKS endpoint; fill
+`windlet-platform-dev`, `TelemetryElastic_Link` the telemetry's store on `:5188`, its username and password empty there;
+an empty link reads the telemetry from the main store), placeholders for Hanko (`JwtSettings`: the project's issuer, audience and JWKS endpoint; fill
 them from your Hanko project, or set them as environment variables `JwtSettings__Issuer` and so on), a dev-only platform
 credential (`PlatformApiKey`) and a dev-only `BestAuth:TokenSigningSecret`, which signs the device codes too. Without
 Hanko settings the host has no sessions; keys and the device flow work regardless. No secret is ever committed:

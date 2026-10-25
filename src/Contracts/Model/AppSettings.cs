@@ -38,8 +38,23 @@ public class AppSettings
     public string ElasticSearchUsername { get; set; } = string.Empty;
     public string ElasticSearchPassword { get; set; } = string.Empty;
     public string PlatformElasticSearchIndex { get; set; } = "windlet-platform";
+    /// <summary>
+    /// The telemetry store, apart from the read models: what Windlet.Telemetry keeps (each node's latest readings and its pulse,
+    /// the readings history, the jobs' logs). Empty, the read models' store above is read for them, as before the two were split.
+    /// </summary>
+    public string TelemetryElastic_Link { get; set; } = string.Empty;
+    public string TelemetryElasticUsername { get; set; } = string.Empty;
+    public string TelemetryElasticPassword { get; set; } = string.Empty;
     /// <summary>Windlet.Telemetry's index: each node's latest readings, and its own pulse.</summary>
     public string TelemetryElasticSearchIndex { get; set; } = "windlet-telemetry";
+    /// <summary>Windlet.Telemetry's data stream of each device's readings over time: get-job-stats reads it.</summary>
+    public string ReadingsHistoryStream { get; set; } = "windlet-readings-history";
+    /// <summary>Windlet.Telemetry's data stream of the jobs' logs: get-job-logs reads it.</summary>
+    public string LogsStream { get; set; } = "windlet-logs";
+    /// <summary>How long Windlet.Telemetry keeps a job's logs, in days (its LOGS_DAYS): get-job-logs says until when.</summary>
+    public int LogsDays { get; set; } = 7;
+    /// <summary>The fan-out exchange a job's logs are published to, for Windlet.Telemetry to keep: apart from the readings.</summary>
+    public string LogsExchange { get; set; } = "windlet-logs";
     /// <summary>The fan-out exchange a node's readings are published to, for Windlet.Telemetry (and any other reader) to consume.</summary>
     public string ReadingsExchange { get; set; } = "windlet-readings";
     /// <summary>How often this host's pulse goes on the readings exchange: a reader counts a node's silence only while it is fresh.</summary>

@@ -15,9 +15,10 @@ namespace Windlet.Services.Platform;
 /// refuses silently, so the edge refuses in words first, reading the orders and the nodes from the index. A command a person
 /// or an agent reads back at once (an order, a stop, a node's key) answers once its effect shows in the index; a node's own
 /// reports do not wait, nor do the market's process manager's decisions (platform-scope: its next tick reads the board again).
-/// A node's readings are not the market's: they are telemetry, published to the readings exchange (<see cref="IReadingsBus"/>).
+/// A node's readings and its jobs' logs are not the market's: they are telemetry, published to the readings exchange
+/// (<see cref="IReadingsBus"/>) and the logs exchange (<see cref="ILogsBus"/>).
 /// </summary>
-public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, IMarketStore market, Menu menu, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
+public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogsBus logs, IMarketStore market, Menu menu, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
 {
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -43,9 +44,23 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, IMark
     public const string ReportReadings = "report-readings";
     public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Devices", "HostMemoryBytes"];
 
+    /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
+    public const string ReportLogs = "report-logs";
+    public static readonly string[] LogsFields = ["TenantId", "Node", "Logs"];
+
+    /// <summary>The most text one report-logs carries, in UTF-8 bytes.</summary>
+    public const int LogsReportBytes = 256 * 1024;
+
+    /// <summary>How long after its order ended a node may still send a job's logs: what it read before the end, sent late.</summary>
+    public static readonly TimeSpan LogsAfterEnd = TimeSpan.FromMinutes(5);
+
+    /// <summary>The node's own commands that are telemetry, with the fields each schema declares.</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> TelemetryFields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+        { [ReportReadings] = ReadingsFields, [ReportLogs] = LogsFields };
+
     public const string Source = "market";
 
-    public static bool Takes(string? schema) => schema is not null && (Fields.ContainsKey(schema) || string.Equals(schema, ReportReadings, StringComparison.OrdinalIgnoreCase));
+    public static bool Takes(string? schema) => schema is not null && (Fields.ContainsKey(schema) || TelemetryFields.ContainsKey(schema));
 
     private TimeSpan Within => TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds));
 
@@ -55,7 +70,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, IMark
         if (!Takes(schema)) throw new InvalidPayloadException($"Windlet.Market takes no '{schema}'.");
         var data = request.Data as JsonObject ?? throw new InvalidPayloadException("The command carries no data.");
         var payload = new JsonObject();
-        foreach (var field in Fields.GetValueOrDefault(schema!) ?? ReadingsFields)
+        foreach (var field in Fields.GetValueOrDefault(schema!) ?? TelemetryFields[schema!])
             if (data[field] is { } value) payload[field] = value.DeepClone();
 
         switch (schema!.ToLowerInvariant())
@@ -65,6 +80,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, IMark
             case "register-node": await RegisterNodeAsync(request, payload); break;
             case "revoke-node-key": await RevokeNodeKeyAsync(request, payload); break;
             case "report-readings": await ReportReadingsAsync(payload); break;
+            case "report-logs": await ReportLogsAsync(payload); break;
             case "report-facts": await ReportFactsAsync(request, payload); break;
             default: await ForwardAsync(request, schema.ToLowerInvariant(), payload); break;
         }
@@ -141,7 +157,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, IMark
             ["token_type"] = "apikey",
             ["tenant_id"] = tenant,
             ["node"] = name,
-            ["note"] = SignInGuidance.Token + " This is a NODE's key: it opens the node's own commands (report-readings, report-facts) and the account's event stream filtered to the node, nothing else. Give it to the node's operator once; it is never shown again. Registering the same name again replaces it."
+            ["note"] = SignInGuidance.Token + " This is a NODE's key: it opens the node's own commands (report-readings, report-logs, report-facts) and the account's event stream filtered to the node, nothing else. Give it to the node's operator once; it is never shown again. Registering the same name again replaces it."
         });
     }
 
@@ -181,6 +197,67 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, IMark
             throw new PlatformUnavailableException("The platform could not take the readings; send the next ones as usual.");
         }
     }
+
+    /// <summary>
+    /// What the node's jobs wrote, one message per order to the logs exchange under the account that ordered it: the market never
+    /// sees it. All or nothing, as the facts are: every order was placed on THIS node and runs, or ended within
+    /// <see cref="LogsAfterEnd"/>, each named once, every chunk read at a time, and the text <see cref="LogsReportBytes"/> at most.
+    /// A broker that does not take them is a 503: the node sends them again, and a chunk sent twice is kept once.
+    /// </summary>
+    private async Task ReportLogsAsync(JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        var name = Text(payload, "Node")!;
+        if (payload["Logs"] is not JsonArray entries || entries.Count == 0)
+            throw new InvalidPayloadException("Logs: at least one order's chunks.", new { field = "Logs" });
+        var bytes = entries.OfType<JsonObject>().SelectMany(e => e["Chunks"] as JsonArray ?? []).OfType<JsonObject>()
+            .Sum(c => (long)System.Text.Encoding.UTF8.GetByteCount(c["Text"] is JsonValue t && t.TryGetValue<string>(out var text) ? text : string.Empty));
+        if (bytes > LogsReportBytes)
+            throw new InvalidPayloadException($"Logs: {bytes} bytes of text in one report; at most {LogsReportBytes}. Send the rest in the next.", new { field = "Logs" });
+        var (read, node) = await market.TryGetNodeAsync(tenant, name);
+        if (!read) throw new PlatformUnavailableException("The node could not be read; try again in a moment.");
+        if (node is null) throw new InvalidPayloadException("Node: no node of this account with this name.", new { field = "Node" });
+        var now = DateTime.UtcNow;
+        var batches = new List<JobLogs>();
+        var named = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in entries)
+        {
+            if (item is not JsonObject entry || Text(entry, "Order") is not { } orderId)
+                throw new InvalidPayloadException("Logs: each entry names its Order.", new { field = "Logs" });
+            if (!named.Add(orderId))
+                throw new InvalidPayloadException($"Logs: order {orderId} is named twice; send all its chunks under one entry.", new { field = "Logs", order = orderId });
+            var (orderRead, order) = await market.TryGetOrderAsync(orderId);
+            if (!orderRead) throw new PlatformUnavailableException("The orders could not be read; try again in a moment.");
+            if (order is null || !string.Equals(order.NodeId, node.Id, StringComparison.Ordinal))
+                throw new InvalidPayloadException($"Logs: order {orderId} was not placed on node {node.Name} (Order = the order's id from JobPlaced).", new { field = "Logs", order = orderId });
+            if (!order.IsLive && order.EndedAt is { } ended && now - ended > LogsAfterEnd)
+                throw new InvalidPayloadException($"Logs: order {orderId} ended at {ended:O}, more than {LogsAfterEnd.TotalMinutes:0} minutes ago; its logs are closed. Drop them.", new { field = "Logs", order = orderId });
+            var chunks = new List<LogChunk>();
+            foreach (var c in entry["Chunks"] as JsonArray ?? [])
+            {
+                if (c is not JsonObject chunk || !DateTime.TryParse(Text(chunk, "At"), System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at))
+                    throw new InvalidPayloadException($"Logs: a chunk of order {orderId} has no At the node read it at (RFC 3339).", new { field = "Logs", order = orderId });
+                chunks.Add(new LogChunk(Whole(chunk, "Seq"), Text(chunk, "Stream") ?? "out", at,
+                    chunk["Text"] is JsonValue t && t.TryGetValue<string>(out var text) ? text : string.Empty,
+                    Whole(chunk, "DroppedBytes"), chunk["Last"] is JsonValue l && l.TryGetValue<bool>(out var last) && last));
+            }
+            if (chunks.Count == 0) throw new InvalidPayloadException($"Logs: order {orderId} carries no chunk.", new { field = "Logs", order = orderId });
+            batches.Add(new JobLogs(order.AccountId, order.Id, chunks));
+        }
+        try
+        {
+            foreach (var batch in batches) await logs.PublishAsync(batch);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Node {Node}'s logs could not be published", node.Id);
+            throw new PlatformUnavailableException("The platform could not take the logs; send them again in a moment.");
+        }
+    }
+
+    /// <summary>A whole number the schema already held to zero or more; 0 when it was not sent.</summary>
+    private static long Whole(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<double>(out var d) ? (long)d : 0;
 
     /// <summary>
     /// All or nothing: every fact is a CloudEvent with an id (the same one when told again), a type and the node's own source, and

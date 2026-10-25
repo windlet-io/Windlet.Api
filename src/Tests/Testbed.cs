@@ -34,6 +34,8 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
     public FakeAccounting Accounting { get; } = new();
     /// <summary>Windlet.Market, its index and the clock that places and ends orders: the test's.</summary>
     public FakeMarket Market { get; } = new();
+    /// <summary>Windlet.Telemetry's logs and readings history.</summary>
+    public FakeTelemetry Telemetry { get; } = new();
     /// <summary>The change stream the market's facts are told on.</summary>
     public FakeEventFeed Events => Market.Feed;
 
@@ -65,11 +67,14 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
             // The components' queues, the index their facts are folded into and the change stream: the fakes, applied at once.
             // No broker, no Elasticsearch.
             foreach (var d in services.Where(d => d.ServiceType == typeof(ICommandBus) || d.ServiceType == typeof(IAccountStore)
-                         || d.ServiceType == typeof(IMarketStore) || d.ServiceType == typeof(IEventFeed) || d.ServiceType == typeof(IReadingsBus)).ToList()) services.Remove(d);
+                         || d.ServiceType == typeof(IMarketStore) || d.ServiceType == typeof(IEventFeed) || d.ServiceType == typeof(IReadingsBus)
+                         || d.ServiceType == typeof(ILogsBus) || d.ServiceType == typeof(ITelemetryReader)).ToList()) services.Remove(d);
             services.AddSingleton<ICommandBus>(new FakeQueues(Accounting, Market));
             services.AddSingleton<IAccountStore>(Accounting);
             services.AddSingleton<IMarketStore>(Market);
             services.AddSingleton<IReadingsBus>(Market);
+            services.AddSingleton<ILogsBus>(Telemetry);
+            services.AddSingleton<ITelemetryReader>(Telemetry);
             services.AddSingleton<IEventFeed>(Market.Feed);
         });
     }

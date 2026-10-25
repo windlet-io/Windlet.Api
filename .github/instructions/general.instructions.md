@@ -30,7 +30,11 @@ holds every change to.
   commands go to their queues (`ICommandBus`, RabbitMQ), reads come from the Synchroniser's index (`IAccountStore`,
   `IMarketStore`, Elasticsearch), the events from its change stream (`IEventFeed`), and nothing of them is kept in this
   host's memory. A node's readings are telemetry, never a market command or an event: `report-readings` publishes them
-  to the readings exchange (`IReadingsBus`) for Windlet.Telemetry, and the reads join its index in. When the market
+  to the readings exchange (`IReadingsBus`) for Windlet.Telemetry, and the reads join its index in. A job's output is
+  telemetry the same way: `report-logs` publishes it to the logs exchange (`ILogsBus`) under the order's account, only
+  for an order placed on the sending node, live or ended within `MarketCommands.LogsAfterEnd`, and `get-job-logs` and
+  `get-job-stats` read the telemetry's own store (`ITelemetryReader`, `TelemetryElastic_Link`), always by the asking
+  account and the order together, never naming the node or the device. When the market
   acts is its process manager's (market-pm): it reads `get-market-board` and sends the `x-scope: platform` commands
   with the platform's credential; no account or node key sends them. The components answer nothing and refuse silently, so the edge refuses in words first, and a door
   a caller waits on answers once the store shows the effect, 503 past `SettleSeconds` (the token endpoint: pending,

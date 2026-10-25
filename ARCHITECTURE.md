@@ -79,10 +79,13 @@ The projector owns the read model.
 
 ## Telemetry (Windlet.Telemetry)
 
-Telemetry keeps what a node reports that is no fact: its readings.
+Telemetry keeps what a node reports that is no fact: its readings, and what its jobs write.
 
 - It consumes its own queue, bound to the edge's readings exchange and bounded (the oldest dropped first), and keeps each
   node's latest in its own index. It appends no event, sends no command, and never writes the Synchroniser's index.
+- It keeps a job's output the same way, from a queue of its own on the edge's logs exchange, each piece once by its order
+  and number, for a bounded time; and each device's readings as a history kept for a bounded time. Both live on a store of
+  telemetry's own, apart from the read models'.
 - It writes a pulse on an interval: when it last ran, and whether it had read every reading by then, served with the
   readings it keeps.
 - The edge joins the readings into what it serves; a process manager reads them through the edge's queries to align, and
@@ -91,7 +94,7 @@ Telemetry keeps what a node reports that is no fact: its readings.
 ## The edge (Windlet.Api)
 
 The edge validates and refuses in words, routes each command to its component's queue, serves queries from the read
-model and the account's events from the change stream. It publishes the nodes' readings on the readings exchange, and its
+model and the account's events from the change stream. It publishes the nodes' readings on the readings exchange and their jobs' output on the logs exchange, and its
 own pulse there on an interval (`EdgePulse`, typed apart from a reading), so whoever consumes the exchange knows a silence
 there is the nodes' and not the edge's. It keeps none of the components' state in its memory: what it
 serves comes from the read model, and what it holds is its own bookkeeping, lost on a restart: a key shown once until its

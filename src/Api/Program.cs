@@ -61,6 +61,8 @@ public class Program
         builder.Services.AddSingleton<IEventFeed, Windlet.Bus.RabbitMq.StreamEventFeed>();
         // A node's readings are telemetry: published to the readings exchange for Windlet.Telemetry, never to a queue.
         builder.Services.AddSingleton<IReadingsBus, Windlet.Bus.RabbitMq.RabbitMqReadingsBus>();
+        builder.Services.AddSingleton<ILogsBus, Windlet.Bus.RabbitMq.RabbitMqLogsBus>();
+        builder.Services.AddSingleton<ITelemetryReader, Windlet.DataReader.Elastic.ElasticTelemetryReader>();
         // The edge's pulse on the same exchange, so a reader of it tells an edge outage from a node gone silent.
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddHostedService<EdgePulse>();
@@ -81,6 +83,7 @@ public class Program
             AccountQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>(), settings);
             RegistrationQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>(), settings);
             MarketBoardQueries.RegisterWith(endpoint, market);
+            JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
             return endpoint;
         });
 

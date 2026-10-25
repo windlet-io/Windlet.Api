@@ -149,15 +149,27 @@ public static class Program
                 await Facts(order, Fact("ImagePulling", order, new { job = order, peer = nodeName, image, progress_pct = 0 }));
                 await Task.Delay(500, cancel);
                 await Facts(order, Fact("ImagePulled", order, new { job = order, peer = nodeName, image }), Fact("JobStarted", order, new { job = order, order, peer = nodeName, device, image }));
+                // What the job writes, as a node follows its container: out and err apart, numbered from 0, the last marked.
+                await Logs(order, (0, "out", $"{image} started on {device}\n", false), (1, "err", "a warning on stderr\n", false));
                 await Task.Delay(TimeSpan.FromSeconds(jobSeconds), cancel);
                 if (runs.TryRemove(order, out _))
+                {
+                    await Logs(order, (2, "out", "done\n", true));
                     await Facts(order, Fact("JobFinished", order, new { job = order, order, peer = nodeName, exit_code = 0 }));
+                }
             }
             catch (OperationCanceledException)
             {
                 // Stopped: JobStopped was told where the stop was heard.
             }
         }
+
+        Task Logs(string order, params (long Seq, string Stream, string Text, bool Last)[] chunks) =>
+            Send(node, surface, "report-logs", "ReportLogs", new
+            {
+                TenantId = account, Node = nodeName,
+                Logs = new[] { new { Order = order, Chunks = chunks.Select(c => new { c.Seq, c.Stream, At = DateTime.UtcNow.ToString("O"), c.Text, c.Last }).ToArray() } }
+            }, quiet: true);
 
         Task Facts(string order, params object[] facts) =>
             Send(node, surface, "report-facts", "ReportFacts", new { TenantId = account, Node = nodeName, Facts = facts });
@@ -199,6 +211,19 @@ public static class Program
                 var mine = await OrderOf(id);
                 Console.WriteLine($"order {id}: phase {mine?["phase"]} outcome {mine?["outcome"]} (ended by {Ending(id).Task.Result}), on {placedHere.GetValueOrDefault(id)}");
                 finished &= mine?["outcome"]?.GetValue<string>() == "finished";
+                // What it wrote, read back by the account once Windlet.Telemetry has kept it; and what it did with its device.
+                JsonObject? logs = null;
+                for (var i = 0; i < 20 && logs?["complete"]?.GetValue<bool>() != true; i++)
+                {
+                    if (i > 0) await Task.Delay(500);
+                    logs = await platform.GetFromJsonAsync<JsonObject>($"{surface}/queries/get-job-logs?order={id}");
+                }
+                var lines = logs?["lines"]?.AsArray().Select(l => l?["text"]?.GetValue<string>()).ToList() ?? [];
+                Console.WriteLine($"order {id}: {lines.Count} line(s) of its logs read back, complete {logs?["complete"]}");
+                if (lines.Count != 3 || logs?["complete"]?.GetValue<bool>() != true) { Console.WriteLine($"order {id}: its logs did not all come back"); finished = false; }
+                var stats = await platform.GetFromJsonAsync<JsonObject>($"{surface}/queries/get-job-stats?order={id}");
+                Console.WriteLine($"order {id}: ran {stats?["run_seconds"]} s, {stats?["readings_kept"]} reading(s) of its device kept, utilisation max {stats?["summary"]?["utilisation_pct"]?["max"]}");
+                if (stats?["run_seconds"]?.GetValue<double>() is not > 0) { Console.WriteLine($"order {id}: its stats read no run"); finished = false; }
             }
             if (overlapped) { Console.WriteLine("two medium orders ran at once on a node whose jobs share one medium's host memory"); finished = false; }
             var detail = await platform.GetFromJsonAsync<JsonObject>($"{surface}/queries/get-node?node={nodeName}");

@@ -8,7 +8,7 @@ namespace Windlet.Services.Queries;
 /// <summary>The account's reads: itself (Windlet.Accounting's, through the read seam), its orders and workloads, its usage, its nodes (Windlet.Market's, from the index). Every one partitioned by the route's tenant.</summary>
 public static class AccountQueries
 {
-    private const string OrderSchema = """
+    internal const string OrderSchema = """
         {
           "type": "object",
           "required": ["job", "order", "cloud", "size", "phase", "attempt", "queued_at", "receipt"],

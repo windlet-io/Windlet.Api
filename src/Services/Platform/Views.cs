@@ -71,6 +71,17 @@ public static class Views
     }
 
     /// <summary>
+    /// What one job ran and costs: from its start to its end (a running one up to now), at its receipt's price, factor 1 (a job has
+    /// its device to itself). Not started: nothing.
+    /// </summary>
+    public static (double Seconds, double Cost) Billed(Order o, DateTime now)
+    {
+        if (o.StartedAt is not { } started) return (0, 0);
+        var seconds = Math.Max(0, ((o.EndedAt ?? now) - started).TotalSeconds);
+        return (seconds, Math.Round(seconds * o.PricePerSecond, 6));
+    }
+
+    /// <summary>
     /// get-usage: each job from its start to its end (a running one up to now, never past it, whatever window is asked), at its
     /// receipt's price, factor 1; totals by currency; the cap.
     /// </summary>
@@ -90,7 +101,7 @@ public static class Views
                 continue;
             }
             var ended = o.EndedAt ?? now;
-            var wholeSeconds = Math.Max(0, (ended - started).TotalSeconds);
+            var (wholeSeconds, _) = Billed(o, now);
             spent += wholeSeconds * o.PricePerSecond;
             if (o.IsLive && o.DeadlineSeconds is { } deadline) held += Math.Max(0, deadline - wholeSeconds) * o.PricePerSecond;
 
