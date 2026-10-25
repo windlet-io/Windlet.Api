@@ -49,13 +49,13 @@ polls.
 - TIME is a timer to the first moment a bound passes with nothing in between (a silence, a wait, a deadline, a grace),
   never an interval.
 - A decision on a node's silence counts only while the readings are trusted: the edge's pulse on the readings exchange
-  fresh and its own queue live, for the whole bound. An outage of the edge or of the queue never loses a node.
+  fresh, its own queue live and its state aligned, for the whole bound. An outage of the edge or of the queue never loses a node.
 - It is idempotent: every command it sends has an id made from what it is for, so a second send never makes a second
   order, placement or stop. A dispatch that fails is logged and counted, and tried again once its retry window passes.
   There is no dead-letter path.
 - Every step names who it is for: the sender of the event that started the flow, read off its metadata; a step nobody
   started names the process manager itself (`system:<name>`), never nothing.
-- Its decisions live in pure classes (the process state and its folds, the handler table, the alignment's merge, the
+- Its decisions live in pure classes (the process state and its folds, the handler table, the alignment's load, the
   due times), unit-tested with the clock passed in, and the API client is tested against a fake wire. The subscriptions
   and the timer only move bytes between them; the whole loop is proven on the testbed.
 - It is its own host: a generic host with no web server, on the runtime image. A schedule is a CronJob that runs, sends and
