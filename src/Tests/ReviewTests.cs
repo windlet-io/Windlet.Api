@@ -150,7 +150,7 @@ public class ReviewTests
             ["compute"] = new JsonArray(new JsonObject { ["api"] = "cuda", ["version"] = "12.8" })
         };
         var node = new NodeRecord { Id = "n-1", Name = "lab-a", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 48 * GiB, Devices = [Device("gpu-0"), Device("gpu-1"), Device("gpu-2")] };
-        Order Live(string device, long? floor) => new() { Id = Guid.NewGuid().ToString(), AccountId = "t-2", Size = "x", NodeId = "n-1", Device = device, HostMemoryBytes = floor };
+        Order Live(string device, long? floor, string nodeId = "n-1") => new() { Id = Guid.NewGuid().ToString(), AccountId = "t-2", Size = "x", NodeId = nodeId, Device = device, HostMemoryBytes = floor };
 
         Assert.That(Placement.Room(medium, [node], []), Is.EqualTo((true, true)));
         Assert.That(Placement.Room(medium, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, false)), "16 GiB left of 48, two devices free");
@@ -159,8 +159,8 @@ public class ReviewTests
         Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", null)]), Is.EqualTo((true, true)), "an order queued before the floors holds none");
         var other = new NodeRecord { Id = "n-2", Name = "lab-b", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 32 * GiB, Devices = [Device("gpu-0")] };
         Assert.That(Placement.Room(medium, [node, other], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "another node's pool is its own");
-        var silent = new NodeRecord { Id = "n-3", Name = "lab-c", AccountId = "t-1", State = NodeStates.Up, Devices = [Device("gpu-0")] };
-        Assert.That(Placement.Room(small, [silent], [Live("gpu-1", 16 * GiB)]), Is.EqualTo((true, true)),
+        var silent = new NodeRecord { Id = "n-3", Name = "lab-c", AccountId = "t-1", State = NodeStates.Up, Devices = [Device("gpu-0"), Device("gpu-1")] };
+        Assert.That(Placement.Room(small, [silent], [Live("gpu-0", 16 * GiB, "n-3")]), Is.EqualTo((true, true)),
             "a node whose readings name no host memory takes small, uncounted, as it did before the floors");
         Assert.That(Placement.Room(medium, [silent], []), Is.EqualTo((false, false)), "and nothing with a larger floor");
     }
