@@ -26,7 +26,10 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
     /// <summary>Over a client the caller made: the tests' over a fake Elasticsearch.</summary>
     internal ElasticTelemetryReader(AppSettings settings, ILogger<ElasticTelemetryReader> logger, ElasticsearchClient client) : this(settings, logger) => _client = client;
 
-    /// <summary>The search for a page of an order's logs: its hits narrowed by <c>post_filter</c>, so the figures are the whole run's.</summary>
+    /// <summary>
+    /// The search for a page of an order's logs: its hits narrowed by <c>post_filter</c>, so the figures are the whole run's, and
+    /// collapsed on <c>seq</c>, since a chunk sent again across the stream's daily rollover is kept in both indices.
+    /// </summary>
     internal static JsonObject LogsSearch(string tenantId, string order, long after, bool fromEnd, int limit)
     {
         var search = new JsonObject
@@ -34,6 +37,7 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
             ["size"] = limit,
             ["track_total_hits"] = false,
             ["sort"] = new JsonArray(new JsonObject { ["seq"] = fromEnd ? "desc" : "asc" }),
+            ["collapse"] = new JsonObject { ["field"] = "seq" },
             ["query"] = new JsonObject
             {
                 ["bool"] = new JsonObject
@@ -79,7 +83,11 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
     public static int Interval(DateTime from, DateTime to, int points) =>
         Math.Max(ShortestInterval, (int)Math.Ceiling(Math.Max(0, (to - from).TotalSeconds) / Math.Max(1, points)));
 
-    internal static JsonObject ReadingsSearch(string nodeId, string device, DateTime from, DateTime to, int interval) => new()
+    /// <summary>
+    /// The search of a device's window: the series' buckets start at <paramref name="from"/> (the histogram's offset) and end
+    /// before <paramref name="points"/> intervals from it, so a window is never cut into more than its points.
+    /// </summary>
+    internal static JsonObject ReadingsSearch(string nodeId, string device, DateTime from, DateTime to, int interval, int points) => new()
     {
         ["size"] = 0,
         ["track_total_hits"] = true,
@@ -90,7 +98,8 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
                 ["filter"] = new JsonArray(
                     new JsonObject { ["term"] = new JsonObject { ["nodeId"] = nodeId } },
                     new JsonObject { ["term"] = new JsonObject { ["device"] = device } },
-                    new JsonObject { ["range"] = new JsonObject { ["@timestamp"] = new JsonObject { ["gte"] = from.ToUniversalTime().ToString("O"), ["lte"] = to.ToUniversalTime().ToString("O") } } })
+                    new JsonObject { ["range"] = new JsonObject { ["@timestamp"] = new JsonObject { ["gte"] = from.ToUniversalTime().ToString("O"), ["lte"] = to.ToUniversalTime().ToString("O") } } },
+                    new JsonObject { ["range"] = new JsonObject { ["@timestamp"] = new JsonObject { ["lt"] = from.ToUniversalTime().AddSeconds((double)interval * Math.Max(1, points)).ToString("O") } } })
             }
         },
         ["aggs"] = new JsonObject
@@ -103,7 +112,7 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
             ["energy"] = new JsonObject { ["stats"] = new JsonObject { ["field"] = "energyJ" } },
             ["series"] = new JsonObject
             {
-                ["date_histogram"] = new JsonObject { ["field"] = "@timestamp", ["fixed_interval"] = $"{interval}s", ["min_doc_count"] = 1 },
+                ["date_histogram"] = new JsonObject { ["field"] = "@timestamp", ["fixed_interval"] = $"{interval}s", ["offset"] = $"{new DateTimeOffset(from.ToUniversalTime()).ToUnixTimeMilliseconds() % (interval * 1000L)}ms", ["min_doc_count"] = 1 },
                 ["aggs"] = new JsonObject
                 {
                     ["utilisation"] = new JsonObject { ["avg"] = new JsonObject { ["field"] = "utilisationPct" } },
@@ -118,7 +127,7 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
     public async Task<(bool Success, DeviceReadings? Readings)> TryGetDeviceReadingsAsync(string nodeId, string device, DateTime from, DateTime to, int points)
     {
         var interval = Interval(from, to, points);
-        var (read, answer) = await SearchAsync(settings.ReadingsHistoryStream, ReadingsSearch(nodeId, device, from, to, interval), "readings history");
+        var (read, answer) = await SearchAsync(settings.ReadingsHistoryStream, ReadingsSearch(nodeId, device, from, to, interval, points), "readings history");
         if (!read) return (false, null);
         var none = new Spread(null, null);
         if (answer is null) return (true, new DeviceReadings(0, none, none, null, none, null, null, interval, []));

@@ -20,7 +20,7 @@ with a `node`-scoped key. A node's readings are telemetry, never an event: they 
 **Windlet.Telemetry** keeps each node's latest in its own index (`windlet-telemetry`) and each device's readings in a
 history kept 14 days, on a store of its own (`TelemetryElastic_Link`, apart from the read models'), and the reads join them
 in. A job's output is telemetry too: its node sends `report-logs` (a piece numbered by `seq`, out or err, its own time), the
-API publishes it to the `windlet-logs` exchange under the order's account, and the telemetry keeps it 7 days; `get-job-logs`
+API publishes it to the `windlet-logs` exchange under the order's account, and the telemetry keeps it 7 days at least from when it was written; `get-job-logs`
 and `get-job-stats` read them back (spec#132). The API pulses on the same exchange every `EdgePulseSeconds` (10), so market-pm can tell a node's silence from the edge's.
 
 ```text

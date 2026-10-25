@@ -66,6 +66,7 @@ public class ElasticTelemetryReaderTests
             Assert.That(search["post_filter"]!["range"]!["seq"]!["gt"]!.GetValue<long>(), Is.EqualTo(2), "the cursor narrows the lines, not the figures");
             Assert.That(search["sort"]![0]!["seq"]!.GetValue<string>(), Is.EqualTo("asc"));
             Assert.That(search["size"]!.GetValue<int>(), Is.EqualTo(500));
+            Assert.That(search["collapse"]!["field"]!.GetValue<string>(), Is.EqualTo("seq"), "a chunk sent again across a rollover is kept twice and read once");
             Assert.That(page.Lines.Select(l => (l.Seq, l.Stream, l.Text)), Is.EqualTo(new[] { (3L, "err", "c\n"), (4L, "out", "") }));
             Assert.That(page.Lines[0].At, Is.EqualTo(new DateTime(2026, 10, 25, 9, 0, 0, 500, DateTimeKind.Utc)));
             Assert.That(page.Lines[0].At.Kind, Is.EqualTo(DateTimeKind.Utc));
@@ -139,6 +140,18 @@ public class ElasticTelemetryReaderTests
             Assert.That((readings.TemperatureMax, readings.EnergyJ), Is.EqualTo((71.0, 54000.0)), "the energy is its count's rise across the run");
             Assert.That(readings.Series.Single(), Is.EqualTo(new DevicePoint(from, 80, 2.0e10, null, 70)));
         });
+    }
+
+    [Test]
+    public async Task A_windows_series_starts_its_buckets_at_its_start_and_ends_them_within_its_points()
+    {
+        var from = new DateTime(2026, 10, 25, 9, 0, 7, DateTimeKind.Utc);
+
+        await _reader.TryGetDeviceReadingsAsync("n-1", "gpu-0", from, from.AddMinutes(60), 300);
+
+        var search = JsonNode.Parse(_elastic.Bodies.Single())!;
+        Assert.That(search["aggs"]!["series"]!["date_histogram"]!["offset"]!.GetValue<string>(), Is.EqualTo("7000ms"), "09:00:07 is 7 s past a 12 s bucket of the epoch");
+        Assert.That(search["query"]!["bool"]!["filter"]!.ToJsonString(), Does.Contain("\"lt\":\"2026-10-25T10:00:07.0000000Z\""), "300 buckets of 12 s from its start, never a 301st");
     }
 
     [Test]

@@ -77,7 +77,7 @@ public class JobLogsTests
             Assert.That(page.GetProperty("next").GetInt64(), Is.EqualTo(1));
             Assert.That(page.GetProperty("complete").GetBoolean(), Is.False, "running, and its last line not landed");
             Assert.That(page.GetProperty("dropped_bytes").GetInt64(), Is.EqualTo(64));
-            Assert.That(page.GetProperty("kept_until").ValueKind, Is.EqualTo(JsonValueKind.Null), "kept for days after it ends");
+            Assert.That(page.GetProperty("kept_until").GetDateTime(), Is.EqualTo(_factory.Market.Order(_order)!.PlacedAt!.Value.AddDays(7)).Within(TimeSpan.FromSeconds(1)), "its first lines are let go a week after they could be written");
             Assert.That(page.ToString(), Does.Not.Contain(_nodeName).And.Not.Contain("gpu-0"), "neither the node nor the device");
         });
 
@@ -87,6 +87,21 @@ public class JobLogsTests
         Assert.That(rest.GetProperty("complete").GetBoolean(), Is.True);
         var tail = await Testbed.Json(await Logs(_agent, _renter, "&from=end&limit=2"));
         Assert.That(tail.GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("seq").GetInt64()), Is.EqualTo(new[] { 1L, 2L }), "the last lines, in order");
+    }
+
+    [Test]
+    public async Task A_page_cut_by_its_limit_is_never_complete_though_the_run_is()
+    {
+        await Report(new { Order = _order, Chunks = Enumerable.Range(0, 5).Select(i => Chunk(i, $"line {i}\n", last: i == 4)).ToArray() });
+
+        var first = await Testbed.Json(await Logs(_agent, _renter, "&limit=2"));
+        Assert.That((first.GetProperty("lines").GetArrayLength(), first.GetProperty("complete").GetBoolean()), Is.EqualTo((2, false)), "three lines after it");
+        var full = await Testbed.Json(await Logs(_agent, _renter, "&after=2&limit=2"));
+        Assert.That((full.GetProperty("lines").GetArrayLength(), full.GetProperty("complete").GetBoolean()), Is.EqualTo((2, false)), "a full page may have more after it");
+        var end = await Testbed.Json(await Logs(_agent, _renter, "&after=4&limit=2"));
+        Assert.That((end.GetProperty("lines").GetArrayLength(), end.GetProperty("complete").GetBoolean()), Is.EqualTo((0, true)), "short of its limit: the end");
+        var tail = await Testbed.Json(await Logs(_agent, _renter, "&from=end&limit=2"));
+        Assert.That(tail.GetProperty("complete").GetBoolean(), Is.True, "a tail reaches the end");
     }
 
     [Test]
@@ -145,7 +160,7 @@ public class JobLogsTests
 
         var page = await Testbed.Json(await Logs(_agent, _renter));
         Assert.That(page.GetProperty("complete").GetBoolean(), Is.True, "no more can come");
-        Assert.That(page.GetProperty("kept_until").GetDateTime(), Is.EqualTo(_factory.Market.Order(_order)!.EndedAt!.Value.AddDays(7)).Within(TimeSpan.FromSeconds(1)));
+        Assert.That(page.GetProperty("kept_until").GetDateTime(), Is.EqualTo(_factory.Market.Order(_order)!.PlacedAt!.Value.AddDays(7)).Within(TimeSpan.FromSeconds(1)), "counted from when they were written, not from the end");
     }
 
     [Test]
