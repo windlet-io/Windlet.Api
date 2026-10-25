@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Windlet.Api.Auth;
 using Windlet.Api.Services;
+using Windlet.Contracts;
 using Windlet.Contracts.Model.Platform;
 using Windlet.Services;
 using Windlet.Services.Platform;
@@ -129,5 +130,33 @@ public class UnitTests
         Assert.That(served["commandType"]!.GetValue<string>(), Is.EqualTo("RunJob"));
         Assert.That(served["workflows"], Is.Not.Null);
         Assert.That(ServedSchema.CommandType(null, "report-facts"), Is.EqualTo("ReportFacts"));
+    }
+
+    [Test]
+    public void A_command_schema_is_read_and_built_once_and_still_refuses_what_breaks_its_pattern()
+    {
+        var schemas = new CountingSchemaProvider("{\"type\":\"object\",\"properties\":{\"node\":{\"type\":\"string\",\"pattern\":\"^[a-z0-9-]+$\"}}}");
+        var validator = new AltPayloadValidator(new ResourceElements(), schemas);
+
+        for (var i = 0; i < 3; i++)
+            Assert.That(validator.Validate("report-readings/1.0", "{\"node\":\"verda-a6000-1\"}").IsValid, Is.True);
+        var refused = validator.Validate("report-readings/1.0", "{\"node\":\"Not A Name\"}");
+
+        Assert.That(refused.IsValid, Is.False);
+        Assert.That(refused.ErrorMessages, Does.Contain("/node"));
+        Assert.That(schemas.Reads, Is.EqualTo(1), "every command built its schema anew, and each build compiled its patterns again");
+    }
+
+    private sealed class CountingSchemaProvider(string schema) : ISchemaProvider
+    {
+        public int Reads { get; private set; }
+
+        public string GetSchema(string name, string version)
+        {
+            Reads++;
+            return schema;
+        }
+
+        public IEnumerable<SchemaInfo> GetAvailableSchemas() => [];
     }
 }

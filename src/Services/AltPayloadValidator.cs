@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using Json.Schema;
@@ -5,9 +6,15 @@ using Windlet.Contracts;
 
 namespace Windlet.Services;
 
-/// <summary>JSON Schema 2020-12 validation of a command payload against its catalogue schema, before anything is ingested.</summary>
+/// <summary>
+/// JSON Schema 2020-12 validation of a command payload against its catalogue schema, before anything is ingested. Each
+/// schema version is built on first use and kept: a build compiles the schema's <c>pattern</c>s into new code, which a build per
+/// command (a node's readings every few seconds) piled up until the API ran out of memory.
+/// </summary>
 public class AltPayloadValidator(IResourceElements resourceElements, ISchemaProvider schemaProvider) : IPayloadValidator
 {
+    private readonly ConcurrentDictionary<(string Name, string Version), JsonSchema> _schemas = new();
+
     public PayloadValidationResult Validate(string schemaUri, object value)
     {
         try
@@ -16,9 +23,9 @@ public class AltPayloadValidator(IResourceElements resourceElements, ISchemaProv
                 throw new ArgumentNullException(nameof(value), "The value to be validated can't be null");
 
             var (name, version) = resourceElements.GetResourceElements(schemaUri);
-            var jsonSchema = JsonSchema.FromText(schemaProvider.GetSchema(name, version));
-            var element = JsonDocument.Parse(value.ToString()!).RootElement;
-            var result = jsonSchema.Evaluate(element, new EvaluationOptions { OutputFormat = OutputFormat.List, RequireFormatValidation = true });
+            var jsonSchema = _schemas.GetOrAdd((name, version), key => JsonSchema.FromText(schemaProvider.GetSchema(key.Name, key.Version)));
+            using var document = JsonDocument.Parse(value.ToString()!);
+            var result = jsonSchema.Evaluate(document.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.List, RequireFormatValidation = true });
 
             if (result.IsValid)
                 return new PayloadValidationResult(true, string.Empty);
