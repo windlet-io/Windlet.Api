@@ -36,6 +36,35 @@ public class EdgePulseTests
         Assert.That(bus.Sent, Is.GreaterThanOrEqualTo(2));
     }
 
+    [Test]
+    public async Task A_pulse_that_fails_while_the_host_stops_ends_it_quietly()
+    {
+        var bus = new StuckBus();
+        using var pulse = new EdgePulse(bus, new AppSettings { EdgePulseSeconds = 1 }, TimeProvider.System, NullLogger<EdgePulse>.Instance);
+        await pulse.StartAsync(CancellationToken.None);
+        Assert.That(await bus.Publishing.Task.WaitAsync(TimeSpan.FromSeconds(5)), Is.True);
+        var stopping = pulse.StopAsync(CancellationToken.None);
+        bus.Fail.SetResult();
+        await stopping;
+        Assert.That(pulse.ExecuteTask!.Status, Is.EqualTo(TaskStatus.RanToCompletion), "the broker's refusal at shutdown is no fault of the host's");
+    }
+
+    /// <summary>A publish that hangs, as on a broker that does not answer, until the test makes it fail.</summary>
+    private sealed class StuckBus : IReadingsBus
+    {
+        public TaskCompletionSource<bool> Publishing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Fail { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task PublishAsync(NodeReadings readings) => Task.CompletedTask;
+
+        public async Task PublishPulseAsync(DateTime at)
+        {
+            Publishing.TrySetResult(true);
+            await Fail.Task;
+            throw new InvalidOperationException("the broker is unreachable");
+        }
+    }
+
     private sealed class FlakyBus : IReadingsBus
     {
         private int _tried, _sent;

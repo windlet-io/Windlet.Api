@@ -24,7 +24,11 @@ public sealed class EdgePulse(IReadingsBus bus, AppSettings settings, TimeProvid
                     if (failing) logger.LogInformation("The edge's pulse reaches '{Exchange}' again", settings.ReadingsExchange);
                     failing = false;
                 }
-                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                catch (Exception) when (stoppingToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
                 {
                     if (!failing) logger.LogError("The edge's pulse could not reach '{Exchange}': {Reason}", settings.ReadingsExchange, ex.GetBaseException().Message);
                     failing = true;
