@@ -102,7 +102,8 @@ past the bound: a later poll collects that same key once the account opens with 
 store that cannot be read is a 503 with a retry, never a verdict on a key.
 
 The fake node, end to end (starts the API if none answers, registers a node on a dev account with the platform's dev
-credential, orders a small job as the account, runs it on the node through the real entry point):
+credential, orders as the account a large job that fails unplaced, since the node's jobs share 32 GiB of host memory, and
+two medium ones, which run on its two devices one after the other through the real entry point):
 
 ```bash
 pwsh scripts/fake-node.ps1
