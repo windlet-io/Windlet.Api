@@ -24,34 +24,43 @@ A processing component owns the WORK.
   stays unacknowledged, the consumer takes no further delivery so none overtakes it, and the host stops. The dead-letter
   queue is for a message at fault, and it is never replayed.
 - A failure event earns its place: raise one only when a client needs the error (a person, an agent waiting on the
-  outcome) or when the exact command must stay replayable. A command a process manager sends again on its next tick
-  needs neither: log it, acknowledge it, and the next tick is the retry. Operational noise is never domain history.
+  outcome) or when the exact command must stay replayable. A command a process manager sends again while it is still due
+  needs neither: log it, acknowledge it, and the process manager's retry is the retry. Operational noise is never domain
+  history.
 
 ## Process manager (market-pm, Windlet.ProcessManagers)
 
-A process manager owns WHEN. It reacts to EVENTS and to TIME, and its ONLY output is COMMANDS.
+A process manager owns WHEN. It reacts to EVENTS, to the readings, and to TIME, and its ONLY output is COMMANDS. It never
+polls.
 
 - It sends commands through the platform API, the platform's own credential on `/api/best/tenants/{tenant}/commands`
   (`X-Api-Key`), each command on the API's allow-list (`BestToolPolicy`). Never to a queue, a store or an index
   directly, never to a provider.
-- It reads state only through the API's queries. It MAY hold a LIVE KurrentDB subscription, filtered on the server to the
-  streams it reacts to (a handler table keyed by event type; everything else ignored): the event is the signal of WHEN,
-  never a read of state. What it must know on start it aligns from a platform query, again after every resubscription
-  and on an interval while it runs, so nothing that happened while it was down is lost. The alignment only adds; it
-  never resets or doubles what is already supervised.
-- It is idempotent: every command it sends has an id made from what it is for, so a second read never makes a second
-  order, placement or stop. A dispatch that fails is logged and counted; the next tick is the retry. There is no
-  dead-letter path.
+- Its process state is folded from what it reacts to: a LIVE KurrentDB subscription from the end, filtered on the server
+  to the streams it reacts to, with no checkpoint (a handler table keyed by event type; everything else ignored), and,
+  where it decides on a node's silence, a queue of its own on the edge's readings exchange, deleted with its connection
+  (readings are transient: one sent while it was not there is gone, the node's next says the same).
+- It reads the API's queries only to align: once each subscription is confirmed (on start, after a drop), with what
+  arrived since the confirmation folded onto it, and once more a little later, adding only, so nothing that happened while
+  it was down or not subscribed is lost. It decides nothing until aligned after a confirmation. Every fold is a set, never
+  a toggle, so an event the alignment already showed never resets or doubles what is supervised.
+- TIME is a timer to the first moment a bound passes with nothing in between (a silence, a wait, a deadline, a grace),
+  never an interval.
+- A decision on a node's silence counts only while the readings are trusted: the edge's pulse on the readings exchange
+  fresh and its own queue live, for the whole bound. An outage of the edge or of the queue never loses a node.
+- It is idempotent: every command it sends has an id made from what it is for, so a second send never makes a second
+  order, placement or stop. A dispatch that fails is logged and counted, and tried again once its retry window passes.
+  There is no dead-letter path.
 - Every step names who it is for: the sender of the event that started the flow, read off its metadata; a step nobody
   started names the process manager itself (`system:<name>`), never nothing.
-- Its decisions live in pure classes (the supervision table, the handler table, the alignment's merge), unit-tested with
-  the clock passed in, and the API client is tested against a fake wire. The subscription and the timer only move bytes
-  between them; the whole loop is proven on the testbed.
+- Its decisions live in pure classes (the process state and its folds, the handler table, the alignment's merge, the
+  due times), unit-tested with the clock passed in, and the API client is tested against a fake wire. The subscriptions
+  and the timer only move bytes between them; the whole loop is proven on the testbed.
 - It is its own host: a generic host with no web server, on the runtime image. A schedule is a CronJob that runs, sends and
   exits; something due every few seconds is one resident `BackgroundService` in a Deployment. Its packages are the command
-  envelope, hosting and HTTP resilience, and `KurrentDB.Client` only when it subscribes: no Evento, no RabbitMQ, no
-  Elasticsearch. It refuses to start without its settings, and it ships dark (a `DispatchEnabled` switch, off until cut
-  over).
+  envelope, hosting and HTTP resilience, `KurrentDB.Client` when it subscribes and `RabbitMQ.Client` when it consumes
+  the readings: no Evento, no Elasticsearch, never a store, queue or index written to. It refuses to start without its
+  settings, and it ships dark (a `DispatchEnabled` switch, off until cut over).
 
 ## Projector (Windlet.Synchroniser)
 
@@ -72,14 +81,17 @@ Telemetry keeps what a node reports that is no fact: its readings.
 
 - It consumes its own queue, bound to the edge's readings exchange and bounded (the oldest dropped first), and keeps each
   node's latest in its own index. It appends no event, sends no command, and never writes the Synchroniser's index.
-- It writes a pulse on an interval: when it last ran, and whether it had read every reading by then. Whatever decides on a
-  node's silence (the market's process manager) decides nothing while the pulse is stale or behind.
-- The edge joins the readings into what it serves; a process manager reads them only through the edge's queries.
+- It writes a pulse on an interval: when it last ran, and whether it had read every reading by then, served with the
+  readings it keeps.
+- The edge joins the readings into what it serves; a process manager reads them through the edge's queries to align, and
+  live on a queue of its own on the readings exchange.
 
 ## The edge (Windlet.Api)
 
 The edge validates and refuses in words, routes each command to its component's queue, serves queries from the read
-model and the account's events from the change stream. It keeps none of the components' state in its memory: what it
+model and the account's events from the change stream. It publishes the nodes' readings on the readings exchange, and its
+own pulse there on an interval (`EdgePulse`, typed apart from a reading), so whoever consumes the exchange knows a silence
+there is the nodes' and not the edge's. It keeps none of the components' state in its memory: what it
 serves comes from the read model, and what it holds is its own bookkeeping, lost on a restart: a key shown once until its
 answer is collected, the device codes polled and redeemed, refusals counted, the streams open.
 
@@ -99,6 +111,6 @@ costs disk, index memory and CPU on every subscription, until the store is slow.
 
 ## Signs of the tangle
 
-A timer in a processing component. A provider SDK, a queue or a store client in a process manager. A projector that
+A timer in a processing component. A provider SDK, a poll, or a store or queue written to, in a process manager. A projector that
 sends a command or consumes anything but the store. An event for something that did not change. Stop when you see one:
 the job belongs to another kind of component.
