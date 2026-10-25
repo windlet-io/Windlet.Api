@@ -90,6 +90,15 @@ public class JobLogsTests
     }
 
     [Test]
+    public async Task A_seq_past_an_ints_range_is_read_after_as_sent()
+    {
+        await Report(new { Order = _order, Chunks = new[] { Chunk(3_000_000_000, "far on\n"), Chunk(3_000_000_001, "further\n") } });
+
+        var page = await Testbed.Json(await Logs(_agent, _renter, "&after=3000000000"));
+        Assert.That(page.GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("seq").GetInt64()), Is.EqualTo(new[] { 3_000_000_001L }), "after is read as the seq it names, never as the start");
+    }
+
+    [Test]
     public async Task A_page_cut_by_its_limit_is_never_complete_though_the_run_is()
     {
         await Report(new { Order = _order, Chunks = Enumerable.Range(0, 5).Select(i => Chunk(i, $"line {i}\n", last: i == 4)).ToArray() });

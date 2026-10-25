@@ -350,4 +350,19 @@ public class ReviewTests
         Assert.That(shut.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "a node without a key cannot read its stream");
         Assert.That(_factory.Market.Node(a, "lab-a")!.KeyHash, Is.Null, "and the market holds it keyless, so it places nothing there");
     }
+
+    [Test]
+    public async Task Each_node_of_an_account_has_its_own_allowance_so_one_nodes_logs_never_throttle_anothers_readings()
+    {
+        using var limited = new WindletServerFactory { Settings = { ["RateLimit:GlobalPermitLimit"] = "4", ["RateLimit:WritePermitLimit"] = "4" } };
+        var account = Guid.NewGuid().ToString();
+        var (keyA, nameA, _) = await Testbed.NodeKeyFor(limited, account, "lab-a");
+        var (keyB, nameB, _) = await Testbed.NodeKeyFor(limited, account, "lab-b");
+        using var nodeA = limited.WithKey(keyA);
+        using var nodeB = limited.WithKey(keyB);
+
+        for (var i = 0; i < 4; i++) Assert.That((await Readings(nodeA, account, nameA)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "lab-a within its allowance");
+        for (var i = 0; i < 4; i++) Assert.That((await Readings(nodeB, account, nameB)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "lab-b counts apart from lab-a");
+        Assert.That((await Readings(nodeA, account, nameA)).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests), "a node past its own allowance is slowed");
+    }
 }

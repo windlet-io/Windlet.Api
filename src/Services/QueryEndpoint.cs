@@ -120,6 +120,10 @@ public static class QueryParameters
     public static int GetInt(IReadOnlyDictionary<string, string?> p, string key, int fallback) =>
         int.TryParse(Get(p, key), out var i) ? i : fallback;
 
+    /// <summary>A whole number past an int's range, such as a log's seq, that the schema already held to its bounds; the fallback when it was not sent.</summary>
+    public static long GetLong(IReadOnlyDictionary<string, string?> p, string key, long fallback) =>
+        long.TryParse(Get(p, key), out var l) ? l : fallback;
+
     /// <summary>An RFC 3339 instant, as UTC; null when absent; false when present and unreadable.</summary>
     public static bool TryGetTime(IReadOnlyDictionary<string, string?> p, string key, out DateTime? value)
     {

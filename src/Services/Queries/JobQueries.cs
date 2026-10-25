@@ -65,7 +65,7 @@ public static class JobQueries
             {
                 var id = QueryParameters.Get(p, "order");
                 if (id is null) return QueryResult.Error("INVALID_PARAMETER", "order is required: the order's id (get-orders lists them).");
-                var after = (long)QueryParameters.GetInt(p, "after", -1);
+                var after = QueryParameters.GetLong(p, "after", -1);
                 var fromEnd = QueryParameters.Get(p, "from") == "end";
                 var limit = QueryParameters.GetInt(p, "limit", 500);
                 var until = DateTime.UtcNow.AddSeconds(QueryParameters.GetInt(p, "wait_seconds", 0));
