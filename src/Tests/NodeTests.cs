@@ -93,6 +93,11 @@ public class NodeTests
         var refused = await _node.PostAsync($"{Surface}/commands",
             Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Devices = new[] { Rtx }, HostMemoryBytes = -1 }));
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "no node gives less than nothing");
+        var past = await _node.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Devices = new[] { Rtx }, HostMemoryBytes = 1e30 }));
+        Assert.That(past.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "nor more than any host holds, which would read as giving every size");
+        Assert.That(await past.Content.ReadAsStringAsync(), Does.Contain("HostMemoryBytes"));
+        Assert.That(_factory.Market.Published, Has.Count.EqualTo(1), "neither refused reading is published");
         var nodes = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-nodes"))).GetProperty("nodes").EnumerateArray().ToList();
         var mine = nodes.Single(n => n.GetProperty("name").GetString() == _nodeName);
         Assert.That(mine.GetProperty("state").GetString(), Is.EqualTo("registered"), "heard, not up until the market's process manager says so");

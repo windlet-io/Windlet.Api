@@ -7,7 +7,7 @@
     "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
     "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
     "Driver": { "type": ["string", "null"], "maxLength": 64 },
-    "HostMemoryBytes": { "type": ["integer", "null"], "minimum": 0, "description": "The host memory the node gives each job's container, in bytes: its ceiling, not what is free now. Left out or null, the node takes only sizes with no host memory floor." },
+    "HostMemoryBytes": { "type": ["integer", "null"], "minimum": 0, "maximum": 1125899906842624, "description": "The host memory the node gives each job's container, in bytes (1 PiB at most): its ceiling, not what is free now. Left out or null, the node takes only sizes with no host memory floor." },
     "Devices": {
       "type": "array",
       "maxItems": 64,
