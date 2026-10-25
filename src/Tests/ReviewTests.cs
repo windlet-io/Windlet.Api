@@ -129,7 +129,7 @@ public class ReviewTests
         var node = new NodeRecord { Id = "n-1", Name = "lab-a", AccountId = "t-1" };
         Assert.That(Placement.Gives(node, medium), Is.True, "medium here has no host floor");
         var large = medium with { HostMemoryBytes = 64L * 1024 * 1024 * 1024 };
-        Assert.That(Placement.Gives(node, large), Is.False, "a node that did not say gives nothing");
+        Assert.That(Placement.Gives(node, large), Is.False, "a node that did not say gives no more than small's");
         node.HostMemoryBytes = 31586676736L;
         Assert.That(Placement.Gives(node, large), Is.False, "29.4 GiB is under 64");
         node.HostMemoryBytes = 64L * 1024 * 1024 * 1024;
@@ -159,6 +159,10 @@ public class ReviewTests
         Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", null)]), Is.EqualTo((true, true)), "an order queued before the floors holds none");
         var other = new NodeRecord { Id = "n-2", Name = "lab-b", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 32 * GiB, Devices = [Device("gpu-0")] };
         Assert.That(Placement.Room(medium, [node, other], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "another node's pool is its own");
+        var silent = new NodeRecord { Id = "n-3", Name = "lab-c", AccountId = "t-1", State = NodeStates.Up, Devices = [Device("gpu-0")] };
+        Assert.That(Placement.Room(small, [silent], [Live("gpu-1", 16 * GiB)]), Is.EqualTo((true, true)),
+            "a node whose readings name no host memory takes small, uncounted, as it did before the floors");
+        Assert.That(Placement.Room(medium, [silent], []), Is.EqualTo((false, false)), "and nothing with a larger floor");
     }
 
     [Test]

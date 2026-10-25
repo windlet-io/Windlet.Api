@@ -24,17 +24,28 @@ public static class Placement
     }
 
     /// <summary>
-    /// Whether a node can ever give a job the host memory the size promises: always for a size with no host floor; for one with a
-    /// floor, only when the node's readings said how much host memory its jobs share, and that is the floor or more.
+    /// What a node whose readings name no host memory is taken to give each job: small's floor, uncounted. A node built before it
+    /// reported its host memory gives every job its own ceiling, half its host's by default, so it takes small orders as it did
+    /// before the floors, until nodes upgrade themselves (behavioralstate/spec#134). The same as market-pm's Fit.
     /// </summary>
-    public static bool Gives(NodeRecord node, Size size) => size.HostMemoryBytes is not > 0 || node.HostMemoryBytes >= size.HostMemoryBytes;
+    public const long SilentNodeHostMemoryBytes = 16L * 1024 * 1024 * 1024;
+
+    /// <summary>
+    /// Whether a node can ever give a job the host memory the size promises: always for a size with no host floor; for one with a
+    /// floor, when the node's readings said how much host memory its jobs share and that is the floor or more, or when they said
+    /// none and the floor is <see cref="SilentNodeHostMemoryBytes"/> at most.
+    /// </summary>
+    public static bool Gives(NodeRecord node, Size size) =>
+        size.HostMemoryBytes is not > 0 || (node.HostMemoryBytes is { } pool ? pool >= size.HostMemoryBytes : size.HostMemoryBytes <= SilentNodeHostMemoryBytes);
 
     /// <summary>
     /// Whether the host memory a node's jobs share, less the floors of the orders it runs now, still holds the size's floor. An
-    /// order queued before the floors holds none here; its node gives it its own fallback.
+    /// order queued before the floors holds none here; its node gives it its own fallback. A node that names no host memory counts
+    /// nothing (<see cref="Gives"/>).
     /// </summary>
     public static bool Holds(NodeRecord node, Size size, IReadOnlyList<Order> livePlaced) =>
         size.HostMemoryBytes is not > 0
+        || node.HostMemoryBytes is null
         || node.HostMemoryBytes - livePlaced.Where(o => o.NodeId == node.Id).Sum(o => o.HostMemoryBytes ?? 0) >= size.HostMemoryBytes;
 
     /// <summary>

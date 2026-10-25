@@ -122,7 +122,7 @@ public class ManifestTests
         Assert.That(small.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(8L * 1024 * 1024 * 1024));
         Assert.That(small.GetProperty("compute").GetProperty("api").GetString(), Is.EqualTo("cuda"));
         Assert.That(small.GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(16L * 1024 * 1024 * 1024));
-        Assert.That((small.GetProperty("offered").GetBoolean(), small.GetProperty("available_now").GetBoolean()), Is.EqualTo((false, false)), "every size has a host floor, and the node did not say how much host memory its jobs share");
+        Assert.That((small.GetProperty("offered").GetBoolean(), small.GetProperty("available_now").GetBoolean()), Is.EqualTo((true, true)), "a node that did not say how much host memory its jobs share takes small, as it did before the floors");
         Assert.That(sizes[3].GetProperty("offered").GetBoolean(), Is.False, "no node holds 80 GiB");
         Assert.That(sizes[1].GetProperty("offered").GetBoolean(), Is.False, "medium's card is met, but the node did not say its jobs share medium's 32 GiB of host memory");
 
