@@ -6,8 +6,8 @@
 > in `.github/instructions/general.instructions.md`, and points here. It lives in Windlet.Api with what it relies on —
 > the local testbed (`TESTBED.md`, `testbed/`) and the review gate (`.claude/skills/windlet-review`) — so every
 > contributor follows the same one from a clone. Every change is made on `main`, proven on the testbed and reviewed
-> before the push, and the push is the release. Open work of any kind (a slice, a bug, an owner decision, a spec gap)
-> is an issue on the [board](https://github.com/orgs/Amarcode-Studios/projects/4), never a file.
+> before the push, and the push is the release. Open work of any kind (a slice, a bug, an owner decision) is an
+> issue on the [board](https://github.com/orgs/Amarcode-Studios/projects/4), never a file.
 
 ## 1. Intake — a request becomes an issue before it becomes code
 
@@ -22,9 +22,11 @@
   any repository, because a file of open work goes stale the day after it is written and then reads as true. When the
   feature is live the issue closes, and the principles it established move into the instructions of the repositories
   it touched, or here.
-- A spec gap met while implementing is an entry on the spec follow-ups issue
-  ([behavioralstate/spec#37](https://github.com/behavioralstate/spec/issues/37)), never a silent patch and never a spec
-  change up front. A surface one repository needs and another lacks is stated on the serving repository's issue first,
+- **The BEST spec is stable** ([behavioralstate/spec#37](https://github.com/behavioralstate/spec/issues/37) holds the
+  rule). A behaviour the spec does not mention is the implementation's own, documented in its README: never an entry
+  on #37, a spec issue or a spec pull request, and never a review finding. Only the owner changes the spec, on proof
+  that two independent implementations read the same sentence differently and a client failed; a session that
+  believes it holds that proof brings it to the owner in the chat and stops. A surface one repository needs and another lacks is stated on the serving repository's issue first,
   so both move together.
 - The board's **Status** says where each issue is: **Backlog** until its first change; **In progress** from the first
   change until its code is pushed and deployed; **In review** once it is live on windlet.io, when all that is left is
@@ -114,7 +116,7 @@
 ## 5. A change from another maintainer, or from a contributor
 
 - **A maintainer works as the owner does**: on `main`, with write access, the three gates before every push, the
-  deploy after it. Its commit names the spec text it satisfies or the entry it adds to the spec follow-ups issue.
+  deploy after it. Its commit names the spec text it satisfies or the issue it serves.
 - **A contributor without write access sends a pull request from a fork**, held to the same sections. A maintainer
   runs the repository's review on it (`/best-review <number>` in Windlet.Ui, which posts its findings on the pull
   request; elsewhere, Windlet.Node included, the reviewer `/windlet-review` names for it, on its fetched head, its
