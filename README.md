@@ -76,6 +76,14 @@ facts it reports. An order no node takes in time ends with `JobFailed`; a node h
 the bound (while the telemetry is current) is lost and its orders end with `JobFailed`. `get-menu` says a size is
 offered when some keyed node meets its floors.
 
+Every caller is held to a sliding window a minute long (`RateLimit`): an account's people and agents together
+(`GlobalPermitLimit` 120, its writes `WritePermitLimit` 120), the platform's credential apart. A node talks every few
+seconds (readings every 5, logs every 2 while a job writes, its facts, one long-lived stream, about 45 a minute), so each node key
+counts on its own (`NodePermitLimit` 240) and never against its siblings or its account's people and agents, and an
+account's nodes together count again (`AccountNodesPermitLimit` 2400); a node refused its own spends nothing of its
+account's. A refusal is a 429 whose `Retry-After` is a sixth of the window (10 seconds), well inside the 90 seconds of
+silence that mark a node lost.
+
 Nothing of Windlet is a workspace, and nothing an account reads names the hardware: an order names a size, and the
 receipt names the size and its price.
 

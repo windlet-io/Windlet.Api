@@ -99,6 +99,10 @@ public class RateLimitSettings
     public int GlobalPermitLimit { get; set; } = 120;
     public int GlobalWindowSeconds { get; set; } = 60;
     public int PlatformGlobalPermitLimit { get; set; } = 6000;
+    /// <summary>One node per global window, apart from its siblings and its account's people and agents: over five times what a node at its cadence sends (about 45 a minute).</summary>
+    public int NodePermitLimit { get; set; } = 240;
+    /// <summary>All of one account's nodes together per global window, on top of each node's own NodePermitLimit.</summary>
+    public int AccountNodesPermitLimit { get; set; } = 2400;
     public int WritePermitLimit { get; set; } = 120;
     public int WriteWindowSeconds { get; set; } = 60;
     public int PlatformWritePermitLimit { get; set; } = 10000;
