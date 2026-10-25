@@ -59,7 +59,7 @@ Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node k
 | command | `approve-registration`, `deny-registration`, `generate-api-key`, `register-node`, `revoke-node-key` | the person's session only (`x-sender: person`) |
 | command | `report-readings` (to the telemetry, never the market's queue), `report-facts` | a node's key only (`x-scope: node`) |
 | command | `place-job`, `fail-job`, `stop-overdue-job`, `end-unconfirmed-stop`, `mark-node-up`, `mark-node-lost` | the platform's credential only (`x-scope: platform`): the market's process manager |
-| query | `get-market-board` (every account's live orders with their floors, every node with its state and latest readings, the telemetry's pulse), on the platform's tenant | the platform's credential only |
+| query | `get-market-board` (every account's live orders with their floors, the host memory one included, every node with its state, latest readings and the host memory it gives each job, the telemetry's pulse), on the platform's tenant | the platform's credential only |
 | events | `GET /events/stream` (SSE, `id` on every event, `Last-Event-ID` resumes), `GET /events` (the newest) | all of them; a node reads the stream filtered to itself |
 
 The stream tells `JobQueued, JobPlaced, ImagePulling, ImagePulled, JobStarted, JobFinished, JobFailed, JobStopped`

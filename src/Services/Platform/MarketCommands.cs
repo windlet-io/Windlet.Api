@@ -22,7 +22,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, IMark
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "PricePerSecond", "Currency", CommandSender.IdField, CommandSender.KindField],
+        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "PricePerSecond", "Currency", CommandSender.IdField, CommandSender.KindField],
         ["stop-job"] = ["CorrelationId", "TenantId"],
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
@@ -41,7 +41,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, IMark
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Devices"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Devices", "HostMemoryBytes"];
 
     public const string Source = "market";
 
@@ -90,6 +90,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, IMark
         payload["MemoryBytes"] = size.MemoryBytes;
         payload["ComputeApi"] = size.Compute.Api;
         if (size.Compute.Version is { Length: > 0 } version) payload["ComputeVersion"] = version;
+        if (size.HostMemoryBytes is { } hostMemory) payload["HostMemoryBytes"] = hostMemory;
         payload["PricePerSecond"] = size.PricePerSecond;
         payload["Currency"] = menu.Currency;
         await ForwardAsync(request, "run-job", payload);
@@ -171,7 +172,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, IMark
         if (node is null) throw new InvalidPayloadException("Node: no node of this account with this name.", new { field = "Node" });
         try
         {
-            await readings.PublishAsync(new NodeReadings(tenant, node.Id, node.Name, Text(payload, "Driver"), payload["Devices"] as JsonArray ?? [], DateTime.UtcNow));
+            await readings.PublishAsync(new NodeReadings(tenant, node.Id, node.Name, Text(payload, "Driver"), payload["Devices"] as JsonArray ?? [], DateTime.UtcNow,
+                payload["HostMemoryBytes"] is JsonValue host && host.TryGetValue<double>(out var bytes) ? (long)bytes : null));
         }
         catch (Exception ex)
         {

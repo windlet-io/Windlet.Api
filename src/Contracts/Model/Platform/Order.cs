@@ -31,10 +31,14 @@ public sealed class Order
     public int? DeadlineSeconds { get; init; }
     public double PricePerSecond { get; init; }
     public string Currency { get; init; } = "EUR";
-    /// <summary>The floors the size set when the order was taken: a device's memory and the compute API at a version or newer. Never served to the account.</summary>
+    /// <summary>
+    /// The floors the size set when the order was taken: a device's memory, the compute API at a version or newer, and the host memory
+    /// its node must give it (null when the size has none). Never served to the account.
+    /// </summary>
     public long MemoryBytes { get; init; }
     public string ComputeApi { get; init; } = string.Empty;
     public string? ComputeVersion { get; init; }
+    public long? HostMemoryBytes { get; init; }
 
     public string Phase { get; set; } = OrderPhases.Queued;
     public int Attempt { get; set; } = 1;

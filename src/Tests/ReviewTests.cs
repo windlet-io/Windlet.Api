@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Windlet.Api.Middleware;
+using Windlet.Contracts.Model.Platform;
 using Windlet.Services.Platform;
 
 namespace Windlet.Tests;
@@ -125,6 +126,14 @@ public class ReviewTests
         Assert.That(Placement.Fits(Device("cuda", "12.10", 32), medium), Is.True, "dotted numbers, not text");
         Assert.That(Placement.Fits(Device("rocm", "6.0", 32), medium), Is.False);
         Assert.That(Placement.Fits(Device("cuda", "13.0", 16), medium), Is.False, "the memory is a floor");
+        var node = new NodeRecord { Id = "n-1", Name = "lab-a", AccountId = "t-1" };
+        Assert.That(Placement.Gives(node, medium), Is.True, "medium here has no host floor");
+        var large = medium with { HostMemoryBytes = 64L * 1024 * 1024 * 1024 };
+        Assert.That(Placement.Gives(node, large), Is.False, "a node that did not say gives nothing");
+        node.HostMemoryBytes = 31586676736L;
+        Assert.That(Placement.Gives(node, large), Is.False, "29.4 GiB is under 64");
+        node.HostMemoryBytes = 64L * 1024 * 1024 * 1024;
+        Assert.That(Placement.Gives(node, large), Is.True);
         Assert.That(Placement.VersionAtLeast("12", "12.8"), Is.False);
         Assert.That(Placement.VersionAtLeast(null, null), Is.True);
     }

@@ -1,6 +1,6 @@
 # The fake node, end to end: starts the API (unless one answers already; it needs the testbed's Accounting, Market,
 # Synchroniser, Telemetry, market-pm, broker and Elasticsearch), opens a throwaway account in Windlet.Accounting
-# (`e2e-<uuid>`, an @example.com address), registers a node on it in Windlet.Market, places one order as the account, which
+# (`e2e-<uuid>`, an @example.com address), registers a node on it in Windlet.Market, places a large order the node's host memory refuses (it fails unplaced) and a medium one as the account, which
 # market-pm places on the node once its readings bring it up, runs it there through the real entry point and shows the order's end. `pwsh scripts/fake-node.ps1` runs once and exits 0 when the order finished; `-Keep` leaves the node running
 # and the account standing. THE RULE (TESTBED.md): the account is cleaned up afterwards, whatever happened
 # (testbed/e2e_support.py), and a cleanup that could not finish fails the run.

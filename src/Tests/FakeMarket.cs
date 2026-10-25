@@ -54,6 +54,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
                 node.Driver = readings.Driver;
                 node.Devices = (JsonArray)readings.Devices.DeepClone();
                 node.ObservedAt = readings.ReceivedAt;
+                node.HostMemoryBytes = readings.HostMemoryBytes;
             }
         }
         return Task.CompletedTask;
@@ -100,7 +101,8 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
                 {
                     Id = id, AccountId = tenant, Size = Text(data, "Size")!, Image = Text(data, "Image")!, DeadlineSeconds = data["DeadlineSeconds"]?.GetValue<int>(),
                     PricePerSecond = data["PricePerSecond"]!.GetValue<double>(), Currency = Text(data, "Currency")!, QueuedAt = now,
-                    MemoryBytes = data["MemoryBytes"]!.GetValue<long>(), ComputeApi = Text(data, "ComputeApi")!, ComputeVersion = Text(data, "ComputeVersion")
+                    MemoryBytes = data["MemoryBytes"]!.GetValue<long>(), ComputeApi = Text(data, "ComputeApi")!, ComputeVersion = Text(data, "ComputeVersion"),
+                    HostMemoryBytes = data["HostMemoryBytes"]?.GetValue<long>()
                 };
                 _orders[id] = order;
                 _runs[id] = data;
@@ -308,7 +310,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
     private static Order? Copy(Order? o) => o is null ? null : new Order
     {
         Id = o.Id, AccountId = o.AccountId, Size = o.Size, Image = o.Image, DeadlineSeconds = o.DeadlineSeconds, PricePerSecond = o.PricePerSecond, Currency = o.Currency,
-        MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion,
+        MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion, HostMemoryBytes = o.HostMemoryBytes,
         Phase = o.Phase, Attempt = o.Attempt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, Outcome = o.Outcome,
         Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince
     };
@@ -317,7 +319,8 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
     private static NodeRecord? Copy(NodeRecord? n, bool withReadings = true) => n is null ? null : new NodeRecord
     {
         Id = n.Id, Name = n.Name, AccountId = n.AccountId, KeyHash = n.KeyHash, KeyCreatedAt = n.KeyCreatedAt, RegisteredAt = n.RegisteredAt, State = n.State,
-        Driver = withReadings ? n.Driver : null, ObservedAt = withReadings ? n.ObservedAt : null, Devices = withReadings ? (JsonArray)n.Devices.DeepClone() : []
+        Driver = withReadings ? n.Driver : null, ObservedAt = withReadings ? n.ObservedAt : null, Devices = withReadings ? (JsonArray)n.Devices.DeepClone() : [],
+        HostMemoryBytes = withReadings ? n.HostMemoryBytes : null
     };
 
     private static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;

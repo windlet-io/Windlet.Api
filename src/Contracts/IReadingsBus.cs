@@ -18,8 +18,11 @@ public interface IReadingsBus
     Task PublishPulseAsync(DateTime at);
 }
 
-/// <summary>One report of a node's, as the edge received it: the node (its account, id and name), its driver and devices verbatim, and when the edge took it.</summary>
-public sealed record NodeReadings(string TenantId, string NodeId, string Node, string? Driver, JsonArray Devices, DateTime ReceivedAt);
+/// <summary>
+/// One report of a node's, as the edge received it: the node (its account, id and name), its driver and devices verbatim, when the
+/// edge took it, and the host memory the node gives each job (null when it said none).
+/// </summary>
+public sealed record NodeReadings(string TenantId, string NodeId, string Node, string? Driver, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null);
 
 /// <summary>
 /// Whether Windlet.Telemetry is keeping up: when it last said so, and whether it had read every reading the exchange held

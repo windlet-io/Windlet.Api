@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Windlet.Bus.RabbitMq;
 
 namespace Windlet.Tests;
 
@@ -50,7 +52,7 @@ public class NodeTests
     private string Surface => $"/api/best/tenants/{_account}";
 
     private Task<HttpResponseMessage> Readings() => _node.PostAsync($"{Surface}/commands",
-        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Driver = "580.95", Devices = new[] { Rtx } }));
+        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Driver = "580.95", Devices = new[] { Rtx }, HostMemoryBytes = 31586676736L }));
 
     private Task<HttpResponseMessage> Facts(params object[] facts) => _node.PostAsync($"{Surface}/commands",
         Testbed.Envelope("report-facts", "ReportFacts", new { TenantId = _account, Node = _nodeName, Facts = facts }));
@@ -85,6 +87,12 @@ public class NodeTests
         Assert.That(_factory.Market.SentOf("report-readings"), Is.Empty, "readings are telemetry: never the market's queue");
         var published = _factory.Market.Published.Single();
         Assert.That((published.TenantId, published.Node, published.NodeId), Is.EqualTo((_account, _nodeName, _factory.Market.Node(_account, _nodeName)!.Id)));
+        Assert.That(published.HostMemoryBytes, Is.EqualTo(31586676736L), "the host memory the node gives each job");
+        var message = JsonNode.Parse(RabbitMqReadingsBus.Message(published).Body)!;
+        Assert.That(message["hostMemoryBytes"]!.GetValue<long>(), Is.EqualTo(31586676736L), "on the exchange, for the telemetry and market-pm");
+        var refused = await _node.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Devices = new[] { Rtx }, HostMemoryBytes = -1 }));
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "no node gives less than nothing");
         var nodes = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-nodes"))).GetProperty("nodes").EnumerateArray().ToList();
         var mine = nodes.Single(n => n.GetProperty("name").GetString() == _nodeName);
         Assert.That(mine.GetProperty("state").GetString(), Is.EqualTo("registered"), "heard, not up until the market's process manager says so");
@@ -280,7 +288,16 @@ public class NodeTests
         Assert.That((node.GetProperty("state").GetString(), node.GetProperty("holds_key").GetBoolean()), Is.EqualTo(("registered", true)));
         Assert.That(node.GetProperty("heard_at").ValueKind, Is.EqualTo(JsonValueKind.String));
         Assert.That(node.GetProperty("devices").EnumerateArray().Single().GetProperty("id").GetString(), Is.EqualTo("gpu-0"));
+        Assert.That(node.GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(31586676736L), "the host memory it gives each job");
+        Assert.That(order.GetProperty("host_memory_bytes").ValueKind, Is.EqualTo(JsonValueKind.Null), "small has no host floor");
         Assert.That(board.GetProperty("telemetry").GetProperty("caught_up").GetBoolean(), Is.True);
+
+        var large = Guid.NewGuid().ToString();
+        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = large, TenantId = _account, Size = "large", Image = "x" }));
+        Assert.That(_factory.Market.SentOf("run-job").Last()["HostMemoryBytes"]!.GetValue<long>(), Is.EqualTo(64L * 1024 * 1024 * 1024), "the menu's floor, written at the edge");
+        var boardAgain = await Testbed.Json(await pm.GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
+        Assert.That(boardAgain.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == large).GetProperty("host_memory_bytes").GetInt64(),
+            Is.EqualTo(64L * 1024 * 1024 * 1024));
 
         var failed = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("fail-job", "FailJob", new { CorrelationId = orderId, TenantId = _account, Why = "no-node-in-time" }));
         Assert.That(failed.StatusCode, Is.EqualTo(HttpStatusCode.Created), await failed.Content.ReadAsStringAsync());

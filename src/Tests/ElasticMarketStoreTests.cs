@@ -118,13 +118,17 @@ public class ElasticMarketStoreTests
     {
         _elastic.Hits.Add(Node("n-1"));
         _elastic.Hits.Add(Node("n-2"));
-        _elastic.HitsIn["windlet-telemetry-test"] = [Readings("n-1")];
+        var giving = Readings("n-1");
+        giving["hostMemoryBytes"] = 31586676736L;
+        _elastic.HitsIn["windlet-telemetry-test"] = [giving];
         var (read, nodes) = await _store.TryGetAllNodesAsync();
         Assert.That(read, Is.True);
         var heard = nodes.Single(n => n.Id == "n-1");
         Assert.Multiple(() =>
         {
             Assert.That(heard.Driver, Is.EqualTo("580.95"));
+            Assert.That(heard.HostMemoryBytes, Is.EqualTo(31586676736L), "the host memory it gives each job");
+            Assert.That(nodes.Single(n => n.Id == "n-2").HostMemoryBytes, Is.Null);
             Assert.That(heard.ObservedAt, Is.EqualTo(new DateTime(2026, 10, 24, 8, 0, 0, DateTimeKind.Utc)), "when the edge took them");
             Assert.That(heard.Devices.Single()!["id"]!.GetValue<string>(), Is.EqualTo("gpu-0"));
             Assert.That(nodes.Single(n => n.Id == "n-2").ObservedAt, Is.Null);
@@ -149,12 +153,14 @@ public class ElasticMarketStoreTests
         var older = Order("o-1");
         older["computeApi"] = "cuda";
         older["computeVersion"] = "12.4";
+        older["hostMemoryBytes"] = 68719476736L;
         _elastic.Hits.Add(Order("o-2"));
         _elastic.Hits.Add(older);
         var (read, orders) = await _store.TryGetLiveOrdersAsync();
         Assert.That(read, Is.True);
         Assert.That(orders.Select(o => o.Id), Is.EqualTo(new[] { "o-1", "o-2" }), "the index answers newest first");
-        Assert.That((orders[0].MemoryBytes, orders[0].ComputeApi, orders[0].ComputeVersion), Is.EqualTo((25769803776L, "cuda", "12.4")));
+        Assert.That((orders[0].MemoryBytes, orders[0].ComputeApi, orders[0].ComputeVersion, orders[0].HostMemoryBytes), Is.EqualTo((25769803776L, "cuda", "12.4", (long?)68719476736L)));
+        Assert.That(orders[1].HostMemoryBytes, Is.Null, "a size with no host floor");
         Assert.That(_elastic.Bodies.Single(), Does.Contain("must_not").And.Contain("\"ended\"").And.Not.Contain("partition.keyword"), "every account's");
     }
 

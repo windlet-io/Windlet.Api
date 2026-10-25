@@ -170,6 +170,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         node.Driver = readings.Driver;
         node.ObservedAt = readings.ReceivedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null;
         node.Devices = Devices(readings.DevicesJson);
+        node.HostMemoryBytes = readings.HostMemoryBytes;
     }
 
     private static Action<QueryDescriptor<PlatformDocument>> Term(string field, string value) => f => f.Term(t => t.Field(field).Value(value));
@@ -219,6 +220,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         MemoryBytes = d.MemoryBytes ?? 0,
         ComputeApi = d.ComputeApi ?? string.Empty,
         ComputeVersion = d.ComputeVersion,
+        HostMemoryBytes = d.HostMemoryBytes,
         Phase = d.Phase ?? OrderPhases.Queued,
         Attempt = d.Attempt ?? 1,
         QueuedAt = d.QueuedAt ?? d.CreatedAt ?? default,

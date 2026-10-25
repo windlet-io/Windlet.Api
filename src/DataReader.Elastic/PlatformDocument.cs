@@ -54,6 +54,7 @@ internal sealed class PlatformDocument
     public long? MemoryBytes { get; set; }
     public string? ComputeApi { get; set; }
     public string? ComputeVersion { get; set; }
+    public long? HostMemoryBytes { get; set; }
 
     public string? Name { get; set; }
     public string? State { get; set; }
@@ -74,6 +75,7 @@ internal sealed class TelemetryDocument
     public string? Driver { get; set; }
     public string? DevicesJson { get; set; }
     public DateTime? ReceivedAt { get; set; }
+    public long? HostMemoryBytes { get; set; }
 
     public DateTime? PulseAt { get; set; }
     public bool? CaughtUp { get; set; }

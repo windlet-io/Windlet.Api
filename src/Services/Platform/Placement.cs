@@ -4,16 +4,17 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// What get-menu says of a size, read off the nodes the index holds: offered when some node holding a key has a device that
-/// meets its floors, available now when such a device is on a node that is up, is free and runs no live order. The same
-/// rules market-pm places by (Windlet.ProcessManagers, its Fit); market-pm decides, this only answers the menu.
+/// What get-menu says of a size, read off the nodes the index holds: offered when some node holding a key gives a job the size's
+/// host memory and has a device that meets its floors, available now when such a device is on a node that is up, is free and runs
+/// no live order. The same rules market-pm places by (Windlet.ProcessManagers, its Fit); market-pm decides, this only answers the menu.
 /// </summary>
 public static class Placement
 {
     public static (bool Offered, bool AvailableNow) Room(Size size, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced)
     {
-        var offered = keyedNodes.Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
-        var available = keyedNodes.Where(n => n.State == NodeStates.Up).Any(n => n.Devices.OfType<JsonObject>().Any(d =>
+        var giving = keyedNodes.Where(n => Gives(n, size)).ToList();
+        var offered = giving.Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
+        var available = giving.Where(n => n.State == NodeStates.Up).Any(n => n.Devices.OfType<JsonObject>().Any(d =>
             Fits(d, size)
             && !(d["availability"] is JsonObject a && BestEvents.Text(a, "state") == "busy")
             && BestEvents.Text(d, "id") is { } id
@@ -22,9 +23,14 @@ public static class Placement
     }
 
     /// <summary>
-    /// Whether a reported device meets the size's floors it can be held to: its memory, and the compute API at the size's version
-    /// or newer. The host's memory and disk are not in a device's readings, so a size's host_memory_bytes and disk_bytes are not
-    /// checked here.
+    /// Whether a node gives each job the host memory the size promises: always for a size with no host floor; for one with a floor,
+    /// only when the node's readings said how much it gives a job, and that is the floor or more.
+    /// </summary>
+    public static bool Gives(NodeRecord node, Size size) => size.HostMemoryBytes is not > 0 || node.HostMemoryBytes >= size.HostMemoryBytes;
+
+    /// <summary>
+    /// Whether a reported device meets the size's floors a device is held to: its memory, and the compute API at the size's version
+    /// or newer. The host memory is the node's (<see cref="Gives"/>); the disk is not in the readings, so disk_bytes is not checked.
     /// </summary>
     public static bool Fits(JsonObject device, Size size)
     {

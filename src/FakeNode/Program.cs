@@ -9,9 +9,11 @@ namespace Windlet.FakeNode;
 /// <summary>
 /// A fake node: what Windlet.Node will be, in the small. Started by scripts/fake-node.ps1 against a running API, it registers
 /// a node on an account with the platform's credential (the person's act, done by the operator's script here), signs in
-/// with the node's key, holds the account's event stream open filtered to itself, reports readings every few seconds, and
-/// when an order is placed on it pulls, starts and finishes the job by reporting the facts a real node would tell. With
-/// --order it also places one order as the account and waits for it to end, so one run proves the loop end to end.
+/// with the node's key, holds the account's event stream open filtered to itself, reports readings every few seconds (giving
+/// each job <see cref="JobMemoryBytes"/> of host memory, as a node on a 64 GiB host does by default), and when an order is placed
+/// on it pulls, starts and finishes the job by reporting the facts a real node would tell. With --order it also orders, as the
+/// account, a large job (whose 64 GiB of host memory this node does not give, so it must fail unplaced once its wait is over)
+/// and then a medium one (whose 32 GiB it gives) and waits for that to end, so one run proves the loop end to end.
 ///
 /// Settings, by environment: WINDLET_URL (http://localhost:5180), WINDLET_PLATFORM_KEY (the dev key), WINDLET_ACCOUNT (the
 /// account, opened in Windlet.Accounting: scripts/fake-node.ps1 makes an e2e- one and cleans it up), WINDLET_EMAIL (its
@@ -21,6 +23,9 @@ public static class Program
 {
     /// <summary>The schemas are PascalCase: no naming policy, and no nulls (a schema refuses them).</summary>
     private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+
+    /// <summary>The host memory this node gives each job: medium's floor, under large's.</summary>
+    private const long JobMemoryBytes = 32L * 1024 * 1024 * 1024;
 
     public static async Task<int> Main(string[] args)
     {
@@ -53,6 +58,7 @@ public static class Program
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; stopping.Cancel(); };
         // The runs in flight, by order: touched by the stream's reader, each run's task and the readings loop.
         var runs = new System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource>(StringComparer.Ordinal);
+        var placedHere = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
         var ended = new TaskCompletionSource<string>();
 
         // 3. Readings every few seconds: the node is up while they come.
@@ -60,7 +66,7 @@ public static class Program
         {
             while (!stopping.IsCancellationRequested)
             {
-                await Send(node, surface, "report-readings", "ReportReadings", new { TenantId = account, Node = nodeName, Driver = "580.95", Devices = new[] { Device(runs.Count > 0) } }, quiet: true);
+                await Send(node, surface, "report-readings", "ReportReadings", new { TenantId = account, Node = nodeName, Driver = "580.95", Devices = new[] { Device(runs.Count > 0) }, HostMemoryBytes = JobMemoryBytes }, quiet: true);
                 try { await Task.Delay(TimeSpan.FromSeconds(5), stopping.Token); } catch (OperationCanceledException) { }
             }
         });
@@ -109,6 +115,7 @@ public static class Program
             switch (type)
             {
                 case "JobPlaced" when payload["peer"]?.GetValue<string>() == nodeName:
+                    placedHere[order] = true;
                     var run = new CancellationTokenSource();
                     if (runs.TryAdd(order, run)) _ = Run(order, payload["image"]?.GetValue<string>() ?? "?", run.Token);
                     break;
@@ -143,17 +150,34 @@ public static class Program
         Task Facts(string order, params object[] facts) =>
             Send(node, surface, "report-facts", "ReportFacts", new { TenantId = account, Node = nodeName, Facts = facts });
 
+        async Task<JsonObject?> OrderOf(string id) =>
+            (await platform.GetFromJsonAsync<JsonObject>($"{surface}/queries/get-orders"))?["orders"]?.AsArray().OfType<JsonObject>().FirstOrDefault(o => o["order"]?.GetValue<string>() == id);
+
         if (placeOrder)
         {
-            // 5. As the account (the platform acting for it), order a small job: the market places it on this node.
+            // 5. As the account (the platform acting for it), order a large job: its 64 GiB of host memory are more than this node
+            // gives a job, so the market never places it here, and it fails once its wait of 10 s is over.
             await Task.Delay(1500);
+            var largeId = Guid.NewGuid().ToString();
+            await Send(platform, surface, "run-job", "RunJob", new { CorrelationId = largeId, TenantId = account, Size = "large", Image = "ghcr.io/example/hello:1", DeadlineSeconds = 10 });
+            Console.WriteLine($"order {largeId}: large, placed by the account");
+            JsonObject? large = null;
+            for (var i = 0; i < 60 && large?["outcome"] is null; i++) { await Task.Delay(1000); large = await OrderOf(largeId); }
+            Console.WriteLine($"order {largeId}: phase {large?["phase"]} outcome {large?["outcome"]} ({large?["reason"]}), placed here: {placedHere.ContainsKey(largeId)}");
+            if (large?["outcome"]?.GetValue<string>() != "failed" || placedHere.ContainsKey(largeId))
+            {
+                Console.WriteLine("the large order was not refused for the host memory this node gives");
+                stopping.Cancel();
+                return 1;
+            }
+
+            // 6. Then a medium job, whose 32 GiB of host memory this node gives: the market places it here.
             var orderId = Guid.NewGuid().ToString();
-            await Send(platform, surface, "run-job", "RunJob", new { CorrelationId = orderId, TenantId = account, Size = "small", Image = "ghcr.io/example/hello:1", Args = new[] { "--once" }, DeadlineSeconds = 120 });
+            await Send(platform, surface, "run-job", "RunJob", new { CorrelationId = orderId, TenantId = account, Size = "medium", Image = "ghcr.io/example/hello:1", Args = new[] { "--once" }, DeadlineSeconds = 120 });
             Console.WriteLine($"order {orderId}: placed by the account");
             var outcome = await Task.WhenAny(ended.Task, Task.Delay(TimeSpan.FromSeconds(60)));
             if (outcome != ended.Task) { Console.WriteLine("the order did not end in time"); stopping.Cancel(); return 1; }
-            var orders = await platform.GetFromJsonAsync<JsonObject>($"{surface}/queries/get-orders");
-            var mine = orders?["orders"]?.AsArray().OfType<JsonObject>().FirstOrDefault(o => o["order"]?.GetValue<string>() == orderId);
+            var mine = await OrderOf(orderId);
             Console.WriteLine($"order {orderId}: phase {mine?["phase"]} outcome {mine?["outcome"]} (ended by {ended.Task.Result})");
             var detail = await platform.GetFromJsonAsync<JsonObject>($"{surface}/queries/get-node?node={nodeName}");
             Console.WriteLine($"node {nodeName}: state {detail?["node"]?["state"]}, {detail?["workloads"]?.AsArray().Count} workload(s) seen");
