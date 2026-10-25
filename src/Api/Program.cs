@@ -117,11 +117,12 @@ public class Program
             var rl = settings.RateLimit;
 
             // Global: sliding window per CALLER (a node by its own key, else the account when the request proves one, else the address); the platform credential its own bucket.
-            // A node reports every few seconds, so each node counts apart from its account's other nodes and its people and agents.
+            // A node reports every few seconds, so each node counts apart from its account's other nodes and its people and agents,
+            // and all of an account's nodes together count again against AccountNodesPermitLimit, so more nodes never mean an unbounded account.
             static string? NodeBucket(ClaimsPrincipal user) =>
                 user.HasClaim("AuthType", AuthTypes.NodeKey) && user.FindFirst("NodeId")?.Value is { Length: > 0 } node ? $"node:{node}" : null;
 
-            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+            var perCaller = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
             {
                 if (ctx.User.HasClaim("AuthType", AuthTypes.PlatformApiKey))
                     return RateLimitPartition.GetSlidingWindowLimiter("platform",
@@ -130,6 +131,12 @@ public class Program
                 return RateLimitPartition.GetSlidingWindowLimiter(NodeBucket(ctx.User) ?? (account is { Length: > 0 } ? $"tenant:{account}" : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
                     _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.GlobalPermitLimit, Window = TimeSpan.FromSeconds(rl.GlobalWindowSeconds), SegmentsPerWindow = 6 });
             });
+            var accountNodes = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+                NodeBucket(ctx.User) is not null && ctx.User.FindFirst("TenantId")?.Value is { Length: > 0 } account
+                    ? RateLimitPartition.GetSlidingWindowLimiter($"nodes:{account}",
+                        _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.AccountNodesPermitLimit, Window = TimeSpan.FromSeconds(rl.GlobalWindowSeconds), SegmentsPerWindow = 6 })
+                    : RateLimitPartition.GetNoLimiter("not-a-node"));
+            options.GlobalLimiter = PartitionedRateLimiter.CreateChained(perCaller, accountNodes);
 
             options.AddPolicy("write", httpContext =>
             {

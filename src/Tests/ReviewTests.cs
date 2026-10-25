@@ -354,7 +354,7 @@ public class ReviewTests
     [Test]
     public async Task Each_node_of_an_account_has_its_own_allowance_so_one_nodes_logs_never_throttle_anothers_readings()
     {
-        using var limited = new WindletServerFactory { Settings = { ["RateLimit:GlobalPermitLimit"] = "4", ["RateLimit:WritePermitLimit"] = "4" } };
+        using var limited = new WindletServerFactory { Settings = { ["RateLimit:GlobalPermitLimit"] = "4", ["RateLimit:WritePermitLimit"] = "4", ["RateLimit:AccountNodesPermitLimit"] = "100" } };
         var account = Guid.NewGuid().ToString();
         var (keyA, nameA, _) = await Testbed.NodeKeyFor(limited, account, "lab-a");
         var (keyB, nameB, _) = await Testbed.NodeKeyFor(limited, account, "lab-b");
@@ -364,5 +364,20 @@ public class ReviewTests
         for (var i = 0; i < 4; i++) Assert.That((await Readings(nodeA, account, nameA)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "lab-a within its allowance");
         for (var i = 0; i < 4; i++) Assert.That((await Readings(nodeB, account, nameB)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "lab-b counts apart from lab-a");
         Assert.That((await Readings(nodeA, account, nameA)).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests), "a node past its own allowance is slowed");
+    }
+
+    [Test]
+    public async Task All_of_an_accounts_nodes_together_stay_within_the_accounts_node_allowance()
+    {
+        using var limited = new WindletServerFactory { Settings = { ["RateLimit:GlobalPermitLimit"] = "4", ["RateLimit:WritePermitLimit"] = "4", ["RateLimit:AccountNodesPermitLimit"] = "6" } };
+        var account = Guid.NewGuid().ToString();
+        var (keyA, nameA, _) = await Testbed.NodeKeyFor(limited, account, "lab-a");
+        var (keyB, nameB, _) = await Testbed.NodeKeyFor(limited, account, "lab-b");
+        using var nodeA = limited.WithKey(keyA);
+        using var nodeB = limited.WithKey(keyB);
+
+        for (var i = 0; i < 4; i++) Assert.That((await Readings(nodeA, account, nameA)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "lab-a within its own allowance");
+        for (var i = 0; i < 2; i++) Assert.That((await Readings(nodeB, account, nameB)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "lab-b within the account's");
+        Assert.That((await Readings(nodeB, account, nameB)).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests), "a node within its own allowance is slowed once its account's nodes together reach theirs");
     }
 }
