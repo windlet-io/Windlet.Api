@@ -40,11 +40,12 @@ polls.
   to the streams it reacts to, with no checkpoint (a handler table keyed by event type; everything else ignored), and,
   where it decides on a node's silence, a queue of its own on the edge's readings exchange, deleted with its connection
   (readings are transient: one sent while it was not there is gone, the node's next says the same).
-- It reads the API's queries only to align: once its store subscription is confirmed (on start, after a drop), with
-  what arrived since the confirmation folded onto it, and once more a little later, adding only, so nothing that happened
-  while it was down or not subscribed is lost. It decides nothing until aligned after that confirmation. A readings queue
-  that drops reads nothing: it breaks the trust in a node's silence until the queue is live again for the whole bound. Every fold is a set, never
-  a toggle, so an event the alignment already showed never resets or doubles what is supervised.
+- It reads the API's queries only to align: once its store subscription is confirmed (on start, after a drop), with what
+  arrived since the confirmation folded onto it, and once more a little later in place of the first, the same folded onto
+  it, for what the read model had not caught up with, so nothing that happened while it was down or not subscribed is
+  lost. It decides nothing until aligned after that confirmation. A readings queue that drops reads nothing: it breaks the
+  trust in a node's silence until the queue is live again for the whole bound. Every fold is a set, never a toggle, so an
+  event the alignment already showed never resets or doubles what is supervised.
 - TIME is a timer to the first moment a bound passes with nothing in between (a silence, a wait, a deadline, a grace),
   never an interval.
 - A decision on a node's silence counts only while the readings are trusted: the edge's pulse on the readings exchange
