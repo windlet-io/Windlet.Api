@@ -150,7 +150,7 @@ public class NodeRateLimitTests
     [TestCase(240, 240)]
     public async Task A_nodes_allowance_comes_back_at_the_rate_it_is_set_whatever_the_limit(int limit, int perWindow)
     {
-        using var limiter = new NodeAwareRateLimiter(new RateLimitSettings { NodePermitLimit = limit, AccountNodesPermitLimit = 100_000, GlobalWindowSeconds = 1 });
+        using var limiter = new NodeAwareRateLimiter(new RateLimitSettings { NodePermitLimit = limit, AccountNodesPermitLimit = 1000, GlobalWindowSeconds = 1 });
         var lab = AsNode(Guid.NewGuid().ToString(), "lab-a");
         while (limiter.AttemptAcquire(lab) is { IsAcquired: true } lease) lease.Dispose();
         await Task.Delay(TimeSpan.FromMilliseconds(550));
@@ -159,10 +159,13 @@ public class NodeRateLimitTests
         Assert.That(limiter.GetStatistics(lab)?.CurrentAvailablePermits, Is.EqualTo(perWindow), "a whole window gives back its limit, no more and no less");
     }
 
-    [Test]
-    public void A_node_limit_under_one_is_refused_at_start_naming_the_setting()
+    [TestCase(0, 2400, "RateLimit:NodePermitLimit")]
+    [TestCase(60_001, 2400, "RateLimit:NodePermitLimit")]
+    [TestCase(240, 0, "RateLimit:AccountNodesPermitLimit")]
+    [TestCase(240, 2_000_000_000, "RateLimit:AccountNodesPermitLimit")]
+    public void A_node_limit_under_one_or_over_one_a_millisecond_is_refused_at_start_naming_the_setting(int node, int accountNodes, string setting)
     {
-        var refused = Assert.Throws<ArgumentException>(() => new NodeAwareRateLimiter(new RateLimitSettings { NodePermitLimit = 0 }).Dispose());
-        Assert.That(refused!.Message, Does.Contain("RateLimit:NodePermitLimit"));
+        var refused = Assert.Throws<ArgumentException>(() => new NodeAwareRateLimiter(new RateLimitSettings { NodePermitLimit = node, AccountNodesPermitLimit = accountNodes }).Dispose());
+        Assert.That(refused!.Message, Does.Contain(setting));
     }
 }

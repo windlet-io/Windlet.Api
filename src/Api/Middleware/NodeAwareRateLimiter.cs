@@ -22,8 +22,12 @@ public sealed class NodeAwareRateLimiter : PartitionedRateLimiter<HttpContext>
 
     public NodeAwareRateLimiter(RateLimitSettings rl)
     {
-        if (rl.NodePermitLimit < 1) throw new ArgumentException($"RateLimit:NodePermitLimit is {rl.NodePermitLimit}: set it to 1 or more, the requests one node may send a window.");
-        if (rl.AccountNodesPermitLimit < 1) throw new ArgumentException($"RateLimit:AccountNodesPermitLimit is {rl.AccountNodesPermitLimit}: set it to 1 or more, the requests an account's nodes may send together a window.");
+        // A permit comes back each window/limit, so a limit is at least 1 and at most one a millisecond.
+        var most = rl.GlobalWindowSeconds * 1000L;
+        if (rl.NodePermitLimit < 1 || rl.NodePermitLimit > most)
+            throw new ArgumentException($"RateLimit:NodePermitLimit is {rl.NodePermitLimit}: set it from 1 to {most}, the requests one node may send a window (RateLimit:GlobalWindowSeconds).");
+        if (rl.AccountNodesPermitLimit < 1 || rl.AccountNodesPermitLimit > most)
+            throw new ArgumentException($"RateLimit:AccountNodesPermitLimit is {rl.AccountNodesPermitLimit}: set it from 1 to {most}, the requests an account's nodes may send together a window (RateLimit:GlobalWindowSeconds).");
         var window = TimeSpan.FromSeconds(rl.GlobalWindowSeconds);
         TokenBucketRateLimiterOptions Bucket(int limit) =>
             new() { TokenLimit = limit, TokensPerPeriod = 1, ReplenishmentPeriod = window / limit, AutoReplenishment = true };
