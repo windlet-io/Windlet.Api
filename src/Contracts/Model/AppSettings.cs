@@ -99,8 +99,6 @@ public class RateLimitSettings
     public int GlobalPermitLimit { get; set; } = 120;
     public int GlobalWindowSeconds { get; set; } = 60;
     public int PlatformGlobalPermitLimit { get; set; } = 6000;
-    /// <summary>All of one account's nodes together per global window, on top of each node's own GlobalPermitLimit.</summary>
-    public int AccountNodesPermitLimit { get; set; } = 1200;
     public int WritePermitLimit { get; set; } = 120;
     public int WriteWindowSeconds { get; set; } = 60;
     public int PlatformWritePermitLimit { get; set; } = 10000;

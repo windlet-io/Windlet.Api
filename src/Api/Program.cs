@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -116,27 +115,16 @@ public class Program
         {
             var rl = settings.RateLimit;
 
-            // Global: sliding window per CALLER (a node by its own key, else the account when the request proves one, else the address); the platform credential its own bucket.
-            // A node reports every few seconds, so each node counts apart from its account's other nodes and its people and agents,
-            // and all of an account's nodes together count again against AccountNodesPermitLimit, so more nodes never mean an unbounded account.
-            static string? NodeBucket(ClaimsPrincipal user) =>
-                user.HasClaim("AuthType", AuthTypes.NodeKey) && user.FindFirst("NodeId")?.Value is { Length: > 0 } node ? $"node:{node}" : null;
-
-            var perCaller = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+            // Global: sliding window per CALLER (the account when the request proves one, else the address); the platform credential its own bucket.
+            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
             {
                 if (ctx.User.HasClaim("AuthType", AuthTypes.PlatformApiKey))
                     return RateLimitPartition.GetSlidingWindowLimiter("platform",
                         _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.PlatformGlobalPermitLimit, Window = TimeSpan.FromSeconds(rl.GlobalWindowSeconds), SegmentsPerWindow = 6 });
                 var account = ctx.User.FindFirst("TenantId")?.Value;
-                return RateLimitPartition.GetSlidingWindowLimiter(NodeBucket(ctx.User) ?? (account is { Length: > 0 } ? $"tenant:{account}" : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
+                return RateLimitPartition.GetSlidingWindowLimiter(account is { Length: > 0 } ? $"tenant:{account}" : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                     _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.GlobalPermitLimit, Window = TimeSpan.FromSeconds(rl.GlobalWindowSeconds), SegmentsPerWindow = 6 });
             });
-            var accountNodes = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-                NodeBucket(ctx.User) is not null && ctx.User.FindFirst("TenantId")?.Value is { Length: > 0 } account
-                    ? RateLimitPartition.GetSlidingWindowLimiter($"nodes:{account}",
-                        _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.AccountNodesPermitLimit, Window = TimeSpan.FromSeconds(rl.GlobalWindowSeconds), SegmentsPerWindow = 6 })
-                    : RateLimitPartition.GetNoLimiter("not-a-node"));
-            options.GlobalLimiter = PartitionedRateLimiter.CreateChained(perCaller, accountNodes);
 
             options.AddPolicy("write", httpContext =>
             {
@@ -145,7 +133,7 @@ public class Program
                     return RateLimitPartition.GetSlidingWindowLimiter("platform",
                         _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.PlatformWritePermitLimit, Window = TimeSpan.FromSeconds(rl.WriteWindowSeconds), SegmentsPerWindow = 6 });
                 var tenant = user.FindFirst("TenantId")?.Value;
-                var key = NodeBucket(user) ?? (!string.IsNullOrWhiteSpace(tenant) ? $"tenant:{tenant}" : $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}");
+                var key = !string.IsNullOrWhiteSpace(tenant) ? $"tenant:{tenant}" : $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
                 return RateLimitPartition.GetSlidingWindowLimiter(key,
                     _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.WritePermitLimit, Window = TimeSpan.FromSeconds(rl.WriteWindowSeconds), SegmentsPerWindow = 6 });
             });

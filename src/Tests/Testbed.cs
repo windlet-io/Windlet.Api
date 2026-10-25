@@ -54,7 +54,6 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
         builder.UseSetting("JwtSettings:JwksEndpoint", "http://127.0.0.1:9/.well-known/jwks.json");
         builder.UseSetting("RateLimit:GlobalPermitLimit", "5000");
         builder.UseSetting("RateLimit:WritePermitLimit", "5000");
-        builder.UseSetting("RateLimit:AccountNodesPermitLimit", "50000");
         builder.UseSetting("RateLimit:PublicWritePermitLimit", "500");
         builder.UseSetting("RateLimit:PublicReadPermitLimit", "5000");
         builder.UseSetting("SettleSeconds", "2");
