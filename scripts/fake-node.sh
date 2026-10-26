@@ -13,25 +13,41 @@ keep=0
 healthy() { [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$url/healthz")" == 200 ]]; }
 
 api=""
-stop_api() { [[ -n "$api" ]] && kill "$api" 2>/dev/null; return 0; }
+account=""
+code=1
+stop_api() { [[ -n "$api" ]] && kill "$api" 2>/dev/null; api=""; return 0; }
+# The cleanup revokes the node's key through the API, so it runs before the API this script started stops; on EXIT, so an
+# interrupt or a timeout still reaches it, as fake-node.ps1's finally does.
+finish() {
+    trap - EXIT INT TERM
+    if [[ -n "$account" ]]; then
+        if ((keep)); then echo "--keep: $account left standing"
+        else python3 "$root/testbed/e2e_support.py" cleanup "$account" || code=1
+        fi
+    fi
+    stop_api
+    exit "$code"
+}
+trap finish EXIT
+trap 'code=130; exit' INT TERM
 
 up=0
 healthy && up=1
 # Built every time, since the fake node runs from its binary: the whole solution when this script starts the API, the fake
 # node alone when an API answers already (the testbed's holds its own Debug binaries).
 if ((up)); then build="$src/FakeNode/FakeNode.csproj"; else build="$src/Windlet.Api.slnx"; fi
-dotnet build "$build" --nologo -v q || exit 1
+dotnet build "$build" --nologo -v q || exit
 if ((!up)); then
     echo "== starting the API at $url"
     ASPNETCORE_ENVIRONMENT=Development dotnet run --project "$src/Api/Api.csproj" --no-build --urls "$url" &
     api=$!
     for ((i = 0; i < 60 && !up; i++)); do sleep 0.5; healthy && up=1; done
-    ((up)) || { echo "the API did not come up"; stop_api; exit 1; }
+    ((up)) || { echo "the API did not come up"; exit; }
 fi
 
 # THE RULE: nothing is published until Accounting consumes its queue, so the account cannot be made after the cleanup.
 export PYTHONIOENCODING=utf-8
-python3 "$root/testbed/e2e_support.py" ready || { stop_api; exit 1; }
+python3 "$root/testbed/e2e_support.py" ready || exit
 
 account="e2e-$(python3 -c 'import uuid; print(uuid.uuid4())')"
 echo "== the fake node, on account $account"
@@ -40,10 +56,3 @@ args=(run --project "$src/FakeNode/FakeNode.csproj" --no-build -- --order)
 WINDLET_URL="$url" WINDLET_ACCOUNT="$account" WINDLET_EMAIL="$account@example.com" dotnet "${args[@]}"
 code=$?
 if ((code == 0)); then echo "FAKE NODE: the order ran end to end"; else echo "FAKE NODE: the orders did not finish one at a time"; fi
-
-# The cleanup revokes the node's key through the API, so it runs before the API this script started stops.
-if ((keep)); then echo "--keep: $account left standing"
-else python3 "$root/testbed/e2e_support.py" cleanup "$account" || code=1
-fi
-stop_api
-exit "$code"
