@@ -114,6 +114,24 @@ public class ElasticMarketStoreTests
     }
 
     [Test]
+    public async Task A_node_is_found_by_its_id_whatever_its_account_with_its_key_label_and_when_the_key_was_revoked()
+    {
+        var revoked = Node("n-1", keyHash: null);
+        revoked["keyRevokedAt"] = "2026-10-24T09:00:00Z";
+        _elastic.Hits.Add(revoked);
+        var (read, node) = await _store.TryGetNodeByIdAsync("n-1");
+        Assert.That(read, Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That((node!.Id, node.AccountId, node.KeyHash, node.KeyLabel), Is.EqualTo(("n-1", "t-2", (string?)null, (string?)"lab-a")));
+            Assert.That((node.KeyCreatedAt, node.KeyRevokedAt), Is.EqualTo(((DateTime?)new DateTime(2026, 10, 24, 7, 0, 0, DateTimeKind.Utc), (DateTime?)new DateTime(2026, 10, 24, 9, 0, 0, DateTimeKind.Utc))));
+            Assert.That(_elastic.Bodies.Single(), Does.Contain("\"docType.keyword\"").And.Contain("\"Node\"").And.Contain("\"id.keyword\"").And.Contain("\"n-1\""));
+        });
+        _elastic.Hits.Clear();
+        Assert.That(await _store.TryGetNodeByIdAsync("n-9"), Is.EqualTo((true, (Contracts.Model.Platform.NodeRecord?)null)));
+    }
+
+    [Test]
     public async Task A_fleet_node_reads_its_status_on_the_market_and_while_onboarding_its_tokens_hash_and_expiry()
     {
         var onboarding = Node("n-1", account: "fleet-001", keyHash: null);

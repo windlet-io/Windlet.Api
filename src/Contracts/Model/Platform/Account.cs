@@ -42,6 +42,10 @@ public sealed class NodeRecord
     public DateTime RegisteredAt { get; init; }
     /// <summary>When the node's current key was issued: at its registration, or when its name was registered again.</summary>
     public DateTime? KeyCreatedAt { get; set; }
+    /// <summary>When the node's key was revoked; null while it holds one, and for a node that never did.</summary>
+    public DateTime? KeyRevokedAt { get; set; }
+    /// <summary>Who the key was issued to: the node's name when it registered.</summary>
+    public string? KeyLabel { get; set; }
     /// <summary>registered (not brought up yet) | up (the market found it heard) | lost (the market found it silent past the bound).</summary>
     public string State { get; set; } = NodeStates.Registered;
     /// <summary>The driver of its latest readings (Windlet.Telemetry's).</summary>

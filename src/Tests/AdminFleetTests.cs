@@ -1,0 +1,259 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Windlet.Contracts;
+using Windlet.Services.Platform;
+
+namespace Windlet.Tests;
+
+/// <summary>
+/// get-fleet and get-fleet-node on the admin lane: every node of every account with its id, owner, devices and the orders on it, one
+/// node in depth by its id or its name, the answers naming no args, email or key hash, and no account reading either.
+/// </summary>
+[TestFixture]
+public class AdminFleetTests
+{
+    private const string Lane = "/api/best/tenants/platform-001";
+    private const string Fleet = "fleet-001";
+    private static readonly JsonObject Mig = JsonNode.Parse("""
+        { "id": "MIG-0000-test", "vendor": "nvidia", "name": "NVIDIA A100-SXM4-80GB MIG 3g.40gb",
+          "memory": { "total_bytes": 42144366592, "free_bytes": 18522046464 }, "compute": [{ "api": "cuda", "version": "13.0" }],
+          "temperature_c": 41, "power_w": 77, "utilisation_pct": 12, "slicing": "mig", "isolation": "user-namespace",
+          "availability": { "state": "busy", "reason": "running a workload" } }
+        """)!.AsObject();
+
+    private WindletServerFactory _factory = null!;
+    private HttpClient _admin = null!;
+    private string _host = null!;
+    private string _renter = null!;
+    private string _fleetNodeId = null!;
+    private string _hostNodeId = null!;
+    private string _fleetKeyHash = null!;
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        var subject = Guid.NewGuid().ToString();
+        _factory = new WindletServerFactory();
+        _factory.Settings["AdminSubjects"] = subject;
+        _admin = _factory.WithSession(subject);
+        _host = Guid.NewGuid().ToString();
+        _renter = Guid.NewGuid().ToString();
+        await OnboardFleetNode("fleet-a1", "fleet-key");
+        await Testbed.NodeKeyFor(_factory, _host, "host-b1");
+        _fleetNodeId = FakeMarket.NodeIdOf(Fleet, "fleet-a1");
+        _hostNodeId = FakeMarket.NodeIdOf(_host, "host-b1");
+        _fleetKeyHash = Keys.Sha256Hex("fleet-key");
+        await _factory.Market.PublishAsync(new NodeReadings(Fleet, _fleetNodeId, "fleet-a1", "580.95", new JsonArray(Mig.DeepClone()), DateTime.UtcNow));
+        _factory.Market.Up(Fleet, "fleet-a1");
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _admin.Dispose();
+        _factory.Dispose();
+    }
+
+    private async Task OnboardFleetNode(string name, string key)
+    {
+        var sent = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = name }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        var script = (await Testbed.Json(sent)).GetProperty("answer").GetProperty("startup_script").GetString()!;
+        var token = System.Text.RegularExpressions.Regex.Match(script, "WINDLET_ONBOARDING_TOKEN=(\\S+)").Groups[1].Value;
+        var claimed = await _factory.CreateClient().PostAsJsonAsync(NodeOnboarding.ClaimPath, new { account = Fleet, node = name, token, key_hash = Keys.Sha256Hex(key) });
+        Assert.That(claimed.StatusCode, Is.EqualTo(HttpStatusCode.OK), await claimed.Content.ReadAsStringAsync());
+    }
+
+    private async Task<string> Order(string size = "small", string image = "ghcr.io/example/render:1")
+    {
+        var key = await Testbed.KeyFor(_factory, _renter);
+        using var agent = _factory.WithKey(key);
+        var id = Guid.NewGuid().ToString();
+        var sent = await agent.PostAsync($"/api/best/tenants/{_renter}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = _renter, Size = size, Image = image, Args = new[] { "--secret-flag" } }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        return id;
+    }
+
+    private async Task<JsonElement> Read(string path)
+    {
+        var response = await _admin.GetAsync(path);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
+        return await Testbed.Json(response);
+    }
+
+    [Test]
+    public async Task The_fleet_lists_every_node_of_every_account_with_its_id_owner_devices_and_the_orders_on_it_beside_what_it_already_served()
+    {
+        var placed = await Order();
+        _factory.Market.Place(placed, Fleet, "fleet-a1", device: "MIG-0000-test");
+        var waiting = await Order();
+
+        var nodes = (await Read($"{Lane}/queries/get-fleet")).GetProperty("nodes").EnumerateArray().ToDictionary(n => n.GetProperty("name").GetString()!);
+        Assert.That(nodes.Keys, Is.EquivalentTo(new[] { "fleet-a1", "host-b1" }));
+        var fleet = nodes["fleet-a1"];
+        Assert.Multiple(() =>
+        {
+            Assert.That(fleet.GetProperty("node_id").GetString(), Is.EqualTo(_fleetNodeId));
+            Assert.That(fleet.GetProperty("owner").GetRawText(), Is.EqualTo("""{"kind":"fleet"}"""));
+            Assert.That((fleet.GetProperty("status").GetString(), fleet.GetProperty("on_market").GetBoolean(), fleet.GetProperty("holds_key").GetBoolean(), fleet.GetProperty("fleet").GetBoolean()),
+                Is.EqualTo(("onboarded", false, true, true)), "what it served before");
+            Assert.That((fleet.GetProperty("state").GetString(), fleet.GetProperty("driver").GetString()), Is.EqualTo(("up", "580.95")));
+            Assert.That(fleet.GetProperty("devices")[0].GetProperty("slicing").GetString(), Is.EqualTo("mig"), "the devices as the node reported them");
+            var orders = fleet.GetProperty("orders").EnumerateArray().ToList();
+            Assert.That(orders, Has.Count.EqualTo(1), "an order waiting for a node is on none");
+            Assert.That((orders[0].GetProperty("order").GetString(), orders[0].GetProperty("account").GetString(), orders[0].GetProperty("size").GetString()), Is.EqualTo((placed, _renter, "small")));
+            Assert.That((orders[0].GetProperty("phase").GetString(), orders[0].GetProperty("device").GetString(), orders[0].GetProperty("started_at").ValueKind), Is.EqualTo(("queued", "MIG-0000-test", JsonValueKind.Null)));
+            Assert.That(waiting, Is.Not.EqualTo(placed));
+            var host = nodes["host-b1"];
+            Assert.That(host.GetProperty("node_id").GetString(), Is.EqualTo(_hostNodeId));
+            Assert.That(host.GetProperty("owner").GetProperty("kind").GetString(), Is.EqualTo("hosted"));
+            Assert.That(host.GetProperty("owner").GetProperty("account").GetString(), Is.EqualTo(_host));
+            Assert.That((host.GetProperty("state").GetString(), host.GetProperty("orders").GetArrayLength(), host.GetProperty("devices").GetArrayLength()), Is.EqualTo(("registered", 0, 0)));
+        });
+    }
+
+    [Test]
+    public async Task No_answer_of_the_fleet_names_an_orders_args_an_email_or_a_keys_hash()
+    {
+        _factory.Market.Place(await Order(), Fleet, "fleet-a1", device: "MIG-0000-test");
+        var all = (await Read($"{Lane}/queries/get-fleet")).GetRawText() + (await Read($"{Lane}/queries/get-fleet-node?node={_fleetNodeId}")).GetRawText();
+        Assert.That(all, Does.Not.Contain("secret-flag").And.Not.Contain("\"args\"").And.Not.Contain("example.test").And.Not.Contain("email").And.Not.Contain(_fleetKeyHash));
+    }
+
+    [Test]
+    public async Task A_platform_with_no_nodes_has_an_empty_fleet_and_a_store_that_cannot_answer_is_a_503()
+    {
+        var subject = Guid.NewGuid().ToString();
+        using var empty = new WindletServerFactory();
+        empty.Settings["AdminSubjects"] = subject;
+        using var client = empty.WithSession(subject);
+        Assert.That((await Testbed.Json(await client.GetAsync($"{Lane}/queries/get-fleet"))).GetProperty("nodes").GetArrayLength(), Is.Zero);
+
+        _factory.Market.Readable = false;
+        foreach (var path in new[] { $"{Lane}/queries/get-fleet", $"{Lane}/queries/get-fleet-node?node={_fleetNodeId}", $"{Lane}/queries/get-fleet-node?node=fleet-a1" })
+            Assert.That((await _admin.GetAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), path);
+    }
+
+    [Test]
+    public async Task A_node_in_depth_lists_its_jobs_live_first_then_the_newest_ended_with_their_image_and_ending()
+    {
+        var ended = await Order(image: "ghcr.io/example/old:1");
+        _factory.Market.Place(ended, Fleet, "fleet-a1", device: "MIG-0000-test");
+        _factory.Market.End(ended, "lost", "the node that ran it was lost");
+        await Task.Delay(20);
+        var live = await Order(size: "medium", image: "ghcr.io/example/new:1");
+        _factory.Market.Place(live, Fleet, "fleet-a1", device: "MIG-0000-test");
+
+        var answer = await Read($"{Lane}/queries/get-fleet-node?node={_fleetNodeId}");
+        var jobs = answer.GetProperty("jobs").EnumerateArray().ToList();
+        Assert.That(jobs.Select(j => j.GetProperty("order").GetString()), Is.EqualTo(new[] { live, ended }), "live first");
+        Assert.Multiple(() =>
+        {
+            Assert.That((jobs[0].GetProperty("image").GetString(), jobs[0].GetProperty("phase").GetString(), jobs[0].GetProperty("outcome").ValueKind), Is.EqualTo(("ghcr.io/example/new:1", "queued", JsonValueKind.Null)));
+            Assert.That((jobs[1].GetProperty("phase").GetString(), jobs[1].GetProperty("outcome").GetString(), jobs[1].GetProperty("reason").GetString(), jobs[1].GetProperty("account").GetString()),
+                Is.EqualTo(("ended", "lost", "the node that ran it was lost", _renter)));
+            Assert.That(jobs[1].GetProperty("ended_at").ValueKind, Is.EqualTo(JsonValueKind.String));
+            Assert.That(answer.GetProperty("node").GetProperty("devices")[0].GetProperty("utilisation_pct").GetInt32(), Is.EqualTo(12), "its devices with their readings");
+            Assert.That(answer.GetProperty("node").GetProperty("orders").GetArrayLength(), Is.EqualTo(1));
+            Assert.That(answer.GetProperty("orders").EnumerateArray().Select(o => o.GetProperty("order").GetString()), Is.EquivalentTo(new[] { live, ended }), "the orders it served before");
+        });
+    }
+
+    [Test]
+    public async Task A_node_is_read_by_its_id_or_its_name_and_a_name_on_an_account_needs_that_account()
+    {
+        Assert.That((await Read($"{Lane}/queries/get-fleet-node?node=fleet-a1")).GetProperty("node").GetProperty("node_id").GetString(), Is.EqualTo(_fleetNodeId), "the fleet's by its name");
+        Assert.That((await Read($"{Lane}/queries/get-fleet-node?node={_hostNodeId}")).GetProperty("node").GetProperty("name").GetString(), Is.EqualTo("host-b1"), "any account's by its id");
+        Assert.That((await Read($"{Lane}/queries/get-fleet-node?node=host-b1&account={_host}")).GetProperty("node").GetProperty("node_id").GetString(), Is.EqualTo(_hostNodeId));
+        Assert.That((await Read($"{Lane}/queries/get-fleet-node?node={_hostNodeId}&account={_host}")).GetProperty("node").GetProperty("name").GetString(), Is.EqualTo("host-b1"));
+        Assert.That((await _admin.GetAsync($"{Lane}/queries/get-fleet-node?node=host-b1")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "the fleet has no such node");
+        Assert.That((await _admin.GetAsync($"{Lane}/queries/get-fleet-node?node={_hostNodeId}&account={Fleet}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "the id of another account's node");
+    }
+
+    [Test]
+    public async Task A_nodes_key_shows_its_label_and_dates_and_when_it_was_revoked_and_a_node_that_never_held_one_has_none()
+    {
+        var key = (await Read($"{Lane}/queries/get-fleet-node?node={_fleetNodeId}")).GetProperty("key");
+        Assert.Multiple(() =>
+        {
+            Assert.That(key.GetProperty("label").GetString(), Is.EqualTo("fleet-a1"));
+            Assert.That(key.GetProperty("created_at").ValueKind, Is.EqualTo(JsonValueKind.String));
+            Assert.That(key.GetProperty("last_used_at").ValueKind, Is.EqualTo(JsonValueKind.String), "heard since the key was issued");
+            Assert.That(key.GetProperty("revoked_at").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        });
+
+        using var person = _factory.WithSession(_host);
+        var revoked = await person.PostAsync($"/api/best/tenants/{_host}/commands", Testbed.Envelope("revoke-node-key", "RevokeNodeKey", new { TenantId = _host, Node = "host-b1" }));
+        Assert.That(revoked.StatusCode, Is.EqualTo(HttpStatusCode.Created), await revoked.Content.ReadAsStringAsync());
+        var after = (await Read($"{Lane}/queries/get-fleet-node?node={_hostNodeId}")).GetProperty("key");
+        Assert.That((after.GetProperty("label").GetString(), after.GetProperty("created_at").ValueKind, after.GetProperty("revoked_at").ValueKind), Is.EqualTo(("host-b1", JsonValueKind.String, JsonValueKind.String)));
+
+        var sent = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-c1" }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        Assert.That((await Read($"{Lane}/queries/get-fleet-node?node=fleet-c1")).GetProperty("key").ValueKind, Is.EqualTo(JsonValueKind.Null), "onboarding: no key held and none revoked");
+    }
+
+    private async Task<(JsonElement Answer, string First, string Last)> NodeWithOrders(int ended)
+    {
+        var first = await Order();
+        _factory.Market.Place(first, Fleet, "fleet-a1", device: "MIG-0000-test");
+        var last = first;
+        for (var i = 0; i < ended; i++)
+        {
+            last = await Order();
+            _factory.Market.Place(last, Fleet, "fleet-a1", device: "MIG-0000-test");
+            _factory.Market.End(last, "finished", "done");
+        }
+        return (await Read($"{Lane}/queries/get-fleet-node?node={_fleetNodeId}"), first, last);
+    }
+
+    [Test]
+    public async Task A_node_with_more_orders_than_the_window_says_its_jobs_are_truncated_and_lists_the_newest()
+    {
+        var (answer, first, last) = await NodeWithOrders(Services.Queries.FleetQueries.RecentJobs + 1);
+        Assert.That(answer.GetProperty("jobs_truncated").GetBoolean(), Is.True);
+        var jobs = answer.GetProperty("jobs").EnumerateArray().Select(j => j.GetProperty("order").GetString()).ToList();
+        Assert.That(jobs[0], Is.EqualTo(first), "the one still live is always listed");
+        Assert.That(jobs, Does.Contain(last));
+        Assert.That(jobs, Has.Count.EqualTo(Services.Queries.FleetQueries.RecentJobs + 1));
+    }
+
+    [Test]
+    public async Task A_node_whose_only_order_past_the_window_is_live_lists_every_order_and_is_not_truncated()
+    {
+        var (answer, first, _) = await NodeWithOrders(Services.Queries.FleetQueries.RecentJobs);
+        Assert.That(answer.GetProperty("jobs_truncated").GetBoolean(), Is.False, "the 201st order is the live one, listed anyway: nothing is cut");
+        var jobs = answer.GetProperty("jobs").EnumerateArray().Select(j => j.GetProperty("order").GetString()).ToList();
+        Assert.That((jobs.Count, jobs[0]), Is.EqualTo((Services.Queries.FleetQueries.RecentJobs + 1, first)));
+    }
+
+    [Test]
+    public async Task The_owner_reads_the_fleet_tenant_as_the_Synchroniser_reads_a_partition_trimmed_and_in_lower_case()
+    {
+        var subject = Guid.NewGuid().ToString();
+        using var other = new WindletServerFactory();
+        other.Settings["FleetTenantId"] = "Fleet-001 ";
+        other.Settings["AdminSubjects"] = subject;
+        await Testbed.NodeKeyFor(other, Fleet, "fleet-a1");
+        using var client = other.WithSession(subject);
+        var nodes = (await Testbed.Json(await client.GetAsync($"{Lane}/queries/get-fleet"))).GetProperty("nodes");
+        Assert.That(nodes[0].GetProperty("owner").GetRawText(), Is.EqualTo("""{"kind":"fleet"}"""));
+    }
+
+    [Test]
+    public async Task An_unknown_node_is_a_404_and_a_missing_or_unknown_parameter_a_400_that_names_it()
+    {
+        var unknown = await _admin.GetAsync($"{Lane}/queries/get-fleet-node?node={Guid.NewGuid()}");
+        Assert.That(unknown.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That((await Testbed.Json(unknown)).GetProperty("error").GetProperty("code").GetString(), Is.EqualTo("NODE_NOT_FOUND"));
+        var missing = await _admin.GetAsync($"{Lane}/queries/get-fleet-node");
+        Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await missing.Content.ReadAsStringAsync(), Does.Contain("node"));
+        var extra = await _admin.GetAsync($"{Lane}/queries/get-fleet?account={_renter}");
+        Assert.That(extra.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await extra.Content.ReadAsStringAsync(), Does.Contain("account"));
+    }
+}

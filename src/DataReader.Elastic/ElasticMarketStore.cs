@@ -77,6 +77,15 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         return (heard, nodes.FirstOrDefault());
     }
 
+    public async Task<(bool Success, NodeRecord? Node)> TryGetNodeByIdAsync(string nodeId, bool withReadings = false)
+    {
+        var (read, docs) = await SearchAsync("node by id", 2, null, [Term("docType.keyword", DocTypes.Node), Term("id.keyword", nodeId)]);
+        if (!read) return (false, null);
+        if (!withReadings) return (true, docs.Select(ToNode).FirstOrDefault());
+        var (heard, nodes) = await WithReadingsAsync(docs.Take(1).ToList());
+        return (heard, nodes.FirstOrDefault());
+    }
+
     public async Task<(bool Success, NodeRecord? Node)> TryFindNodeByKeyHashAsync(string keyHash)
     {
         var (read, docs) = await SearchAsync("node key", 2, null, [Term("docType.keyword", DocTypes.Node), Term("keyHash.keyword", keyHash)]);
@@ -247,6 +256,8 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         AccountId = d.Partition ?? d.TenantId ?? string.Empty,
         KeyHash = d.KeyHash is { Length: > 0 } ? d.KeyHash : null,
         KeyCreatedAt = d.KeyCreatedAt,
+        KeyRevokedAt = d.KeyRevokedAt,
+        KeyLabel = d.KeyLabel,
         RegisteredAt = d.RegisteredAt ?? d.CreatedAt ?? default,
         State = d.State ?? NodeStates.Registered,
         Status = d.Status is { Length: > 0 } ? d.Status : null,

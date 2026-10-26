@@ -30,6 +30,9 @@ public interface IMarketStore
     /// <summary>One node of the account by name; with <paramref name="withReadings"/>, its latest readings joined in.</summary>
     Task<(bool Success, NodeRecord? Node)> TryGetNodeAsync(string tenantId, string name, bool withReadings = false);
 
+    /// <summary>One node by its id, whichever account it is of (an id is the platform's, a name one account's); with <paramref name="withReadings"/>, its latest readings joined in.</summary>
+    Task<(bool Success, NodeRecord? Node)> TryGetNodeByIdAsync(string nodeId, bool withReadings = false);
+
     /// <summary>The node whose current key has this hash, whichever account it is: the node's door.</summary>
     Task<(bool Success, NodeRecord? Node)> TryFindNodeByKeyHashAsync(string keyHash);
 

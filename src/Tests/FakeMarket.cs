@@ -125,12 +125,12 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
             {
                 var name = Text(data, "Name")!;
                 var id = NodeIdOf(tenant, name);
-                if (_nodes.TryGetValue(id, out var held)) { held.KeyHash = Text(data, "KeyHash"); held.KeyCreatedAt = now; }
-                else _nodes[id] = new NodeRecord { Id = id, Name = name, AccountId = tenant, KeyHash = Text(data, "KeyHash"), KeyCreatedAt = now, RegisteredAt = now };
+                if (_nodes.TryGetValue(id, out var held)) { held.KeyHash = Text(data, "KeyHash"); held.KeyCreatedAt = now; held.KeyRevokedAt = null; }
+                else _nodes[id] = new NodeRecord { Id = id, Name = name, AccountId = tenant, KeyHash = Text(data, "KeyHash"), KeyLabel = name, KeyCreatedAt = now, RegisteredAt = now };
                 break;
             }
             case "revoke-node-key":
-                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var revoked)) revoked.KeyHash = null;
+                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var revoked)) { revoked.KeyHash = null; revoked.KeyRevokedAt = now; }
                 break;
             case "place-job":
                 if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var toPlace) && toPlace.AccountId == tenant && toPlace.IsLive && toPlace.NodeId is null
@@ -179,7 +179,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
                     && claimed.TokenHash == Text(data, "TokenHash") && claimed.ExpiresAt > now)
                 {
                     claimed.Status = NodeStatuses.Onboarded; claimed.TokenHash = null; claimed.ExpiresAt = null; claimed.OnboardedAt = now;
-                    claimed.KeyHash = Text(data, "KeyHash"); claimed.KeyCreatedAt = now;
+                    claimed.KeyHash = Text(data, "KeyHash"); claimed.KeyLabel = claimed.Name; claimed.KeyCreatedAt = now; claimed.KeyRevokedAt = null;
                 }
                 break;
             case "open-node":
@@ -325,6 +325,8 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
 
     public Task<(bool Success, NodeRecord? Node)> TryGetNodeAsync(string tenantId, string name, bool withReadings = false) => Read(() => Copy(_nodes.GetValueOrDefault(NodeIdOf(tenantId, name)), withReadings), null);
 
+    public Task<(bool Success, NodeRecord? Node)> TryGetNodeByIdAsync(string nodeId, bool withReadings = false) => Read(() => Copy(_nodes.GetValueOrDefault(nodeId), withReadings), null);
+
     public Task<(bool Success, NodeRecord? Node)> TryFindNodeByKeyHashAsync(string keyHash) => Read(() => Copy(_nodes.Values.FirstOrDefault(n => n.KeyHash == keyHash)), null);
 
     public Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetKeyedNodesAsync() =>
@@ -349,7 +351,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
     /// <summary>A node as the store answers it: its readings only when asked for them, as the telemetry's index is joined in only then.</summary>
     private static NodeRecord? Copy(NodeRecord? n, bool withReadings = true) => n is null ? null : new NodeRecord
     {
-        Id = n.Id, Name = n.Name, AccountId = n.AccountId, KeyHash = n.KeyHash, KeyCreatedAt = n.KeyCreatedAt, RegisteredAt = n.RegisteredAt, State = n.State,
+        Id = n.Id, Name = n.Name, AccountId = n.AccountId, KeyHash = n.KeyHash, KeyCreatedAt = n.KeyCreatedAt, KeyRevokedAt = n.KeyRevokedAt, KeyLabel = n.KeyLabel, RegisteredAt = n.RegisteredAt, State = n.State,
         Driver = withReadings ? n.Driver : null, ObservedAt = withReadings ? n.ObservedAt : null, Devices = withReadings ? (JsonArray)n.Devices.DeepClone() : [],
         HostMemoryBytes = withReadings ? n.HostMemoryBytes : null, Status = n.Status, TokenHash = n.TokenHash, ExpiresAt = n.ExpiresAt, OnboardedAt = n.OnboardedAt,
         RetiredAt = n.RetiredAt

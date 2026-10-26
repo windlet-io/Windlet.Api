@@ -57,6 +57,29 @@ public static class Views
         devices = n.Devices.DeepClone()
     };
 
+    /// <summary>An order as the administrators read it on its node: who ordered it, what it runs and how it ended; never its arguments.</summary>
+    public static object FleetJob(Order o) => new
+    {
+        order = o.Id,
+        account = o.AccountId,
+        size = o.Size,
+        phase = o.Phase,
+        device = o.Device,
+        image = o.Image,
+        queued_at = o.QueuedAt,
+        placed_at = o.PlacedAt,
+        started_at = o.StartedAt,
+        ended_at = o.EndedAt,
+        outcome = o.Outcome,
+        reason = o.Reason
+    };
+
+    /// <summary>The node's key as the administrators read it: its label and dates, never its hash; null for a node that never held one.</summary>
+    public static object? FleetKey(NodeRecord n) =>
+        n.KeyHash is null && n.KeyRevokedAt is null
+            ? null
+            : new { label = n.KeyLabel ?? n.Name, created_at = n.KeyCreatedAt ?? n.RegisteredAt, last_used_at = LastUsed(n), revoked_at = n.KeyRevokedAt };
+
     /// <summary>A node's key is used by the node's reports: its last one recorded (to the market's readings bound), once the key was issued.</summary>
     private static DateTime? LastUsed(NodeRecord n) => n.ObservedAt is { } seen && seen >= (n.KeyCreatedAt ?? n.RegisteredAt) ? seen : null;
 
