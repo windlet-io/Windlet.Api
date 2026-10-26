@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Http;
+using Windlet.Api.Middleware;
 using Windlet.Contracts.Model.Platform;
 using Windlet.Services.Platform;
 
@@ -206,6 +208,20 @@ public class FleetTests
         Assert.That((await Admin("close-node", "CloseNode", new { TenantId = account, Node = name })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         Assert.That(await Offered(), Is.False);
         Assert.That((await Admin("close-node", "CloseNode", new { Node = name })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the fleet has no such node");
+
+        Assert.That((await Admin("retire-node", "RetireNode", new { TenantId = account, Node = name })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        using var person = _factory.WithSession(account);
+        var again = await person.PostAsync($"/api/best/tenants/{account}/commands",
+            Testbed.Envelope("register-node", "RegisterNode", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = account, Name = name }));
+        Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a retired name is refused in words, not left to time out");
+        Assert.That(await again.Content.ReadAsStringAsync(), Does.Contain("Name: node cam-01 is retired"));
+    }
+
+    [Test]
+    public void A_machines_onboarding_claim_is_never_logged_with_its_body()
+    {
+        Assert.That(RequestLoggingMiddleware.IsSecretBearing(new PathString(NodeOnboarding.ClaimPath)), Is.True);
+        Assert.That(RequestLoggingMiddleware.IsSecretBearing(new PathString($"/api/best/tenants/{Fleet}/commands")), Is.False);
     }
 
     [Test]

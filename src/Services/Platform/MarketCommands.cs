@@ -152,6 +152,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var name = Text(payload, "Name")!;
         if (!Menu.NameShape.IsMatch(name))
             throw new InvalidPayloadException("Name: a node's name is one word of lowercase letters, digits and hyphens, such as lab-a.", new { field = "Name" });
+        // The market ignores a registration of a retired node: refused here in words, rather than a key never confirmed.
+        if (await market.TryGetNodeAsync(tenant, name) is (true, { Status: NodeStatuses.Retired }))
+            throw new InvalidPayloadException($"Name: node {name} is retired, and a retired node never comes back; register the machine under another name.", new { field = "Name" });
         var key = Keys.Mint();
         var hash = Keys.Sha256Hex(key);
         payload["KeyHash"] = hash;

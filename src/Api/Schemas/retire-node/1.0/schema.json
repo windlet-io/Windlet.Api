@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RetireNode",
-  "description": "Retires a closed node with no order running on it: its key opens nothing from now, and it never comes back (its name stays taken). Close it first (close-node) and wait until get-fleet-node shows no live order.",
+  "description": "Retires a node off the market (closed, or onboarded and never opened) with no order running on it: its key or onboarding token opens nothing from now, and it never comes back (its name stays taken). Close an open node first (close-node) and wait until get-fleet-node shows no live order.",
   "type": "object",
   "properties": {
     "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Only for a node registered on an account: that account. Left out, the node is the fleet's." },

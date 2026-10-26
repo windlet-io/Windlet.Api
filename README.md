@@ -98,7 +98,8 @@ token replaces the old. The machine makes its own key and claims the onboarding 
 `claim-onboarding` (platform scope, never on the allow-list) once the token is the node's, unspent and unexpired, and
 answers once the key opens the node; the same token and hash again answer the same, anything else a 401 that names
 nothing. A node of the fleet takes orders only once `open-node` opened it; `close-node` stops placement (the orders on it
-run to their end), and `retire-node`, only for a closed node with no live order, ends its key for good. A node
+run to their end), and `retire-node`, only for a node off the market (closed, or never opened) with no live order, ends its key or token for good, and its name
+then registers nothing. A node
 registered on an account is on the market until an administrator closes it (`TenantId` = its account). Recipes:
 `onboard-a-node`, `take-a-node-off-the-market`.
 

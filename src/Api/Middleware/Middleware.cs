@@ -67,9 +67,11 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
     public static string SafeQuery(string? queryString) => Secrets.Replace(queryString ?? string.Empty, "$1[REDACTED]");
     private static string SafeQuery(HttpContext context) => SafeQuery(context.Request.QueryString.Value);
 
-    private static bool IsSecretBearing(HttpContext context) =>
-        context.Request.Path.Equals(Controllers.BestAuthController.TokenPath, StringComparison.OrdinalIgnoreCase)
-        || context.Request.Path.Equals(Controllers.DeviceAuthorizationController.DevicePath, StringComparison.OrdinalIgnoreCase);
+    /// <summary>Where a request's body is a secret (a token endpoint's grant, a node's onboarding token): its body is never logged.</summary>
+    public static bool IsSecretBearing(PathString path) =>
+        path.Equals(Controllers.BestAuthController.TokenPath, StringComparison.OrdinalIgnoreCase)
+        || path.Equals(Controllers.DeviceAuthorizationController.DevicePath, StringComparison.OrdinalIgnoreCase)
+        || path.Equals(Windlet.Services.Platform.NodeOnboarding.ClaimPath, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>GET /api/best/tenants/{tenantId}/events/stream, matched the way routing matches it.</summary>
     public static bool IsEventStream(PathString path) =>
@@ -107,7 +109,7 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
         {
             logger.LogInformation("GET Request: {Path}{QueryString} from {RemoteIp}", context.Request.Path, SafeQuery(context), context.Connection.RemoteIpAddress);
         }
-        else if (IsSecretBearing(context))
+        else if (IsSecretBearing(context.Request.Path))
         {
             logger.LogInformation("{Method} Request: {Path} from {RemoteIp} (secret-bearing — body not logged)", context.Request.Method, context.Request.Path, context.Connection.RemoteIpAddress);
         }
