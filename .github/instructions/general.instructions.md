@@ -33,7 +33,10 @@ holds every change to.
   AdminId an admin command names is the credential's own, and approving or denying an agent is their session's alone.
   The fleet's account (`FleetTenantId`) is held by no person: only its nodes' keys open its route, and a node of it is
   onboarded, opened, closed and retired from the admin lane alone; the startup script's token is minted here, its hash
-  kept, the token shown once and claimed once.
+  kept, the token shown once and claimed once. The administrators also read the Synchroniser's admin feed, the reserved
+  tenant `admin-001` of the change stream (every account's order facts, with `account` and `node_id`, never an order's
+  args, and the nodes' registration and lifecycle), on the admin lane's events and nowhere else: no account's credential,
+  the platform's included, reads it, and every route that names `admin-001` as a tenant is refused.
 - Facts are events on the account's stream, under the order's correlation, with an id that is their place in the
   stream. A node's facts are re-told verbatim. Nothing an account reads names the hardware; an order names a size.
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from

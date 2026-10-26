@@ -83,12 +83,34 @@ admin site, `Onboarding:AdminVerificationUri`; the key from the same `POST /api/
 administrator, is recorded on the administrator's own stream in Windlet.Accounting. A subject taken off the list opens
 nothing, its key included, and an approval it gave redeems nothing.
 
+`get-fleet` serves each node with its `node_id` (a node's name is one account's, so an id is how it is told apart), its
+`owner` (`{kind: "fleet"}` when its account is `FleetTenantId`, compared trimmed and ignoring case as the Synchroniser reads a
+partition, else `{kind: "hosted", account}`), its `status`, `on_market`, `holds_key`, `state`, `driver`, devices as the node
+reported them and `orders`, the orders placed on it and not ended (`order`, `account`, `size`, `phase`, `device`,
+`started_at`; a placed order not yet pulling is `queued`). `get-fleet-node` takes `node=` as the node's id or its name (the
+fleet's, or with `account=` a node registered on an account) and adds its `orders` (the node's newest 200), its `jobs` (every
+live order first, then the node's newest 200 orders, newest first by `queued_at`: `order`, `account`, `size`, `phase`,
+`device`, `image`, `queued_at`, `placed_at`, `started_at`, `ended_at`, `outcome`, `reason`), `jobs_truncated` (true only when
+an ended order is left out) and `key` (`label`, `created_at`, `last_used_at`, `revoked_at`; null for a node that never held
+one). Neither answers an order's args, an email or a key's hash.
+
+**The admin feed**: the Synchroniser appends, on the reserved tenant `admin-001` of the change stream (never an account's id),
+an admin copy of every order fact and node change across accounts, each with `account` and `node_id` and never `args`;
+`NodeRegistered` (`node_id`, `node`, `owner`); and `NodeStatusChanged` (`node_id`, `node`, `status`: `onboarding`, `onboarded`,
+`open`, `closed` or `retired`) for the lifecycle. An administrator's session or agent key reads it on the lane's events
+(`GET /api/best/tenants/platform-001/events/stream` and `/events`; the manifest advertises the capability): no account's
+credential does, the platform's own included, and every account route refuses `admin-001` as a tenant. At most four streams
+are open per administrator, session and agent together; a session's stream closes when its sign-in ends, and any
+administrator's when their subject is taken off `AdminSubjects` or their key is revoked. A reading is never on it (telemetry
+is never an event).
+
 | Kind | Name | Who sends it |
 |---|---|---|
 | query | `get-administrators` (who holds an admin key, its label and when, `self`; never the key nor its hash), `get-admin-registration` (`userCode=`) | the administrator's session, their agent's admin key |
 | command | `revoke-admin-key` (the caller's own key; the AdminId is the credential's) | the administrator's session, their agent's admin key |
 | command | `approve-admin-registration`, `deny-admin-registration` (the approver is the credential, the code counted per administrator as a person's is) | the administrator's session only (`x-sender: person`) |
-| query | `get-fleet` (every node, the fleet's and those registered on an account: its account, status on the market, state, key held, hardware as last reported), `get-fleet-node` (`node=`, `account=` for a node registered on an account; with the orders on it and their accounts) | the administrator's session, their agent's admin key |
+| query | `get-fleet` (every node, the fleet's and those registered on an account: its `node_id`, `owner`, account, status on the market, state, key held, hardware as last reported, and its `orders` not ended), `get-fleet-node` (`node=` its id or its name, `account=` with a name of a node registered on an account; with its readings, its orders and `jobs`, `jobs_truncated` and `key`) | the administrator's session, their agent's admin key |
+| events | `GET /events/stream` (SSE, `Last-Event-ID` resumes; `type`, `correlationId`, `source`), `GET /events` (the newest, filtered before the page is cut): the admin feed below | the administrator's session, their agent's admin key |
 | command | `onboard-node` (`Name`; answers the machine's startup script once), `open-node`, `close-node`, `retire-node` (`Node`, `TenantId` only for a node registered on an account) | the administrator's session, their agent's admin key |
 
 **The fleet** (spec#129): the platform's own nodes are onboarded on the reserved account `FleetTenantId` (`fleet-001`),
