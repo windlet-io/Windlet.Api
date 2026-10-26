@@ -27,7 +27,7 @@ and `get-job-stats` read them back (spec#132). The API pulses on the same exchan
 Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node key)  ·  the platform's own credential
 Administrator (Hanko session, on AdminSubjects)  ·  the administrator's agent (admin key)
         │  BEST: GET /.well-known/best · /api/best/tenants/{account}/{commands,queries,workflows,events}
-        │        GET /.well-known/best/admin · /api/best/tenants/platform-001/{commands,queries,workflows}
+        │        GET /.well-known/best/admin · /api/best/tenants/platform-001/{commands,queries,workflows,events}
         ▼
 ┌───────────────────────────────────────────────────────────────────────┐
 │ Api        the one host: manifests, the two gates, the device flow,    │

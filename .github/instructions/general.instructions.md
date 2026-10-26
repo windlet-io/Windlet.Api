@@ -36,7 +36,7 @@ holds every change to.
   kept, the token shown once and claimed once. The administrators also read the Synchroniser's admin feed, the reserved
   tenant `admin-001` of the change stream (every account's order facts, with `account` and `node_id`, never an order's
   args, and the nodes' registration and lifecycle), on the admin lane's events and nowhere else: no account's credential,
-  the platform's included, reads it, and every route that names `admin-001` as a tenant is refused.
+  the platform's included, reads it, and every authenticated route that names `admin-001` as a tenant is refused (the anonymous `/.well-known/best/{tenantId}` manifest names no data).
 - Facts are events on the account's stream, under the order's correlation, with an id that is their place in the
   stream. A node's facts are re-told verbatim. Nothing an account reads names the hardware; an order names a size.
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from
