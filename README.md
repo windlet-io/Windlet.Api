@@ -85,14 +85,30 @@ nothing, its key included, and an approval it gave redeems nothing.
 | query | `get-administrators` (who holds an admin key, its label and when, `self`; never the key nor its hash), `get-admin-registration` (`userCode=`) | the administrator's session, their agent's admin key |
 | command | `revoke-admin-key` (the caller's own key; the AdminId is the credential's) | the administrator's session, their agent's admin key |
 | command | `approve-admin-registration`, `deny-admin-registration` (the approver is the credential, the code counted per administrator as a person's is) | the administrator's session only (`x-sender: person`) |
+| query | `get-fleet` (every node, the fleet's and those registered on an account: its account, status on the market, state, key held, hardware as last reported), `get-fleet-node` (`node=`, `account=` for a node registered on an account; with the orders on it and their accounts) | the administrator's session, their agent's admin key |
+| command | `onboard-node` (`Name`; answers the machine's startup script once), `open-node`, `close-node`, `retire-node` (`Node`, `TenantId` only for a node registered on an account) | the administrator's session, their agent's admin key |
+
+**The fleet** (spec#129): the platform's own nodes are onboarded on the reserved account `FleetTenantId` (`fleet-001`),
+held by no person: no session or agent key opens its route, only its nodes' keys, and Accounting holds no account for it.
+`onboard-node` mints a one-time token, sends only its hash and its expiry (`NodeOnboardingMinutes`, 60) to Windlet.Market,
+and answers once a startup script holding the token (`WINDLET_URL`, `WINDLET_ACCOUNT`, `WINDLET_NODE`,
+`WINDLET_ONBOARDING_TOKEN`, `WINDLET_DATA`, then `exec windlet-node`); sent again while the node is onboarding, the new
+token replaces the old. The machine makes its own key and claims the onboarding at
+`POST /api/best/auth/node-onboarding` (`{account, node, token, key_hash}`, anonymous, per-address limited): the edge sends
+`claim-onboarding` (platform scope, never on the allow-list) once the token is the node's, unspent and unexpired, and
+answers once the key opens the node; the same token and hash again answer the same, anything else a 401 that names
+nothing. A node of the fleet takes orders only once `open-node` opened it; `close-node` stops placement (the orders on it
+run to their end), and `retire-node`, only for a closed node with no live order, ends its key for good. A node
+registered on an account is on the market until an administrator closes it (`TenantId` = its account). Recipes:
+`onboard-a-node`, `take-a-node-off-the-market`.
 
 The stream tells `JobQueued, JobPlaced, ImagePulling, ImagePulled, JobStarted, JobFinished, JobFailed, JobStopped`
 under the order's correlation, with best-peer's data (`peer` is the node's name), `JobStopping` when the platform asks a
 node to stop a job, and `NodeStateChanged { node, state }` for the account's nodes. The market's process manager places
-an order on a node that holds a key, is up and has a free device meeting the size's floors; the node advances it by the
+an order on a node that holds a key, is up, is on the market (opened, or registered on an account and not closed) and has a free device meeting the size's floors; the node advances it by the
 facts it reports. An order no node takes in time ends with `JobFailed`; a node heard is brought up, and one silent past
 the bound (while the telemetry is current) is lost and its orders end with `JobFailed`. `get-menu` says a size is
-offered when some keyed node meets its floors.
+offered when some keyed node on the market meets its floors.
 
 Every caller is held to a sliding window a minute long (`RateLimit`): an account's people and agents together
 (`GlobalPermitLimit` 120, its writes `WritePermitLimit` 120), the platform's credential apart. A node talks every few

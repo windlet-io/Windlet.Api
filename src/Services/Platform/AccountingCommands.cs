@@ -172,7 +172,10 @@ public sealed class PlatformRouter(AccountingCommands accounting, MarketCommands
     {
         var schema = BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString()).Item1;
         if (AccountingCommands.Takes(schema)) return accounting;
-        return schema is not null && MarketCommands.PlatformDecisions.Contains(schema) ? market : new OpenAccountsOnly(market, store);
+        // The market's process manager's decisions and the administrator's on a node go whatever the node's account's state.
+        return schema is not null && (MarketCommands.PlatformDecisions.Contains(schema) || MarketCommands.AdminNodeCommands.Contains(schema) || schema == "claim-onboarding")
+            ? market
+            : new OpenAccountsOnly(market, store);
     }
 
     private sealed class OpenAccountsOnly(MarketCommands market, IAccountStore store) : IMessageSender

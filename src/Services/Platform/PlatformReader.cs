@@ -7,13 +7,20 @@ namespace Windlet.Services.Platform;
 /// <summary>
 /// The read seam the doors and the queries use (<see cref="IDataReader"/>), over the two components' read models in the one
 /// index: the account, its agent key and the registrations (Windlet.Accounting's, <see cref="IAccountStore"/>), the account's
-/// nodes (Windlet.Market's, <see cref="IMarketStore"/>). A node opens nothing on an account Accounting closed.
+/// nodes (Windlet.Market's, <see cref="IMarketStore"/>). A node opens nothing on an account Accounting closed. The fleet's account
+/// (<see cref="AppSettings.FleetTenantId"/>) is held by no person and never closed: Accounting holds none, and its nodes open it.
 /// </summary>
 public sealed class PlatformReader(IAccountStore store, IMarketStore market, AppSettings settings) : IDataReader
 {
+    /// <summary>The account as Accounting holds it, or the fleet's, which no person holds and Accounting never opened.</summary>
+    private async Task<(bool Success, Account? Account)> HolderAsync(string tenantId) =>
+        string.Equals(tenantId, settings.FleetTenantId, StringComparison.Ordinal)
+            ? (true, new Account { Id = tenantId })
+            : await store.TryGetAccountAsync(tenantId);
+
     public async Task<(bool Success, Account? Account)> TryGetAccountAsync(string tenantId)
     {
-        var (read, account) = await store.TryGetAccountAsync(tenantId);
+        var (read, account) = await HolderAsync(tenantId);
         if (!read || account is null) return (read, null);
         var (nodesRead, nodes) = await market.TryGetNodesAsync(tenantId);
         if (!nodesRead) return (false, null);
@@ -31,7 +38,7 @@ public sealed class PlatformReader(IAccountStore store, IMarketStore market, App
 
     public async Task<(bool Success, NodeRecord? Node)> TryFindNodeByKeyHashAsync(string tenantId, string apiKeyHash)
     {
-        var (read, account) = await store.TryGetAccountAsync(tenantId);
+        var (read, account) = await HolderAsync(tenantId);
         if (!read) return (false, null);
         if (account is null || account.ClosedAt is not null) return (true, null);
         var (nodeRead, node) = await market.TryFindNodeByKeyHashAsync(apiKeyHash);
@@ -47,7 +54,7 @@ public sealed class PlatformReader(IAccountStore store, IMarketStore market, App
         var (nodeRead, node) = await market.TryFindNodeByKeyHashAsync(apiKeyHash);
         if (!nodeRead) return (false, null);
         if (node is null) return (true, null);
-        var (accountRead, account) = await store.TryGetAccountAsync(node.AccountId);
+        var (accountRead, account) = await HolderAsync(node.AccountId);
         if (!accountRead) return (false, null);
         return (true, account is not null && account.ClosedAt is null ? node.AccountId : null);
     }

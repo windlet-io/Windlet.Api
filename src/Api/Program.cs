@@ -84,6 +84,7 @@ public class Program
             RegistrationQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>(), settings);
             AdminQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>());
             MarketBoardQueries.RegisterWith(endpoint, market);
+            FleetQueries.RegisterWith(endpoint, market, settings);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
             return endpoint;
         });
@@ -143,6 +144,10 @@ public class Program
             options.AddPolicy("public-write", httpContext =>
                 RateLimitPartition.GetSlidingWindowLimiter($"public-write:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}",
                     _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.PublicWritePermitLimit, Window = TimeSpan.FromSeconds(rl.PublicWriteWindowSeconds), SegmentsPerWindow = 6 }));
+            // A machine claiming its onboarding: per address, at the anonymous reads' pace (a token is 128 random bits).
+            options.AddPolicy("onboarding", httpContext =>
+                RateLimitPartition.GetSlidingWindowLimiter($"onboarding:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}",
+                    _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.PublicReadPermitLimit, Window = TimeSpan.FromSeconds(rl.PublicReadWindowSeconds), SegmentsPerWindow = 6 }));
             options.AddPolicy("public-read", httpContext =>
                 RateLimitPartition.GetSlidingWindowLimiter($"public-read:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}",
                     _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.PublicReadPermitLimit, Window = TimeSpan.FromSeconds(rl.PublicReadWindowSeconds), SegmentsPerWindow = 6 }));

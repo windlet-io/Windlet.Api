@@ -7,13 +7,14 @@ namespace Windlet.Services.Platform;
 /// What get-menu says of a size, read off the nodes the index holds: offered when some node holding a key has the size's host
 /// memory in the pool its jobs share and a device that meets its floors, available now when such a device is on a node that is up,
 /// is free and runs no live order, and the node's pool, less the host memory floors of its live orders, still holds the size's. The
-/// same rules market-pm places by (Windlet.ProcessManagers, its Fit); market-pm decides, this only answers the menu.
+/// same rules market-pm places by (Windlet.ProcessManagers, its Fit), on the nodes on the market (a node of the fleet once opened, one
+/// registered on an account until closed); market-pm decides, this only answers the menu.
 /// </summary>
 public static class Placement
 {
     public static (bool Offered, bool AvailableNow) Room(Size size, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced)
     {
-        var giving = keyedNodes.Where(n => Gives(n, size)).ToList();
+        var giving = keyedNodes.Where(n => n.OnMarket && Gives(n, size)).ToList();
         var offered = giving.Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
         var available = giving.Where(n => n.State == NodeStates.Up && Holds(n, size, livePlaced)).Any(n => n.Devices.OfType<JsonObject>().Any(d =>
             Fits(d, size)

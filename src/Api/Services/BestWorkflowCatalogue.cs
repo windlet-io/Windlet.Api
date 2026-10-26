@@ -46,6 +46,23 @@ public static class BestWorkflowCatalogue
                 new("command", "approve-admin-registration", "CorrelationId = the registrationId, UserCode = the same code; the approver is the administrator's own credential. The 201 comes once the request has left pending, and the agent's next poll of the token endpoint collects its admin key."),
                 new("command", "deny-admin-registration", "Instead of approving, when the administrator does not recognise the agent: CorrelationId, UserCode and, when they gave one, Reason. The agent's next poll is refused.", Optional: true)
             ]),
+        new("io.windlet.workflows.onboard-a-node",
+            "Onboard a GPU node",
+            "Put a new GPU machine on Windlet's fleet and open it to the market. You name the node and get the startup script the machine joins with; the machine makes its own key and claims its onboarding; you check what it reported and open it once the administrator confirms. Nothing is placed on the node before it is opened.",
+            [
+                new("command", "onboard-node", "Name = the node's name, one word of lowercase letters, digits and hyphens (for example verda-a100-1). The 201 answers once: answer.startup_script, answer.expires_at, answer.node. The script is a secret: save it where only the administrator can read it, never put it in a message or any output. The administrator gives it to the machine as its user-data (the machine needs windlet-node installed); it works once, before expires_at. The node is onboarding."),
+                new("query", "get-fleet-node", "node = the name. Read until status is onboarded: the machine claimed its onboarding with a key of its own, and once it reports its readings its devices show and state turns up. Still onboarding after expires_at: the machine never joined; send onboard-node again with the same name for a new script."),
+                new("command", "open-node", "Node = the name. Tell the administrator what the node reported and that renters' orders will run on it, and send this once they confirm. The node is open."),
+                new("query", "get-fleet-node", "Confirm status is open and on_market is true; the orders placed on it show under orders.")
+            ]),
+        new("io.windlet.workflows.take-a-node-off-the-market",
+            "Take a node off the market",
+            "Stop placing orders on a node, let the ones running end, and retire it when the machine goes. A node registered on an account is taken off the same way, naming its account.",
+            [
+                new("command", "close-node", "Node = the name (TenantId = its account, only for a node registered on an account). No order is placed on it from now; the ones running run to their end."),
+                new("query", "get-fleet-node", "node = the name (account = its account, when not the fleet's). Read until no order under orders is live (phase ended). open-node puts it back on the market instead."),
+                new("command", "retire-node", "Only when the machine goes for good: Node (and TenantId as before). Its key stops working and it never comes back.", Optional: true)
+            ]),
         new("io.windlet.workflows.revoke-this-admin-agent",
             "Revoke this administrator's agent key",
             "Use when the administrator says to disconnect you, or to end their admin agent's access: what ends is the admin key, not the administrator's own session on the admin site. A new admin key always needs the administrator to approve an agent again, in person.",

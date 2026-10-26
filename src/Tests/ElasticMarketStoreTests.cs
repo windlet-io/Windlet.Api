@@ -114,6 +114,21 @@ public class ElasticMarketStoreTests
     }
 
     [Test]
+    public async Task A_fleet_node_reads_its_status_on_the_market_and_while_onboarding_its_tokens_hash_and_expiry()
+    {
+        var onboarding = Node("n-1", account: "fleet-001", keyHash: null);
+        onboarding["status"] = "onboarding";
+        onboarding["tokenHash"] = "def456";
+        onboarding["expiresAt"] = "2026-10-24T09:00:00Z";
+        _elastic.Hits.Add(onboarding);
+        var (read, node) = await _store.TryGetNodeAsync("fleet-001", "lab-a");
+        Assert.That(read, Is.True);
+        Assert.That((node!.Status, node.TokenHash, node.ExpiresAt, node.KeyHash, node.OnMarket),
+            Is.EqualTo(((string?)"onboarding", (string?)"def456", (DateTime?)new DateTime(2026, 10, 24, 9, 0, 0, DateTimeKind.Utc), (string?)null, false)));
+        Assert.That(ElasticMarketStore.ToNode(new PlatformDocument { Id = "n-2", Name = "cam-01", Partition = "t-2" }).OnMarket, Is.True, "a node registered on an account has no status and is on the market");
+    }
+
+    [Test]
     public async Task A_nodes_readings_are_its_latest_in_the_telemetry_and_a_node_never_heard_has_none()
     {
         _elastic.Hits.Add(Node("n-1"));

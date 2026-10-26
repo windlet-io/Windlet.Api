@@ -1,0 +1,222 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Windlet.Contracts.Model.Platform;
+using Windlet.Services.Platform;
+
+namespace Windlet.Tests;
+
+/// <summary>
+/// The fleet (spec#129): an administrator onboards a node and is answered its machine's startup script once; the machine claims
+/// the onboarding with the script's token and the hash of a key it made, and that key opens the fleet's node lane. Nothing is
+/// placed on the node until the administrator opens it; closed, it takes no order, and retired, its key opens nothing.
+/// </summary>
+[TestFixture]
+public class FleetTests
+{
+    private const string Lane = "/api/best/tenants/platform-001";
+    private const string Fleet = "fleet-001";
+    private WindletServerFactory _factory = null!;
+    private HttpClient _admin = null!;
+
+    private static readonly object A100 = new
+    {
+        id = "GPU-0", vendor = "nvidia", name = "NVIDIA A100 80GB PCIe",
+        memory = new { total_bytes = 80L * 1024 * 1024 * 1024, free_bytes = 80L * 1024 * 1024 * 1024 },
+        compute = new[] { new { api = "cuda", version = "13.0" } },
+        slicing = "none", isolation = "user-namespace", availability = new { state = "free" }
+    };
+
+    [SetUp]
+    public void SetUp()
+    {
+        var subject = Guid.NewGuid().ToString();
+        _factory = new WindletServerFactory();
+        _factory.Settings["AdminSubjects"] = subject;
+        _admin = _factory.WithSession(subject);
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _admin.Dispose();
+        _factory.Dispose();
+    }
+
+    private Task<HttpResponseMessage> Admin(string schema, string type, object data) => _admin.PostAsync($"{Lane}/commands", Testbed.Envelope(schema, type, data));
+
+    private async Task<JsonElement> Onboard(string name = "verda-a100-1")
+    {
+        var sent = await Admin("onboard-node", "OnboardNode", new { Name = name });
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        return (await Testbed.Json(sent)).GetProperty("answer");
+    }
+
+    private static string TokenIn(JsonElement answer) =>
+        Regex.Match(answer.GetProperty("startup_script").GetString()!, "WINDLET_ONBOARDING_TOKEN=(\\S+)").Groups[1].Value;
+
+    private Task<HttpResponseMessage> Claim(string token, string key, string node = "verda-a100-1", string account = Fleet) =>
+        _factory.CreateClient().PostAsJsonAsync(NodeOnboarding.ClaimPath, new { account, node, token, key_hash = Keys.Sha256Hex(key) });
+
+    private async Task<JsonElement> FleetNode(string name = "verda-a100-1")
+    {
+        var read = await _admin.GetAsync($"{Lane}/queries/get-fleet-node?node={name}");
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), await read.Content.ReadAsStringAsync());
+        return (await Testbed.Json(read)).GetProperty("node");
+    }
+
+    private Task<HttpResponseMessage> Readings(HttpClient node, string name = "verda-a100-1") => node.PostAsync($"/api/best/tenants/{Fleet}/commands",
+        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = Fleet, Node = name, Driver = "580.95", Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024 }));
+
+    private async Task<bool> Offered(string size = "small")
+    {
+        var menu = await Testbed.Json(await _factory.CreateClient().GetAsync("/api/best/public/queries/get-menu"));
+        return menu.GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == size).GetProperty("offered").GetBoolean();
+    }
+
+    [Test]
+    public async Task An_administrator_onboards_a_node_and_is_answered_its_startup_script_once_with_only_the_tokens_hash_kept()
+    {
+        var answer = await Onboard();
+        var script = answer.GetProperty("startup_script").GetString()!;
+        var token = TokenIn(answer);
+        Assert.Multiple(() =>
+        {
+            Assert.That(answer.GetProperty("node").GetString(), Is.EqualTo("verda-a100-1"));
+            Assert.That(script, Does.Contain("WINDLET_ACCOUNT=fleet-001").And.Contain("WINDLET_NODE=verda-a100-1").And.Contain("WINDLET_URL=http://localhost").And.Contain("exec windlet-node"));
+            Assert.That(token, Has.Length.EqualTo(22));
+            Assert.That(answer.TryGetProperty("access_token", out _), Is.False, "no credential: the machine makes its own key");
+            Assert.That(DateTime.Parse(answer.GetProperty("expires_at").GetString()!).ToUniversalTime(), Is.EqualTo(DateTime.UtcNow.AddHours(1)).Within(TimeSpan.FromMinutes(1)));
+        });
+        var sent = _factory.Market.SentOf("onboard-node").Single();
+        Assert.That((sent["TenantId"]!.GetValue<string>(), sent["TokenHash"]!.GetValue<string>()), Is.EqualTo((Fleet, Keys.Sha256Hex(token))));
+        Assert.That(sent.ToJsonString(), Does.Not.Contain(token), "the token never leaves the edge");
+
+        var node = await FleetNode();
+        Assert.That((node.GetProperty("status").GetString(), node.GetProperty("account").GetString(), node.GetProperty("fleet").GetBoolean(), node.GetProperty("holds_key").GetBoolean()),
+            Is.EqualTo(("onboarding", Fleet, true, false)));
+        Assert.That(node.GetProperty("expires_at").ValueKind, Is.EqualTo(JsonValueKind.String));
+        var fleet = await _admin.GetStringAsync($"{Lane}/queries/get-fleet");
+        Assert.That(fleet, Does.Contain("verda-a100-1").And.Not.Contain(token).And.Not.Contain(Keys.Sha256Hex(token)));
+    }
+
+    [Test]
+    public async Task The_machine_claims_its_onboarding_once_with_its_own_key_and_that_key_opens_the_fleets_node_lane()
+    {
+        var token = TokenIn(await Onboard());
+        Assert.That((await Claim("not-the-token", "k")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That((await Claim(token, "own-key", account: "someone-else")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+
+        var claimed = await Claim(token, "own-key");
+        Assert.That(claimed.StatusCode, Is.EqualTo(HttpStatusCode.OK), await claimed.Content.ReadAsStringAsync());
+        Assert.That((await Testbed.Json(claimed)).GetProperty("endpoint").GetString(), Does.EndWith("/api/best/tenants/fleet-001"));
+        Assert.That(_factory.Market.SentOf("claim-onboarding").Single()["KeyHash"]!.GetValue<string>(), Is.EqualTo(Keys.Sha256Hex("own-key")));
+        Assert.That((await Claim(token, "own-key")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "the same claim again: the machine restarted before it heard");
+        Assert.That((await Claim(token, "another-key")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "a token works once");
+        Assert.That(_factory.Market.SentOf("claim-onboarding"), Has.Count.EqualTo(1));
+
+        using var node = _factory.WithKey("own-key");
+        Assert.That((await Readings(node)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var commands = await Testbed.Json(await node.GetAsync($"/api/best/tenants/{Fleet}/commands"));
+        Assert.That(commands.GetProperty("commands").EnumerateArray().Select(c => c.GetProperty("schema").GetString()), Is.EquivalentTo(new[] { "report-readings", "report-logs", "report-facts" }));
+        Assert.That((await node.GetAsync($"/api/best/tenants/{Fleet}/events?limit=1")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "the fleet's stream opens to its node");
+
+        var shown = await FleetNode();
+        Assert.That((shown.GetProperty("status").GetString(), shown.GetProperty("holds_key").GetBoolean(), shown.GetProperty("devices")[0].GetProperty("name").GetString()),
+            Is.EqualTo(("onboarded", true, "NVIDIA A100 80GB PCIe")));
+    }
+
+    [Test]
+    public async Task A_token_past_its_expiry_or_replaced_by_a_new_onboarding_is_refused()
+    {
+        var first = TokenIn(await Onboard());
+        var second = TokenIn(await Onboard());
+        Assert.That((await Claim(first, "k")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "the new script replaced the old");
+
+        _factory.Market.Node(Fleet, "verda-a100-1")!.ExpiresAt = DateTime.UtcNow.AddSeconds(-1);
+        Assert.That((await Claim(second, "k")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That(_factory.Market.SentOf("claim-onboarding"), Is.Empty);
+    }
+
+    [Test]
+    public async Task A_node_reaches_the_market_only_once_opened_leaves_it_closed_and_retired_its_key_opens_nothing()
+    {
+        Assert.That((await Claim(TokenIn(await Onboard()), "own-key")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        using var node = _factory.WithKey("own-key");
+        await Readings(node);
+        Assert.That(await Offered(), Is.False, "onboarded, not opened: nothing reaches the market");
+        var board = await _factory.AsPlatform().GetStringAsync($"/api/best/tenants/{Fleet}/queries/get-market-board");
+        Assert.That(board, Does.Contain("\"status\":\"onboarded\""), "market-pm reads the status off the board");
+
+        var opened = await Admin("open-node", "OpenNode", new { Node = "verda-a100-1" });
+        Assert.That(opened.StatusCode, Is.EqualTo(HttpStatusCode.Created), await opened.Content.ReadAsStringAsync());
+        Assert.That((await FleetNode()).GetProperty("on_market").GetBoolean(), Is.True);
+        Assert.That(await Offered(), Is.True);
+        Assert.That((await Admin("open-node", "OpenNode", new { Node = "verda-a100-1" })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "open already");
+        Assert.That((await Admin("retire-node", "RetireNode", new { Node = "verda-a100-1" })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "close it first");
+
+        Assert.That((await Admin("close-node", "CloseNode", new { Node = "verda-a100-1" })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That(await Offered(), Is.False);
+
+        var retired = await Admin("retire-node", "RetireNode", new { Node = "verda-a100-1" });
+        Assert.That(retired.StatusCode, Is.EqualTo(HttpStatusCode.Created), await retired.Content.ReadAsStringAsync());
+        Assert.That((await Readings(node)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "a retired node's key opens nothing");
+        Assert.That((await Admin("open-node", "OpenNode", new { Node = "verda-a100-1" })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "it never comes back");
+        var again = await Admin("onboard-node", "OnboardNode", new { Name = "verda-a100-1" });
+        Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await again.Content.ReadAsStringAsync(), Does.Contain("another name"));
+    }
+
+    [Test]
+    public async Task A_node_with_an_order_running_is_never_retired()
+    {
+        Assert.That((await Claim(TokenIn(await Onboard()), "own-key")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        await Admin("open-node", "OpenNode", new { Node = "verda-a100-1" });
+        var account = Guid.NewGuid().ToString();
+        using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var order = Guid.NewGuid().ToString();
+        var ran = await renter.PostAsync($"/api/best/tenants/{account}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = order, TenantId = account, Size = "small", Image = "ghcr.io/acme/train:1" }));
+        Assert.That(ran.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ran.Content.ReadAsStringAsync());
+        _factory.Market.Place(order, Fleet, "verda-a100-1");
+        await Admin("close-node", "CloseNode", new { Node = "verda-a100-1" });
+
+        var refused = await Admin("retire-node", "RetireNode", new { Node = "verda-a100-1" });
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("an order still runs"));
+        var orders = (await Testbed.Json(await _admin.GetAsync($"{Lane}/queries/get-fleet-node?node=verda-a100-1"))).GetProperty("orders");
+        Assert.That(orders[0].GetProperty("account").GetString(), Is.EqualTo(account), "the administrator sees whose order runs on the node");
+    }
+
+    [Test]
+    public async Task A_node_registered_on_an_account_is_on_the_market_until_the_administrator_closes_it()
+    {
+        var account = Guid.NewGuid().ToString();
+        var (key, name, _) = await Testbed.NodeKeyFor(_factory, account, "cam-01");
+        using var node = _factory.WithKey(key);
+        await node.PostAsync($"/api/best/tenants/{account}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024 }));
+        Assert.That(await Offered(), Is.True);
+
+        var fleet = await Testbed.Json(await _admin.GetAsync($"{Lane}/queries/get-fleet"));
+        var listed = fleet.GetProperty("nodes").EnumerateArray().Single();
+        Assert.That((listed.GetProperty("account").GetString(), listed.GetProperty("fleet").GetBoolean(), listed.GetProperty("status").ValueKind, listed.GetProperty("on_market").GetBoolean()),
+            Is.EqualTo((account, false, JsonValueKind.Null, true)));
+
+        Assert.That((await Admin("close-node", "CloseNode", new { TenantId = account, Node = name })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That(await Offered(), Is.False);
+        Assert.That((await Admin("close-node", "CloseNode", new { Node = name })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the fleet has no such node");
+    }
+
+    [Test]
+    public async Task An_account_never_sees_the_fleet_and_the_fleets_route_opens_to_no_person()
+    {
+        var account = Guid.NewGuid().ToString();
+        using var person = _factory.WithSession(account);
+        var commands = await person.GetStringAsync($"/api/best/tenants/{account}/commands");
+        Assert.That(commands, Does.Not.Contain("onboard-node").And.Not.Contain("open-node").And.Not.Contain("retire-node"));
+        Assert.That((await person.GetAsync($"/api/best/tenants/{account}/queries/get-fleet")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK));
+        Assert.That((await person.GetAsync($"/api/best/tenants/{Fleet}/queries/get-menu")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That((await _admin.GetAsync($"/api/best/tenants/{Fleet}/queries/get-menu")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+    }
+}

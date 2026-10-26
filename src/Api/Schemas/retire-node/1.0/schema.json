@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RetireNode",
+  "description": "Retires a closed node with no order running on it: its key opens nothing from now, and it never comes back (its name stays taken). Close it first (close-node) and wait until get-fleet-node shows no live order.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Only for a node registered on an account: that account. Left out, the node is the fleet's." },
+    "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." }
+  },
+  "required": ["Node"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "admin",
+  "impact": {
+    "categories": ["operations"],
+    "confirmation": "required",
+    "warning": "The node's key stops working for good and the node cannot be opened again; a new machine needs a new name."
+  }
+}

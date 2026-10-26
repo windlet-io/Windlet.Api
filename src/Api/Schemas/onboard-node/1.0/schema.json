@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OnboardNode",
+  "description": "USE THIS TO PUT A NEW GPU MACHINE ON WINDLET'S FLEET: names the node and answers, ONCE, the startup script the machine joins with (answer.startup_script), holding a token that works once until answer.expires_at. The script is a secret: save it where only the administrator can read it, never in a message or any output. The machine makes its own key and claims the onboarding; get-fleet-node then shows the node onboarded, and nothing reaches the market until open-node. Sent again for a node still onboarding, it answers a new script and the old one stops working.",
+  "type": "object",
+  "properties": {
+    "Name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name: one word of lowercase letters, digits and hyphens, unique on the fleet (for example verda-a100-1)." },
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "Optional and not kept: the node's id is derived from the fleet and the name, and the 201's correlationId is it." }
+  },
+  "required": ["Name"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "admin",
+  "impact": {
+    "categories": ["operations"],
+    "confirmation": "required",
+    "warning": "The answer holds a secret startup script, shown once: whoever holds it before it expires can join a machine to the fleet as this node."
+  }
+}

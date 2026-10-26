@@ -182,7 +182,7 @@ public class BestController(
         var correlationId = CloudEventTenant.ExtractString((object?)ce.Data, "CorrelationId", "correlationId") ?? result;
         var body = new JsonObject { ["id"] = correlationId, ["correlationId"] = correlationId };
         // What the command answers once (a key minted here): taken into this 201 and gone.
-        if (answers.Take(ce.Id) is { } answer) body["answer"] = Completed(answer, tenantId);
+        if (answers.Take(ce.Id) is { } answer) body["answer"] = NodeOnboarding.IsPending(answer) ? NodeOnboarding.Answer(answer, Origin) : Completed(answer, tenantId);
         return StatusCode(StatusCodes.Status201Created, body);
     }
 
@@ -294,6 +294,8 @@ public class BestController(
     private IActionResult? AdminEdge(string? schemaName, CloudEventRequest ce)
     {
         if (!IsAdminCaller || schemaName is null) return null;
+        // The market's admin commands name no administrator: the node is the fleet's, and the sender is stamped as for every command.
+        if (MarketCommands.AdminNodeCommands.Contains(schemaName)) return null;
         if (CloudEventTenant.AsObject((object?)ce.Data) is not { } data) return null;
         var named = CloudEventTenant.ExtractString(data, "AdminId");
         if (named is not null && !string.Equals(named, CallerAdmin, StringComparison.Ordinal))

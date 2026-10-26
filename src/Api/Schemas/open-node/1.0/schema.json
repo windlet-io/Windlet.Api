@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenNode",
+  "description": "Opens an onboarded or closed node to the market: from now orders are placed on it. Tell the administrator first that renters' orders will run on the machine, and send it once they confirm.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Only for a node registered on an account: that account. Left out, the node is the fleet's." },
+    "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." }
+  },
+  "required": ["Node"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "admin",
+  "impact": {
+    "categories": ["operations"],
+    "confirmation": "required",
+    "warning": "Renters' orders are placed on the machine from now, and billed to them."
+  }
+}

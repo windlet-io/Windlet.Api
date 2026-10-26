@@ -16,6 +16,15 @@ public class AppSettings
     public string PlatformTenantId { get; set; } = "platform-001";
 
     /// <summary>
+    /// The fleet's account: the reserved tenant the platform's own nodes are onboarded on (spec#129), held by no person. Its route
+    /// opens to its nodes' keys alone; the admin lane onboards, opens, closes and retires them.
+    /// </summary>
+    public string FleetTenantId { get; set; } = "fleet-001";
+
+    /// <summary>How long a node's onboarding token works: its machine claims the onboarding within it, or the administrator starts it again.</summary>
+    public int NodeOnboardingMinutes { get; set; } = 60;
+
+    /// <summary>
     /// Who is an administrator: the Hanko subjects (comma-separated) whose session, and whose agents' admin keys, open the admin lane on
     /// the platform tenant's route. Read on every request: a subject taken off is off at once. Empty = no admin lane.
     /// </summary>

@@ -117,18 +117,20 @@ public class AdminLaneTests
     {
         using var session = _factory.WithSession(_admin);
         Assert.That(await Names(await session.GetAsync($"{Lane}/commands"), "commands", "schema"),
-            Is.EquivalentTo(new[] { "approve-admin-registration", "deny-admin-registration", "revoke-admin-key" }));
+            Is.EquivalentTo(new[] { "approve-admin-registration", "deny-admin-registration", "revoke-admin-key", "onboard-node", "open-node", "close-node", "retire-node" }));
         var queries = await Names(await session.GetAsync($"{Lane}/queries"), "queries", "schema");
         Assert.That(queries, Does.Contain("get-administrators").And.Contain("get-admin-registration").And.Not.Contain("get-account"));
         Assert.That((await Testbed.Json(await session.GetAsync(Lane))).GetProperty("lane").GetString(), Is.EqualTo("admin"));
 
         using var agent = _factory.WithKey(await AdminKeyAsync());
-        Assert.That(await Names(await agent.GetAsync($"{Lane}/commands"), "commands", "schema"), Is.EquivalentTo(new[] { "revoke-admin-key" }));
+        Assert.That(await Names(await agent.GetAsync($"{Lane}/commands"), "commands", "schema"),
+            Is.EquivalentTo(new[] { "revoke-admin-key", "onboard-node", "open-node", "close-node", "retire-node" }), "the fleet is the agent's to manage; approving an agent is the administrator's alone");
 
         // the recipes follow the commands: the agent is shown only how to end its own key
         Assert.That(await Names(await session.GetAsync($"{Lane}/workflows"), "workflows", "id"),
-            Is.EquivalentTo(new[] { "io.windlet.workflows.approve-an-admin-agent", "io.windlet.workflows.revoke-this-admin-agent" }));
-        Assert.That(await Names(await agent.GetAsync($"{Lane}/workflows"), "workflows", "id"), Is.EquivalentTo(new[] { "io.windlet.workflows.revoke-this-admin-agent" }));
+            Is.EquivalentTo(new[] { "io.windlet.workflows.approve-an-admin-agent", "io.windlet.workflows.revoke-this-admin-agent", "io.windlet.workflows.onboard-a-node", "io.windlet.workflows.take-a-node-off-the-market" }));
+        Assert.That(await Names(await agent.GetAsync($"{Lane}/workflows"), "workflows", "id"),
+            Is.EquivalentTo(new[] { "io.windlet.workflows.revoke-this-admin-agent", "io.windlet.workflows.onboard-a-node", "io.windlet.workflows.take-a-node-off-the-market" }));
         // and a catalogue entry links only a recipe the caller can open
         var lookup = (await Testbed.Json(await agent.GetAsync($"{Lane}/queries"))).GetProperty("queries").EnumerateArray().Single(q => q.GetProperty("schema").GetString() == "get-admin-registration");
         Assert.That(lookup.TryGetProperty("workflows", out _), Is.False, "the agent cannot open approve-an-admin-agent");

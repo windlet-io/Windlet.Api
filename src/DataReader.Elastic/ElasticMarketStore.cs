@@ -248,7 +248,12 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         KeyHash = d.KeyHash is { Length: > 0 } ? d.KeyHash : null,
         KeyCreatedAt = d.KeyCreatedAt,
         RegisteredAt = d.RegisteredAt ?? d.CreatedAt ?? default,
-        State = d.State ?? NodeStates.Registered
+        State = d.State ?? NodeStates.Registered,
+        Status = d.Status is { Length: > 0 } ? d.Status : null,
+        TokenHash = d.TokenHash is { Length: > 0 } ? d.TokenHash : null,
+        ExpiresAt = d.ExpiresAt,
+        OnboardedAt = d.OnboardedAt,
+        RetiredAt = d.RetiredAt
     };
 
     private static JsonArray Devices(string? json)

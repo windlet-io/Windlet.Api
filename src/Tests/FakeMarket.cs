@@ -164,6 +164,37 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
             case "report-facts":
                 foreach (var fact in data["Facts"]!.AsArray().OfType<JsonObject>()) Record(fact, now);
                 break;
+            case "onboard-node":
+            {
+                var name = Text(data, "Name")!;
+                var id = NodeIdOf(tenant, name);
+                var expires = DateTime.Parse(Text(data, "ExpiresAt")!, null, System.Globalization.DateTimeStyles.AdjustToUniversal);
+                if (!_nodes.TryGetValue(id, out var onboarding))
+                    _nodes[id] = new NodeRecord { Id = id, Name = name, AccountId = tenant, RegisteredAt = now, Status = NodeStatuses.Onboarding, TokenHash = Text(data, "TokenHash"), ExpiresAt = expires };
+                else if (onboarding.Status == NodeStatuses.Onboarding) { onboarding.TokenHash = Text(data, "TokenHash"); onboarding.ExpiresAt = expires; }
+                break;
+            }
+            case "claim-onboarding":
+                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var claimed) && claimed.Status == NodeStatuses.Onboarding
+                    && claimed.TokenHash == Text(data, "TokenHash") && claimed.ExpiresAt > now)
+                {
+                    claimed.Status = NodeStatuses.Onboarded; claimed.TokenHash = null; claimed.ExpiresAt = null; claimed.OnboardedAt = now;
+                    claimed.KeyHash = Text(data, "KeyHash"); claimed.KeyCreatedAt = now;
+                }
+                break;
+            case "open-node":
+                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var opened) && opened.Status is NodeStatuses.Onboarded or NodeStatuses.Closed && opened.KeyHash is not null)
+                    opened.Status = NodeStatuses.Open;
+                break;
+            case "close-node":
+                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var closed) && closed.OnMarket) closed.Status = NodeStatuses.Closed;
+                break;
+            case "retire-node":
+                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var retired) && retired.Status != NodeStatuses.Retired)
+                {
+                    retired.Status = NodeStatuses.Retired; retired.RetiredAt = now; retired.KeyHash = null; retired.TokenHash = null;
+                }
+                break;
         }
     }
 
@@ -320,7 +351,8 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
     {
         Id = n.Id, Name = n.Name, AccountId = n.AccountId, KeyHash = n.KeyHash, KeyCreatedAt = n.KeyCreatedAt, RegisteredAt = n.RegisteredAt, State = n.State,
         Driver = withReadings ? n.Driver : null, ObservedAt = withReadings ? n.ObservedAt : null, Devices = withReadings ? (JsonArray)n.Devices.DeepClone() : [],
-        HostMemoryBytes = withReadings ? n.HostMemoryBytes : null
+        HostMemoryBytes = withReadings ? n.HostMemoryBytes : null, Status = n.Status, TokenHash = n.TokenHash, ExpiresAt = n.ExpiresAt, OnboardedAt = n.OnboardedAt,
+        RetiredAt = n.RetiredAt
     };
 
     private static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;

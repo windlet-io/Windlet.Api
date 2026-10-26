@@ -1,0 +1,61 @@
+using System.Text.Json.Nodes;
+
+namespace Windlet.Services.Platform;
+
+/// <summary>
+/// A node's onboarding as the administrator receives it once (spec#129): the machine's startup script, holding the one-time token
+/// and where the node joins. The edge keeps only the token's hash; the script is shown in the 201 of onboard-node and never again.
+/// The machine runs it as its user-data, makes its own key, and claims the onboarding with the token and the key's hash
+/// (<c>POST /api/best/auth/node-onboarding</c>): its key never leaves it.
+/// </summary>
+public static class NodeOnboarding
+{
+    public const string ClaimPath = "/api/best/auth/node-onboarding";
+    private const string TokenField = "onboarding_token";
+
+    /// <summary>What onboard-node answers, held until the door writes it into the 201 with where the node joins.</summary>
+    public static JsonObject Pending(string account, string node, string token, DateTime expiresAt) => new()
+    {
+        ["node"] = node,
+        ["account"] = account,
+        ["expires_at"] = expiresAt.ToString("O"),
+        [TokenField] = token
+    };
+
+    public static bool IsPending(JsonObject answer) => answer[TokenField] is not null;
+
+    /// <summary>The 201's answer: the startup script with the token in it, and when the token stops working. The token is in the script alone.</summary>
+    public static JsonObject Answer(JsonObject pending, string origin)
+    {
+        var node = (string)pending["node"]!;
+        var account = (string)pending["account"]!;
+        var expiresAt = (string)pending["expires_at"]!;
+        return new JsonObject
+        {
+            ["node"] = node,
+            ["expires_at"] = expiresAt,
+            ["startup_script"] = Script(origin, account, node, (string)pending[TokenField]!, expiresAt),
+            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It needs windlet-node installed on the machine. get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node."
+        };
+    }
+
+    public static string Script(string origin, string account, string node, string token, string expiresAt) => $"""
+        #!/bin/sh
+        # Windlet: onboards this machine as node {node}. The token below works once, until {expiresAt}: keep this script secret.
+        set -eu
+        umask 077
+        mkdir -p /etc/windlet /var/lib/windlet
+        cat > /etc/windlet/node.env <<'WINDLET'
+        WINDLET_URL={origin}
+        WINDLET_ACCOUNT={account}
+        WINDLET_NODE={node}
+        WINDLET_ONBOARDING_TOKEN={token}
+        WINDLET_DATA=/var/lib/windlet
+        WINDLET
+        set -a
+        . /etc/windlet/node.env
+        set +a
+        exec windlet-node
+
+        """;
+}

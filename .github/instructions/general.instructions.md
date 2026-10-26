@@ -28,6 +28,9 @@ holds every change to.
   route (`TenantAuthorizationFilter`); only the platform's credential reads both. Who is an administrator is
   `AdminSubjects`, read at every request, never a record of the store. An administrator speaks for themselves: the
   AdminId an admin command names is the credential's own, and approving or denying an agent is their session's alone.
+  The fleet's account (`FleetTenantId`) is held by no person: only its nodes' keys open its route, and a node of it is
+  onboarded, opened, closed and retired from the admin lane alone; the startup script's token is minted here, its hash
+  kept, the token shown once and claimed once.
 - Facts are events on the account's stream, under the order's correlation, with an id that is their place in the
   stream. A node's facts are re-told verbatim. Nothing an account reads names the hardware; an order names a size.
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from

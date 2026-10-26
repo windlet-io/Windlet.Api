@@ -52,6 +52,27 @@ public sealed class NodeRecord
     public System.Text.Json.Nodes.JsonArray Devices { get; set; } = [];
     /// <summary>The host memory the node's jobs share, as its latest readings said (Windlet.Telemetry's). Null: they said none.</summary>
     public long? HostMemoryBytes { get; set; }
+    /// <summary>Where a node of the fleet is on the market (<see cref="NodeStatuses"/>); null for a node registered on an account until it is closed or retired.</summary>
+    public string? Status { get; set; }
+    /// <summary>The onboarding token's SHA-256 hex, while the node is onboarding. NEVER served.</summary>
+    public string? TokenHash { get; set; }
+    /// <summary>When the onboarding token stops working, while the node is onboarding.</summary>
+    public DateTime? ExpiresAt { get; set; }
+    public DateTime? OnboardedAt { get; set; }
+    public DateTime? RetiredAt { get; set; }
+
+    /// <summary>Whether the market places on it: a node of the fleet once opened, a node registered on an account until it is closed.</summary>
+    public bool OnMarket => Status is null or NodeStatuses.Open;
+}
+
+/// <summary>A node of the fleet's lifecycle, as Windlet.Market's Hosting names it.</summary>
+public static class NodeStatuses
+{
+    public const string Onboarding = "onboarding";
+    public const string Onboarded = "onboarded";
+    public const string Open = "open";
+    public const string Closed = "closed";
+    public const string Retired = "retired";
 }
 
 public static class NodeStates

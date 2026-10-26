@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ClaimOnboarding",
+  "description": "The onboarding endpoint's claim of a node's onboarding, with the token's SHA-256 hash and the hash of the key the machine made itself (never either secret). Sent by the edge alone, from POST /api/best/auth/node-onboarding.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The fleet's account." },
+    "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." },
+    "TokenHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "KeyHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  },
+  "required": ["TenantId", "Node", "TokenHash", "KeyHash"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "platform"
+}
