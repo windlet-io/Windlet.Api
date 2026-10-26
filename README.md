@@ -72,8 +72,11 @@ Administrator (Hanko session, on AdminSubjects)  ·  the administrator's agent (
 
 **The admin space** (spec#129; `/api/best/tenants/platform-001`, the platform tenant's route, its manifest at
 `/.well-known/best/admin`): the route picks the lane and the credential opens it. An administrator is a Hanko subject
-listed in `AdminSubjects` (comma-separated, read at every request): their own session on this route, or their agent's
-admin key, opens the admin lane, and opens no account's route; an account's key or session never opens this one, and the
+listed in `AdminSubjects` (comma-separated, read at every request) of the administrators' own Hanko project
+(`AdminJwtSettings`: its issuer, audience and JWKS endpoint; the people's `JwtSettings` when it names none), apart from the
+people's: their own session on this route, or their agent's
+admin key, opens the admin lane, and opens no account's route (a session of the administrators' project opens nothing
+else, and a person's session is never an administrator's once the administrators have a project of their own); an account's key or session never opens this one, and the
 platform's own credential reads every lane. An administrator's agent registers by the admin device flow
 (`POST /api/best/admin/auth/device`, signed apart from an account's device codes; the administrator approves on the
 admin site, `Onboarding:AdminVerificationUri`; the key from the same `POST /api/best/auth/token`), and its key, one per

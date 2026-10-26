@@ -85,7 +85,7 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
 
     private sealed class TestKeys : IHankoKeys
     {
-        public IEnumerable<SecurityKey> Get(string? keyId) => [Key];
+        public IEnumerable<SecurityKey> Get(string? issuer, string? keyId) => [Key];
     }
 
     private sealed class TestPeople : IHankoPeople

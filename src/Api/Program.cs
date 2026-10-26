@@ -110,7 +110,8 @@ public class Program
         // An administrator's agent key: the admin lane on the platform tenant's route, and nothing anywhere else.
         .AddScheme<AuthenticationSchemeOptions, AdminKeyAuthenticationHandler>(AdminKeyAuthenticationHandler.SchemeName, null)
         // The signed-in person's own session (Hanko): the account's surface, with what only a person may do.
-        .AddSession(builder.Configuration.GetSection("JwtSettings").Get<JwtSettings>() ?? new JwtSettings());
+        .AddSession(builder.Configuration.GetSection("JwtSettings").Get<JwtSettings>() ?? new JwtSettings(),
+            builder.Configuration.GetSection("AdminJwtSettings").Get<JwtSettings>() ?? new JwtSettings());
 
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, KeyStoreUnavailableResultHandler>();
