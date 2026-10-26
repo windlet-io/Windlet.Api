@@ -97,7 +97,8 @@ public class UnitTests
         var steps = recipe.GetProperty("steps").EnumerateArray().ToList();
         Assert.That(steps.All(s => s.GetProperty("dataschema").GetString()!.StartsWith("https://h/api/best/tenants/t/")), Is.True);
         Assert.That(BestWorkflowCatalogue.BuildRecipe("io.windlet.workflows.run-a-job", "https://h", s => s != "run-job"), Is.Null, "hidden with its command");
-        Assert.That(BestWorkflowCatalogue.BuildIndex().Length, Is.EqualTo(3));
+        Assert.That(BestWorkflowCatalogue.BuildIndex().Length, Is.EqualTo(5), "three on an account's lane, two on the admin lane");
+        Assert.That(BestWorkflowCatalogue.WorkflowsByCommand["revoke-admin-key"], Is.EqualTo(new[] { "io.windlet.workflows.revoke-this-admin-agent" }));
     }
 
     [Test]

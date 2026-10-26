@@ -107,7 +107,7 @@ if s != 200 or root["tenants"][0]["tenant_id"] != TENANT:
 print("ok: the tenants root finds the account by the agent's key")
 s, again = http("POST", f"{API}/api/best/auth/token", form={"grant_type": GRANT, "device_code": device_code, "client_id": "e2e-lane"})
 if s != 400 or again.get("error") != "invalid_grant":
-    fail(f"the device code was redeemed twice: {s} {again}")
+    fail(f"the device code was redeemed twice: {s} {again.get('error') if isinstance(again, dict) else ''}")  # never the answer: a 200 carries a key
 print("ok: the device code is redeemed once")
 
 # 6. Revoked by the agent itself: the 201 comes once the account holds no key.

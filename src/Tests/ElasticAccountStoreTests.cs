@@ -171,6 +171,7 @@ public class ElasticAccountStoreTests
         var search = _elastic.Bodies.Single(b => b.Contains("keyHash.keyword"));
         Assert.That(search, Does.Contain("\"platform-001\"").And.Contain("\"Administrator\""));
         Assert.That((await _store.TryGetAdministratorsAsync()).Administrators.Single().KeyLabel, Is.EqualTo("Claude for the admin"));
+        Assert.That(_elastic.Bodies.Last(), Does.Contain("\"exists\"").And.Contain("keyHash.keyword"), "only the administrators holding a key take a place among the 200 read");
 
         // The search lags the GET: a key the administrator no longer holds is no key, whatever the search still says.
         _elastic.Docs["platform-001:admin-1"] = Administrator("admin-1", keyHash: null);

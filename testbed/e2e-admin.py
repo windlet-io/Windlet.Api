@@ -138,7 +138,7 @@ if token.get("tenant_id") != PLATFORM or token.get("admin_id") != ADMIN or not t
     fail(f"the admin credential block names {token.get('tenant_id')} / {token.get('admin_id')} / {token.get('manifest')}")
 s, again = http("POST", f"{API}/api/best/auth/token", form={"grant_type": GRANT, "device_code": device_code, "client_id": "e2e-lane"})
 if s != 400 or again.get("error") != "invalid_grant":
-    fail(f"the admin device code was redeemed twice: {s} {again}")
+    fail(f"the admin device code was redeemed twice: {s} {again.get('error') if isinstance(again, dict) else ''}")  # never the answer: a 200 carries a key
 print("ok: the admin device code is redeemed once")
 
 # 5. The key opens the admin lane as this administrator, offers the agent only what an agent may send, and opens no account.

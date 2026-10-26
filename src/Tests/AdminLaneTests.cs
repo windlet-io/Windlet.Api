@@ -125,12 +125,18 @@ public class AdminLaneTests
         using var agent = _factory.WithKey(await AdminKeyAsync());
         Assert.That(await Names(await agent.GetAsync($"{Lane}/commands"), "commands", "schema"), Is.EquivalentTo(new[] { "revoke-admin-key" }));
 
+        // the recipes follow the commands: the agent is shown only how to end its own key
+        Assert.That(await Names(await session.GetAsync($"{Lane}/workflows"), "workflows", "id"),
+            Is.EquivalentTo(new[] { "io.windlet.workflows.approve-an-admin-agent", "io.windlet.workflows.revoke-this-admin-agent" }));
+        Assert.That(await Names(await agent.GetAsync($"{Lane}/workflows"), "workflows", "id"), Is.EquivalentTo(new[] { "io.windlet.workflows.revoke-this-admin-agent" }));
+
         // an account's lane lists nothing of the admin lane
         var person = Guid.NewGuid().ToString();
         using var personal = _factory.WithSession(person);
         var theirs = await Names(await personal.GetAsync($"/api/best/tenants/{person}/commands"), "commands", "schema");
         Assert.That(theirs, Has.None.Contains("admin"));
         Assert.That(await Names(await personal.GetAsync($"/api/best/tenants/{person}/queries"), "queries", "schema"), Has.None.Contains("admin"));
+        Assert.That(await Names(await personal.GetAsync($"/api/best/tenants/{person}/workflows"), "workflows", "id"), Has.None.Contains("admin"));
     }
 
     [Test]
@@ -229,6 +235,18 @@ public class AdminLaneTests
         var limited = await session.GetAsync($"{Lane}/queries/get-admin-registration?userCode=CDFG-HJKM");
         Assert.That((int)limited.StatusCode, Is.EqualTo(429));
         Assert.That(_factory.Accounting.AdminRegistration(registrationId)!.Status, Is.EqualTo("pending"));
+    }
+
+    [Test]
+    public async Task A_label_longer_than_the_administrator_reads_is_refused_naming_the_field_never_cut()
+    {
+        using var http = _factory.CreateClient();
+        var asked = await http.PostAsync("/api/best/admin/auth/device", Testbed.Form(("client_id", "best-mcp"), ("agent_label", new string('a', 81))));
+        Assert.That(asked.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        var refusal = await Testbed.Json(asked);
+        Assert.That(refusal.GetProperty("error").GetString(), Is.EqualTo("invalid_request"));
+        Assert.That(refusal.GetProperty("error_description").GetString(), Does.StartWith("agent_label is at most 80 characters"));
+        Assert.That(_factory.Accounting.Sent, Has.None.Matches<CloudEventData.CloudEventRequest>(s => s.DataSchema!.ToString().StartsWith("request-admin-registration")), "nothing opened");
     }
 
     [Test]

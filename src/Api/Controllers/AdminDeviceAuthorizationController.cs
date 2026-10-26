@@ -49,8 +49,11 @@ public class AdminDeviceAuthorizationController(
             return BadRequest(new { error = "invalid_request", error_description = "client_id is required: the name of the software asking (for example best-mcp)." });
 
         var label = Clean(agentLabel);
+        var named = label.Length == 0 ? "client_id" : "agent_label";
         if (label.Length == 0) label = client;
-        if (label.Length > LabelLength) label = label[..LabelLength];
+        // Refused, never cut: the administrator approves what the agent asked to be called, whole.
+        if (label.Length > LabelLength)
+            return BadRequest(new { error = "invalid_request", error_description = $"{named} is at most {LabelLength} characters: it is what the administrator reads when asked to approve. Send a shorter agent_label." });
 
         if (!authorizations.CanIssue)
         {

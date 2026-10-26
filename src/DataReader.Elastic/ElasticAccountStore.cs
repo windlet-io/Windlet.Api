@@ -161,7 +161,9 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
 
     public async Task<(bool Success, IReadOnlyList<Administrator> Administrators)> TryGetAdministratorsAsync()
     {
-        var (read, docs) = await SearchPlatformAsync(DocTypes.Administrator, "the administrators' read", 200);
+        // Only those holding a key: a revoked administrator keeps their document, and must not take a place among the 200.
+        var (read, docs) = await SearchPlatformAsync(DocTypes.Administrator, "the administrators' read", 200,
+            f => f.Exists(e => e.Field("keyHash.keyword")));
         return (read, read ? docs.Select(ToAdministrator).ToList() : []);
     }
 
