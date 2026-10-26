@@ -159,9 +159,9 @@ s, _ = http("GET", f"{LANE}/events?limit=1", headers={"X-Api-Key": key})
 if s != 200:
     fail(f"the admin key does not read the admin feed's newest events: {s}")
 print("ok: the admin key reads the admin feed on its lane")
-s, _ = http("GET", f"{API}/api/best/tenants/admin-001/events", headers={"X-Api-Key": key})
+s, _ = http("GET", f"{API}/api/best/tenants/admin-001/events", headers={"X-Api-Key": PLATFORM_KEY})
 if s != 403:
-    fail(f"the admin feed's id opened as an account's route: {s}")
+    fail(f"the admin feed's id opened as an account's route to the platform's credential, which opens every account's: {s}")
 print("ok: the admin feed's id is no account's route")
 command("approve-admin-registration", "ApproveAdminRegistration", {"CorrelationId": registration_id, "UserCode": user_code}, key=key, expect=403)
 
