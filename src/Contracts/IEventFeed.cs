@@ -24,6 +24,21 @@ public interface IEventFeed
     /// <summary>Reading when it returns: the account's events after <paramref name="after"/> (an id an earlier read gave), or from now on when null.</summary>
     Task<IEventSubscription> OpenAsync(string tenantId, long? after, CancellationToken ct);
 
-    /// <summary>The newest events of the account the stream still keeps, newest first, at most <paramref name="limit"/>.</summary>
-    Task<IReadOnlyList<ToldEvent>> NewestAsync(string tenantId, int limit, CancellationToken ct);
+    /// <summary>
+    /// The newest events of the account the stream still keeps, newest first, at most <paramref name="limit"/>; with <paramref name="where"/>,
+    /// the newest of those it accepts, the filter applied before the cut.
+    /// </summary>
+    Task<IReadOnlyList<ToldEvent>> NewestAsync(string tenantId, int limit, CancellationToken ct, Func<JsonObject, bool>? where = null);
+}
+
+public static class AdminFeed
+{
+    /// <summary>
+    /// The reserved tenant the admin feed is told to on the change stream (Windlet.Synchroniser's <c>AdminFeed</c>): every order fact
+    /// and node change across accounts, read on the admin lane by an administrator's credential. Never an account's id.
+    /// </summary>
+    public const string Tenant = "admin-001";
+
+    /// <summary>Whether a route's tenant is the feed's, as the Synchroniser reads a partition: trimmed and in lower case.</summary>
+    public static bool Is(string? tenantId) => string.Equals(tenantId?.Trim(), Tenant, StringComparison.OrdinalIgnoreCase);
 }

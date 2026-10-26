@@ -50,7 +50,7 @@ public sealed class StreamEventFeed(AppSettings settings, ILogger<StreamEventFee
     /// The account's newest events: the stream read from its first kept offset, filtered to the account, until it has been quiet
     /// for <see cref="Quiet"/> (all it holds is read) or <see cref="Longest"/> has passed; the last <paramref name="limit"/>, newest first.
     /// </summary>
-    public async Task<IReadOnlyList<ToldEvent>> NewestAsync(string tenantId, int limit, CancellationToken ct)
+    public async Task<IReadOnlyList<ToldEvent>> NewestAsync(string tenantId, int limit, CancellationToken ct, Func<JsonObject, bool>? where = null)
     {
         var (channel, events) = await ConsumeAsync(tenantId, "first", ct);
         var newest = new Queue<ToldEvent>();
@@ -66,6 +66,7 @@ public sealed class StreamEventFeed(AppSettings settings, ILogger<StreamEventFee
                 try { told = await events.Reader.ReadAsync(quiet.Token); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { break; }
                 catch (ChannelClosedException) { break; }
+                if (where is not null && !where(told.Envelope)) continue;
                 newest.Enqueue(told);
                 if (newest.Count > limit) newest.Dequeue();
             }

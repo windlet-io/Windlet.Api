@@ -15,10 +15,17 @@ public static class BestEvents
         "NodeStateChanged"
     ];
 
+    /// <summary>What the admin feed may carry: the account stream's facts, with the platform's node registrations and the lifecycle of the nodes.</summary>
+    public static readonly string[] AdminTypes = [.. Types, "NodeRegistered", "NodeStatusChanged"];
+
     public const string Described =
         "JobQueued (an order was taken: its size, image and receipt), JobPlaced (it went to a node: the node, the device, what to run), ImagePulling and ImagePulled, " +
         "JobStarted (the job runs: its receipt), JobFinished (exit_code), JobFailed (reason), JobStopped (stopped by its client, or past its deadline), " +
         "JobStopping (the platform asks a node to stop a job), NodeStateChanged (a node of the account came up or was lost: node, state)";
+
+    public const string AdminDescribed =
+        "every order's facts across accounts (as an account's stream tells them, with the ordering account and the node's id, never the args), NodeStateChanged (a node came up or was lost: node_id, node, state), " +
+        "NodeRegistered (a node was added: node_id, node, owner) and NodeStatusChanged (a node's lifecycle moved: node_id, node, status: onboarding, onboarded, open, closed or retired)";
 
     /// <summary>Whether an event passes the stream's filters: its type among those asked, its correlation id the one asked.</summary>
     public static bool Passes(JsonObject envelope, IReadOnlySet<string>? types, string? correlationId) =>

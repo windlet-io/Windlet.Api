@@ -10,15 +10,18 @@ using Windlet.Services;
 namespace Windlet.Api.Controllers;
 
 /// <summary>
-/// io.best.agents.events: what happens to an account's orders and nodes, for its agents, its person's page and its nodes.
+/// io.best.agents.events: what happens to an account's orders and nodes, for its agents, its person's page and its nodes; on the
+/// admin lane (the platform tenant's route) an administrator's credential reads the admin feed instead, every account's orders and
+/// nodes (<see cref="AdminFeed.Tenant"/>), and no other credential does.
 ///   GET /events/stream — server-sent events: each fact as a CloudEvent whose correlationid is the order it is of and whose id is
 ///                         its place in the stream: sent back as Last-Event-ID, the read goes on after it.
 ///   GET /events        — the newest events, newest first.
 /// On the same door as the queries: the account's key or token, the person's session, or a node's key, which reads the stream
 /// filtered to what concerns the node (its placements, its stops, its own state). On every keepalive the door asks again
-/// whether the credential still opens the account, so a revoked key's stream ends within a bounded time.
+/// whether the credential still opens the account (an administrator's, whether they are still one), so a revoked key's stream ends
+/// within a bounded time.
 /// </summary>
-[Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName + "," + BestTokenAuthenticationHandler.SchemeName + "," + SessionAuthentication.SchemeName + "," + PlatformApiKeyAuthenticationHandler.SchemeName)]
+[Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName + "," + BestTokenAuthenticationHandler.SchemeName + "," + SessionAuthentication.SchemeName + "," + PlatformApiKeyAuthenticationHandler.SchemeName + "," + AdminKeyAuthenticationHandler.SchemeName)]
 [Route("api/best/tenants/{tenantId}/events")]
 [ApiController]
 public sealed class EventsController(IEventFeed feed, EventStreams streams, IDataReader reader, AppSettings settings, ILogger<EventsController> logger) : ControllerBase
@@ -29,15 +32,18 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
     private string? CallerNode => User.FindFirst("Node")?.Value;
     /// <summary>The node the credential belongs to, by its id: what a node-addressed event names.</summary>
     private string? CallerNodeId => User.FindFirst("NodeId")?.Value;
+    /// <summary>The platform tenant's route is the admin lane: an administrator reads the admin feed there, and nothing else has events on it.</summary>
+    private bool OnAdminLane => AdminLane.IsAdmin(User);
 
     [HttpGet("stream")]
     public async Task<IActionResult> Stream(string tenantId, [FromQuery] string? type, [FromQuery] string? correlationId, [FromQuery] string? source,
         [FromHeader(Name = "Last-Event-ID")] string? lastEventId, CancellationToken ct)
     {
-        if (string.Equals(tenantId, settings.PlatformTenantId, StringComparison.OrdinalIgnoreCase)) return NotFound(BestError.From("NOT_FOUND", "The platform has no events stream: open the stream of an account."));
+        if (string.Equals(tenantId, settings.PlatformTenantId, StringComparison.OrdinalIgnoreCase) && !OnAdminLane) return NotFound(BestError.From("NOT_FOUND", "The platform has no events stream: open the stream of an account."));
         var person = CommandSenders.AccountOf(User) ?? "platform";
-        if (Types(type) is var (types, wrong) && wrong is not null)
-            return BadRequest(BestError.From("INVALID_PARAMETER", $"type: {wrong} is not an event this stream carries. The types are {string.Join(", ", BestEvents.Types)}; name one or several, comma-separated."));
+        var carried = OnAdminLane ? BestEvents.AdminTypes : BestEvents.Types;
+        if (Types(type, carried) is var (types, wrong) && wrong is not null)
+            return BadRequest(BestError.From("INVALID_PARAMETER", $"type: {wrong} is not an event this stream carries. The types are {string.Join(", ", carried)}; name one or several, comma-separated."));
         var wantedSource = string.IsNullOrWhiteSpace(source) ? null : source.Trim();
         long? after = null;
         if (!string.IsNullOrWhiteSpace(lastEventId))
@@ -47,13 +53,13 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
             after = offset;
         }
         if (!feed.IsOn) return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", "The events stream is not available here yet: read with the queries."));
-        // The slots are a credential's, not the account's: the person's page, their agent and each node hold their own.
-        var credential = CallerNode is { } mine ? $"{person}/node:{mine}" : $"{person}/{User.FindFirst("AuthType")?.Value}";
+        // The slots are a credential's, not the account's: the person's page, their agent and each node hold their own; an administrator's are theirs, session and agent together.
+        var credential = OnAdminLane ? $"admin:{AdminLane.AdminIdOf(User)}" : CallerNode is { } mine ? $"{person}/node:{mine}" : $"{person}/{User.FindFirst("AuthType")?.Value}";
         using var open = streams.TryOpen(credential);
         if (open is null)
             return StatusCode(StatusCodes.Status429TooManyRequests, BestError.From("TOO_MANY_STREAMS", $"At most {EventStreams.PerPerson} streams are open at once for one credential: close one, then open this again."));
 
-        await using var subscription = await feed.OpenAsync(tenantId, after, ct);
+        await using var subscription = await feed.OpenAsync(OnAdminLane ? AdminFeed.Tenant : tenantId, after, ct);
         Response.ContentType = "text/event-stream";
         Response.Headers.CacheControl = "no-store";
         Response.Headers["X-Accel-Buffering"] = "no";
@@ -117,7 +123,7 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
     public async Task<IActionResult> List(string tenantId, [FromQuery] string? type, [FromQuery] string? correlationId, [FromQuery] string? source,
         [FromQuery] string? from, [FromQuery] string? to, [FromQuery] int? limit, [FromQuery] string? after, CancellationToken ct)
     {
-        if (string.Equals(tenantId, settings.PlatformTenantId, StringComparison.OrdinalIgnoreCase)) return NotFound(BestError.From("NOT_FOUND", "The platform has no events: read an account's."));
+        if (string.Equals(tenantId, settings.PlatformTenantId, StringComparison.OrdinalIgnoreCase) && !OnAdminLane) return NotFound(BestError.From("NOT_FOUND", "The platform has no events: read an account's."));
         if (!string.IsNullOrEmpty(after)) return BadRequest(BestError.From("INVALID_PARAMETER", "after: this log has one page, the newest events (limit, at most 200); there is no next page to ask for."));
         if (limit is < 1 or > 200) return BadRequest(BestError.From("INVALID_PARAMETER", "limit: between 1 and 200."));
         source = string.IsNullOrWhiteSpace(source) ? null : source.Trim();
@@ -130,21 +136,21 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
 
         var events = new JsonArray();
         if (!feed.IsOn) return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", "The events are not available here yet: read with the queries."));
-        foreach (var told in await feed.NewestAsync(tenantId, 200, ct))
+        // The filters cut the log before the page does: the newest events that match, not the matches among the newest 200 of any kind.
+        bool Matches(JsonObject envelope)
         {
-            var envelope = told.Envelope;
-            if (type is not null && !string.Equals(BestEvents.Text(envelope, "type"), type, StringComparison.Ordinal)) continue;
-            if (correlationId is not null && !string.Equals(BestEvents.Text(envelope, "correlationid"), correlationId, StringComparison.OrdinalIgnoreCase)) continue;
-            if (source is not null && !string.Equals(BestEvents.Text(envelope, "source"), source, StringComparison.Ordinal)) continue;
-            if (node is not null ? !BestEvents.Concerns(envelope, node) : BestEvents.NodeOnly(envelope)) continue;
+            if (type is not null && !string.Equals(BestEvents.Text(envelope, "type"), type, StringComparison.Ordinal)) return false;
+            if (correlationId is not null && !string.Equals(BestEvents.Text(envelope, "correlationid"), correlationId, StringComparison.OrdinalIgnoreCase)) return false;
+            if (source is not null && !string.Equals(BestEvents.Text(envelope, "source"), source, StringComparison.Ordinal)) return false;
+            if (node is not null ? !BestEvents.Concerns(envelope, node) : BestEvents.NodeOnly(envelope)) return false;
             if ((fromAt is not null || toAt is not null) && TryTime(BestEvents.Text(envelope, "time"), out var at) && at is { } when)
             {
-                if (fromAt is { } f && when < f) continue;
-                if (toAt is { } t && when > t) continue;
+                if (fromAt is { } f && when < f) return false;
+                if (toAt is { } t && when > t) return false;
             }
-            events.Add(envelope.DeepClone());
-            if (events.Count == (limit ?? 50)) break;
+            return true;
         }
+        foreach (var told in await feed.NewestAsync(OnAdminLane ? AdminFeed.Tenant : tenantId, limit ?? 50, ct, Matches)) events.Add(told.Envelope.DeepClone());
         return Ok(new JsonObject { ["events"] = events });
     }
 
@@ -153,6 +159,7 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
     {
         var authType = User.FindFirst("AuthType")?.Value;
         if (authType == AuthTypes.PlatformApiKey) return null;
+        if (OnAdminLane) return await AdministratorClosedAsync(authType);
         // The account is a snapshot computed under the store's lock: never a live object read on this thread.
         var (read, account) = await reader.TryGetAccountAsync(tenantId);
         if (read && account is null or { ClosedAt: not null }) return "the account is closed";
@@ -162,12 +169,25 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
             return "the key that opened this stream no longer opens the account";
         if (read && authType == AuthTypes.NodeKey && key.Length > 0 && account!.NodeOpenedBy(AuthConstants.Sha256Hex(key)) is null)
             return "the node's key that opened this stream was revoked or replaced";
-        if (User.FindFirst("exp")?.Value is { } exp && long.TryParse(exp, out var seconds) && DateTimeOffset.FromUnixTimeSeconds(seconds) < DateTimeOffset.UtcNow)
-            return "the sign-in that opened this stream has ended";
+        if (SignInEnded()) return "the sign-in that opened this stream has ended";
         if (authType == AuthTypes.BestToken && !BestAccessToken.TryValidate(BearerOrQueryToken(), settings.BestAuth.TokenSigningSecret, DateTimeOffset.UtcNow, out _))
             return "the access token that opened this stream has expired: exchange the key for a new one, and open it again with Last-Event-ID";
         return null;
     }
+
+    /// <summary>Why an administrator's credential may no longer read the admin feed, or null while it may: they are on <c>AdminSubjects</c> still, their key is theirs still, their sign-in has not ended.</summary>
+    private async Task<string?> AdministratorClosedAsync(string? authType)
+    {
+        if (!settings.IsAdministrator(AdminLane.AdminIdOf(User))) return "this administrator is no longer on the list of administrators";
+        if (SignInEnded()) return "the sign-in that opened this stream has ended";
+        var key = Request.Headers[AuthConstants.ApiKeyHeaderName].ToString();
+        if (authType == AuthTypes.AdminKey && key.Length > 0 && await reader.TryFindAdministratorByKeyHashAsync(AuthConstants.Sha256Hex(key)) is (true, null))
+            return "the admin key that opened this stream was revoked or replaced";
+        return null;
+    }
+
+    private bool SignInEnded() =>
+        User.FindFirst("exp")?.Value is { } exp && long.TryParse(exp, out var seconds) && DateTimeOffset.FromUnixTimeSeconds(seconds) < DateTimeOffset.UtcNow;
 
     private string BearerOrQueryToken()
     {
@@ -175,11 +195,11 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
         return authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? authorization["Bearer ".Length..].Trim() : Request.Query["access_token"].ToString();
     }
 
-    private static (IReadOnlySet<string>? Types, string? Wrong) Types(string? type)
+    private static (IReadOnlySet<string>? Types, string? Wrong) Types(string? type, string[] carried)
     {
         if (string.IsNullOrWhiteSpace(type)) return (null, null);
         var asked = type.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var wrong = asked.FirstOrDefault(t => !BestEvents.Types.Contains(t, StringComparer.Ordinal));
+        var wrong = asked.FirstOrDefault(t => !carried.Contains(t, StringComparer.Ordinal));
         return wrong is null ? (asked.ToHashSet(StringComparer.Ordinal), null) : (null, wrong);
     }
 

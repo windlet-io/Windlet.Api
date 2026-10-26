@@ -149,7 +149,10 @@ public class WellKnownController(AppSettings settings) : ControllerBase
                         QueryEndpoints),
                     CapabilityBlock("io.best.agents.workflows", AdminServiceId,
                         "Published recipes the admin lane's commands drive. Strictly descriptive: the caller drives every step.",
-                        [("GET", "/workflows"), ("GET", "/workflows/{id}")])
+                        [("GET", "/workflows"), ("GET", "/workflows/{id}")]),
+                    CapabilityBlock("io.best.agents.events", AdminServiceId,
+                        "What happens across the platform, as it happens, as CloudEvents: " + BestEvents.AdminDescribed + ". Never a reading (telemetry is not an event). Every event carries its place in the stream as its id; sent back as the last event id, the read goes on from there. The event log answers the newest events. Four streams at most per administrator, whatever the credential.",
+                        [("GET", "/events"), ("GET", "/events/stream")], push: new { sse = true })
                 }
             })
         });

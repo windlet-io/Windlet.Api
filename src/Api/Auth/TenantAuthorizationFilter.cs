@@ -14,6 +14,7 @@ namespace Windlet.Api.Auth;
 /// <summary>
 /// Object-level authorization: for any route carrying <c>{tenantId}</c>, the authenticated identity must own that tenant.
 ///   • Account key, node key, exchange token, session: bound to the route tenant by their handlers (TenantId claim); re-checked here.
+///   • The admin feed's id (<see cref="AdminFeed.Tenant"/>) is no account's: every credential is refused on a route that names it.
 ///   • Platform key: trusted platform identity, bypasses.
 ///   • Admin session or admin key (spec#129): the admin route only, the platform tenant's; on an account's route it is refused,
 ///     and nothing but these and the platform key opens the admin route.
@@ -31,6 +32,12 @@ public sealed class TenantAuthorizationFilter(AppSettings settings) : IAsyncAuth
 
         var user = context.HttpContext.User;
         if (user?.Identity?.IsAuthenticated != true) return Task.CompletedTask;
+        if (AdminFeed.Is(routeTenantId))
+        {
+            context.Result = new ObjectResult(BestError.From("FORBIDDEN",
+                $"{AdminFeed.Tenant} is the platform's own feed and no account's: an administrator reads it on the admin lane's events, at /api/best/tenants/{settings.PlatformTenantId}/events/stream.")) { StatusCode = StatusCodes.Status403Forbidden };
+            return Task.CompletedTask;
+        }
         if (string.Equals(user.FindFirst("AuthType")?.Value, AuthTypes.PlatformApiKey, StringComparison.Ordinal)) return Task.CompletedTask;
         if (AdminLane.IsAdmin(user))
         {

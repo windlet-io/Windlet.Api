@@ -205,6 +205,55 @@ public class AdminLaneTests
     }
 
     [Test]
+    public async Task An_administrators_agent_reads_the_admin_feed_and_its_stream_ends_when_its_key_is_revoked()
+    {
+        var was = Api.Controllers.EventsController.KeepAlive;
+        Api.Controllers.EventsController.KeepAlive = TimeSpan.FromMilliseconds(200);
+        try
+        {
+            var key = await AdminKeyAsync();
+            _factory.Events.Tell(Contracts.AdminFeed.Tenant, "NodeStatusChanged", new System.Text.Json.Nodes.JsonObject { ["node_id"] = "n-1", ["node"] = "lab-a", ["status"] = "closed" }, "n-1");
+            using var agent = _factory.WithKey(key);
+            var seen = await Testbed.ReadStreamAsync(agent, $"{Lane}/events/stream", e => e.Count >= 1, TimeSpan.FromSeconds(4), "0");
+            Assert.That(seen.Select(e => e.Type()), Is.EqualTo(new[] { "NodeStatusChanged" }));
+            Assert.That((await agent.GetAsync($"{Lane}/events")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+            var started = DateTime.UtcNow;
+            var reading = Testbed.ReadStreamAsync(agent, $"{Lane}/events/stream", _ => false, TimeSpan.FromSeconds(8));
+            await Task.Delay(500);
+            var revoked = await agent.PostAsync($"{Lane}/commands", Testbed.Envelope("revoke-admin-key", "RevokeAdminKey", new { }));
+            Assert.That(revoked.StatusCode, Is.EqualTo(HttpStatusCode.Created), await revoked.Content.ReadAsStringAsync());
+            Assert.That(await reading, Is.Empty);
+            Assert.That(DateTime.UtcNow - started, Is.LessThan(TimeSpan.FromSeconds(6)), "the stream ended by itself once the key was revoked");
+        }
+        finally
+        {
+            Api.Controllers.EventsController.KeepAlive = was;
+        }
+    }
+
+    [Test]
+    public async Task An_administrators_session_and_agent_share_four_streams()
+    {
+        var key = await AdminKeyAsync();
+        using var agent = _factory.WithKey(key);
+        using var session = _factory.WithSession(_admin);
+        var held = new List<HttpResponseMessage>();
+        try
+        {
+            foreach (var client in new[] { agent, session, agent, session })
+                held.Add(await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, $"{Lane}/events/stream"), HttpCompletionOption.ResponseHeadersRead));
+            Assert.That(held.Select(h => h.StatusCode), Is.All.EqualTo(HttpStatusCode.OK));
+            Assert.That((await agent.GetAsync($"{Lane}/events/stream")).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
+            Assert.That((await session.GetAsync($"{Lane}/events/stream")).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
+        }
+        finally
+        {
+            foreach (var open in held) open.Dispose();
+        }
+    }
+
+    [Test]
     public async Task Neither_lanes_credential_opens_the_other_lanes_route()
     {
         using var session = _factory.WithSession(_admin);
@@ -266,5 +315,7 @@ public class AdminLaneTests
         Assert.That(best.GetProperty("authentication").GetProperty("deviceAuthorizationUrl").GetString(), Does.EndWith("/api/best/admin/auth/device"));
         Assert.That(best.GetProperty("authentication").GetProperty("tokenUrl").GetString(), Does.EndWith("/api/best/auth/token"));
         Assert.That(best.GetProperty("services").GetProperty("io.windlet.admin").GetProperty("http").GetProperty("endpoint").GetString(), Does.EndWith(Lane));
+        Assert.That(best.GetProperty("capabilities").EnumerateArray().Select(c => c.GetProperty("name").GetString()),
+            Is.EquivalentTo(new[] { "io.best.agents.commands", "io.best.agents.queries", "io.best.agents.workflows", "io.best.agents.events" }));
     }
 }

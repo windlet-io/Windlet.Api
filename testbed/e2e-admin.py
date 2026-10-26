@@ -155,6 +155,14 @@ s, _ = http("GET", f"{API}/api/best/tenants/e2e-{uuid.uuid4()}/queries/get-accou
 if s != 401:
     fail(f"the admin key opened an account's route: {s}")
 print("ok: the admin key opens no account's route")
+s, _ = http("GET", f"{LANE}/events?limit=1", headers={"X-Api-Key": key})
+if s != 200:
+    fail(f"the admin key does not read the admin feed's newest events: {s}")
+print("ok: the admin key reads the admin feed on its lane")
+s, _ = http("GET", f"{API}/api/best/tenants/admin-001/events", headers={"X-Api-Key": key})
+if s != 403:
+    fail(f"the admin feed's id opened as an account's route: {s}")
+print("ok: the admin feed's id is no account's route")
 command("approve-admin-registration", "ApproveAdminRegistration", {"CorrelationId": registration_id, "UserCode": user_code}, key=key, expect=403)
 
 # 6. Revoked by the agent itself: the 201 comes once the administrator no longer holds it.

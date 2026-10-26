@@ -87,12 +87,12 @@ public sealed class FakeEventFeed : IEventFeed
         }
     }
 
-    public Task<IReadOnlyList<ToldEvent>> NewestAsync(string tenantId, int limit, CancellationToken ct) => Task.FromResult(Newest(tenantId, limit));
+    public Task<IReadOnlyList<ToldEvent>> NewestAsync(string tenantId, int limit, CancellationToken ct, Func<JsonObject, bool>? where = null) => Task.FromResult(Newest(tenantId, limit, where));
 
-    public IReadOnlyList<ToldEvent> Newest(string tenantId, int limit)
+    public IReadOnlyList<ToldEvent> Newest(string tenantId, int limit, Func<JsonObject, bool>? where = null)
     {
         lock (_gate)
-            return _logs.TryGetValue(tenantId, out var log) ? log.Events.AsEnumerable().Reverse().Take(limit).ToList() : [];
+            return _logs.TryGetValue(tenantId, out var log) ? log.Events.AsEnumerable().Reverse().Where(e => where is null || where(e.Envelope)).Take(limit).ToList() : [];
     }
 
     /// <summary>Every event of the account, oldest first: for the tests and the fake node's checks.</summary>
