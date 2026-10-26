@@ -30,7 +30,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         ["approve-admin-registration"] = ["CorrelationId", "AdminId", "AdminEmail", "UserCode"],
         ["deny-admin-registration"] = ["CorrelationId", "AdminId", "UserCode", "Reason"],
         ["claim-admin-registration"] = ["CorrelationId", "AdminId", "AdminEmail", "KeyHash", "KeyLabel"],
-        ["revoke-admin-key"] = ["CorrelationId", "AdminId"]
+        ["revoke-admin-key"] = ["CorrelationId", "AdminId"],
+        ["forget-apikey"] = ["User"]
     };
 
     public const string Source = "accounting";
@@ -60,6 +61,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
             case "approve-admin-registration":
             case "deny-admin-registration": await DecideAdminAsync(request, schema, payload); break;
             case "revoke-admin-key": await RevokeAdminKeyAsync(request, payload); break;
+            case "forget-apikey": await ForgetApiKeyAsync(request, payload); break;
             default: await ForwardAsync(request, schema, payload); break;
         }
     }
@@ -133,6 +135,21 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         if (before.FirstOrDefault(a => a.Id == admin)?.KeyHash is not { } revoked) return;
         if (!await Settle.UntilAsync(async () => (await store.TryGetAdministratorsAsync()) is (true, var all) && all.FirstOrDefault(a => a.Id == admin)?.KeyHash != revoked, Within))
             throw new PlatformUnavailableException("The revocation is not confirmed yet: the key stops working within moments.");
+    }
+
+    /// <summary>
+    /// Any administrator's agent key ended, named by their user id or the email they approved it with: resolved among the
+    /// administrators holding a key, then revoked as revoke-admin-key revokes it. For someone taken out of the administrators' project.
+    /// </summary>
+    private async Task ForgetApiKeyAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var user = Text(payload, "User")!.Trim();
+        var (read, administrators) = await store.TryGetAdministratorsAsync();
+        if (!read) throw new PlatformUnavailableException("The administrators could not be read; try again in a moment.");
+        var holder = administrators.FirstOrDefault(a => a.KeyHash is { Length: > 0 }
+            && (string.Equals(a.Id, user, StringComparison.Ordinal) || string.Equals(a.Email, user, StringComparison.OrdinalIgnoreCase)))
+            ?? throw new InvalidPayloadException("User holds no admin key: name the administrator by their Hanko user id or the email they approved their agent with, as get-administrators lists them.");
+        await RevokeAdminKeyAsync(new CloudEventRequest { Id = request.Id, Type = "RevokeAdminKey" }, new JsonObject { ["CorrelationId"] = holder.Id, ["AdminId"] = holder.Id });
     }
 
     private async Task ForwardAsync(CloudEventRequest request, string schema, JsonObject payload)

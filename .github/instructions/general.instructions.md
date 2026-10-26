@@ -31,7 +31,9 @@ holds every change to.
   person is an administrator too. Once the administrators have a
   project of their own, its sessions open the admin lane alone and never an account, and a person's session is never an
   administrator's. An administrator speaks for themselves: the
-  AdminId an admin command names is the credential's own, and approving or denying an agent is their session's alone.
+  AdminId an admin command names is the credential's own, and approving or denying an agent is their session's alone;
+  the one command that names another administrator is `forget-apikey`, which ends the admin key of someone taken out of
+  the administrators' project (by user id or email), sent by an administrator in person or the platform's credential.
   The fleet's account (`FleetTenantId`) is held by no person: only its nodes' keys open its route, and a node of it is
   onboarded, opened, closed and retired from the admin lane alone; the startup script's token is minted here, its hash
   kept, the token shown once and claimed once. The administrators also read the Synchroniser's admin feed, the reserved

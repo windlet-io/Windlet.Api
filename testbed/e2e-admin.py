@@ -172,4 +172,19 @@ if s != 401:
     fail(f"the revoked admin key still opens the admin lane: {s}")
 print("ok: the revoked admin key opens nothing")
 
-print("E2E GREEN: registered at the admin device flow, approved, keyed, held to the admin lane and revoked, all from Accounting's store")
+# 7. Forgotten by the platform: a second agent keyed for the administrator, its key ended by naming the administrator.
+s, asked = http("POST", f"{API}/api/best/admin/auth/device", form={"client_id": "e2e-lane", "agent_label": f"e2e-admin lane {uuid.uuid4()}"})
+if s != 200:
+    fail(f"the admin device endpoint answered {s} to a second agent: {str(asked)[:300]}")
+second = str(uuid.UUID(asked["device_code"].split(".", 1)[0]))
+registrations.add(second)
+command("approve-admin-registration", "ApproveAdminRegistration", {"CorrelationId": second, "AdminId": ADMIN, "UserCode": asked["user_code"]})
+key = poll(asked["device_code"], lambda s, a: s == 200, "a second admin key")["access_token"]
+command("forget-apikey", "ForgetApiKey", {"User": f"{uuid.uuid4()}@example.test"}, expect=400)
+command("forget-apikey", "ForgetApiKey", {"User": ADMIN})
+s, _ = http("GET", f"{LANE}/queries/get-administrators", headers={"X-Api-Key": key})
+if s != 401:
+    fail(f"the forgotten admin key still opens the admin lane: {s}")
+print("ok: the forgotten admin key opens nothing")
+
+print("E2E GREEN: registered at the admin device flow, approved, keyed, held to the admin lane, revoked and forgotten, all from Accounting's store")

@@ -37,7 +37,7 @@ public class AdminLaneTests
     }
 
     /// <summary>The admin device flow to its end: the agent asks, the administrator approves in person, the agent collects its key.</summary>
-    private async Task<string> AdminKeyAsync(string label = "Claude on the admin's laptop")
+    private async Task<string> AdminKeyAsync(string label = "Claude on the admin's laptop", string? email = null)
     {
         using var http = _factory.CreateClient();
         var asked = await http.PostAsync("/api/best/admin/auth/device", Testbed.Form(("client_id", "best-mcp"), ("agent_label", label)));
@@ -46,7 +46,7 @@ public class AdminLaneTests
         var deviceCode = answer.GetProperty("device_code").GetString()!;
         var userCode = answer.GetProperty("user_code").GetString()!;
 
-        using var session = _factory.WithAdminSession(_admin);
+        using var session = _factory.WithAdminSession(_admin, email: email);
         var shown = await Testbed.Json(await session.GetAsync($"{Lane}/queries/get-admin-registration?userCode={userCode}"));
         var approved = await session.PostAsync($"{Lane}/commands", Testbed.Envelope("approve-admin-registration", "ApproveAdminRegistration",
             new { CorrelationId = shown.GetProperty("registrationId").GetString(), UserCode = userCode }));
@@ -116,7 +116,7 @@ public class AdminLaneTests
     {
         using var session = _factory.WithAdminSession(_admin);
         Assert.That(await Names(await session.GetAsync($"{Lane}/commands"), "commands", "schema"),
-            Is.EquivalentTo(new[] { "approve-admin-registration", "deny-admin-registration", "revoke-admin-key", "onboard-node", "open-node", "close-node", "retire-node" }));
+            Is.EquivalentTo(new[] { "approve-admin-registration", "deny-admin-registration", "revoke-admin-key", "forget-apikey", "onboard-node", "open-node", "close-node", "retire-node" }));
         var queries = await Names(await session.GetAsync($"{Lane}/queries"), "queries", "schema");
         Assert.That(queries, Does.Contain("get-administrators").And.Contain("get-admin-registration").And.Not.Contain("get-account"));
         Assert.That((await Testbed.Json(await session.GetAsync(Lane))).GetProperty("lane").GetString(), Is.EqualTo("admin"));
@@ -201,6 +201,39 @@ public class AdminLaneTests
         Assert.That((await session.GetAsync($"{Lane}/queries/get-administrators")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
         var redeemed = await http.PostAsync("/api/best/auth/token", Testbed.Form(("grant_type", Grant), ("device_code", deviceCode), ("client_id", "best-mcp")));
         Assert.That((await Testbed.Json(redeemed)).GetProperty("error").GetString(), Is.EqualTo("access_denied"));
+    }
+
+    [Test]
+    public async Task Forget_apikey_ends_any_administrators_key_named_by_email_or_id_from_the_platform_or_another_administrator_in_person()
+    {
+        var key = await AdminKeyAsync(email: "ada.admin@example.test");
+        using var platform = _factory.AsPlatform();
+        var forgotten = await platform.PostAsync($"{Lane}/commands", Testbed.Envelope("forget-apikey", "ForgetApiKey", new { User = " ADA.Admin@example.test " }));
+        Assert.That(forgotten.StatusCode, Is.EqualTo(HttpStatusCode.Created), await forgotten.Content.ReadAsStringAsync());
+        using (var agent = _factory.WithKey(key))
+            Assert.That((await agent.GetAsync($"{Lane}/queries/get-fleet")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "forgotten by email");
+
+        key = await AdminKeyAsync();
+        using var other = _factory.WithAdminSession(Guid.NewGuid().ToString());
+        forgotten = await other.PostAsync($"{Lane}/commands", Testbed.Envelope("forget-apikey", "ForgetApiKey", new { User = _admin }));
+        Assert.That(forgotten.StatusCode, Is.EqualTo(HttpStatusCode.Created), await forgotten.Content.ReadAsStringAsync());
+        using (var agent = _factory.WithKey(key))
+            Assert.That((await agent.GetAsync($"{Lane}/queries/get-fleet")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "forgotten by id, by another administrator");
+    }
+
+    [Test]
+    public async Task Forget_apikey_refuses_a_user_holding_no_admin_key_and_is_no_agents_to_send()
+    {
+        using var platform = _factory.AsPlatform();
+        var unknown = await platform.PostAsync($"{Lane}/commands", Testbed.Envelope("forget-apikey", "ForgetApiKey", new { User = "nobody@example.test" }));
+        Assert.That(unknown.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await unknown.Content.ReadAsStringAsync(), Does.Contain("User"));
+
+        var key = await AdminKeyAsync();
+        using var agent = _factory.WithKey(key);
+        Assert.That(await agent.GetStringAsync($"{Lane}/commands"), Does.Not.Contain("forget-apikey"));
+        Assert.That((await agent.PostAsync($"{Lane}/commands", Testbed.Envelope("forget-apikey", "ForgetApiKey", new { User = _admin }))).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That((await agent.GetAsync($"{Lane}/queries/get-fleet")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
 
     [Test]

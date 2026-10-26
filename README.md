@@ -80,7 +80,9 @@ platform's own credential reads every lane. An administrator's agent registers b
 (`POST /api/best/admin/auth/device`, signed apart from an account's device codes; the administrator approves on the
 admin site, `Onboarding:AdminVerificationUri`; the key from the same `POST /api/best/auth/token`), and its key, one per
 administrator, is recorded on the administrator's own stream in Windlet.Accounting. It opens the admin lane until it is
-revoked or replaced.
+revoked or replaced: by its holder (`revoke-admin-key`), or, for someone taken out of the administrators' project, with
+`forget-apikey` (`User` = their Hanko user id or email), which an administrator in person or the platform's credential sends
+as a CloudEvent to the lane's `/commands` (from Postman, say); it is no recipe's, and no agent's.
 
 `get-fleet` serves each node with its `node_id` (a node's name is one account's, so an id is how it is told apart), its
 `owner` (`{kind: "fleet"}` when its account is `FleetTenantId`, compared trimmed and ignoring case as the Synchroniser reads a
@@ -107,6 +109,7 @@ is never an event).
 |---|---|---|
 | query | `get-administrators` (who holds an admin key, its label and when, `self`; never the key nor its hash), `get-admin-registration` (`userCode=`) | the administrator's session, their agent's admin key |
 | command | `revoke-admin-key` (the caller's own key; the AdminId is the credential's) | the administrator's session, their agent's admin key |
+| command | `forget-apikey` (`User` = any administrator's Hanko user id or email: their admin key ends; refused, naming `User`, when they hold none) | the administrator's session, the platform's credential; never an agent |
 | command | `approve-admin-registration`, `deny-admin-registration` (the approver is the credential, the code counted per administrator as a person's is) | the administrator's session only (`x-sender: person`) |
 | query | `get-fleet` (every node, the fleet's and those registered on an account: its `node_id`, `owner`, account, status on the market, state, key held, hardware as last reported, and its `orders` not ended), `get-fleet-node` (`node=` its id or its name, `account=` with a name of a node registered on an account; with its readings, its orders and `jobs`, `jobs_truncated` and `key`) | the administrator's session, their agent's admin key |
 | events | `GET /events/stream` (SSE, `Last-Event-ID` resumes; `type`, `correlationId`, `source`), `GET /events` (the newest, filtered before the page is cut): the admin feed below | the administrator's session, their agent's admin key |

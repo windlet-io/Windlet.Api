@@ -296,6 +296,8 @@ public class BestController(
         if (!IsAdminCaller || schemaName is null) return null;
         // The market's admin commands name no administrator: the node is the fleet's, and the sender is stamped as for every command.
         if (MarketCommands.AdminNodeCommands.Contains(schemaName)) return null;
+        // forget-apikey names the administrator whose key ends, any of them: the payload's User, never the caller.
+        if (string.Equals(schemaName, "forget-apikey", StringComparison.OrdinalIgnoreCase)) return null;
         if (CloudEventTenant.AsObject((object?)ce.Data) is not { } data) return null;
         var named = CloudEventTenant.ExtractString(data, "AdminId");
         if (named is not null && !string.Equals(named, CallerAdmin, StringComparison.Ordinal))

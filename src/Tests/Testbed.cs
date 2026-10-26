@@ -115,10 +115,10 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
     }
 
     /// <summary>A client with an administrator's Hanko session: a person of the administrators' own project.</summary>
-    public HttpClient WithAdminSession(string subject, DateTime? expires = null)
+    public HttpClient WithAdminSession(string subject, DateTime? expires = null, string? email = null)
     {
         var client = CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Testbed.AdminSession(subject, expires));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Testbed.AdminSession(subject, expires, email: email));
         return client;
     }
 
@@ -137,19 +137,19 @@ public static partial class Testbed
     public static string SchemasDir() => Path.Combine(SrcDir(), "Api", "Schemas");
     public static string MenuPath() => Path.Combine(SrcDir(), "Api", "menu.json");
 
-    public static string Session(string subject, DateTime? expires = null, RsaSecurityKey? key = null, string issuer = WindletServerFactory.Issuer, string audience = WindletServerFactory.Audience) =>
+    public static string Session(string subject, DateTime? expires = null, RsaSecurityKey? key = null, string issuer = WindletServerFactory.Issuer, string audience = WindletServerFactory.Audience, string? email = null) =>
         new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = issuer,
             Audience = audience,
-            Subject = new ClaimsIdentity([new Claim("sub", subject)]),
+            Subject = new ClaimsIdentity(email is null ? [new Claim("sub", subject)] : [new Claim("sub", subject), new Claim("email", email)]),
             NotBefore = (expires ?? DateTime.UtcNow.AddMinutes(10)).AddHours(-1),
             Expires = expires ?? DateTime.UtcNow.AddMinutes(10),
             SigningCredentials = new SigningCredentials(key ?? WindletServerFactory.Key, SecurityAlgorithms.RsaSha256)
         });
 
-    public static string AdminSession(string subject, DateTime? expires = null, string audience = WindletServerFactory.AdminAudience) =>
-        Session(subject, expires, issuer: WindletServerFactory.AdminIssuer, audience: audience);
+    public static string AdminSession(string subject, DateTime? expires = null, string audience = WindletServerFactory.AdminAudience, string? email = null) =>
+        Session(subject, expires, issuer: WindletServerFactory.AdminIssuer, audience: audience, email: email);
 
     private static readonly JsonSerializerOptions NoNulls = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 

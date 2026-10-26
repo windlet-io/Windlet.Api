@@ -59,7 +59,7 @@ public static class AdminQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-administrators",
             Version: "1.0",
-            Description: "Who holds an admin key: each administrator on the platform's list with an agent key, the key's label and when it was issued, and which of them is you (self). Never the key nor its hash. An administrator ends their own key with revoke-admin-key; one who has no key here has never approved an agent, or revoked theirs.",
+            Description: "Who holds an admin key: each administrator on the platform's list with an agent key, the key's label and when it was issued, and which of them is you (self). Never the key nor its hash. An administrator ends their own key with revoke-admin-key, and anyone's with forget-apikey; one who has no key here has never approved an agent, or revoked theirs.",
             ParametersSchema: """
                 {
                   "description": "The administrators holding an admin key.",
