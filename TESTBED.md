@@ -17,7 +17,7 @@ DotQuant's testbed they are there already): `elasticsearch9` (one node, security
 `:2113`, admin/changeit) and `rabbitmq` (`rabbitmq:4.3.6-management`, `:5672` and `:15672`, guest/guest). Windlet's
 own telemetry store, `windlet-telemetry-es` (Elasticsearch 9.2.0, one node, security off, `:5188`), the start script makes
 when it is not there. .NET 10, Node 24,
-Python 3 and PowerShell 7 on the path. A session started in the workspace folder has `/windlet-review` (this repository's
+Python 3 and PowerShell 7 on the path (on Linux or macOS, bash, curl and jq instead, for the two scripts that have a `.sh` beside them). A session started in the workspace folder has `/windlet-review` (this repository's
 `.claude/skills`) and each repository's own skills.
 
 ## Running it
@@ -33,6 +33,10 @@ pwsh Windlet.Api/testbed/stop-testbed.ps1                # kills what the start 
 
 Logs: `Windlet.Api/testbed/logs/<name>.log`; PIDs: `Windlet.Api/testbed/pids.txt` (both git-ignored). The component table
 (directories, commands, ports, the Hanko project) is `Windlet.Api/testbed/components.ps1`, read by every script.
+
+On Linux or macOS the components run however the contributor starts them, on the same ports and with the same settings as
+`components.ps1` gives them; `bash Windlet.Api/testbed/check-testbed.sh` is `check-testbed.ps1` and
+`bash Windlet.Api/scripts/fake-node.sh` (`--keep` for `-Keep`) is `fake-node.ps1`. The Python lanes run as they are.
 
 ## What runs where
 
