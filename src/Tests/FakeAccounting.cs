@@ -61,6 +61,8 @@ public sealed class FakeAccounting : IAccountStore
 
     /// <summary>Closes an account, as an administrator's close-account would.</summary>
     public void Close(string id) { lock (_gate) { var a = _accounts[id]; a.ClosedAt = DateTime.UtcNow; a.KeyHash = null; a.ChangedAt = a.ClosedAt; } }
+    /// <summary>An admin registration's device code past its expiry, whatever its status.</summary>
+    public void ExpireAdminRegistration(string id) { lock (_gate) _adminRegistrations[id] = Copy(_adminRegistrations[id], DateTime.UtcNow.AddSeconds(-1)); }
 
     public Task SendAsync(CloudEventRequest request)
     {
@@ -240,7 +242,7 @@ public sealed class FakeAccounting : IAccountStore
         lock (_gate)
             return Task.FromResult((true, _adminRegistrations.Values
                 .Where(r => r.EffectiveStatus(now) == RegistrationStatus.Pending && r.UserCode == normalizedUserCode)
-                .Select(Copy).FirstOrDefault()));
+                .Select(r => Copy(r)).FirstOrDefault()));
     }
 
     public Task<(bool Success, Administrator? Administrator)> TryFindAdministratorByKeyHashAsync(string keyHash)
@@ -267,9 +269,9 @@ public sealed class FakeAccounting : IAccountStore
         CreatedAt = r.CreatedAt, ExpiresAt = r.ExpiresAt, TenantId = r.TenantId, ApprovedAt = r.ApprovedAt, DeniedAt = r.DeniedAt, ClaimedAt = r.ClaimedAt
     };
 
-    private static AdminRegistration Copy(AdminRegistration r) => new()
+    private static AdminRegistration Copy(AdminRegistration r, DateTime? expiresAt = null) => new()
     {
-        Id = r.Id, Status = r.Status, UserCode = r.UserCode, AgentLabel = r.AgentLabel, CreatedAt = r.CreatedAt, ExpiresAt = r.ExpiresAt,
+        Id = r.Id, Status = r.Status, UserCode = r.UserCode, AgentLabel = r.AgentLabel, CreatedAt = r.CreatedAt, ExpiresAt = expiresAt ?? r.ExpiresAt,
         AdminId = r.AdminId, Email = r.Email, ApprovedAt = r.ApprovedAt, DeniedAt = r.DeniedAt, ClaimedAt = r.ClaimedAt
     };
 

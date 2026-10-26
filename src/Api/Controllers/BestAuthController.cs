@@ -227,6 +227,9 @@ public class BestAuthController(
             case RegistrationStatus.Claimed when tracker.Issuing(registrationId) is null:
                 tracker.MarkClaimed(registrationId);
                 return Refused(registrationId, "invalid_grant", "claimed", new { error = "invalid_grant" });
+            // An approval left unclaimed past the device code's life mints nothing: forget-apikey then ends every key the approver held.
+            case RegistrationStatus.Approved when DateTime.UtcNow >= registration.ExpiresAt && tracker.Issuing(registrationId) is null:
+                return Refused(registrationId, "expired_token", "approved, unclaimed past its expiry", new { error = "expired_token" });
             case RegistrationStatus.Claimed:
             case RegistrationStatus.Approved:
                 break;

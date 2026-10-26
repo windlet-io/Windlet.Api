@@ -240,6 +240,23 @@ public class AdminLaneTests
     }
 
     [Test]
+    public async Task An_approved_admin_registration_whose_device_code_expired_gives_no_key()
+    {
+        using var http = _factory.CreateClient();
+        var asked = await Testbed.Json(await http.PostAsync("/api/best/admin/auth/device", Testbed.Form(("client_id", "best-mcp"))));
+        var userCode = asked.GetProperty("user_code").GetString()!;
+        using var session = _factory.WithAdminSession(_admin);
+        var registrationId = (await Testbed.Json(await session.GetAsync($"{Lane}/queries/get-admin-registration?userCode={userCode}"))).GetProperty("registrationId").GetString()!;
+        Assert.That((await session.PostAsync($"{Lane}/commands", Testbed.Envelope("approve-admin-registration", "ApproveAdminRegistration",
+            new { CorrelationId = registrationId, UserCode = userCode }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        _factory.Accounting.ExpireAdminRegistration(registrationId);
+        var redeemed = await http.PostAsync("/api/best/auth/token", Testbed.Form(("grant_type", Grant), ("device_code", asked.GetProperty("device_code").GetString()!), ("client_id", "best-mcp")));
+        Assert.That(redeemed.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That((await Testbed.Json(redeemed)).GetProperty("error").GetString(), Is.EqualTo("expired_token"), "an approval left unclaimed past the code's life mints nothing");
+    }
+
+    [Test]
     public async Task Forget_apikey_refuses_a_user_holding_no_admin_key_and_is_no_agents_to_send()
     {
         using var platform = _factory.AsPlatform();

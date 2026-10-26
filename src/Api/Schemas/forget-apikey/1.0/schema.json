@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ForgetApiKey",
-  "description": "Ends the admin key of ANY administrator, named by their Hanko user id or the email they approved their agent with: for someone who is no longer an administrator (taken out of the administrators' Hanko project), whose agent's key would otherwise keep opening the admin lane. Sent by an administrator in person or with the platform's credential, never by an agent. Whoever holds the key is refused from the next call. A user holding no admin key, or an email two key holders share, is refused, naming User. An agent they approved in the last fifteen minutes can still claim a key: send it again once that registration has expired.",
+  "description": "Ends the admin key of ANY administrator, named by their Hanko user id or the email they approved their agent with: for someone who is no longer an administrator (taken out of the administrators' Hanko project), whose agent's key would otherwise keep opening the admin lane. Sent by an administrator in person or with the platform's credential, never by an agent. Whoever holds the key is refused from the next call. A user holding no admin key, or an email two key holders share, is refused, naming User. An agent they approved whose device code is still live (fifteen minutes from its request) can still claim a key: send it again once that code has expired, after which an unclaimed approval mints nothing.",
   "type": "object",
   "properties": {
     "User": { "type": "string", "minLength": 1, "maxLength": 256, "description": "The administrator whose admin key ends: their Hanko user id, or their email." }
