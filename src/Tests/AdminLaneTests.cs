@@ -129,6 +129,11 @@ public class AdminLaneTests
         Assert.That(await Names(await session.GetAsync($"{Lane}/workflows"), "workflows", "id"),
             Is.EquivalentTo(new[] { "io.windlet.workflows.approve-an-admin-agent", "io.windlet.workflows.revoke-this-admin-agent" }));
         Assert.That(await Names(await agent.GetAsync($"{Lane}/workflows"), "workflows", "id"), Is.EquivalentTo(new[] { "io.windlet.workflows.revoke-this-admin-agent" }));
+        // and a catalogue entry links only a recipe the caller can open
+        var lookup = (await Testbed.Json(await agent.GetAsync($"{Lane}/queries"))).GetProperty("queries").EnumerateArray().Single(q => q.GetProperty("schema").GetString() == "get-admin-registration");
+        Assert.That(lookup.TryGetProperty("workflows", out _), Is.False, "the agent cannot open approve-an-admin-agent");
+        Assert.That(await session.GetStringAsync($"{Lane}/queries/get-admin-registration/1.0"), Does.Contain("approve-an-admin-agent"));
+        Assert.That(await agent.GetStringAsync($"{Lane}/queries/get-admin-registration/1.0"), Does.Not.Contain("approve-an-admin-agent"));
 
         // an account's lane lists nothing of the admin lane
         var person = Guid.NewGuid().ToString();

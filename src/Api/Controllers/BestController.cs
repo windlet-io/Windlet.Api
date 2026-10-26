@@ -108,6 +108,7 @@ public class BestController(
     [HttpGet("commands")]
     public IActionResult GetCommandCatalogue(string tenantId)
     {
+        var linked = BestWorkflowCatalogue.WorkflowsBy("command", CommandAllowed);
         var commands = VisibleCommands().SelectMany(s => s.Versions.Select(v =>
         {
             var entry = new Dictionary<string, object?>
@@ -118,7 +119,7 @@ public class BestController(
                 ["dataschema"] = $"{Origin}/api/best/tenants/{tenantId}/commands/{s.Name}/{v}",
                 ["description"] = s.Description
             };
-            if (BestWorkflowCatalogue.WorkflowsByCommand.TryGetValue(s.Name, out var workflows)) entry["workflows"] = workflows;
+            if (linked.TryGetValue(s.Name, out var workflows)) entry["workflows"] = workflows;
             if (s.Impact is { } impact) entry["impact"] = impact;
             return entry;
         })).ToArray();
@@ -133,7 +134,7 @@ public class BestController(
             return NotFound(BestError.From("SCHEMA_NOT_FOUND", NearestCommands.Refusal(schema, VisibleCommands().Select(s => s.Name))));
         try
         {
-            return Content(ServedSchema.Command(schemaProvider.GetSchema(schema, version), schema, BestWorkflowCatalogue.WorkflowsByCommand), "application/schema+json");
+            return Content(ServedSchema.Command(schemaProvider.GetSchema(schema, version), schema, BestWorkflowCatalogue.WorkflowsBy("command", CommandAllowed)), "application/schema+json");
         }
         catch (FileNotFoundException)
         {
@@ -374,8 +375,9 @@ public class BestController(
     public IActionResult GetQueryCatalogue(string tenantId)
     {
         var baseUrl = $"{Origin}/api/best/tenants/{tenantId}/queries";
+        var linked = BestWorkflowCatalogue.WorkflowsBy("query", CommandAllowed);
         var queries = queryEndpoint.GetCatalogue(tenantId, baseUrl, QueryLane)
-            .Select(e => BestWorkflowCatalogue.WorkflowsByQuery.TryGetValue(e.Schema, out var workflows)
+            .Select(e => linked.TryGetValue(e.Schema, out var workflows)
                 ? new { schema = e.Schema, version = e.Version, description = e.Description, dataschema = e.DataSchema, workflows }
                 : (object)e)
             .ToArray();
@@ -387,7 +389,7 @@ public class BestController(
     {
         var json = queryEndpoint.GetSchema(schema, version, QueryLane);
         if (json is null) return NotFound(BestError.From("SCHEMA_NOT_FOUND", $"No query schema found for '{schema}/{version}'"));
-        return Content(ServedSchema.Query(json, schema, BestWorkflowCatalogue.WorkflowsByQuery), "application/schema+json");
+        return Content(ServedSchema.Query(json, schema, BestWorkflowCatalogue.WorkflowsBy("query", CommandAllowed)), "application/schema+json");
     }
 
     [HttpGet("queries/{schema}")]

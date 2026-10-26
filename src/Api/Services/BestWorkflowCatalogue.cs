@@ -50,8 +50,7 @@ public static class BestWorkflowCatalogue
             "Revoke this administrator's agent key",
             "Use when the administrator says to disconnect you, or to end their admin agent's access: what ends is the admin key, not the administrator's own session on the admin site. A new admin key always needs the administrator to approve an agent again, in person.",
             [
-                new("command", "revoke-admin-key", "No field is needed: the administrator is the credential's own. The key stops opening the admin lane from the next call."),
-                new("query", "get-administrators", "The administrator is listed no more among those holding an admin key.", Optional: true)
+                new("command", "revoke-admin-key", "No field is needed: the administrator is the credential's own. The key stops opening the admin lane from the next call, this agent's own included: tell the administrator it is done, and make no further call with it.")
             ])
     ];
 
@@ -85,11 +84,14 @@ public static class BestWorkflowCatalogue
         };
     }
 
-    public static IReadOnlyDictionary<string, string[]> WorkflowsByCommand { get; } = BuildLookup("command");
-    public static IReadOnlyDictionary<string, string[]> WorkflowsByQuery { get; } = BuildLookup("query");
+    public static IReadOnlyDictionary<string, string[]> WorkflowsByCommand { get; } = BuildLookup("command", Recipes);
+    public static IReadOnlyDictionary<string, string[]> WorkflowsByQuery { get; } = BuildLookup("query", Recipes);
 
-    private static Dictionary<string, string[]> BuildLookup(string kind) =>
-        Recipes.SelectMany(r => r.Steps.Where(s => s.Kind == kind).Select(s => (s.Schema, r.Id)))
+    /// <summary>The recipes an operation is a step of, among those published to this caller: a link it can follow.</summary>
+    public static IReadOnlyDictionary<string, string[]> WorkflowsBy(string kind, Func<string, bool> commandAllowed) => BuildLookup(kind, Published(commandAllowed));
+
+    private static Dictionary<string, string[]> BuildLookup(string kind, IEnumerable<Recipe> recipes) =>
+        recipes.SelectMany(r => r.Steps.Where(s => s.Kind == kind).Select(s => (s.Schema, r.Id)))
             .GroupBy(x => x.Schema, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Select(x => x.Id).Distinct().ToArray(), StringComparer.OrdinalIgnoreCase);
 }
