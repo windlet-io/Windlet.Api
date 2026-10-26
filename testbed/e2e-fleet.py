@@ -1,0 +1,206 @@
+"""THE FLEET LANE THROUGH THE API (spec#129): a node of the platform's fleet onboarded, claimed by its machine with a key it made,
+opened, closed and retired from the admin lane, over Windlet.Market, Windlet.Synchroniser and the telemetry, no account.
+
+The administrator's commands are sent with the platform's dev credential, the one thing here that stands in for them. The lane
+plays the machine: it claims the onboarding with the startup script's token and the hash of a key it made, as windlet-node
+does, reports one reading with that key, and is refused once the node is retired. Every answer comes from the stores, never
+the API's memory. Free, seconds.
+
+    python Windlet.Api/testbed/e2e-fleet.py           (KEEP=1 leaves the node standing)
+
+THE RULE: the run cleans up after itself, whatever happens (atexit): the node's Hosting stream is tombstoned, its document
+deleted, and its readings deleted from the telemetry's store once the telemetry's queues are read. The sweep deletes the
+documents of the lane's earlier nodes (named `e2e-...` on the fleet) whose stream is tombstoned.
+"""
+import atexit
+import hashlib
+import os
+import re
+import secrets
+import sys
+import urllib.parse
+import uuid
+
+from e2e_support import (API, ES, HISTORY_STREAM, INDEX, KURRENT, PLATFORM, PLATFORM_KEY, TELEMETRY_ES, TELEMETRY_INDEX,
+                         delete_by_query, drain_telemetry, fail, http, require_consumer, tombstoned)
+
+FLEET = "fleet-001"
+LANE = f"{API}/api/best/tenants/{PLATFORM}"
+SURFACE = f"{API}/api/best/tenants/{FLEET}"
+CLAIM = f"{API}/api/best/auth/node-onboarding"
+NAME = f"e2e-{uuid.uuid4().hex[:12]}"
+nodes = set()
+
+
+def command(schema, kind, data, key=PLATFORM_KEY, expect=201, surface=LANE):
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-fleet", "type": kind,
+                "datacontenttype": "application/json", "dataschema": f"{schema}/1.0", "data": data}
+    s, r = http("POST", f"{surface}/commands", envelope, headers={"X-Api-Key": key, "Content-Type": "application/cloudevents+json"})
+    if s != expect:
+        fail(f"{schema} answered {s}, not {expect}: {str(r)[:300]}")
+    print(f"ok: {schema} answered {s}")
+    return r
+
+
+def fleet_node():
+    s, r = http("GET", f"{LANE}/queries/get-fleet-node?node={NAME}", headers={"X-Api-Key": PLATFORM_KEY})
+    if s != 200:
+        fail(f"get-fleet-node answered {s}: {str(r)[:300]}")
+    return r["node"]
+
+
+def node_documents(query):
+    """The fleet's node documents matching `query`, as (id, name); None when the index could not say."""
+    http("POST", f"{ES}/{INDEX}/_refresh")
+    s, r = http("POST", f"{ES}/{INDEX}/_search?size=500",
+                {"query": {"bool": {"filter": [{"term": {"partition.keyword": FLEET}}, {"term": {"docType.keyword": "Node"}}, query]}},
+                 "_source": ["id", "name"]})
+    if s == 404:
+        return []
+    if s != 200 or not isinstance(r, dict):
+        return None
+    return [(h["_source"]["id"], h["_source"].get("name")) for h in r["hits"]["hits"] if h["_source"].get("id")]
+
+
+def claim(token, key_hash):
+    return http("POST", CLAIM, {"account": FLEET, "node": NAME, "token": token, "key_hash": key_hash})
+
+
+def readings(key):
+    device = {"id": "GPU-e2e-0", "vendor": "nvidia", "name": "NVIDIA A100 80GB PCIe",
+              "memory": {"total_bytes": 80 << 30, "free_bytes": 80 << 30}, "compute": [{"api": "cuda", "version": "13.0"}],
+              "slicing": "none", "isolation": "user-namespace", "availability": {"state": "free"}}
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-fleet", "type": "ReportReadings",
+                "datacontenttype": "application/json", "dataschema": "report-readings/1.0",
+                "data": {"TenantId": FLEET, "Node": NAME, "Driver": "580.95", "Devices": [device], "HostMemoryBytes": 200 << 30}}
+    s, _ = http("POST", f"{SURFACE}/commands", envelope, headers={"X-Api-Key": key, "Content-Type": "application/cloudevents+json"})
+    return s
+
+
+def delete_node(node_id):
+    total = 0
+    for query, index, es in (({"term": {"id.keyword": node_id}}, INDEX, ES), ({"ids": {"values": [node_id]}}, TELEMETRY_INDEX, TELEMETRY_ES),
+                             ({"term": {"nodeId": node_id}}, HISTORY_STREAM, TELEMETRY_ES)):
+        if index == INDEX:
+            query = {"bool": {"filter": [{"term": {"partition.keyword": FLEET}}, query]}}
+        deleted = delete_by_query(query, index, es)
+        if deleted is None:
+            return None
+        total += deleted
+    return total
+
+
+def sweep():
+    """The lane's nodes a Synchroniser restart folded back after their run tombstoned them."""
+    found = node_documents({"prefix": {"name.keyword": "e2e-"}})
+    if found is None:
+        fail("could not list the fleet's leftover e2e nodes")
+    for node_id, _ in found:
+        if tombstoned(f"WindletMarket-Hosting-{node_id}"):
+            print(f"swept {delete_node(node_id)} document(s) of an e2e fleet node")
+
+
+def cleanup():
+    if os.environ.get("KEEP") == "1":
+        print(f"KEEP=1: {NAME} left standing on the fleet")
+        return
+    problems = []
+    found = node_documents({"term": {"name.keyword": NAME}})
+    if found is None:
+        problems.append("the index could not find the run's node")
+    else:
+        nodes.update(node_id for node_id, _ in found)
+    if not drain_telemetry():
+        problems.append("the telemetry's queues were not read to their end")
+    for node_id in sorted(nodes):
+        stream = f"WindletMarket-Hosting-{node_id}"
+        try:
+            s, _ = http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(stream, safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
+        except Exception as e:
+            s = type(e).__name__
+        print(f"tombstoned {stream}: {s}")
+        if s not in (204, 404, 410):
+            problems.append(f"{stream} answered {s} to its tombstone")
+        gone = delete_node(node_id)
+        print(f"deleted {gone} document(s) of {NAME}")
+        if gone is None:
+            problems.append(f"the stores did not delete {NAME}'s documents")
+    if problems:
+        print("CLEANUP RED: " + "; ".join(problems))
+        sys.stdout.flush()
+        os._exit(1)
+
+
+s, _ = http("GET", f"{API}/healthz")
+if s != 200:
+    fail(f"the API does not answer on {API} (start the testbed first): {s}")
+require_consumer()
+sweep()
+atexit.register(cleanup)
+
+# 1. Onboarded: the 201 answers the machine's startup script once, the token in it alone; the store keeps the token's hash.
+answer = command("onboard-node", "OnboardNode", {"Name": NAME})
+script = ((answer or {}).get("answer") or {}).get("startup_script", "") if isinstance(answer, dict) else ""
+match = re.search(r"^WINDLET_ONBOARDING_TOKEN=(\S+)$", script, re.M)
+if not match or f"WINDLET_ACCOUNT={FLEET}" not in script or f"WINDLET_NODE={NAME}" not in script or "exec windlet-node" not in script:
+    fail("onboard-node did not answer a startup script with the token, the fleet's account and the node")
+token = match.group(1)
+nodes.update(node_id for node_id, _ in node_documents({"term": {"name.keyword": NAME}}) or [])
+node = fleet_node()
+if (node.get("status"), node.get("account"), node.get("holds_key"), node.get("on_market")) != ("onboarding", FLEET, False, False) or not node.get("expires_at"):
+    fail(f"get-fleet-node does not show the node onboarding: {node}")
+if token in str(node):
+    fail("get-fleet-node shows the token")
+print("ok: the node is onboarding, with its token's expiry and no key; the token is in the script alone")
+
+# 2. The machine claims it with a key it made: a wrong token is refused naming nothing, the right one answered, and again.
+key = secrets.token_hex(32)
+key_hash = hashlib.sha256(key.encode()).hexdigest()
+s, r = claim(secrets.token_urlsafe(16), key_hash)
+if s != 401 or "INVALID_TOKEN" not in str(r):
+    fail(f"a wrong token was answered {s}: {str(r)[:300]}")
+print("ok: a wrong token is refused")
+s, r = claim(token, key_hash)
+if s != 200 or r.get("node") != NAME or r.get("account") != FLEET or key in str(r):
+    fail(f"the claim answered {s}: {str(r)[:300]}")
+print("ok: the claim is answered once the key opens the node")
+s, _ = claim(token, key_hash)
+if s != 200:
+    fail(f"the same claim again answered {s}")
+s, _ = claim(token, hashlib.sha256(secrets.token_hex(32).encode()).hexdigest())
+if s != 401:
+    fail(f"the spent token claimed the node for another key: {s}")
+print("ok: the same claim is answered again, the spent token refused for another key")
+
+# 3. Its own key opens its surface; it is onboarded, and not on the market until opened.
+if readings(key) != 201:
+    fail("the node's own key did not open the fleet's surface")
+node = fleet_node()
+if (node.get("status"), node.get("holds_key"), node.get("on_market")) != ("onboarded", True, False) or node.get("expires_at") is not None:
+    fail(f"get-fleet-node does not show the node onboarded and off the market: {node}")
+print("ok: the node is onboarded, keyed, reporting, and off the market")
+
+# 4. Opened, closed and retired from the admin lane, each answered once the store says so.
+command("open-node", "OpenNode", {"Node": NAME})
+if (fleet_node().get("status"), fleet_node().get("on_market")) != ("open", True):
+    fail("open-node did not put the node on the market")
+command("retire-node", "RetireNode", {"Node": NAME}, expect=400)
+command("close-node", "CloseNode", {"Node": NAME})
+if (fleet_node().get("status"), fleet_node().get("on_market")) != ("closed", False):
+    fail("close-node did not take the node off the market")
+command("retire-node", "RetireNode", {"Node": NAME})
+node = fleet_node()
+if (node.get("status"), node.get("holds_key")) != ("retired", False) or not node.get("retired_at"):
+    fail(f"get-fleet-node does not show the node retired and keyless: {node}")
+print("ok: opened, refused retirement while open, closed and retired")
+
+# 5. Retired for good: its key opens nothing, its token claims nothing, and its name is not onboarded again.
+if readings(key) != 401:
+    fail("the retired node's key still opens the fleet's surface")
+s, _ = claim(token, key_hash)
+if s != 401:
+    fail(f"the retired node's claim was answered {s}")
+command("onboard-node", "OnboardNode", {"Name": NAME}, expect=400)
+print("ok: the retired node's key and claim open nothing, and its name is not onboarded again")
+
+print("E2E GREEN: onboarded, claimed by its machine's own key, opened, closed and retired from the admin lane, all from the stores")

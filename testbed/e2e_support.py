@@ -123,10 +123,8 @@ def delete_telemetry(tenant):
     return total
 
 
-def delete_readings(tenant):
-    """The account's telemetry (delete_telemetry), once the telemetry's queues are read to their end, so nothing still queued
-    lands after it; None when it could not be deleted, or a queue was still not read after 30 s (the telemetry stopped: what it
-    holds would land after the cleanup)."""
+def drain_telemetry():
+    """Whether the telemetry's queues were read to their end within 30 s each, so nothing still queued lands after a cleanup."""
     for queue in TELEMETRY_QUEUES:
         for _ in range(30):
             try:
@@ -137,8 +135,15 @@ def delete_readings(tenant):
                 break
             time.sleep(1)
         else:
-            return None
-    return delete_telemetry(tenant)
+            return False
+    return True
+
+
+def delete_readings(tenant):
+    """The account's telemetry (delete_telemetry), once the telemetry's queues are read to their end, so nothing still queued
+    lands after it; None when it could not be deleted, or a queue was still not read after 30 s (the telemetry stopped: what it
+    holds would land after the cleanup)."""
+    return delete_telemetry(tenant) if drain_telemetry() else None
 
 
 def delete_registration(registration_id):
