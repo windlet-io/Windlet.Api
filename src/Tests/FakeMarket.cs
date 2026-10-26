@@ -192,6 +192,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
             case "retire-node":
                 if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var retired) && retired.Status != NodeStatuses.Retired)
                 {
+                    if (retired.KeyHash is not null) retired.KeyRevokedAt = now;
                     retired.Status = NodeStatuses.Retired; retired.RetiredAt = now; retired.KeyHash = null; retired.TokenHash = null;
                 }
                 break;

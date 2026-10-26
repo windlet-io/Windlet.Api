@@ -164,6 +164,8 @@ public class FleetTests
         var retired = await Admin("retire-node", "RetireNode", new { Node = "verda-a100-1" });
         Assert.That(retired.StatusCode, Is.EqualTo(HttpStatusCode.Created), await retired.Content.ReadAsStringAsync());
         Assert.That((await Readings(node)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "a retired node's key opens nothing");
+        var key = (await Testbed.Json(await _admin.GetAsync($"{Lane}/queries/get-fleet-node?node=verda-a100-1"))).GetProperty("key");
+        Assert.That(key.GetProperty("revoked_at").ValueKind, Is.EqualTo(JsonValueKind.String), "the key it held is shown revoked at the retirement, never as a node that held none");
         Assert.That((await Admin("open-node", "OpenNode", new { Node = "verda-a100-1" })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "it never comes back");
         var again = await Admin("onboard-node", "OnboardNode", new { Name = "verda-a100-1" });
         Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
