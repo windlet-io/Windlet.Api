@@ -25,7 +25,7 @@ and `get-job-stats` read them back (spec#132). The API pulses on the same exchan
 
 ```text
 Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node key)  ·  the platform's own credential
-Administrator (Hanko session, on AdminSubjects)  ·  the administrator's agent (admin key)
+Administrator (Hanko session, admin project)  ·  the administrator's agent (admin key)
         │  BEST: GET /.well-known/best · /api/best/tenants/{account}/{commands,queries,workflows,events}
         │        GET /.well-known/best/admin · /api/best/tenants/platform-001/{commands,queries,workflows,events}
         ▼
@@ -71,10 +71,9 @@ Administrator (Hanko session, on AdminSubjects)  ·  the administrator's agent (
 | events | `GET /events/stream` (SSE, `id` on every event, `Last-Event-ID` resumes), `GET /events` (the newest) | all of them; a node reads the stream filtered to itself |
 
 **The admin space** (spec#129; `/api/best/tenants/platform-001`, the platform tenant's route, its manifest at
-`/.well-known/best/admin`): the route picks the lane and the credential opens it. An administrator is a Hanko subject
-listed in `AdminSubjects` (comma-separated, read at every request) of the administrators' own Hanko project
-(`AdminJwtSettings`: its issuer, audience and JWKS endpoint; the people's `JwtSettings` when it names none), apart from the
-people's: their own session on this route, or their agent's
+`/.well-known/best/admin`): the route picks the lane and the credential opens it. An administrator is every person of the administrators'
+Hanko project (`AdminJwtSettings`: its issuer, audience and JWKS endpoint; none, no admin lane), which takes no sign-up; in
+production a project of their own, apart from the people's, and on the local testbed the people's: their own session on this route, or their agent's
 admin key, opens the admin lane, and opens no account's route (a session of the administrators' project opens nothing
 else, and a person's session is never an administrator's once the administrators have a project of their own); an account's key or session never opens this one, and the
 platform's own credential reads every lane. An administrator's agent registers by the admin device flow
@@ -100,8 +99,8 @@ an admin copy of every order fact and node change across accounts, each with `ac
 `open`, `closed` or `retired`) for the lifecycle. An administrator's session or agent key reads it on the lane's events
 (`GET /api/best/tenants/platform-001/events/stream` and `/events`; the manifest advertises the capability): no account's
 credential does, the platform's own included, and every account route refuses `admin-001` as a tenant. At most four streams
-are open per administrator, session and agent together; a session's stream closes when its sign-in ends, and any
-administrator's when their subject is taken off `AdminSubjects` or their key is revoked. A reading is never on it (telemetry
+are open per administrator, session and agent together; a session's stream closes when its sign-in ends, and an
+agent's when its key is revoked. A reading is never on it (telemetry
 is never an event).
 
 | Kind | Name | Who sends it |

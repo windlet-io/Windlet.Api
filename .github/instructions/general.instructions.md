@@ -26,8 +26,9 @@ holds every change to.
   its key, its node keys, its person's session) and the administrators' (`/api/best/tenants/{PlatformTenantId}`, an
   administrator's session or their agent's admin key, `x-scope: admin`). Neither lane's credential opens the other's
   route (`TenantAuthorizationFilter`); only the platform's credential reads both. Who is an administrator is
-  `AdminSubjects`, read at every request, never a record of the store, each a subject of the administrators' own Hanko
-  project (`AdminJwtSettings`; the people's when it names none, as on the testbed). Once the administrators have a
+  every person of the administrators' Hanko project (`AdminJwtSettings`; none, no admin lane), never a record of the store
+  nor a list of subjects: the project takes no sign-up. On the local testbed it is the people's project, so every local
+  person is an administrator too. Once the administrators have a
   project of their own, its sessions open the admin lane alone and never an account, and a person's session is never an
   administrator's. An administrator speaks for themselves: the
   AdminId an admin command names is the credential's own, and approving or denying an agent is their session's alone.

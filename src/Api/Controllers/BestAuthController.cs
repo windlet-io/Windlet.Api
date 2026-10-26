@@ -19,7 +19,7 @@ namespace Windlet.Api.Controllers;
 /// has approved on the activation page, this mints the account's key, sends only its hash to Windlet.Accounting
 /// (claim-registration) and, once the account opens with it, returns the plaintext ONCE with the tenant id and the credential block. Pending / expired / denied / claimed answer the RFC 8628
 /// §3.5 codes. The same grant redeems an ADMINISTRATOR's agent's device code (the admin device flow, spec#129): an admin key,
-/// on the administrator's own stream (claim-admin-registration), while the approver is still on <c>AdminSubjects</c>.
+/// on the administrator's own stream (claim-admin-registration).
 /// Wire shape is RFC 6749/8628, not the BEST error envelope. Every response is no-store; the request body is never logged.
 /// </summary>
 [AllowAnonymous]
@@ -239,10 +239,10 @@ public class BestAuthController(
             return Refused(registrationId, "invalid_grant", "approved without an administrator", new { error = "invalid_grant" });
         }
         var adminId = registration.AdminId;
-        if (!settings.IsAdministrator(adminId))
+        if (!settings.HasAdministrators)
         {
             if (tracker.Issuing(registrationId) is { } held) tracker.Abandon(registrationId, held);
-            return Refused(registrationId, "access_denied", "the approver is no longer an administrator", new { error = "access_denied", error_description = "The administrator who approved you is no longer an administrator of this service, so no admin key is issued." });
+            return Refused(registrationId, "access_denied", "the service has no administrators' project", new { error = "access_denied", error_description = "This service has no administrators any more, so no admin key is issued." });
         }
 
         if (tracker.Issuing(registrationId) is { } issuing)

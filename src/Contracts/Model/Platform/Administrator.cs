@@ -28,8 +28,8 @@ public sealed class AdminRegistration
 }
 
 /// <summary>
-/// An administrator and the one agent key they hold, by their id (their Hanko subject). Who is an administrator is the API's
-/// <c>AdminSubjects</c>, never this record: a key whose holder is off the list opens nothing.
+/// An administrator and the one agent key they hold, by their id (their Hanko subject). Who is an administrator is the
+/// administrators' Hanko project, never this record: one is made when a person of that project approves their agent.
 /// </summary>
 public sealed class Administrator
 {

@@ -60,9 +60,9 @@ public class AdminDeviceAuthorizationController(
             logger.LogError("Admin device authorization: BestAuth:TokenSigningSecret is not set, so no device code can be issued");
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
         }
-        if (string.IsNullOrWhiteSpace(settings.AdminSubjects))
+        if (!settings.HasAdministrators)
         {
-            logger.LogError("Admin device authorization: AdminSubjects is empty, so nobody could approve an administrator's agent");
+            logger.LogError("Admin device authorization: AdminJwtSettings names no Hanko project of the administrators' own, so nobody could approve an administrator's agent");
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable", error_description = "This service has no administrator to approve an admin agent." });
         }
 

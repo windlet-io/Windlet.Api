@@ -36,8 +36,7 @@ public class AdminFleetTests
     {
         var subject = Guid.NewGuid().ToString();
         _factory = new WindletServerFactory();
-        _factory.Settings["AdminSubjects"] = subject;
-        _admin = _factory.WithSession(subject);
+        _admin = _factory.WithAdminSession(subject);
         _host = Guid.NewGuid().ToString();
         _renter = Guid.NewGuid().ToString();
         await OnboardFleetNode("fleet-a1", "fleet-key");
@@ -128,8 +127,7 @@ public class AdminFleetTests
     {
         var subject = Guid.NewGuid().ToString();
         using var empty = new WindletServerFactory();
-        empty.Settings["AdminSubjects"] = subject;
-        using var client = empty.WithSession(subject);
+        using var client = empty.WithAdminSession(subject);
         Assert.That((await Testbed.Json(await client.GetAsync($"{Lane}/queries/get-fleet"))).GetProperty("nodes").GetArrayLength(), Is.Zero);
 
         _factory.Market.Readable = false;
@@ -236,9 +234,8 @@ public class AdminFleetTests
         var subject = Guid.NewGuid().ToString();
         using var other = new WindletServerFactory();
         other.Settings["FleetTenantId"] = "Fleet-001 ";
-        other.Settings["AdminSubjects"] = subject;
         await Testbed.NodeKeyFor(other, Fleet, "fleet-a1");
-        using var client = other.WithSession(subject);
+        using var client = other.WithAdminSession(subject);
         var nodes = (await Testbed.Json(await client.GetAsync($"{Lane}/queries/get-fleet"))).GetProperty("nodes");
         Assert.That(nodes[0].GetProperty("owner").GetRawText(), Is.EqualTo("""{"kind":"fleet"}"""));
     }

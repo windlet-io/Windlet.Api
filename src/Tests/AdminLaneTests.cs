@@ -25,7 +25,6 @@ public class AdminLaneTests
     {
         _admin = Guid.NewGuid().ToString();
         _factory = new WindletServerFactory();
-        _factory.Settings["AdminSubjects"] = $"someone-else, {_admin}";
     }
 
     [TearDown]
@@ -47,7 +46,7 @@ public class AdminLaneTests
         var deviceCode = answer.GetProperty("device_code").GetString()!;
         var userCode = answer.GetProperty("user_code").GetString()!;
 
-        using var session = _factory.WithSession(_admin);
+        using var session = _factory.WithAdminSession(_admin);
         var shown = await Testbed.Json(await session.GetAsync($"{Lane}/queries/get-admin-registration?userCode={userCode}"));
         var approved = await session.PostAsync($"{Lane}/commands", Testbed.Envelope("approve-admin-registration", "ApproveAdminRegistration",
             new { CorrelationId = shown.GetProperty("registrationId").GetString(), UserCode = userCode }));
@@ -79,7 +78,7 @@ public class AdminLaneTests
         Assert.That((await Testbed.Json(await redeem())).GetProperty("error").GetString(), Is.EqualTo("authorization_pending"));
 
         // 3. the administrator, signed in, reads what the code names and approves; the approver is their credential, not the payload
-        using var session = _factory.WithSession(_admin);
+        using var session = _factory.WithAdminSession(_admin);
         var shown = await session.GetAsync($"{Lane}/queries/get-admin-registration?userCode={userCode}");
         Assert.That(shown.StatusCode, Is.EqualTo(HttpStatusCode.OK), await shown.Content.ReadAsStringAsync());
         var registration = await Testbed.Json(shown);
@@ -115,7 +114,7 @@ public class AdminLaneTests
     [Test]
     public async Task Each_lane_lists_its_own_commands_and_queries_and_the_agent_never_sees_what_only_the_administrator_sends()
     {
-        using var session = _factory.WithSession(_admin);
+        using var session = _factory.WithAdminSession(_admin);
         Assert.That(await Names(await session.GetAsync($"{Lane}/commands"), "commands", "schema"),
             Is.EquivalentTo(new[] { "approve-admin-registration", "deny-admin-registration", "revoke-admin-key", "onboard-node", "open-node", "close-node", "retire-node" }));
         var queries = await Names(await session.GetAsync($"{Lane}/queries"), "queries", "schema");
@@ -182,7 +181,7 @@ public class AdminLaneTests
     }
 
     [Test]
-    public async Task Taken_off_the_list_an_administrators_session_and_key_open_nothing_and_an_approval_redeems_nothing()
+    public async Task Once_the_administrators_have_no_project_of_their_own_their_session_and_key_open_nothing_and_an_approval_redeems_nothing()
     {
         var key = await AdminKeyAsync();
 
@@ -190,18 +189,30 @@ public class AdminLaneTests
         var asked = await Testbed.Json(await http.PostAsync("/api/best/admin/auth/device", Testbed.Form(("client_id", "best-mcp"))));
         var deviceCode = asked.GetProperty("device_code").GetString()!;
         var userCode = asked.GetProperty("user_code").GetString()!;
-        using var session = _factory.WithSession(_admin);
+        using var session = _factory.WithAdminSession(_admin);
         var shown = await Testbed.Json(await session.GetAsync($"{Lane}/queries/get-admin-registration?userCode={userCode}"));
         Assert.That((await session.PostAsync($"{Lane}/commands", Testbed.Envelope("approve-admin-registration", "ApproveAdminRegistration",
             new { CorrelationId = shown.GetProperty("registrationId").GetString(), UserCode = userCode }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
 
-        _factory.Services.GetRequiredService<AppSettings>().AdminSubjects = "someone-else";
+        _factory.Services.GetRequiredService<AppSettings>().AdminJwtSettings.Issuer = "";
 
         using var agent = _factory.WithKey(key);
-        Assert.That((await agent.GetAsync($"{Lane}/queries/get-administrators")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "the list is read at every request");
-        Assert.That((await session.GetAsync($"{Lane}/queries/get-administrators")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "their session is a person's again, and this is no account's route");
+        Assert.That((await agent.GetAsync($"{Lane}/queries/get-administrators")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "the setting is read at every request");
+        Assert.That((await session.GetAsync($"{Lane}/queries/get-administrators")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
         var redeemed = await http.PostAsync("/api/best/auth/token", Testbed.Form(("grant_type", Grant), ("device_code", deviceCode), ("client_id", "best-mcp")));
         Assert.That((await Testbed.Json(redeemed)).GetProperty("error").GetString(), Is.EqualTo("access_denied"));
+    }
+
+    [Test]
+    public async Task With_no_project_of_their_own_nobody_is_an_administrator_since_every_person_would_be()
+    {
+        _factory.Settings["AdminJwtSettings:Issuer"] = "";
+        using var person = _factory.WithSession(_admin);
+        Assert.That((await person.GetAsync($"{Lane}/queries/get-fleet")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK));
+
+        using var http = _factory.CreateClient();
+        var asked = await http.PostAsync("/api/best/admin/auth/device", Testbed.Form(("client_id", "best-mcp")));
+        Assert.That(asked.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
     }
 
     [Test]
@@ -237,7 +248,7 @@ public class AdminLaneTests
     {
         var key = await AdminKeyAsync();
         using var agent = _factory.WithKey(key);
-        using var session = _factory.WithSession(_admin);
+        using var session = _factory.WithAdminSession(_admin);
         var held = new List<HttpResponseMessage>();
         try
         {
@@ -256,9 +267,9 @@ public class AdminLaneTests
     [Test]
     public async Task Neither_lanes_credential_opens_the_other_lanes_route()
     {
-        using var session = _factory.WithSession(_admin);
+        using var session = _factory.WithAdminSession(_admin);
         var account = await session.GetAsync($"/api/best/tenants/{Guid.NewGuid()}/queries/get-account");
-        Assert.That(account.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "an administrator's session opens no account's route");
+        Assert.That(account.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "an administrator's session opens no account's route");
 
         var person = Guid.NewGuid().ToString();
         using var personal = _factory.WithSession(person);
@@ -282,7 +293,7 @@ public class AdminLaneTests
         var pending = _factory.Accounting.Sent.Last(s => s.DataSchema!.ToString().StartsWith("request-admin-registration"));
         var registrationId = ((System.Text.Json.Nodes.JsonObject)pending.Data!)["CorrelationId"]!.GetValue<string>();
 
-        using var session = _factory.WithSession(_admin);
+        using var session = _factory.WithAdminSession(_admin);
         for (var i = 0; i < WrongCodes.Limit; i++)
         {
             var wrong = await session.PostAsync($"{Lane}/commands", Testbed.Envelope("deny-admin-registration", "DenyAdminRegistration", new { CorrelationId = registrationId, UserCode = "CDFG-HJKM" }));

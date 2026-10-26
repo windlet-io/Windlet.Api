@@ -18,12 +18,14 @@ namespace Windlet.Tests;
 /// The host under test: the real pipeline (auth schemes, filters, rate limiter, the one entry point, the router) over fakes of
 /// the components and what the Synchroniser folds of them: Windlet.Accounting and its store (<see cref="FakeAccounting"/>),
 /// Windlet.Market and its index (<see cref="FakeMarket"/>), the change stream (<see cref="FakeEventFeed"/>). The schema
-/// catalogue is the real src/Api/Schemas files; Hanko's settings point at a test issuer whose key set is a test key.
+/// catalogue is the real src/Api/Schemas files; Hanko's settings point at two test issuers, the people's and the administrators', whose key set is a test key.
 /// </summary>
 public class WindletServerFactory : WebApplicationFactory<Api.Program>
 {
     public const string Issuer = "https://hanko.test";
     public const string Audience = "windlet.test";
+    public const string AdminIssuer = "https://hanko-admin.test";
+    public const string AdminAudience = "admin.windlet.test";
     public const string PlatformKey = "test-platform-key";
     public const string TokenSecret = "test-best-token-signing-secret";
     public static readonly RsaSecurityKey Key = new(RSA.Create(2048)) { KeyId = "hanko-test" };
@@ -52,6 +54,9 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
         builder.UseSetting("JwtSettings:Issuer", Issuer);
         builder.UseSetting("JwtSettings:Audience", Audience);
         builder.UseSetting("JwtSettings:JwksEndpoint", "http://127.0.0.1:9/.well-known/jwks.json");
+        builder.UseSetting("AdminJwtSettings:Issuer", AdminIssuer);
+        builder.UseSetting("AdminJwtSettings:Audience", AdminAudience);
+        builder.UseSetting("AdminJwtSettings:JwksEndpoint", "http://127.0.0.1:9/admin/.well-known/jwks.json");
         builder.UseSetting("RateLimit:GlobalPermitLimit", "5000");
         builder.UseSetting("RateLimit:WritePermitLimit", "5000");
         builder.UseSetting("RateLimit:NodePermitLimit", "5000");
@@ -109,6 +114,14 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
         return client;
     }
 
+    /// <summary>A client with an administrator's Hanko session: a person of the administrators' own project.</summary>
+    public HttpClient WithAdminSession(string subject, DateTime? expires = null)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Testbed.AdminSession(subject, expires));
+        return client;
+    }
+
     public HttpClient AsPlatform() => WithKey(PlatformKey);
 }
 
@@ -134,6 +147,9 @@ public static partial class Testbed
             Expires = expires ?? DateTime.UtcNow.AddMinutes(10),
             SigningCredentials = new SigningCredentials(key ?? WindletServerFactory.Key, SecurityAlgorithms.RsaSha256)
         });
+
+    public static string AdminSession(string subject, DateTime? expires = null, string audience = WindletServerFactory.AdminAudience) =>
+        Session(subject, expires, issuer: WindletServerFactory.AdminIssuer, audience: audience);
 
     private static readonly JsonSerializerOptions NoNulls = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 

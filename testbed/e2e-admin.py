@@ -2,7 +2,7 @@
 and Windlet.Synchroniser, no person.
 
 An agent registers at the admin device endpoint; the registration is approved for the testbed's administrator
-(`e2e-admin-testbed`, on `AdminSubjects` in the API's Development settings); the token endpoint hands the agent its admin
+(`e2e-admin-testbed`); the token endpoint hands the agent its admin
 key, which opens the admin lane on the platform tenant's route and no account's; the agent cannot approve an agent, and it
 revokes its own key. The administrator's approval is sent with the platform's dev credential, the one thing here that
 stands in for them. Every answer comes from Accounting's store, never the API's memory. Free, seconds.

@@ -24,15 +24,17 @@ public class AppSettings
     /// <summary>How long a node's onboarding token works: its machine claims the onboarding within it, or the administrator starts it again.</summary>
     public int NodeOnboardingMinutes { get; set; } = 60;
 
-    /// <summary>
-    /// Who is an administrator: the Hanko subjects (comma-separated) whose session, and whose agents' admin keys, open the admin lane on
-    /// the platform tenant's route. Read on every request: a subject taken off is off at once. Empty = no admin lane.
-    /// </summary>
-    public string AdminSubjects { get; set; } = string.Empty;
+    /// <summary>The people's Hanko project.</summary>
+    public JwtSettings JwtSettings { get; set; } = new();
 
-    public bool IsAdministrator(string? subject) =>
-        !string.IsNullOrWhiteSpace(subject)
-        && AdminSubjects.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(subject, StringComparer.Ordinal);
+    /// <summary>
+    /// The administrators' Hanko project. Who is an administrator is every person of it, which takes no sign-up: their session, and
+    /// their agents' admin keys, open the admin lane on the platform tenant's route. In production it is a project of its own; on the
+    /// local testbed it is the people's, so every local person is an administrator too. Empty = no admin lane.
+    /// </summary>
+    public JwtSettings AdminJwtSettings { get; set; } = new();
+
+    public bool HasAdministrators => !string.IsNullOrWhiteSpace(AdminJwtSettings.Issuer);
 
     /// <summary>The site people use (the UI). The manifest's page for people points there.</summary>
     public string SiteUrl { get; set; } = "https://windlet.io";

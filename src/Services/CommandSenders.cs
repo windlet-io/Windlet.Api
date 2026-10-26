@@ -11,7 +11,7 @@ public static class AuthTypes
     public const string PlatformApiKey = "PlatformApiKey";
     public const string BestToken = "BestToken";
     public const string Session = "Session";
-    /// <summary>An administrator's own Hanko session on the admin route (their subject on <c>AdminSubjects</c>).</summary>
+    /// <summary>An administrator's own Hanko session on the admin route (a person of the administrators' own project).</summary>
     public const string AdminSession = "AdminSession";
     /// <summary>An administrator's agent's key, issued by the admin device flow, on the admin route.</summary>
     public const string AdminKey = "AdminKey";

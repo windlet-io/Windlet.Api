@@ -35,8 +35,7 @@ public class FleetTests
     {
         var subject = Guid.NewGuid().ToString();
         _factory = new WindletServerFactory();
-        _factory.Settings["AdminSubjects"] = subject;
-        _admin = _factory.WithSession(subject);
+        _admin = _factory.WithAdminSession(subject);
     }
 
     [TearDown]
@@ -237,6 +236,6 @@ public class FleetTests
         Assert.That(commands, Does.Not.Contain("onboard-node").And.Not.Contain("open-node").And.Not.Contain("retire-node"));
         Assert.That((await person.GetAsync($"/api/best/tenants/{account}/queries/get-fleet")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK));
         Assert.That((await person.GetAsync($"/api/best/tenants/{Fleet}/queries/get-menu")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
-        Assert.That((await _admin.GetAsync($"/api/best/tenants/{Fleet}/queries/get-menu")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That((await _admin.GetAsync($"/api/best/tenants/{Fleet}/queries/get-menu")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
     }
 }

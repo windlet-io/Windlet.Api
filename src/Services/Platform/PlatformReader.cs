@@ -69,18 +69,17 @@ public sealed class PlatformReader(IAccountStore store, IMarketStore market, App
     public Task<(bool Success, AdminRegistration? Registration)> TryGetPendingAdminRegistrationByUserCodeAsync(string normalizedUserCode) =>
         store.TryGetPendingAdminRegistrationByUserCodeAsync(normalizedUserCode);
 
-    /// <summary>A key opens the admin lane only while its holder is on <c>AdminSubjects</c>: the roster is the setting, the store only says who holds which key.</summary>
-    public async Task<(bool Success, Administrator? Administrator)> TryFindAdministratorByKeyHashAsync(string keyHash)
+        public async Task<(bool Success, Administrator? Administrator)> TryFindAdministratorByKeyHashAsync(string keyHash)
     {
         var (read, administrator) = await store.TryFindAdministratorByKeyHashAsync(keyHash);
         if (!read) return (false, null);
-        return (true, administrator is not null && settings.IsAdministrator(administrator.Id) ? administrator : null);
+        return (true, administrator);
     }
 
     public async Task<(bool Success, IReadOnlyList<Administrator> Administrators)> TryGetAdministratorsAsync()
     {
         var (read, administrators) = await store.TryGetAdministratorsAsync();
         if (!read) return (false, []);
-        return (true, administrators.Where(a => a.KeyHash is { Length: > 0 } && settings.IsAdministrator(a.Id)).ToList());
+        return (true, administrators.Where(a => a.KeyHash is { Length: > 0 }).ToList());
     }
 }

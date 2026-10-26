@@ -25,7 +25,6 @@ public class AdminFeedTests
     {
         _admin = Guid.NewGuid().ToString();
         _factory = new WindletServerFactory();
-        _factory.Settings["AdminSubjects"] = _admin;
     }
 
     [TearDown]
@@ -45,7 +44,7 @@ public class AdminFeedTests
         Tell("JobStarted", new JsonObject { ["order"] = "o-1", ["account"] = account, ["node_id"] = "n-1" }, "o-1");
         Tell("JobQueued", new JsonObject { ["order"] = "o-2" }, "o-2", account);
 
-        using var client = _factory.WithSession(_admin);
+        using var client = _factory.WithAdminSession(_admin);
         var seen = await Read(client, e => e.Count >= 3, lastEventId: "0");
         Assert.That(seen.Select(e => e.Type()), Is.EqualTo(new[] { "NodeRegistered", "NodeStatusChanged", "JobStarted" }), "the admin's, in order, and not the account's");
         Assert.That(seen[0].Data.GetProperty("data").GetProperty("owner").GetProperty("kind").GetString(), Is.EqualTo("fleet"));
@@ -64,7 +63,7 @@ public class AdminFeedTests
         Tell("NodeStateChanged", new JsonObject { ["node_id"] = "n-1", ["state"] = "up" }, "n-1");
         Tell("JobFailed", new JsonObject { ["order"] = "o-1" }, "o-1");
 
-        using var client = _factory.WithSession(_admin);
+        using var client = _factory.WithAdminSession(_admin);
         var after = await Read(client, e => e.Count >= 2, lastEventId: first.Id.ToString());
         Assert.That(after.Select(e => e.Type()), Is.EqualTo(new[] { "NodeStateChanged", "JobFailed" }));
         var typed = await Read(client, e => e.Count >= 1, lastEventId: "0", query: "?type=JobFailed,NodeRegistered,NodeStatusChanged");
@@ -96,7 +95,7 @@ public class AdminFeedTests
         for (var i = 0; i < 250; i++) Tell("JobQueued", new JsonObject { ["order"] = $"o-{i}" }, $"o-{i}");
         Tell("JobQueued", new JsonObject { ["order"] = "o-theirs" }, "o-theirs", "some-account");
 
-        using var client = _factory.WithSession(_admin);
+        using var client = _factory.WithAdminSession(_admin);
         var typed = await Testbed.Json(await client.GetAsync($"{Lane}/events?type=NodeRegistered"));
         Assert.That(typed.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("type").GetString()), Is.EqualTo(new[] { "NodeRegistered" }), "found though 250 newer events of another type follow it");
         var correlated = await Testbed.Json(await client.GetAsync($"{Lane}/events?correlationId=n-1&limit=200"));
@@ -141,12 +140,12 @@ public class AdminFeedTests
     {
         var feed = AdminFeed.Tenant;
         using var session = _factory.WithSession(feed);
-        using var admin = _factory.WithSession(_admin);
+        using var admin = _factory.WithAdminSession(_admin);
         Assert.That((await Testbed.Json(await KeyOf(feed))).GetProperty("error").GetProperty("code").GetString(), Is.EqualTo("FORBIDDEN"), "no account of that id is opened, so no key of it is minted");
         foreach (var client in new[] { session, admin, _factory.AsPlatform() })
             foreach (var path in new[] { $"/api/best/tenants/{feed}/queries/get-account", $"/api/best/tenants/{feed}/commands", $"/api/best/tenants/{feed}/events/stream", $"/api/best/tenants/{feed}/events",
                          $"/api/best/tenants/{feed.ToUpperInvariant()}/events", $"/api/best/tenants/{feed}%20/events" })
-                Assert.That((await client.GetAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), path);
+                Assert.That((await client.GetAsync(path)).StatusCode, Is.EqualTo(client == admin ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden), path);
     }
 
     private async Task<HttpResponseMessage> KeyOf(string account)
@@ -163,7 +162,7 @@ public class AdminFeedTests
         try
         {
             using var client = _factory.CreateClient();
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Testbed.Session(_admin, expires: DateTime.UtcNow.AddSeconds(1)));
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Testbed.AdminSession(_admin, expires: DateTime.UtcNow.AddSeconds(1)));
             var started = DateTime.UtcNow;
             Assert.That(await Read(client, _ => false), Is.Empty);
             Assert.That(DateTime.UtcNow - started, Is.LessThan(TimeSpan.FromSeconds(6)), "the stream ended by itself once the sign-in had");
@@ -175,30 +174,9 @@ public class AdminFeedTests
     }
 
     [Test]
-    public async Task The_admin_stream_closes_when_the_subject_is_taken_off_the_list()
-    {
-        var was = EventsController.KeepAlive;
-        EventsController.KeepAlive = TimeSpan.FromMilliseconds(200);
-        try
-        {
-            using var client = _factory.WithSession(_admin);
-            var started = DateTime.UtcNow;
-            var reading = Read(client, _ => false);
-            await Task.Delay(500);
-            _factory.Services.GetRequiredService<AppSettings>().AdminSubjects = "someone-else";
-            Assert.That(await reading, Is.Empty);
-            Assert.That(DateTime.UtcNow - started, Is.LessThan(TimeSpan.FromSeconds(6)), "the stream ended by itself once the subject was off the list");
-        }
-        finally
-        {
-            EventsController.KeepAlive = was;
-        }
-    }
-
-    [Test]
     public async Task An_administrator_holds_four_streams_at_most()
     {
-        using var client = _factory.WithSession(_admin);
+        using var client = _factory.WithAdminSession(_admin);
         var held = new List<HttpResponseMessage>();
         try
         {

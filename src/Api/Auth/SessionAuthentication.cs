@@ -13,19 +13,18 @@ namespace Windlet.Api.Auth;
 /// payload tenant, the rate limit) plus what only a person may do (approve an agent, mint a key, register a node). The Hanko
 /// user id (<c>sub</c>) IS the tenant id; the first call of a session creates the account (<see cref="PersonsDoor"/>).
 ///
-/// An ADMINISTRATOR'S session comes from the administrators' Hanko project (<c>AdminJwtSettings</c>; the people's project when that
-/// names none): on the admin route (the platform tenant's), with its subject on <see cref="AppSettings.AdminSubjects"/>, it opens the
-/// admin lane as the administrator (<c>AuthType=AdminSession</c>, the <c>AdminId</c> claim, no tenant). A session of the
-/// administrators' own project opens nothing else, never an account. The route picks the lane; the list is read on every request,
-/// so a subject taken off it is off at once.
+/// An ADMINISTRATOR'S session comes from the administrators' Hanko project (<c>AdminJwtSettings</c>; none, no admin lane), every
+/// person of which is an administrator: on the admin route (the platform tenant's) it opens the admin lane as the administrator
+/// (<c>AuthType=AdminSession</c>, the <c>AdminId</c> claim, no tenant). A session of a project of their own opens nothing else,
+/// never an account; on the local testbed their project is the people's, so a session there is a person's on any other route.
+/// The route picks the lane.
 /// </summary>
 public static class SessionAuthentication
 {
     public const string SchemeName = "Session";
 
-    public static AuthenticationBuilder AddSession(this AuthenticationBuilder builder, JwtSettings jwt, JwtSettings admin)
+    public static AuthenticationBuilder AddSession(this AuthenticationBuilder builder, JwtSettings jwt, JwtSettings administrators)
     {
-        var administrators = string.IsNullOrWhiteSpace(admin.Issuer) ? jwt : admin;
         builder.AddJwtBearer(SchemeName, options =>
         {
             options.MapInboundClaims = false;
@@ -62,7 +61,7 @@ public static class SessionAuthentication
                     // Each project's sessions carry its own audience: a session is the project's whose issuer AND audience it carries.
                     bool From(JwtSettings project) => !string.IsNullOrWhiteSpace(project.Issuer) && string.Equals(issuer, project.Issuer, StringComparison.Ordinal)
                         && Audiences(project).Any(audiences.Contains);
-                    if (From(administrators) && AdminLane.IsAdminRoute(context.HttpContext, settings) && settings.IsAdministrator(subject))
+                    if (From(administrators) && AdminLane.IsAdminRoute(context.HttpContext, settings) && settings.HasAdministrators)
                     {
                         // No TenantId: an administrator owns no account on this route. The lane is the claim the filters and the controller read.
                         identity.AddClaims([new Claim(ClaimTypes.Name, subject), new Claim("AuthType", AuthTypes.AdminSession), new Claim("AdminId", subject)]);
@@ -71,7 +70,7 @@ public static class SessionAuthentication
                     }
                     if (!From(jwt))
                     {
-                        context.Fail("An administrator's session opens the admin lane alone, for an administrator on AdminSubjects; never an account.");
+                        context.Fail("An administrator's session opens the admin lane alone, never an account.");
                         return Task.CompletedTask;
                     }
                     identity.AddClaims([new Claim(ClaimTypes.Name, subject), new Claim("AuthType", AuthTypes.Session), new Claim("TenantId", subject)]);
@@ -84,7 +83,7 @@ public static class SessionAuthentication
         builder.Services.AddSingleton(sp =>
         {
             HankoKeys Of(JwtSettings project) => new(project, sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<HankoKeys>>());
-            return new HankoKeySets(Of(jwt), string.Equals(administrators.Issuer, jwt.Issuer, StringComparison.Ordinal) ? null : Of(administrators), administrators.Issuer);
+            return new HankoKeySets(Of(jwt), string.IsNullOrWhiteSpace(administrators.Issuer) || string.Equals(administrators.Issuer, jwt.Issuer, StringComparison.Ordinal) ? null : Of(administrators), administrators.Issuer);
         });
         builder.Services.AddSingleton<IHankoKeys>(sp => sp.GetRequiredService<HankoKeySets>());
         builder.Services.AddHostedService(sp => new HankoKeysAtStart(sp.GetRequiredService<HankoKeySets>()));

@@ -13,7 +13,7 @@ namespace Windlet.Api.Auth;
 /// <summary>
 /// The admin lane (spec#129): an administrator's own session, or their agent's admin key, on the platform tenant's route. The
 /// route picks the lane and the credential opens it: an account's key or session never opens this route, and an administrator's
-/// credential opens no other. Who is an administrator is <see cref="AppSettings.AdminSubjects"/>, read on every request.
+/// credential opens no other. Who is an administrator is every person of the administrators' Hanko project (<see cref="AppSettings.AdminJwtSettings"/>).
 /// </summary>
 public static class AdminLane
 {
@@ -35,8 +35,8 @@ public static class AdminLane
 /// <summary>
 /// An administrator's AGENT key: issued once the administrator approved the agent in person (the admin device flow), held in the
 /// same header as an account's key, resolved by its hash among the administrators of the platform's partition. It opens exactly
-/// what the administrator's own session opens, the admin lane on the platform tenant's route, and only while its holder is on
-/// <see cref="AppSettings.AdminSubjects"/>; on any other route it is nothing, and a revoked or replaced one is nothing anywhere.
+/// what the administrator's own session opens, the admin lane on the platform tenant's route, while the administrators have a
+/// project of their own; on any other route it is nothing, and a revoked or replaced one is nothing anywhere.
 /// </summary>
 public class AdminKeyAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
@@ -52,7 +52,7 @@ public class AdminKeyAuthenticationHandler(
     {
         if (!Request.Headers.TryGetValue(AuthConstants.ApiKeyHeaderName, out var presented) || string.IsNullOrWhiteSpace(presented))
             return AuthenticateResult.NoResult();
-        if (!AdminLane.IsAdminRoute(Context, settings) || string.IsNullOrWhiteSpace(settings.AdminSubjects))
+        if (!AdminLane.IsAdminRoute(Context, settings) || !settings.HasAdministrators)
             return AuthenticateResult.NoResult();
         // The platform's own key reads this route too (the process managers' board): it is that scheme's, and costs no lookup here.
         if (IsPlatformKey(presented.ToString()))

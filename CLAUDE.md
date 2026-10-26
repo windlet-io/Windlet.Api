@@ -24,7 +24,7 @@ fakes is [`README.md`](README.md). In short:
   `MarketCommands.Fields`) and a test. A query is one registration in `Services/Queries` and one line in
   `Program.cs`. A recipe step references a live operation by its dataschema.
 - The administrators' lane is the platform tenant's route (`/api/best/tenants/platform-001`, `/.well-known/best/admin`): an
-  administrator's session (`AdminJwtSettings`, and the subject on `AdminSubjects`) or their agent's admin key, the admin
+  administrator's session (every person of the `AdminJwtSettings` project) or their agent's admin key, the admin
   lane's queries and `x-scope: admin` commands, and the Synchroniser's admin feed on its events (`admin-001`, never an account's
   id). `FleetTenantId` says which account owns the platform's nodes. Never an order's args, an email or a key's hash on it.
 - No secret in any file: Hanko and the platform credential come from the environment or from the placeholders in

@@ -175,10 +175,9 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
         return null;
     }
 
-    /// <summary>Why an administrator's credential may no longer read the admin feed, or null while it may: they are on <c>AdminSubjects</c> still, their key is theirs still, their sign-in has not ended.</summary>
+    /// <summary>Why an administrator's credential may no longer read the admin feed, or null while it may: their key is theirs still, their sign-in has not ended.</summary>
     private async Task<string?> AdministratorClosedAsync(string? authType)
     {
-        if (!settings.IsAdministrator(AdminLane.AdminIdOf(User))) return "this administrator is no longer on the list of administrators";
         if (SignInEnded()) return "the sign-in that opened this stream has ended";
         var key = Request.Headers[AuthConstants.ApiKeyHeaderName].ToString();
         if (authType == AuthTypes.AdminKey && key.Length > 0 && await reader.TryFindAdministratorByKeyHashAsync(AuthConstants.Sha256Hex(key)) is (true, null))
