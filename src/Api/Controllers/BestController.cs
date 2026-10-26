@@ -26,9 +26,11 @@ namespace Windlet.Api.Controllers;
 /// exposes) and the schema's own <c>x-scope</c> against the credential (which commands THIS credential may send: an account's
 /// key or session sends tenant commands, a node key sends node commands, the platform sends anything; and <c>x-sender: person</c>
 /// keeps a command to the signed-in person, so no agent approves itself, mints a key or registers a node).
+/// The admin lane (spec#129) is the platform tenant's route opened by an administrator's credential, their session or their
+/// agent's admin key: it sends admin commands and reads admin queries, and nothing an account's credential opens.
 /// Adding a query: register it at startup. Adding a command: a schema file in Schemas plus an allow-list entry.
 /// </summary>
-[Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName + "," + PlatformApiKeyAuthenticationHandler.SchemeName + "," + BestTokenAuthenticationHandler.SchemeName + "," + SessionAuthentication.SchemeName)]
+[Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName + "," + PlatformApiKeyAuthenticationHandler.SchemeName + "," + AdminKeyAuthenticationHandler.SchemeName + "," + BestTokenAuthenticationHandler.SchemeName + "," + SessionAuthentication.SchemeName)]
 [Route("api/best/tenants/{tenantId}")]
 [ApiController]
 public class BestController(
@@ -50,9 +52,12 @@ public class BestController(
     private bool IsNodeCaller => AuthType == AuthTypes.NodeKey;
     private bool IsPerson => AuthType == AuthTypes.Session;
     private bool IsReadOnly => AuthType == AuthTypes.BestToken;
+    private bool IsAdminCaller => AdminLane.IsAdmin(User);
+    private bool IsAdminPerson => AdminLane.IsAdminPerson(User);
     private string? CallerNode => User.FindFirst("Node")?.Value;
+    private string? CallerAdmin => AdminLane.AdminIdOf(User);
 
-    private string QueryLane => IsPlatformCaller ? QueryLanes.Platform : IsNodeCaller ? QueryLanes.Node : QueryLanes.Tenant;
+    private string QueryLane => IsPlatformCaller ? QueryLanes.Platform : IsAdminCaller ? QueryLanes.Admin : IsNodeCaller ? QueryLanes.Node : QueryLanes.Tenant;
     private string Origin => $"{Request.Scheme}://{Request.Host}";
 
     // ── Commands ──
@@ -64,12 +69,13 @@ public class BestController(
         if (settings.BestToolPolicy.Mode == BestToolPolicyMode.Enforce)
             schemas = schemas.Where(s => settings.BestToolPolicy.IsAllowed(s.Name));
         if (IsPlatformCaller) return schemas;
+        if (IsAdminCaller) return schemas.Where(s => s.IsAdminScoped && (IsAdminPerson || !s.IsPersonOnly));
         if (IsNodeCaller) return schemas.Where(s => s.IsNodeScoped);
         return schemas.Where(s => s.IsTenantScoped && (IsPerson || !s.IsPersonOnly));
     }
 
     [HttpGet("")]
-    public IActionResult Index(string tenantId) => Ok(new
+    public IActionResult Index(string tenantId) => IsAdminCaller ? AdminIndex(tenantId) : Ok(new
     {
         service = WellKnownController.ServiceId,
         tenantId,
@@ -82,6 +88,21 @@ public class BestController(
         },
         start = $"{Origin}/api/best/tenants/{tenantId}/workflows/io.windlet.workflows.run-a-job",
         note = "New here: get-account says who this is, get-menu what can be ordered, run-a-job how. Every command is asynchronous: a 201 acknowledges, and the outcome is read through the queries and the events."
+    });
+
+    /// <summary>The admin lane's entry: the same paths, and what an administrator's credential reads first.</summary>
+    private IActionResult AdminIndex(string tenantId) => Ok(new
+    {
+        service = WellKnownController.ServiceId,
+        lane = QueryLanes.Admin,
+        tenantId,
+        paths = new
+        {
+            commands = $"{Origin}/api/best/tenants/{tenantId}/commands",
+            queries = $"{Origin}/api/best/tenants/{tenantId}/queries",
+            workflows = $"{Origin}/api/best/tenants/{tenantId}/workflows"
+        },
+        note = "The administrators' lane: get-administrators says who holds an admin key (you among them), get-admin-registration reads an agent's pending request by the code it showed. Approving or denying an agent is the administrator's own, signed in on the admin site; an agent may revoke its own admin key. Every command is asynchronous: a 201 acknowledges, and the outcome is read through the queries."
     });
 
     [HttpGet("commands")]
@@ -131,7 +152,7 @@ public class BestController(
 
         // The PAYLOAD's TenantId must equal the route tenant, so a valid key cannot act on another account by smuggling its id
         // inside the body. Exact comparison: TenantId is a partition key downstream. The platform credential acts for any tenant.
-        if (!IsPlatformCaller)
+        if (!IsPlatformCaller && !IsAdminCaller)
         {
             var payloadTenant = CloudEventTenant.Extract((object?)ce.Data);
             if (!string.IsNullOrWhiteSpace(payloadTenant) && !string.Equals(payloadTenant, tenantId, StringComparison.Ordinal))
@@ -146,9 +167,11 @@ public class BestController(
 
         if (CheckGates(ce, normalized.SchemaName) is { } refused) return refused;
         if (NodeEdge(normalized.SchemaName, ce) is { } notThisNode) return notThisNode;
+        if (AdminEdge(normalized.SchemaName, ce) is { } notThisAdmin) return notThisAdmin;
         if (await RegistrationDecisionEdgeAsync(normalized.SchemaName, ce, tenantId) is { } wrongCode) return wrongCode;
+        if (await AdminDecisionEdgeAsync(normalized.SchemaName, ce) is { } wrongAdminCode) return wrongAdminCode;
         // The account a tenant command acts on is the route's: written here, so a payload that leaves it out is still partitioned.
-        if (!IsPlatformCaller && ce.Data is JsonObject payload && payload["TenantId"] is null) payload["TenantId"] = tenantId;
+        if (!IsPlatformCaller && !IsAdminCaller && ce.Data is JsonObject payload && payload["TenantId"] is null) payload["TenantId"] = tenantId;
 
         // Exceptions from Process (validation, a refusal by the platform) are mapped to the BEST error envelope by BestExceptionFilter.
         var sender = CommandSenders.From(User, Request.Headers[CommandSender.OnBehalfOfHeader].ToString());
@@ -199,13 +222,19 @@ public class BestController(
         // as the spec's "unknown type is rejected by validation": the route exists, the command does not.
         if (!IsPlatformCaller)
         {
-            var sendable = info is not null && (IsNodeCaller ? info.IsNodeScoped : info.IsTenantScoped);
+            var sendable = info is not null && (IsAdminCaller ? info.IsAdminScoped : IsNodeCaller ? info.IsNodeScoped : info.IsTenantScoped);
             if (!sendable)
             {
                 logger.LogInformation("BEST command refused — '{Schema}' is not one this credential may send", schemaName);
                 return BadRequest(BestError.From("UNKNOWN_COMMAND", NearestCommands.Refusal(schemaName, VisibleCommands().Select(s => s.Name))));
             }
-            if (info!.IsPersonOnly && !IsPerson)
+            if (info!.IsPersonOnly && IsAdminCaller && !IsAdminPerson)
+            {
+                logger.LogError("BEST command rejected — '{Schema}' is the administrator's own, sent with an admin key", schemaName);
+                return StatusCode(StatusCodes.Status403Forbidden, BestError.From("OPERATION_NOT_ALLOWED",
+                    $"Command '{schemaName}' is sent by the administrator themselves, signed in on the admin site: an agent does not approve or deny an agent. Ask the administrator to do it there."));
+            }
+            if (info.IsPersonOnly && !IsAdminCaller && !IsPerson)
             {
                 logger.LogError("BEST command rejected — '{Schema}' is the person's own, sent with a key", schemaName);
                 return StatusCode(StatusCodes.Status403Forbidden, BestError.From("OPERATION_NOT_ALLOWED",
@@ -246,13 +275,7 @@ public class BestController(
     private async Task<IActionResult?> RegistrationDecisionEdgeAsync(string? schemaName, CloudEventRequest ce, string tenantId)
     {
         if (schemaName is null || !RegistrationDecisions.Contains(schemaName) || IsPlatformCaller) return null;
-        if (wrongCodes.Wait(tenantId) is { } wait)
-        {
-            logger.LogWarning("Activation refused: {Limit} wrong codes in {Minutes} minutes", WrongCodes.Limit, wrongCodes.Window.TotalMinutes);
-            Response.Headers.RetryAfter = ((int)Math.Ceiling(wait.TotalSeconds)).ToString();
-            return StatusCode(StatusCodes.Status429TooManyRequests, BestError.From("RATE_LIMITED",
-                $"Too many wrong codes: {WrongCodes.Limit} in {wrongCodes.Window.TotalMinutes:0} minutes. Wait up to {wrongCodes.Window.TotalMinutes:0} minutes, then try again."));
-        }
+        if (TooManyWrongCodes(tenantId) is { } limited) return limited;
         var code = CloudEventTenant.ExtractString((object?)ce.Data, "UserCode");
         if (code is null || !UserCode.IsValid(code)) return WrongCode(tenantId);
         var (read, pending) = await dataReader.TryGetPendingRegistrationByUserCodeAsync(UserCode.Normalize(code));
@@ -261,6 +284,53 @@ public class BestController(
             || !string.Equals(pending.Id, CloudEventTenant.ExtractString((object?)ce.Data, "CorrelationId"), StringComparison.OrdinalIgnoreCase))
             return WrongCode(tenantId);
         return null;
+    }
+
+    /// <summary>
+    /// An administrator speaks for themselves: the AdminId (and AdminEmail) an admin command names are the credential's own,
+    /// written here, never taken from the payload; revoke-admin-key ends the caller's own key, its CorrelationId the caller.
+    /// </summary>
+    private IActionResult? AdminEdge(string? schemaName, CloudEventRequest ce)
+    {
+        if (!IsAdminCaller || schemaName is null) return null;
+        if (CloudEventTenant.AsObject((object?)ce.Data) is not { } data) return null;
+        var named = CloudEventTenant.ExtractString(data, "AdminId");
+        if (named is not null && !string.Equals(named, CallerAdmin, StringComparison.Ordinal))
+            return StatusCode(StatusCodes.Status403Forbidden, BestError.From("FORBIDDEN", "AdminId does not match the administrator this credential belongs to: leave it out, it is set from the credential."));
+        data["AdminId"] = CallerAdmin;
+        if (string.Equals(schemaName, "approve-admin-registration", StringComparison.OrdinalIgnoreCase))
+            data["AdminEmail"] = User.FindFirst("AdminEmail")?.Value;
+        if (string.Equals(schemaName, "revoke-admin-key", StringComparison.OrdinalIgnoreCase))
+            data["CorrelationId"] = CallerAdmin;
+        ce.Data = data;
+        return null;
+    }
+
+    private static readonly HashSet<string> AdminDecisions = new(["approve-admin-registration", "deny-admin-registration"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>An administrator's decision names the pending admin registration its code resolves to, under the same wrong-code limit as a person's, counted per administrator.</summary>
+    private async Task<IActionResult?> AdminDecisionEdgeAsync(string? schemaName, CloudEventRequest ce)
+    {
+        if (schemaName is null || !AdminDecisions.Contains(schemaName) || !IsAdminCaller) return null;
+        var counted = $"admin:{CallerAdmin}";
+        if (TooManyWrongCodes(counted) is { } limited) return limited;
+        var code = CloudEventTenant.ExtractString((object?)ce.Data, "UserCode");
+        if (code is null || !UserCode.IsValid(code)) return WrongCode(counted);
+        var (read, pending) = await dataReader.TryGetPendingAdminRegistrationByUserCodeAsync(UserCode.Normalize(code));
+        if (!read) return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", "The admin registrations could not be read; try again."));
+        if (pending is null || pending.EffectiveStatus(DateTime.UtcNow) != RegistrationStatus.Pending
+            || !string.Equals(pending.Id, CloudEventTenant.ExtractString((object?)ce.Data, "CorrelationId"), StringComparison.OrdinalIgnoreCase))
+            return WrongCode(counted);
+        return null;
+    }
+
+    private IActionResult? TooManyWrongCodes(string person)
+    {
+        if (wrongCodes.Wait(person) is not { } wait) return null;
+        logger.LogWarning("Activation refused: {Limit} wrong codes in {Minutes} minutes", WrongCodes.Limit, wrongCodes.Window.TotalMinutes);
+        Response.Headers.RetryAfter = ((int)Math.Ceiling(wait.TotalSeconds)).ToString();
+        return StatusCode(StatusCodes.Status429TooManyRequests, BestError.From("RATE_LIMITED",
+            $"Too many wrong codes: {WrongCodes.Limit} in {wrongCodes.Window.TotalMinutes:0} minutes. Wait up to {wrongCodes.Window.TotalMinutes:0} minutes, then try again."));
     }
 
     private IActionResult WrongCode(string person)
@@ -331,8 +401,10 @@ public class BestController(
         parameters.Remove("access_token");
         parameters.Remove(QueryEndpoint.CallerParameter);
         parameters.Remove(QueryEndpoint.NodeParameter);
+        parameters.Remove(QueryEndpoint.AdminParameter);
         if (CommandSenders.AccountOf(User) is { } caller) parameters[QueryEndpoint.CallerParameter] = caller;
         if (CallerNode is { } node) parameters[QueryEndpoint.NodeParameter] = node;
+        if (CallerAdmin is { } admin) parameters[QueryEndpoint.AdminParameter] = admin;
 
         var result = await queryEndpoint.ExecuteAsync(tenantId, schema, parameters, QueryLane);
         if (result.IsError)

@@ -11,8 +11,11 @@ namespace Windlet.Api.Auth;
 /// <c>BestAuth:TokenSigningSecret</c>. Nothing is kept: any replica, and a restart, resolves the code it issued, and nobody
 /// who reads the store (where the id is the registration's) can make one. Without the secret no code is issued.
 /// </summary>
-public sealed class DeviceAuthorizations(AppSettings settings)
+public class DeviceAuthorizations(AppSettings settings)
 {
+    /// <summary>What the signing key is derived for: each kind of device code its own, so one kind never resolves as another.</summary>
+    protected virtual string Domain => "windlet-device-code:";
+
     private const char Separator = '.';
 
     public bool CanIssue => !string.IsNullOrEmpty(settings.BestAuth.TokenSigningSecret);
@@ -41,9 +44,18 @@ public sealed class DeviceAuthorizations(AppSettings settings)
     private string Signature(string id)
     {
         // Its own key, derived from the token secret, so a device code's signature is never a token's.
-        var key = SHA256.HashData(Encoding.UTF8.GetBytes("windlet-device-code:" + settings.BestAuth.TokenSigningSecret));
+        var key = SHA256.HashData(Encoding.UTF8.GetBytes(Domain + settings.BestAuth.TokenSigningSecret));
         return Convert.ToBase64String(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(id))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
+}
+
+/// <summary>
+/// The device codes of administrators' agents (the admin device flow, spec#129): the same shape, signed under a key of their
+/// own, so an account's device code never redeems an admin registration nor the other way round.
+/// </summary>
+public sealed class AdminDeviceAuthorizations(AppSettings settings) : DeviceAuthorizations(settings)
+{
+    protected override string Domain => "windlet-admin-device-code:";
 }
 
 /// <summary>

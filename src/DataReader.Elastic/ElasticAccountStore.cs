@@ -9,7 +9,7 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.DataReader.Elastic;
 
 /// <summary>
-/// The accounts and the registrations in the index Windlet.Synchroniser keeps (its README, "What Windlet.Api's data reader
+/// The accounts, the registrations and the administrators in the index Windlet.Synchroniser keeps (its README, "What Windlet.Api's data reader
 /// queries"): ONE index every account shares, each document stored under <c>{partition}:{id}</c>, an account in its own
 /// partition, a registration in the platform's. A GET checks the document's type after the fetch; a search filters on
 /// <c>docType.keyword</c> (and <c>partition.keyword</c> where it is held to one). A registration id is a secret until claimed:
@@ -125,6 +125,78 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         }
     }
 
+    // ── the admin lane: in the platform's partition, an admin registration under its id, an administrator under theirs ──
+
+    public async Task<(bool Success, AdminRegistration? Registration)> TryGetAdminRegistrationAsync(string registrationId)
+    {
+        var (read, doc) = await GetAsync($"{settings.PlatformTenantId}:{registrationId}", DocTypes.AdminRegistration, "admin registration");
+        return (read, doc is null ? null : ToAdminRegistration(doc));
+    }
+
+    public async Task<(bool Success, AdminRegistration? Registration)> TryGetPendingAdminRegistrationByUserCodeAsync(string normalizedUserCode)
+    {
+        // Both spellings, as a person's registration is looked up.
+        var codes = new FieldValue[] { normalizedUserCode, normalizedUserCode.Length == 8 ? $"{normalizedUserCode[..4]}-{normalizedUserCode[4..]}" : normalizedUserCode };
+        var (read, docs) = await SearchPlatformAsync(DocTypes.AdminRegistration, "the admin registration lookup by code", 5,
+            f => f.Term(t => t.Field("status.keyword").Value(RegistrationStatus.Pending)),
+            f => f.Terms(t => t.Field("userCode.keyword").Terms(new TermsQueryField(codes))));
+        if (!read) return (false, null);
+        var now = DateTime.UtcNow;
+        return (true, docs.Select(ToAdminRegistration).FirstOrDefault(r => r.EffectiveStatus(now) == RegistrationStatus.Pending));
+    }
+
+    public async Task<(bool Success, Administrator? Administrator)> TryFindAdministratorByKeyHashAsync(string keyHash)
+    {
+        var (read, docs) = await SearchPlatformAsync(DocTypes.Administrator, "the admin key lookup", 2,
+            f => f.Term(t => t.Field("keyHash.keyword").Value(keyHash)));
+        if (!read) return (false, null);
+        var ids = docs.Select(d => d.Id).Where(i => i.Length > 0).Distinct().ToList();
+        if (ids.Count != 1) return (true, null);
+        // The search lags a refresh behind the GET: confirmed on the administrator itself, as an account's key is.
+        var (got, doc) = await GetAsync($"{settings.PlatformTenantId}:{ids[0]}", DocTypes.Administrator, "administrator");
+        if (!got) return (false, null);
+        var administrator = doc is null ? null : ToAdministrator(doc);
+        return (true, administrator is not null && administrator.OpensWith(keyHash) ? administrator : null);
+    }
+
+    public async Task<(bool Success, IReadOnlyList<Administrator> Administrators)> TryGetAdministratorsAsync()
+    {
+        var (read, docs) = await SearchPlatformAsync(DocTypes.Administrator, "the administrators' read", 200);
+        return (read, read ? docs.Select(ToAdministrator).ToList() : []);
+    }
+
+    /// <summary>A search of one document type in the platform's partition. A missing index holds nothing; any other failure is the store's.</summary>
+    private async Task<(bool Success, IReadOnlyList<PlatformDocument> Docs)> SearchPlatformAsync(string docType, string what, int size,
+        params Action<QueryDescriptor<PlatformDocument>>[] filters)
+    {
+        try
+        {
+            var all = new List<Action<QueryDescriptor<PlatformDocument>>>
+            {
+                f => f.Term(t => t.Field("partition.keyword").Value(settings.PlatformTenantId)),
+                f => f.Term(t => t.Field("docType.keyword").Value(docType))
+            };
+            all.AddRange(filters);
+            var response = await Client.SearchAsync<PlatformDocument>(s => s
+                .Indices(Index)
+                .IgnoreUnavailable(true)
+                .Size(size)
+                .Query(q => q.Bool(b => b.Filter(all.ToArray()))));
+            if (!response.IsValidResponse)
+            {
+                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
+                logger.LogError("{What} failed: {Status}", what, response.ApiCallDetails?.HttpStatusCode);
+                return (false, []);
+            }
+            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().ToList());
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "{What} failed", what);
+            return (false, []);
+        }
+    }
+
     /// <summary>One document by its stored id, of the type asked for. A 404 (no document, no index) is the only honest not-found.</summary>
     private async Task<(bool Success, PlatformDocument? Doc)> GetAsync(string storedId, string docType, string what)
     {
@@ -156,6 +228,30 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         KeyLabel = d.KeyLabel ?? string.Empty,
         KeyCreatedAt = d.KeyCreatedAt,
         ChangedAt = d.Applies
+    };
+
+    internal static AdminRegistration ToAdminRegistration(PlatformDocument d) => new()
+    {
+        Id = d.Id,
+        Status = d.Status ?? RegistrationStatus.Pending,
+        UserCode = d.UserCode ?? string.Empty,
+        AgentLabel = d.AgentLabel ?? string.Empty,
+        CreatedAt = d.CreatedAt ?? default,
+        ExpiresAt = d.ExpiresAt ?? default,
+        AdminId = d.AdminId,
+        Email = d.Email,
+        ApprovedAt = d.ApprovedAt,
+        DeniedAt = d.DeniedAt,
+        ClaimedAt = d.ClaimedAt
+    };
+
+    internal static Administrator ToAdministrator(PlatformDocument d) => new()
+    {
+        Id = d.AdminId is { Length: > 0 } admin ? admin : d.Id,
+        Email = d.Email,
+        KeyHash = d.KeyHash is { Length: > 0 } ? d.KeyHash : null,
+        KeyLabel = d.KeyLabel ?? string.Empty,
+        KeyCreatedAt = d.KeyCreatedAt
     };
 
     internal static Registration ToRegistration(PlatformDocument d) => new()

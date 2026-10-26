@@ -11,11 +11,15 @@ public static class AuthTypes
     public const string PlatformApiKey = "PlatformApiKey";
     public const string BestToken = "BestToken";
     public const string Session = "Session";
+    /// <summary>An administrator's own Hanko session on the admin route (their subject on <c>AdminSubjects</c>).</summary>
+    public const string AdminSession = "AdminSession";
+    /// <summary>An administrator's agent's key, issued by the admin device flow, on the admin route.</summary>
+    public const string AdminKey = "AdminKey";
 }
 
 /// <summary>
 /// Who sent a command, read off the credential the door authenticated: a session is the person on a page, an account key or
-/// a BEST token is the person's agent, a node key is the node. The platform credential names nobody itself: it may name the
+/// a BEST token is the person's agent, a node key is the node, an admin session or admin key is the administrator. The platform credential names nobody itself: it may name the
 /// sender of the flow it carries in <see cref="CommandSender.OnBehalfOfHeader"/>, and only it.
 /// </summary>
 public static class CommandSenders
@@ -30,6 +34,7 @@ public static class CommandSenders
             AuthTypes.NodeKey => user.FindFirst("Node")?.Value is { Length: > 0 } node ? new CommandSender($"{tenant}/{node}", CommandSender.Node) : null,
             AuthTypes.ApiKey or AuthTypes.BestToken => tenant is { Length: > 0 } ? new CommandSender(tenant, CommandSender.Agent) : null,
             AuthTypes.Session => tenant is { Length: > 0 } ? new CommandSender(tenant, CommandSender.Person) : null,
+            AuthTypes.AdminSession or AuthTypes.AdminKey => user.FindFirst("AdminId")?.Value is { Length: > 0 } admin ? new CommandSender(admin, CommandSender.Admin) : null,
             _ => null
         };
     }

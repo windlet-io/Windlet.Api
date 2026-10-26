@@ -12,8 +12,18 @@ public class AppSettings
     /// <summary>The platform's own credential: process managers, operators and the fake node's script. Empty = the lane is dark.</summary>
     public string PlatformApiKey { get; set; } = string.Empty;
 
-    /// <summary>The reserved, privileged tenant id the platform's own catalogue answers under. Never a Hanko user id.</summary>
+    /// <summary>The reserved, privileged tenant id the platform's own catalogue answers under. Never a Hanko user id. Its route is the admin lane's.</summary>
     public string PlatformTenantId { get; set; } = "platform-001";
+
+    /// <summary>
+    /// Who is an administrator: the Hanko subjects (comma-separated) whose session, and whose agents' admin keys, open the admin lane on
+    /// the platform tenant's route. Read on every request: a subject taken off is off at once. Empty = no admin lane.
+    /// </summary>
+    public string AdminSubjects { get; set; } = string.Empty;
+
+    public bool IsAdministrator(string? subject) =>
+        !string.IsNullOrWhiteSpace(subject)
+        && AdminSubjects.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(subject, StringComparer.Ordinal);
 
     /// <summary>The site people use (the UI). The manifest's page for people points there.</summary>
     public string SiteUrl { get; set; } = "https://windlet.io";
@@ -88,6 +98,8 @@ public class BestAuthSettings
 public class OnboardingSettings
 {
     public string VerificationUri { get; set; } = "https://windlet.io/activate";
+    /// <summary>Where an administrator approves their own agent: the admin app's activation page.</summary>
+    public string AdminVerificationUri { get; set; } = "https://admin.windlet.io/activate";
     public int RegistrationTtlMinutes { get; set; } = 15;
     public int PollIntervalSeconds { get; set; } = 5;
     public string TermsUrl { get; set; } = "https://windlet.io/terms";

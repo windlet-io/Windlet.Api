@@ -119,6 +119,64 @@ public class ElasticAccountStoreTests
         Assert.That(search, Does.Contain("\"platform-001\"").And.Contain("\"Registration\"").And.Contain("\"pending\"").And.Contain("CDFG-HJKM"));
     }
 
+    private static JsonObject AdminRegistration(string id, string status = "pending", string userCode = "CDFGHJKM") => new()
+    {
+        ["id"] = id, ["docType"] = "AdminRegistration", ["partition"] = "platform-001", ["status"] = status, ["userCode"] = userCode,
+        ["agentLabel"] = "Claude for the admin", ["createdAt"] = "2026-10-24T08:00:00Z", ["expiresAt"] = "2999-01-01T00:00:00Z",
+        ["adminId"] = status == "pending" ? null : "admin-1", ["email"] = status == "pending" ? null : "admin@example.test"
+    };
+
+    private static JsonObject Administrator(string id, string? keyHash = "def456") => new()
+    {
+        ["id"] = id, ["docType"] = "Administrator", ["partition"] = "platform-001", ["adminId"] = id, ["email"] = "admin@example.test",
+        ["keyHash"] = keyHash, ["keyLabel"] = "Claude for the admin", ["keyCreatedAt"] = "2026-10-24T09:00:00Z"
+    };
+
+    [Test]
+    public async Task An_admin_registration_and_an_administrator_are_read_in_the_platforms_partition_by_their_own_type()
+    {
+        _elastic.Docs["platform-001:a-1"] = AdminRegistration("a-1", status: "approved");
+        var (read, registration) = await _store.TryGetAdminRegistrationAsync("a-1");
+        Assert.That(read, Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(registration!.AgentLabel, Is.EqualTo("Claude for the admin"));
+            Assert.That(registration.AdminId, Is.EqualTo("admin-1"));
+            Assert.That(registration.Email, Is.EqualTo("admin@example.test"));
+            Assert.That(registration.EffectiveStatus(DateTime.UtcNow), Is.EqualTo("approved"));
+        });
+        _elastic.Docs["platform-001:r-1"] = Registration("r-1");
+        Assert.That((await _store.TryGetAdminRegistrationAsync("r-1")).Registration, Is.Null, "an account's registration is no admin registration");
+
+        _elastic.Hits.Add(AdminRegistration("a-2"));
+        Assert.That((await _store.TryGetPendingAdminRegistrationByUserCodeAsync("CDFGHJKM")).Registration?.Id, Is.EqualTo("a-2"));
+        var search = _elastic.Bodies.Last(b => b.Contains("userCode.keyword"));
+        Assert.That(search, Does.Contain("\"platform-001\"").And.Contain("\"AdminRegistration\"").And.Contain("\"pending\"").And.Contain("CDFG-HJKM"));
+
+        _elastic.Failing = true;
+        Assert.That((await _store.TryGetAdminRegistrationAsync("a-1")).Success, Is.False);
+        Assert.That((await _store.TryGetPendingAdminRegistrationByUserCodeAsync("CDFGHJKM")).Success, Is.False);
+        Assert.That((await _store.TryFindAdministratorByKeyHashAsync("def456")).Success, Is.False);
+        Assert.That((await _store.TryGetAdministratorsAsync()).Success, Is.False);
+    }
+
+    [Test]
+    public async Task An_admin_key_is_found_among_the_administrators_and_confirmed_on_the_administrator_itself()
+    {
+        _elastic.Docs["platform-001:admin-1"] = Administrator("admin-1");
+        _elastic.Hits.Add(Administrator("admin-1"));
+        var (read, administrator) = await _store.TryFindAdministratorByKeyHashAsync("def456");
+        Assert.That(read, Is.True);
+        Assert.That(administrator?.Id, Is.EqualTo("admin-1"));
+        var search = _elastic.Bodies.Single(b => b.Contains("keyHash.keyword"));
+        Assert.That(search, Does.Contain("\"platform-001\"").And.Contain("\"Administrator\""));
+        Assert.That((await _store.TryGetAdministratorsAsync()).Administrators.Single().KeyLabel, Is.EqualTo("Claude for the admin"));
+
+        // The search lags the GET: a key the administrator no longer holds is no key, whatever the search still says.
+        _elastic.Docs["platform-001:admin-1"] = Administrator("admin-1", keyHash: null);
+        Assert.That((await _store.TryFindAdministratorByKeyHashAsync("def456")).Administrator, Is.Null);
+    }
+
     /// <summary>Elasticsearch as the client sees it over HTTP: GET by stored id from <see cref="Docs"/>, every search answers <see cref="Hits"/>.</summary>
     internal sealed class FakeElastic : HttpMessageHandler
     {

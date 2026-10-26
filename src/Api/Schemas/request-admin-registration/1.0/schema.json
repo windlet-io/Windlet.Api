@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RequestAdminRegistration",
+  "description": "Opens an administrator's agent registration (RFC 8628): sent by the platform's own admin device authorization endpoint (the admin manifest's authentication.deviceAuthorizationUrl) when an agent asks for an admin key, never by an agent through the catalogue. Mints the short code the administrator will be shown on the admin site; the device code that redeems it is generated beside it and never recorded.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The registration's id." },
+    "AgentLabel": { "type": "string", "minLength": 1, "maxLength": 80, "description": "What the administrator reads when asked to approve." }
+  },
+  "required": ["CorrelationId", "AgentLabel"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "platform"
+}

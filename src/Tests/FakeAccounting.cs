@@ -19,6 +19,8 @@ public sealed class FakeAccounting : IAccountStore
     private readonly object _gate = new();
     private readonly Dictionary<string, Account> _accounts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Registration> _registrations = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AdminRegistration> _adminRegistrations = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Administrator> _administrators = new(StringComparer.Ordinal);
     private readonly List<CloudEventRequest> _sent = [];
     private readonly List<CloudEventRequest> _held = [];
 
@@ -52,6 +54,10 @@ public sealed class FakeAccounting : IAccountStore
     public Account? Account(string id) { lock (_gate) return _accounts.TryGetValue(id, out var a) ? Copy(a) : null; }
 
     public Registration? Registration(string id) { lock (_gate) return _registrations.TryGetValue(id, out var r) ? Copy(r) : null; }
+
+    public AdminRegistration? AdminRegistration(string id) { lock (_gate) return _adminRegistrations.TryGetValue(id, out var r) ? Copy(r) : null; }
+
+    public Administrator? Administrator(string id) { lock (_gate) return _administrators.TryGetValue(id, out var a) ? Copy(a) : null; }
 
     /// <summary>Closes an account, as an administrator's close-account would.</summary>
     public void Close(string id) { lock (_gate) { var a = _accounts[id]; a.ClosedAt = DateTime.UtcNow; a.KeyHash = null; a.ChangedAt = a.ClosedAt; } }
@@ -133,6 +139,52 @@ public sealed class FakeAccounting : IAccountStore
                         else { decided.Status = RegistrationStatus.Denied; decided.DeniedAt = now; }
                     }
                     break;
+                case "request-admin-registration":
+                    var adminRegistration = Text(data, "CorrelationId")!;
+                    if (!_adminRegistrations.ContainsKey(adminRegistration))
+                        _adminRegistrations[adminRegistration] = new AdminRegistration
+                        {
+                            Id = adminRegistration,
+                            UserCode = UserCode.Normalize(UserCode.Mint()),
+                            AgentLabel = Text(data, "AgentLabel")!,
+                            CreatedAt = now,
+                            ExpiresAt = now.AddMinutes(15)
+                        };
+                    break;
+                case "approve-admin-registration":
+                case "deny-admin-registration":
+                    if (_adminRegistrations.TryGetValue(Text(data, "CorrelationId")!, out var adminDecided)
+                        && adminDecided.EffectiveStatus(now) == RegistrationStatus.Pending
+                        && adminDecided.UserCode == UserCode.Normalize(Text(data, "UserCode")))
+                    {
+                        adminDecided.AdminId = Text(data, "AdminId");
+                        if (schema == "approve-admin-registration") { adminDecided.Status = RegistrationStatus.Approved; adminDecided.ApprovedAt = now; adminDecided.Email = Text(data, "AdminEmail"); }
+                        else { adminDecided.Status = RegistrationStatus.Denied; adminDecided.DeniedAt = now; }
+                    }
+                    break;
+                case "claim-admin-registration":
+                    // As the component claims: the administrator records the key (their stream born with the first), then the registration completes.
+                    if (_adminRegistrations.TryGetValue(Text(data, "CorrelationId")!, out var adminClaimed)
+                        && adminClaimed.EffectiveStatus(now) == RegistrationStatus.Approved
+                        && adminClaimed.AdminId == Text(data, "AdminId"))
+                    {
+                        var adminId = Text(data, "AdminId")!;
+                        if (!_administrators.TryGetValue(adminId, out var keyHolder)) _administrators[adminId] = keyHolder = new Administrator { Id = adminId };
+                        keyHolder.Email = Text(data, "AdminEmail") ?? keyHolder.Email;
+                        keyHolder.KeyHash = Text(data, "KeyHash");
+                        keyHolder.KeyLabel = Text(data, "KeyLabel") ?? string.Empty;
+                        keyHolder.KeyCreatedAt = now;
+                        adminClaimed.Status = RegistrationStatus.Claimed;
+                        adminClaimed.ClaimedAt = now;
+                    }
+                    break;
+                case "revoke-admin-key":
+                    if (_administrators.TryGetValue(Text(data, "CorrelationId")!, out var adminRevoked))
+                    {
+                        adminRevoked.KeyHash = null;
+                        adminRevoked.KeyLabel = string.Empty;
+                    }
+                    break;
                 case "claim-registration":
                     // As the component claims: an approved registration for this account completes, and the account records
                     // the key only while it is open (a closed one: the registration completes with nothing to redeem).
@@ -178,6 +230,31 @@ public sealed class FakeAccounting : IAccountStore
                 .Select(Copy).FirstOrDefault()));
     }
 
+    public Task<(bool Success, AdminRegistration? Registration)> TryGetAdminRegistrationAsync(string registrationId) =>
+        Task.FromResult(Readable ? (true, AdminRegistration(registrationId)) : (false, (AdminRegistration?)null));
+
+    public Task<(bool Success, AdminRegistration? Registration)> TryGetPendingAdminRegistrationByUserCodeAsync(string normalizedUserCode)
+    {
+        if (!Readable) return Task.FromResult((false, (AdminRegistration?)null));
+        var now = DateTime.UtcNow;
+        lock (_gate)
+            return Task.FromResult((true, _adminRegistrations.Values
+                .Where(r => r.EffectiveStatus(now) == RegistrationStatus.Pending && r.UserCode == normalizedUserCode)
+                .Select(Copy).FirstOrDefault()));
+    }
+
+    public Task<(bool Success, Administrator? Administrator)> TryFindAdministratorByKeyHashAsync(string keyHash)
+    {
+        if (!Readable) return Task.FromResult((false, (Administrator?)null));
+        lock (_gate) return Task.FromResult((true, _administrators.Values.Where(a => a.OpensWith(keyHash)).Select(Copy).FirstOrDefault()));
+    }
+
+    public Task<(bool Success, IReadOnlyList<Administrator> Administrators)> TryGetAdministratorsAsync()
+    {
+        if (!Readable) return Task.FromResult((false, (IReadOnlyList<Administrator>)[]));
+        lock (_gate) return Task.FromResult((true, (IReadOnlyList<Administrator>)_administrators.Values.Select(Copy).ToList()));
+    }
+
     private static Account Copy(Account a) => new()
     {
         Id = a.Id, Email = a.Email, CreatedAt = a.CreatedAt, ClosedAt = a.ClosedAt, KeyHash = a.KeyHash, KeyLabel = a.KeyLabel, KeyCreatedAt = a.KeyCreatedAt,
@@ -189,6 +266,14 @@ public sealed class FakeAccounting : IAccountStore
         Id = r.Id, Status = r.Status, UserCode = r.UserCode, AgentLabel = r.AgentLabel, Connection = r.Connection, CredentialLifetime = r.CredentialLifetime,
         CreatedAt = r.CreatedAt, ExpiresAt = r.ExpiresAt, TenantId = r.TenantId, ApprovedAt = r.ApprovedAt, DeniedAt = r.DeniedAt, ClaimedAt = r.ClaimedAt
     };
+
+    private static AdminRegistration Copy(AdminRegistration r) => new()
+    {
+        Id = r.Id, Status = r.Status, UserCode = r.UserCode, AgentLabel = r.AgentLabel, CreatedAt = r.CreatedAt, ExpiresAt = r.ExpiresAt,
+        AdminId = r.AdminId, Email = r.Email, ApprovedAt = r.ApprovedAt, DeniedAt = r.DeniedAt, ClaimedAt = r.ClaimedAt
+    };
+
+    private static Administrator Copy(Administrator a) => new() { Id = a.Id, Email = a.Email, KeyHash = a.KeyHash, KeyLabel = a.KeyLabel, KeyCreatedAt = a.KeyCreatedAt };
 
     private static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
 }

@@ -15,6 +15,8 @@ namespace Windlet.Api.Auth;
 /// Object-level authorization: for any route carrying <c>{tenantId}</c>, the authenticated identity must own that tenant.
 ///   • Account key, node key, exchange token, session: bound to the route tenant by their handlers (TenantId claim); re-checked here.
 ///   • Platform key: trusted platform identity, bypasses.
+///   • Admin session or admin key (spec#129): the admin route only, the platform tenant's; on an account's route it is refused,
+///     and nothing but these and the platform key opens the admin route.
 ///   • <c>[AllowAnonymous]</c> endpoints and routes without <c>{tenantId}</c> are ignored; unauthenticated requests pass
 ///     through so the auth pipeline answers 401 (not a masked 403).
 /// Comparison is exact: tenant ids are case-sensitive everywhere below this filter.
@@ -30,10 +32,22 @@ public sealed class TenantAuthorizationFilter(AppSettings settings) : IAsyncAuth
         var user = context.HttpContext.User;
         if (user?.Identity?.IsAuthenticated != true) return Task.CompletedTask;
         if (string.Equals(user.FindFirst("AuthType")?.Value, AuthTypes.PlatformApiKey, StringComparison.Ordinal)) return Task.CompletedTask;
+        if (AdminLane.IsAdmin(user))
+        {
+            if (!string.Equals(routeTenantId, settings.PlatformTenantId, StringComparison.Ordinal))
+                context.Result = new ObjectResult(BestError.From("FORBIDDEN",
+                    $"An administrator's credential opens the admin lane only, at /api/best/tenants/{settings.PlatformTenantId}; an account's surface is opened by that account's key or its person's session.")) { StatusCode = StatusCodes.Status403Forbidden };
+            return Task.CompletedTask;
+        }
 
+        if (string.Equals(routeTenantId, settings.PlatformTenantId, StringComparison.Ordinal))
+        {
+            context.Result = new ObjectResult(BestError.From("FORBIDDEN",
+                "This route is the administrators' lane: it opens to an administrator's own session or their agent's admin key, never to an account's credential.")) { StatusCode = StatusCodes.Status403Forbidden };
+            return Task.CompletedTask;
+        }
         var callerTenant = user.FindFirst("TenantId")?.Value ?? user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub");
-        if (string.IsNullOrWhiteSpace(callerTenant) || !string.Equals(callerTenant, routeTenantId, StringComparison.Ordinal)
-            || string.Equals(routeTenantId, settings.PlatformTenantId, StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(callerTenant) || !string.Equals(callerTenant, routeTenantId, StringComparison.Ordinal))
             context.Result = new ObjectResult(BestError.From("FORBIDDEN", "This credential opens another account, not this one.")) { StatusCode = StatusCodes.Status403Forbidden };
         return Task.CompletedTask;
     }

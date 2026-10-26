@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RevokeAdminKey",
+  "description": "USE THIS WHEN THE ADMINISTRATOR SAYS disconnect my admin agent: ends the administrator's own agent key, and whoever holds it is refused from the next call. On the admin lane an administrator, or the agent holding the key, revokes only their OWN key (CorrelationId and AdminId are set from the credential); an agent may end its own key, it may never mint one. A new agent registers again afterwards. Idempotent: no key, no change.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The administrator's id: bound to the credential." },
+    "AdminId": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The administrator: bound to the credential." }
+  },
+  "required": ["CorrelationId", "AdminId"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "admin",
+  "impact": {
+    "categories": ["compliance"],
+    "confirmation": "required",
+    "warning": "The agent holding your admin key stops working at once and cannot be recovered; only you, in person, can approve a new one."
+  }
+}

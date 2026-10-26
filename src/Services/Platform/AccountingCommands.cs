@@ -24,7 +24,13 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         ["claim-registration"] = ["CorrelationId", "TenantId", "KeyHash", "KeyLabel"],
         ["onboard-individual"] = ["UserId", "Email"],
         ["generate-api-key"] = ["TenantId", "Hash", "Label"],
-        ["revoke-api-key"] = ["TenantId"]
+        ["revoke-api-key"] = ["TenantId"],
+        // The admin lane (spec#129): an administrator's agent, its key on the administrator's own stream.
+        ["request-admin-registration"] = ["CorrelationId", "AgentLabel"],
+        ["approve-admin-registration"] = ["CorrelationId", "AdminId", "AdminEmail", "UserCode"],
+        ["deny-admin-registration"] = ["CorrelationId", "AdminId", "UserCode", "Reason"],
+        ["claim-admin-registration"] = ["CorrelationId", "AdminId", "AdminEmail", "KeyHash", "KeyLabel"],
+        ["revoke-admin-key"] = ["CorrelationId", "AdminId"]
     };
 
     public const string Source = "accounting";
@@ -51,6 +57,9 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
             case "revoke-api-key": await RevokeApiKeyAsync(request, payload); break;
             case "approve-registration":
             case "deny-registration": await DecideAsync(request, schema, payload); break;
+            case "approve-admin-registration":
+            case "deny-admin-registration": await DecideAdminAsync(request, schema, payload); break;
+            case "revoke-admin-key": await RevokeAdminKeyAsync(request, payload); break;
             default: await ForwardAsync(request, schema, payload); break;
         }
     }
@@ -103,6 +112,27 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         var id = Text(payload, "CorrelationId")!;
         if (!await Settle.UntilAsync(async () => (await store.TryGetRegistrationAsync(id)) is (true, { } r) && r.Status != Contracts.Model.Platform.RegistrationStatus.Pending, Within))
             throw new PlatformUnavailableException("The decision is not confirmed yet: the agent's next poll will read it once it is.");
+    }
+
+    /// <summary>An administrator's decision on their agent: answered once the request has left pending, so the agent's next poll reads it.</summary>
+    private async Task DecideAdminAsync(CloudEventRequest request, string schema, JsonObject payload)
+    {
+        await ForwardAsync(request, schema, payload);
+        var id = Text(payload, "CorrelationId")!;
+        if (!await Settle.UntilAsync(async () => (await store.TryGetAdminRegistrationAsync(id)) is (true, { } r) && r.Status != Contracts.Model.Platform.RegistrationStatus.Pending, Within))
+            throw new PlatformUnavailableException("The decision is not confirmed yet: the agent's next poll will read it once it is.");
+    }
+
+    /// <summary>An administrator's agent key ended: answered once the administrator no longer holds it, so the key's next call is refused.</summary>
+    private async Task RevokeAdminKeyAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var admin = Text(payload, "CorrelationId")!;
+        var (read, before) = await store.TryGetAdministratorsAsync();
+        if (!read) throw new PlatformUnavailableException("The administrators could not be read; try again in a moment.");
+        await ForwardAsync(request, "revoke-admin-key", payload);
+        if (before.FirstOrDefault(a => a.Id == admin)?.KeyHash is not { } revoked) return;
+        if (!await Settle.UntilAsync(async () => (await store.TryGetAdministratorsAsync()) is (true, var all) && all.FirstOrDefault(a => a.Id == admin)?.KeyHash != revoked, Within))
+            throw new PlatformUnavailableException("The revocation is not confirmed yet: the key stops working within moments.");
     }
 
     private async Task ForwardAsync(CloudEventRequest request, string schema, JsonObject payload)

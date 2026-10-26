@@ -25,13 +25,15 @@ public static class AuthConstants
 /// A key in <c>X-Api-Key</c>, hashed and compared against the route tenant's own: the account's agent key opens the account
 /// (<c>AuthType=ApiKey</c>); a key its operator minted with register-node opens the account as that node
 /// (<c>AuthType=NodeKey</c>, the <c>Node</c> claim). A key resolves against THAT tenant alone, so authentication already binds
-/// the credential to the route; <see cref="TenantAuthorizationFilter"/> re-checks the claim.
+/// the credential to the route; <see cref="TenantAuthorizationFilter"/> re-checks the claim. On the admin route (the platform
+/// tenant's) an account's key is nothing: that route is the admin lane's (<see cref="AdminKeyAuthenticationHandler"/>).
 /// </summary>
 public class ApiKeyAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
-    IDataReader dataReader)
+    IDataReader dataReader,
+    AppSettings settings)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string SchemeName = "ApiKey";
@@ -41,6 +43,8 @@ public class ApiKeyAuthenticationHandler(
         if (!Request.Headers.TryGetValue(AuthConstants.ApiKeyHeaderName, out var extractedApiKey) || string.IsNullOrWhiteSpace(extractedApiKey))
             return AuthenticateResult.NoResult();
         if (!Request.RouteValues.TryGetValue("tenantId", out var tenantIdObj) || tenantIdObj is not string tenantId || string.IsNullOrWhiteSpace(tenantId))
+            return AuthenticateResult.NoResult();
+        if (AdminLane.IsAdminRoute(Context, settings))
             return AuthenticateResult.NoResult();
 
         var hash = AuthConstants.Sha256Hex(extractedApiKey.ToString());
@@ -80,6 +84,20 @@ public class ApiKeyAuthenticationHandler(
         return AuthenticateResult.Fail("The account store could not be read");
     }
 
+    /// <summary>The admin route's 401: whose lane it is, and how an administrator's agent gets its key.</summary>
+    private static object AdminChallenge(string origin, bool key)
+    {
+        var device = $"{origin}{Controllers.AdminDeviceAuthorizationController.DevicePath}";
+        var token = $"{origin}{Controllers.BestAuthController.TokenPath}";
+        var how = $"POST {device} (the admin manifest's authentication.deviceAuthorizationUrl; RFC 8628, form-encoded: client_id = the name of your software, agent_label = what the administrator will read when asked to approve), show the administrator the link and the code exactly as returned, and poll {token} with grant_type=urn:ietf:params:oauth:grant-type:device_code and your device_code. Only an administrator of this service, signed in on the admin site, can approve you.";
+        return BestError.From(
+            key ? "INVALID_API_KEY" : "NO_API_KEY",
+            key
+                ? $"That {AuthConstants.ApiKeyHeaderName} opens no administrator's lane: it was revoked or replaced, its holder is no longer an administrator, or it is an account's key, which opens only its account's route. To act as an administrator, register as their agent - {how}"
+                : $"This is the administrators' lane and needs an administrator's agent key in the {AuthConstants.ApiKeyHeaderName} header, or the administrator's own session. Register as an administrator's agent - {how}",
+            new { deviceAuthorizationUrl = device, tokenUrl = token, manifest = $"{origin}/.well-known/best/{Controllers.WellKnownController.AdminManifestId}" });
+    }
+
     /// <summary>
     /// A 401 THAT SAYS HOW TO GET A KEY. An empty body is where a first-time agent stops: this names what the manifest
     /// declares, the device authorization endpoint (RFC 8628), so the next call is the right one, and says plainly that the
@@ -92,6 +110,11 @@ public class ApiKeyAuthenticationHandler(
         Response.Headers.WWWAuthenticate = $"ApiKey realm=\"windlet\", header=\"{AuthConstants.ApiKeyHeaderName}\"";
         Response.ContentType = "application/json";
         var key = Request.Headers.ContainsKey(AuthConstants.ApiKeyHeaderName);
+        if (AdminLane.IsAdminRoute(Context, settings))
+        {
+            await Response.WriteAsJsonAsync(AdminChallenge(origin, key));
+            return;
+        }
         var device = $"{origin}{Controllers.DeviceAuthorizationController.DevicePath}";
         var token = $"{origin}{Controllers.BestAuthController.TokenPath}";
         var how = $"you need no browser of your own: POST {device} (the manifest's authentication.deviceAuthorizationUrl; RFC 8628, form-encoded: client_id = the name of your software, connection = the name the person gave this service, agent_label = what the person will read when asked to approve). It answers a link and a short code: show the person both, exactly as returned; they open the link, sign in - or sign up - on the website, and approve you; you collect the key by polling {token} (the manifest's authentication.tokenUrl) with grant_type=urn:ietf:params:oauth:grant-type:device_code and the device_code you were given. Signing in or signing up is THEIR act, on the website. You cannot obtain a key by yourself, and that is the point.";

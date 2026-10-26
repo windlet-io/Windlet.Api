@@ -82,6 +82,7 @@ public class Program
             MenuQueries.RegisterWith(endpoint, menu, market, settings);
             AccountQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>(), settings);
             RegistrationQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>(), settings);
+            AdminQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>());
             MarketBoardQueries.RegisterWith(endpoint, market);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
             return endpoint;
@@ -89,6 +90,7 @@ public class Program
 
         // Agent registration (RFC 8628): the device codes this host signs, and the poll pacing.
         builder.Services.AddSingleton<DeviceAuthorizations>();
+        builder.Services.AddSingleton<AdminDeviceAuthorizations>();
         builder.Services.AddSingleton<DeviceCodeTracker>();
         builder.Services.AddSingleton(_ => new WrongCodes());
         builder.Services.AddSingleton<EventStreams>();
@@ -104,6 +106,8 @@ public class Program
         .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationHandler.SchemeName, null)
         .AddScheme<AuthenticationSchemeOptions, PlatformApiKeyAuthenticationHandler>(PlatformApiKeyAuthenticationHandler.SchemeName, null)
         .AddScheme<AuthenticationSchemeOptions, BestTokenAuthenticationHandler>(BestTokenAuthenticationHandler.SchemeName, null)
+        // An administrator's agent key: the admin lane on the platform tenant's route, and nothing anywhere else.
+        .AddScheme<AuthenticationSchemeOptions, AdminKeyAuthenticationHandler>(AdminKeyAuthenticationHandler.SchemeName, null)
         // The signed-in person's own session (Hanko): the account's surface, with what only a person may do.
         .AddSession(builder.Configuration.GetSection("JwtSettings").Get<JwtSettings>() ?? new JwtSettings());
 
@@ -129,7 +133,8 @@ public class Program
                     return RateLimitPartition.GetSlidingWindowLimiter("platform",
                         _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.PlatformWritePermitLimit, Window = TimeSpan.FromSeconds(rl.WriteWindowSeconds), SegmentsPerWindow = 6 });
                 var tenant = user.FindFirst("TenantId")?.Value;
-                var key = !string.IsNullOrWhiteSpace(tenant) ? $"tenant:{tenant}" : $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+                var admin = AdminLane.IsAdmin(user) ? AdminLane.AdminIdOf(user) : null;
+                var key = !string.IsNullOrWhiteSpace(tenant) ? $"tenant:{tenant}" : admin is not null ? $"admin:{admin}" : $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
                 return RateLimitPartition.GetSlidingWindowLimiter(key,
                     _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.WritePermitLimit, Window = TimeSpan.FromSeconds(rl.WriteWindowSeconds), SegmentsPerWindow = 6 });
             });
@@ -189,6 +194,8 @@ public class Program
             {
                 if (await context.AuthenticateAsync(PlatformApiKeyAuthenticationHandler.SchemeName) is { Succeeded: true } platform)
                     context.User = platform.Principal;
+                else if (await context.AuthenticateAsync(AdminKeyAuthenticationHandler.SchemeName) is { Succeeded: true } adminKey)
+                    context.User = adminKey.Principal;
                 else if (await context.AuthenticateAsync(SessionAuthentication.SchemeName) is { Succeeded: true } session)
                     context.User = session.Principal;
                 else if (await context.AuthenticateAsync(BestTokenAuthenticationHandler.SchemeName) is { Succeeded: true } token)

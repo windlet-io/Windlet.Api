@@ -22,4 +22,13 @@ public interface IDataReader
 
     Task<(bool Success, Registration? Registration)> TryGetRegistrationAsync(string registrationId);
     Task<(bool Success, Registration? Registration)> TryGetPendingRegistrationByUserCodeAsync(string normalizedUserCode);
+
+    Task<(bool Success, AdminRegistration? Registration)> TryGetAdminRegistrationAsync(string registrationId);
+    Task<(bool Success, AdminRegistration? Registration)> TryGetPendingAdminRegistrationByUserCodeAsync(string normalizedUserCode);
+
+    /// <summary>The administrator the key opens the admin lane for: their current key, and their subject on <c>AdminSubjects</c>. Null when none.</summary>
+    Task<(bool Success, Administrator? Administrator)> TryFindAdministratorByKeyHashAsync(string keyHash);
+
+    /// <summary>The administrators on <c>AdminSubjects</c> who hold a key.</summary>
+    Task<(bool Success, IReadOnlyList<Administrator> Administrators)> TryGetAdministratorsAsync();
 }

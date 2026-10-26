@@ -18,7 +18,9 @@ namespace Windlet.Api.Controllers;
 /// <b>urn:ietf:params:oauth:grant-type:device_code</b> (RFC 8628 §3.4): the last step of agent registration. Once the person
 /// has approved on the activation page, this mints the account's key, sends only its hash to Windlet.Accounting
 /// (claim-registration) and, once the account opens with it, returns the plaintext ONCE with the tenant id and the credential block. Pending / expired / denied / claimed answer the RFC 8628
-/// §3.5 codes. Wire shape is RFC 6749/8628, not the BEST error envelope. Every response is no-store; the request body is never logged.
+/// §3.5 codes. The same grant redeems an ADMINISTRATOR's agent's device code (the admin device flow, spec#129): an admin key,
+/// on the administrator's own stream (claim-admin-registration), while the approver is still on <c>AdminSubjects</c>.
+/// Wire shape is RFC 6749/8628, not the BEST error envelope. Every response is no-store; the request body is never logged.
 /// </summary>
 [AllowAnonymous]
 [ApiController]
@@ -27,6 +29,7 @@ public class BestAuthController(
     ICloudEventsHandler cloudEventsHandler,
     DeviceCodeTracker tracker,
     DeviceAuthorizations deviceAuthorizations,
+    AdminDeviceAuthorizations adminDeviceAuthorizations,
     AppSettings settings,
     ILogger<BestAuthController> logger) : ControllerBase
 {
@@ -72,7 +75,9 @@ public class BestAuthController(
         if (string.IsNullOrWhiteSpace(deviceCode))
             return BadRequest(new { error = "invalid_request", error_description = "device_code is required." });
         if (deviceAuthorizations.Resolve(deviceCode) is not { } registrationId)
-            return Refused("unknown", "invalid_grant", "unknown device code", new { error = "invalid_grant" });
+            return adminDeviceAuthorizations.Resolve(deviceCode) is { } adminRegistrationId
+                ? await AdminDeviceCodeAsync(adminRegistrationId)
+                : Refused("unknown", "invalid_grant", "unknown device code", new { error = "invalid_grant" });
         if (tracker.IsClaimed(registrationId))
             return Refused(registrationId, "invalid_grant", "already exchanged", new { error = "invalid_grant", error_description = "This device code was already exchanged. The key was returned once; start a new registration if you lost it." });
         if (!tracker.MayPoll(registrationId, TimeSpan.FromSeconds(settings.Onboarding.PollIntervalSeconds)))
@@ -194,6 +199,166 @@ public class BestAuthController(
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// An administrator's agent collects its admin key: the same RFC 8628 answers and the same one-key-per-registration
+    /// bookkeeping as an account's, the key recorded on the approving administrator's own stream, and only while they are an
+    /// administrator (the list is read at every redemption, as at every request).
+    /// </summary>
+    private async Task<IActionResult> AdminDeviceCodeAsync(string registrationId)
+    {
+        if (tracker.IsClaimed(registrationId))
+            return Refused(registrationId, "invalid_grant", "already exchanged", new { error = "invalid_grant", error_description = "This device code was already exchanged. The key was returned once; start a new registration if you lost it." });
+        if (!tracker.MayPoll(registrationId, TimeSpan.FromSeconds(settings.Onboarding.PollIntervalSeconds)))
+            return Refused(registrationId, "slow_down", "polled faster than the interval", new { error = "slow_down", interval = settings.Onboarding.PollIntervalSeconds });
+
+        var (ok, registration) = await dataReader.TryGetAdminRegistrationAsync(registrationId);
+        if (!ok) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
+        if (registration is null) return Refused(registrationId, "invalid_grant", "no such admin registration", new { error = "invalid_grant" });
+        switch (registration.EffectiveStatus(DateTime.UtcNow))
+        {
+            case RegistrationStatus.Pending:
+                return Refused(registrationId, "authorization_pending", "pending", new { error = "authorization_pending", interval = settings.Onboarding.PollIntervalSeconds });
+            case RegistrationStatus.Expired:
+                return Refused(registrationId, "expired_token", "expired", new { error = "expired_token" });
+            case RegistrationStatus.Denied:
+                return Refused(registrationId, "access_denied", "denied", new { error = "access_denied" });
+            case RegistrationStatus.Claimed when tracker.Issuing(registrationId) is null:
+                tracker.MarkClaimed(registrationId);
+                return Refused(registrationId, "invalid_grant", "claimed", new { error = "invalid_grant" });
+            case RegistrationStatus.Claimed:
+            case RegistrationStatus.Approved:
+                break;
+            default:
+                return Refused(registrationId, "invalid_grant", $"status {registration.Status}", new { error = "invalid_grant" });
+        }
+        if (string.IsNullOrWhiteSpace(registration.AdminId))
+        {
+            logger.LogError("An approved admin registration names no administrator — refusing to mint");
+            return Refused(registrationId, "invalid_grant", "approved without an administrator", new { error = "invalid_grant" });
+        }
+        var adminId = registration.AdminId;
+        if (!settings.IsAdministrator(adminId))
+        {
+            if (tracker.Issuing(registrationId) is { } held) tracker.Abandon(registrationId, held);
+            return Refused(registrationId, "access_denied", "the approver is no longer an administrator", new { error = "access_denied", error_description = "The administrator who approved you is no longer an administrator of this service, so no admin key is issued." });
+        }
+
+        if (tracker.Issuing(registrationId) is { } issuing)
+            return await HandOverAdminAsync(registrationId, issuing, adminId, registration);
+
+        var key = Windlet.Services.Platform.Keys.Mint();
+        if (!tracker.TryBegin(registrationId, key))
+            return Pending(registrationId, "a concurrent exchange is issuing the admin key");
+        try
+        {
+            await cloudEventsHandler.Process(new CloudEventRequest
+            {
+                Id = Guid.NewGuid().ToString(),
+                Type = "ClaimAdminRegistration",
+                Source = new Uri("platform", UriKind.Relative),
+                DataContentType = "application/json",
+                DataSchema = new Uri("claim-admin-registration/1.0", UriKind.Relative),
+                Data = new JsonObject
+                {
+                    ["CorrelationId"] = registration.Id,
+                    ["AdminId"] = adminId,
+                    ["AdminEmail"] = registration.Email,
+                    ["KeyHash"] = AuthConstants.Sha256Hex(key),
+                    ["KeyLabel"] = registration.AgentLabel
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            tracker.Abandon(registrationId, key);
+            logger.LogError(ex, "ClaimAdminRegistration could not be dispatched");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
+        }
+        return await HandOverAdminAsync(registrationId, key, adminId, registration);
+    }
+
+    /// <summary>
+    /// The admin key is handed over once the administrator opens with it. Past the bound the key stays held, as an account's
+    /// does, unless the registration is claimed and the administrator holds no key or a later one: then the key went before
+    /// it was collected (revoked or replaced), and no poll will ever collect it.
+    /// </summary>
+    private async Task<IActionResult> HandOverAdminAsync(string registrationId, string key, string adminId, AdminRegistration registration)
+    {
+        var hash = AuthConstants.Sha256Hex(key);
+        if (!await Settle.UntilAsync(async () => (await dataReader.TryFindAdministratorByKeyHashAsync(hash)) is (true, { } found) && found.Id == adminId,
+                TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds)), HttpContext.RequestAborted))
+        {
+            if (registration.EffectiveStatus(DateTime.UtcNow) == RegistrationStatus.Claimed && registration.ClaimedAt is { } claimedAt
+                && await dataReader.TryGetAdministratorsAsync() is (true, var all)
+                && all.FirstOrDefault(a => a.Id == adminId) is var now
+                && (now is null ? DateTime.UtcNow - claimedAt > 2 * TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds)) : !now.OpensWith(hash) && now.KeyCreatedAt > claimedAt))
+            {
+                tracker.Abandon(registrationId, key);
+                tracker.MarkClaimed(registrationId);
+                return Refused(registrationId, "invalid_grant", "claimed with a key the administrator does not open with", new
+                {
+                    error = "invalid_grant",
+                    error_description = "This device code was exchanged, but the administrator does not open with the key it was exchanged for (it was revoked or replaced first). Start a new registration."
+                });
+            }
+            logger.LogWarning("Token exchange: the claimed admin key did not reach the store within {Seconds}s; the next poll collects it", settings.SettleSeconds);
+            return Pending(registrationId, "approved; the admin key is being issued");
+        }
+        if (!tracker.TryHandOver(registrationId, key))
+            return Refused(registrationId, "invalid_grant", "handed over to a concurrent exchange", new { error = "invalid_grant" });
+        logger.LogInformation("Token exchange: an admin key was issued (label length {Len})", registration.AgentLabel.Length);
+        return Ok(AdminCredentialBlock(key, adminId));
+    }
+
+    /// <summary>The admin credential block: the key, the admin lane it opens, and both ways to use it, named apart from an account's.</summary>
+    private object AdminCredentialBlock(string key, string adminId)
+    {
+        var origin = $"{Request.Scheme}://{Request.Host}";
+        var endpoint = $"{origin}/api/best/tenants/{settings.PlatformTenantId}";
+        // Named apart from an account's connection: an administrator who also has an account keeps both.
+        var name = $"admin.{Request.Host.Value ?? "windlet"}";
+        return new Dictionary<string, object?>
+        {
+            ["access_token"] = key,
+            ["token_type"] = "apikey",
+            ["auth_header"] = AuthConstants.ApiKeyHeaderName,
+            ["name"] = name,
+            ["admin_id"] = adminId,
+            ["tenant_id"] = settings.PlatformTenantId,
+            ["endpoint"] = endpoint,
+            ["manifest"] = $"{origin}/.well-known/best/{WellKnownController.AdminManifestId}",
+            ["ready_check"] = $"{endpoint}/queries/get-administrators",
+            ["note"] = SignInGuidance.Token +
+                       " This is an ADMINISTRATOR'S key: it opens the admin lane on the platform tenant's route and no account's own surface, and only while the administrator who approved you is one. They hold one admin key at a time: approving another agent replaces it." +
+                       $" For the rest of this conversation call the service directly as http describes, with the key in one header read from where you saved it; start with GET {endpoint}/queries to see what the lane offers.",
+            ["mcp"] = new
+            {
+                mcpServers = new Dictionary<string, object>
+                {
+                    [name] = new
+                    {
+                        command = "npx",
+                        args = new[] { "-y", "@behavioralstate/best-mcp" },
+                        env = new Dictionary<string, string>
+                        {
+                            ["BEST_WINDLET_ADMIN_BASE_URL"] = $"{origin}/api/best",
+                            ["BEST_WINDLET_ADMIN_API_KEY"] = key,
+                            ["BEST_WINDLET_ADMIN_TENANT_ID"] = settings.PlatformTenantId,
+                            ["BEST_WINDLET_ADMIN_AUTH_TYPE"] = "apikey"
+                        }
+                    }
+                }
+            },
+            ["http"] = new
+            {
+                header = $"{AuthConstants.ApiKeyHeaderName}: <access_token>",
+                commands = $"{endpoint}/commands",
+                queries = $"{endpoint}/queries",
+                workflows = $"{endpoint}/workflows"
+            }
+        };
     }
 
     private IActionResult Pending(string registrationId, string why) =>

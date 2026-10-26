@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ApproveAdminRegistration",
+  "description": "An administrator's approval of an agent that asked for an admin key: sent on the admin lane with the administrator's own session, never by an agent, naming the pending registration (from get-admin-registration) and the code the agent showed them. AdminId and AdminEmail are the approver, set from their credential. The agent's next poll of the token endpoint then receives an admin key: it will read and act as THIS administrator on the admin lane, and it replaces the admin key their last agent held. A wrong code counts against the administrator: five in fifteen minutes refuse further tries for the window.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The registration id, from get-admin-registration." },
+    "AdminId": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The approving administrator: bound to the credential." },
+    "AdminEmail": { "type": ["string", "null"], "maxLength": 256, "description": "The approver's email, from their credential." },
+    "UserCode": { "type": "string", "pattern": "^[CDFGHJKMNPQRTVWXY34679]{4}-?[CDFGHJKMNPQRTVWXY34679]{4}$", "description": "The code the agent showed the administrator, XXXX-XXXX." }
+  },
+  "required": ["CorrelationId", "AdminId", "UserCode"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "admin",
+  "x-sender": "person",
+  "impact": {
+    "categories": ["compliance"],
+    "confirmation": "required",
+    "warning": "Grants an agent an administrator's credential: it will act on the admin lane as you, and approving replaces the admin key your last agent held."
+  }
+}

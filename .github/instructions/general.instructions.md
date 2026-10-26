@@ -22,6 +22,12 @@ holds every change to.
 - Two deny-by-default gates in front of every command: the host allow-list and the schema's scope against the
   credential. A person's act (approving an agent, minting a key, registering a node) is sent by the person's session,
   never by a key. A node speaks for itself alone: the node a node command names is the key's own.
+- Two lanes of permission, picked by the route and opened by the credential: an account's (`/api/best/tenants/{account}`,
+  its key, its node keys, its person's session) and the administrators' (`/api/best/tenants/{PlatformTenantId}`, an
+  administrator's session or their agent's admin key, `x-scope: admin`). Neither lane's credential opens the other's
+  route (`TenantAuthorizationFilter`); only the platform's credential reads both. Who is an administrator is
+  `AdminSubjects`, read at every request, never a record of the store. An administrator speaks for themselves: the
+  AdminId an admin command names is the credential's own, and approving or denying an agent is their session's alone.
 - Facts are events on the account's stream, under the order's correlation, with an id that is their place in the
   stream. A node's facts are re-told verbatim. Nothing an account reads names the hardware; an order names a size.
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from

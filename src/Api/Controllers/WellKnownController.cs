@@ -17,6 +17,10 @@ public class WellKnownController(AppSettings settings) : ControllerBase
 {
     /// <summary>The platform: every account's surface, one tenant each.</summary>
     public const string ServiceId = "io.windlet.platform";
+    /// <summary>The administrators' lane (spec#129): the platform tenant's route, opened by an administrator's credential.</summary>
+    public const string AdminServiceId = "io.windlet.admin";
+    /// <summary>The admin manifest's path segment: <c>/.well-known/best/admin</c>.</summary>
+    public const string AdminManifestId = "admin";
     /// <summary>The public surface: the menu and the onboarding facts, no credential.</summary>
     public const string PublicServiceId = "io.windlet.public";
 
@@ -29,6 +33,9 @@ public class WellKnownController(AppSettings settings) : ControllerBase
 
     private const string PublicDescription =
         "What anyone may read before holding an account: the menu of sizes with their floors and prices, and what a person should hear before they approve an agent. It needs no credential.";
+
+    private const string AdminDescription =
+        "The administrators' lane of Windlet: the administrators' own agents and the admin keys they hold, read and acted on as the administrator whose key you hold, on the platform tenant's route. Not an account's surface: nothing of an account is ordered here. The key is an administrator's: they approve your registration on the admin site.";
 
     private static string Spec(string cap) => $"https://behavioralstate.io/specs/agents/{cap}";
     private static string Schema(string cap) => $"https://behavioralstate.io/v1/schemas/agents/{cap}.json";
@@ -99,6 +106,51 @@ public class WellKnownController(AppSettings settings) : ControllerBase
                     CapabilityBlock("io.best.agents.queries", PublicServiceId, "The menu, and what a person should hear before they approve an agent.", QueryEndpoints)
                 },
                 ["tenants"] = new { manifest = $"{origin}/.well-known/best/{{tenantId}}" }
+            })
+        });
+    }
+
+    /// <summary>
+    /// The admin manifest (spec#129): the platform tenant's route as the administrators' lane, and the admin device flow that
+    /// gets an administrator's agent its key. The literal segment wins over a tenant's id.
+    /// </summary>
+    [HttpGet("~/.well-known/best/" + AdminManifestId)]
+    public IActionResult GetAdminManifest()
+    {
+        var origin = $"{Request.Scheme}://{Request.Host}";
+        var endpoint = $"{origin}/{TenantsRootController.Path}/{settings.PlatformTenantId}";
+        Negotiated();
+        if (AskedAsAPerson()) return ForPeople(origin);
+        return Ok(new
+        {
+            best = WithDocs(new Dictionary<string, object>
+            {
+                ["version"] = BestController.BestVersion,
+                ["authentication"] = new Dictionary<string, object>
+                {
+                    ["type"] = "apiKey",
+                    ["in"] = "header",
+                    ["scheme"] = AuthConstants.ApiKeyHeaderName,
+                    ["tokenUrl"] = $"{origin}{BestAuthController.TokenPath}",
+                    ["deviceAuthorizationUrl"] = $"{origin}{AdminDeviceAuthorizationController.DevicePath}",
+                    ["note"] = SignInGuidance.Manifest + AdminDeviceAuthorizationController.AdminApprover
+                },
+                ["services"] = new Dictionary<string, object>
+                {
+                    [AdminServiceId] = new { version = BestController.BestVersion, description = AdminDescription, http = new { endpoint } }
+                },
+                ["capabilities"] = new[]
+                {
+                    CapabilityBlock("io.best.agents.commands", AdminServiceId,
+                        "What an administrator does: approve or refuse their own agent, signed in on the admin site; end their admin key, which their agent may do too. Asynchronous: a 201 acknowledges, and the outcome is read back through the queries.",
+                        [("GET", "/commands"), ("POST", "/commands"), ("GET", "/commands/{schema}/{version}")]),
+                    CapabilityBlock("io.best.agents.queries", AdminServiceId,
+                        "Synchronous reads of the admin lane: the administrators holding an admin key, and the pending request an agent's code names.",
+                        QueryEndpoints),
+                    CapabilityBlock("io.best.agents.workflows", AdminServiceId,
+                        "Published recipes the admin lane's commands drive. Strictly descriptive: the caller drives every step.",
+                        [("GET", "/workflows"), ("GET", "/workflows/{id}")])
+                }
             })
         });
     }

@@ -25,7 +25,9 @@ and `get-job-stats` read them back (spec#132). The API pulses on the same exchan
 
 ```text
 Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node key)  ·  the platform's own credential
+Administrator (Hanko session, on AdminSubjects)  ·  the administrator's agent (admin key)
         │  BEST: GET /.well-known/best · /api/best/tenants/{account}/{commands,queries,workflows,events}
+        │        GET /.well-known/best/admin · /api/best/tenants/platform-001/{commands,queries,workflows}
         ▼
 ┌───────────────────────────────────────────────────────────────────────┐
 │ Api        the one host: manifests, the two gates, the device flow,    │
@@ -67,6 +69,22 @@ Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node k
 | command | `place-job`, `fail-job`, `stop-overdue-job`, `end-unconfirmed-stop`, `mark-node-up`, `mark-node-lost` | the platform's credential only (`x-scope: platform`): the market's process manager |
 | query | `get-market-board` (every account's live orders with their floors, the host memory one included, every node with its state, latest readings and the host memory its jobs share, the telemetry's pulse), on the platform's tenant | the platform's credential only |
 | events | `GET /events/stream` (SSE, `id` on every event, `Last-Event-ID` resumes), `GET /events` (the newest) | all of them; a node reads the stream filtered to itself |
+
+**The admin space** (spec#129; `/api/best/tenants/platform-001`, the platform tenant's route, its manifest at
+`/.well-known/best/admin`): the route picks the lane and the credential opens it. An administrator is a Hanko subject
+listed in `AdminSubjects` (comma-separated, read at every request): their own session on this route, or their agent's
+admin key, opens the admin lane, and opens no account's route; an account's key or session never opens this one, and the
+platform's own credential reads every lane. An administrator's agent registers by the admin device flow
+(`POST /api/best/admin/auth/device`, signed apart from an account's device codes; the administrator approves on the
+admin site, `Onboarding:AdminVerificationUri`; the key from the same `POST /api/best/auth/token`), and its key, one per
+administrator, is recorded on the administrator's own stream in Windlet.Accounting. A subject taken off the list opens
+nothing, its key included, and an approval it gave redeems nothing.
+
+| Kind | Name | Who sends it |
+|---|---|---|
+| query | `get-administrators` (who holds an admin key, its label and when, `self`; never the key nor its hash), `get-admin-registration` (`userCode=`) | the administrator's session, their agent's admin key |
+| command | `revoke-admin-key` (the caller's own key; the AdminId is the credential's) | the administrator's session, their agent's admin key |
+| command | `approve-admin-registration`, `deny-admin-registration` (the approver is the credential, the code counted per administrator as a person's is) | the administrator's session only (`x-sender: person`) |
 
 The stream tells `JobQueued, JobPlaced, ImagePulling, ImagePulled, JobStarted, JobFinished, JobFailed, JobStopped`
 under the order's correlation, with best-peer's data (`peer` is the node's name), `JobStopping` when the platform asks a

@@ -25,6 +25,8 @@ public class QueryEndpoint : IQueryEndpoint
     public const string CallerParameter = "$caller";
     /// <summary>The node the door authenticated, when the caller is one.</summary>
     public const string NodeParameter = "$node";
+    /// <summary>The administrator the door authenticated (the admin lane), when the caller is one.</summary>
+    public const string AdminParameter = "$admin";
 
     private readonly Dictionary<string, QueryRegistration> _registrations = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (JsonSchema Schema, JsonObject? Properties)?> _parameterSchemas = new(StringComparer.OrdinalIgnoreCase);

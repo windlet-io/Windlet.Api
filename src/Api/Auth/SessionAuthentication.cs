@@ -12,6 +12,11 @@ namespace Windlet.Api.Auth;
 /// as <c>Authorization: Bearer</c>, and this host gives it exactly the gates an account key gets (the allow-list, the scopes, the
 /// payload tenant, the rate limit) plus what only a person may do (approve an agent, mint a key, register a node). The Hanko
 /// user id (<c>sub</c>) IS the tenant id; the first call of a session creates the account (<see cref="PersonsDoor"/>).
+///
+/// The same session is an ADMINISTRATOR'S on the admin route (the platform tenant's) when its subject is on
+/// <see cref="AppSettings.AdminSubjects"/>: there it opens the admin lane as the administrator (<c>AuthType=AdminSession</c>,
+/// the <c>AdminId</c> claim, no tenant), and on any other route it is the person's, as above. The route picks the lane; the list
+/// is read on every request, so a subject taken off it is off at once.
 /// </summary>
 public static class SessionAuthentication
 {
@@ -48,6 +53,14 @@ public static class SessionAuthentication
                         context.Fail("The session names no one.");
                         return Task.CompletedTask;
                     }
+                    var settings = context.HttpContext.RequestServices.GetRequiredService<AppSettings>();
+                    if (AdminLane.IsAdminRoute(context.HttpContext, settings) && settings.IsAdministrator(subject))
+                    {
+                        // No TenantId: an administrator owns no account on this route. The lane is the claim the filters and the controller read.
+                        identity.AddClaims([new Claim(ClaimTypes.Name, subject), new Claim("AuthType", AuthTypes.AdminSession), new Claim("AdminId", subject)]);
+                        if (Email(context.Principal) is { } email) identity.AddClaim(new Claim("AdminEmail", email));
+                        return Task.CompletedTask;
+                    }
                     identity.AddClaims([new Claim(ClaimTypes.Name, subject), new Claim("AuthType", AuthTypes.Session), new Claim("TenantId", subject)]);
                     return Task.CompletedTask;
                 }
@@ -61,6 +74,23 @@ public static class SessionAuthentication
         builder.Services.AddOptions<JwtBearerOptions>(SchemeName).Configure<IHankoKeys>((options, keys) =>
             options.TokenValidationParameters.IssuerSigningKeyResolver = (_, _, kid, _) => keys.Get(kid));
         return builder;
+    }
+
+    /// <summary>The session's verified email, as Hanko puts it: a plain string, or an object with its <c>address</c>.</summary>
+    private static string? Email(ClaimsPrincipal principal)
+    {
+        var raw = principal.FindFirst("email")?.Value;
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (!raw.TrimStart().StartsWith('{')) return raw;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            return doc.RootElement.TryGetProperty("address", out var address) && address.ValueKind == System.Text.Json.JsonValueKind.String ? address.GetString() : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 }
 

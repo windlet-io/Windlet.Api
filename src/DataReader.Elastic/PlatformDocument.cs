@@ -2,7 +2,7 @@ namespace Windlet.DataReader.Elastic;
 
 /// <summary>
 /// What this reader reads of Windlet.Synchroniser's one flat document (its <c>PlatformDoc</c>): the fields of an Account, a Registration,
-/// an Order and a Node, camelCase in the index as the client maps them. A field another entity does not use stays null.
+/// an Order, a Node, an AdminRegistration and an Administrator, camelCase in the index as the client maps them. A field another entity does not use stays null.
 /// </summary>
 internal sealed class PlatformDocument
 {
@@ -29,6 +29,8 @@ internal sealed class PlatformDocument
     public DateTime? ApprovedAt { get; set; }
     public DateTime? DeniedAt { get; set; }
     public DateTime? ClaimedAt { get; set; }
+    /// <summary>An admin registration's deciding administrator, and an Administrator's own id.</summary>
+    public string? AdminId { get; set; }
 
     // An order (the ordering account's partition) and a node (its operator's), as the Synchroniser folds Windlet.Market's facts.
     public string? Cloud { get; set; }
@@ -87,4 +89,6 @@ internal static class DocTypes
     public const string Registration = "Registration";
     public const string Order = "Order";
     public const string Node = "Node";
+    public const string AdminRegistration = "AdminRegistration";
+    public const string Administrator = "Administrator";
 }

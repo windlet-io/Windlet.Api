@@ -17,6 +17,17 @@ public interface IAccountStore
 
     Task<(bool Success, Registration? Registration)> TryGetRegistrationAsync(string registrationId);
     Task<(bool Success, Registration? Registration)> TryGetPendingRegistrationByUserCodeAsync(string normalizedUserCode);
+
+    // ── the admin lane: administrators' agents and the keys they hold, in the platform's partition ──
+
+    Task<(bool Success, AdminRegistration? Registration)> TryGetAdminRegistrationAsync(string registrationId);
+    Task<(bool Success, AdminRegistration? Registration)> TryGetPendingAdminRegistrationByUserCodeAsync(string normalizedUserCode);
+
+    /// <summary>The administrator whose current key has this hash, or null when none has it.</summary>
+    Task<(bool Success, Administrator? Administrator)> TryFindAdministratorByKeyHashAsync(string keyHash);
+
+    /// <summary>Every administrator who has held a key, the current key's hash included (never served).</summary>
+    Task<(bool Success, IReadOnlyList<Administrator> Administrators)> TryGetAdministratorsAsync();
 }
 
 /// <summary>The components' queues (Windlet.Accounting's, Windlet.Market's): a command sent to one is applied by its component, and its facts reach the store a moment later.</summary>

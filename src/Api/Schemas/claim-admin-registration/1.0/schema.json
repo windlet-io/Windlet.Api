@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ClaimAdminRegistration",
+  "description": "The token endpoint's claim of an approved admin registration for the administrator's one agent key: carries the key's SHA-256 hash (never the key), the label the key is issued to, and the administrator and email the approval recorded. Single use. Replaces whatever admin key the administrator held.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The registration id." },
+    "AdminId": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The administrator the key is issued to: the approver." },
+    "AdminEmail": { "type": ["string", "null"], "maxLength": 256 },
+    "KeyHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "KeyLabel": { "type": "string", "minLength": 1, "maxLength": 80 }
+  },
+  "required": ["CorrelationId", "AdminId", "KeyHash", "KeyLabel"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "platform"
+}
