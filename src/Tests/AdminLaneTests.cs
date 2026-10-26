@@ -37,7 +37,7 @@ public class AdminLaneTests
     }
 
     /// <summary>The admin device flow to its end: the agent asks, the administrator approves in person, the agent collects its key.</summary>
-    private async Task<string> AdminKeyAsync(string label = "Claude on the admin's laptop", string? email = null)
+    private async Task<string> AdminKeyAsync(string label = "Claude on the admin's laptop", string? email = null, string? admin = null)
     {
         using var http = _factory.CreateClient();
         var asked = await http.PostAsync("/api/best/admin/auth/device", Testbed.Form(("client_id", "best-mcp"), ("agent_label", label)));
@@ -46,7 +46,7 @@ public class AdminLaneTests
         var deviceCode = answer.GetProperty("device_code").GetString()!;
         var userCode = answer.GetProperty("user_code").GetString()!;
 
-        using var session = _factory.WithAdminSession(_admin, email: email);
+        using var session = _factory.WithAdminSession(admin ?? _admin, email: email);
         var shown = await Testbed.Json(await session.GetAsync($"{Lane}/queries/get-admin-registration?userCode={userCode}"));
         var approved = await session.PostAsync($"{Lane}/commands", Testbed.Envelope("approve-admin-registration", "ApproveAdminRegistration",
             new { CorrelationId = shown.GetProperty("registrationId").GetString(), UserCode = userCode }));
@@ -219,6 +219,24 @@ public class AdminLaneTests
         Assert.That(forgotten.StatusCode, Is.EqualTo(HttpStatusCode.Created), await forgotten.Content.ReadAsStringAsync());
         using (var agent = _factory.WithKey(key))
             Assert.That((await agent.GetAsync($"{Lane}/queries/get-fleet")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "forgotten by id, by another administrator");
+    }
+
+    [Test]
+    public async Task Forget_apikey_refuses_an_email_two_key_holders_share_and_ends_the_one_named_by_id()
+    {
+        var removed = Guid.NewGuid().ToString();
+        var removedKey = await AdminKeyAsync(email: "sam@example.test", admin: removed);
+        var currentKey = await AdminKeyAsync(email: "sam@example.test");
+        using var platform = _factory.AsPlatform();
+        var shared = await platform.PostAsync($"{Lane}/commands", Testbed.Envelope("forget-apikey", "ForgetApiKey", new { User = "sam@example.test" }));
+        Assert.That(shared.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await shared.Content.ReadAsStringAsync(), Does.Contain("user id"));
+
+        Assert.That((await platform.PostAsync($"{Lane}/commands", Testbed.Envelope("forget-apikey", "ForgetApiKey", new { User = removed }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        using (var agent = _factory.WithKey(removedKey))
+            Assert.That((await agent.GetAsync($"{Lane}/queries/get-fleet")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        using (var agent = _factory.WithKey(currentKey))
+            Assert.That((await agent.GetAsync($"{Lane}/queries/get-fleet")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
 
     [Test]

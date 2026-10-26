@@ -82,7 +82,9 @@ admin site, `Onboarding:AdminVerificationUri`; the key from the same `POST /api/
 administrator, is recorded on the administrator's own stream in Windlet.Accounting. It opens the admin lane until it is
 revoked or replaced: by its holder (`revoke-admin-key`), or, for someone taken out of the administrators' project, with
 `forget-apikey` (`User` = their Hanko user id or email), which an administrator in person or the platform's credential sends
-as a CloudEvent to the lane's `/commands` (from Postman, say); it is no recipe's, and no agent's.
+as a CloudEvent to the lane's `/commands` (from Postman, say); it is no recipe's, and no agent's. An email two key holders
+share is refused: name the user id. An agent they approved in the last fifteen minutes can still claim a key, so send it
+again once that agent's registration has expired.
 
 `get-fleet` serves each node with its `node_id` (a node's name is one account's, so an id is how it is told apart), its
 `owner` (`{kind: "fleet"}` when its account is `FleetTenantId`, compared trimmed and ignoring case as the Synchroniser reads a

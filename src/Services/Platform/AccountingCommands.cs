@@ -146,8 +146,12 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         var user = Text(payload, "User")!.Trim();
         var (read, administrators) = await store.TryGetAdministratorsAsync();
         if (!read) throw new PlatformUnavailableException("The administrators could not be read; try again in a moment.");
-        var holder = administrators.FirstOrDefault(a => a.KeyHash is { Length: > 0 }
-            && (string.Equals(a.Id, user, StringComparison.Ordinal) || string.Equals(a.Email, user, StringComparison.OrdinalIgnoreCase)))
+        var holders = administrators.Where(a => a.KeyHash is { Length: > 0 }).ToList();
+        var byEmail = holders.Where(a => string.Equals(a.Email, user, StringComparison.OrdinalIgnoreCase)).ToList();
+        var holder = holders.FirstOrDefault(a => string.Equals(a.Id, user, StringComparison.Ordinal))
+            ?? (byEmail.Count > 1
+                ? throw new InvalidPayloadException("User is the email of more than one administrator holding an admin key: name the one whose key ends by their Hanko user id, as get-administrators lists it.")
+                : byEmail.SingleOrDefault())
             ?? throw new InvalidPayloadException("User holds no admin key: name the administrator by their Hanko user id or the email they approved their agent with, as get-administrators lists them.");
         await RevokeAdminKeyAsync(new CloudEventRequest { Id = request.Id, Type = "RevokeAdminKey" }, new JsonObject { ["CorrelationId"] = holder.Id, ["AdminId"] = holder.Id });
     }
