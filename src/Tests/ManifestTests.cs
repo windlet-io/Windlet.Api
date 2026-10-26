@@ -93,6 +93,7 @@ public class ManifestTests
         var schema = await _http.GetAsync("/api/best/public/queries/get-menu/1.0");
         Assert.That(schema.Content.Headers.ContentType!.MediaType, Is.EqualTo("application/schema+json"));
         Assert.That((await Testbed.Json(schema)).TryGetProperty("response", out _), Is.True);
+        Assert.That((await Testbed.Json(schema)).TryGetProperty("workflows", out _), Is.False, "no recipe the anonymous caller could open");
 
         var bare = (await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"))).GetProperty("sizes").EnumerateArray().First();
         Assert.That(bare.GetProperty("offered").GetBoolean(), Is.False, "no node holds a key: nothing is offered");
