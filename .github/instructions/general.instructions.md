@@ -27,7 +27,9 @@ holds every change to.
   administrator's session or their agent's admin key, `x-scope: admin`). Neither lane's credential opens the other's
   route (`TenantAuthorizationFilter`); only the platform's credential reads both. Who is an administrator is
   `AdminSubjects`, read at every request, never a record of the store, each a subject of the administrators' own Hanko
-  project (`AdminJwtSettings`), whose sessions open the admin lane alone and never an account. An administrator speaks for themselves: the
+  project (`AdminJwtSettings`; the people's when it names none, as on the testbed). Once the administrators have a
+  project of their own, its sessions open the admin lane alone and never an account, and a person's session is never an
+  administrator's. An administrator speaks for themselves: the
   AdminId an admin command names is the credential's own, and approving or denying an agent is their session's alone.
   The fleet's account (`FleetTenantId`) is held by no person: only its nodes' keys open its route, and a node of it is
   onboarded, opened, closed and retired from the admin lane alone; the startup script's token is minted here, its hash
