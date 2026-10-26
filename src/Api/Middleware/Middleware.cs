@@ -69,9 +69,11 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
 
     /// <summary>Where a request's body is a secret (a token endpoint's grant, a node's onboarding token): its body is never logged.</summary>
     public static bool IsSecretBearing(PathString path) =>
-        path.Equals(Controllers.BestAuthController.TokenPath, StringComparison.OrdinalIgnoreCase)
-        || path.Equals(Controllers.DeviceAuthorizationController.DevicePath, StringComparison.OrdinalIgnoreCase)
-        || path.Equals(Windlet.Services.Platform.NodeOnboarding.ClaimPath, StringComparison.OrdinalIgnoreCase);
+        // Matched the way routing matches it: a trailing slash reaches the same endpoint.
+        (path.Value?.TrimEnd('/') ?? string.Empty) is var p
+        && (p.Equals(Controllers.BestAuthController.TokenPath, StringComparison.OrdinalIgnoreCase)
+            || p.Equals(Controllers.DeviceAuthorizationController.DevicePath, StringComparison.OrdinalIgnoreCase)
+            || p.Equals(Windlet.Services.Platform.NodeOnboarding.ClaimPath, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>GET /api/best/tenants/{tenantId}/events/stream, matched the way routing matches it.</summary>
     public static bool IsEventStream(PathString path) =>

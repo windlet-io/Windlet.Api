@@ -221,6 +221,8 @@ public class FleetTests
     public void A_machines_onboarding_claim_is_never_logged_with_its_body()
     {
         Assert.That(RequestLoggingMiddleware.IsSecretBearing(new PathString(NodeOnboarding.ClaimPath)), Is.True);
+        Assert.That(RequestLoggingMiddleware.IsSecretBearing(new PathString(NodeOnboarding.ClaimPath + "/")), Is.True, "routing takes the trailing slash too");
+        Assert.That(RequestLoggingMiddleware.IsSecretBearing(new PathString(NodeOnboarding.ClaimPath.ToUpperInvariant())), Is.True);
         Assert.That(RequestLoggingMiddleware.IsSecretBearing(new PathString($"/api/best/tenants/{Fleet}/commands")), Is.False);
     }
 
