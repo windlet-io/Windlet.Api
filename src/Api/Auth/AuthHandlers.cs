@@ -93,7 +93,7 @@ public class ApiKeyAuthenticationHandler(
         return BestError.From(
             key ? "INVALID_API_KEY" : "NO_API_KEY",
             key
-                ? $"That {AuthConstants.ApiKeyHeaderName} opens no administrator's lane: it was revoked or replaced, its holder is no longer an administrator, or it is an account's key, which opens only its account's route. To act as an administrator, register as their agent - {how}"
+                ? $"That {AuthConstants.ApiKeyHeaderName} opens no administrator's lane: it was revoked or replaced, or it is an account's key, which opens only its account's route. To act as an administrator, register as their agent - {how}"
                 : $"This is the administrators' lane and needs an administrator's agent key in the {AuthConstants.ApiKeyHeaderName} header, or the administrator's own session. Register as an administrator's agent - {how}",
             new { deviceAuthorizationUrl = device, tokenUrl = token, manifest = $"{origin}/.well-known/best/{Controllers.WellKnownController.AdminManifestId}" });
     }

@@ -79,8 +79,8 @@ else, and a person's session is never an administrator's once the administrators
 platform's own credential reads every lane. An administrator's agent registers by the admin device flow
 (`POST /api/best/admin/auth/device`, signed apart from an account's device codes; the administrator approves on the
 admin site, `Onboarding:AdminVerificationUri`; the key from the same `POST /api/best/auth/token`), and its key, one per
-administrator, is recorded on the administrator's own stream in Windlet.Accounting. A subject taken off the list opens
-nothing, its key included, and an approval it gave redeems nothing.
+administrator, is recorded on the administrator's own stream in Windlet.Accounting. It opens the admin lane until it is
+revoked or replaced.
 
 `get-fleet` serves each node with its `node_id` (a node's name is one account's, so an id is how it is told apart), its
 `owner` (`{kind: "fleet"}` when its account is `FleetTenantId`, compared trimmed and ignoring case as the Synchroniser reads a
