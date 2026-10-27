@@ -51,6 +51,7 @@ public static class Views
     {
         name = n.Name,
         state = n.State,
+        status = n.Status ?? NodeStatuses.Open,
         driver = n.Driver,
         registered_at = n.RegisteredAt,
         observed_at = n.ObservedAt,

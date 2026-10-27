@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Windlet.Bus.RabbitMq;
+using Windlet.Contracts.Model.Platform;
 using Windlet.Services.Platform;
 
 namespace Windlet.Tests;
@@ -107,6 +108,21 @@ public class NodeTests
         var account = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-account"));
         var nodeKey = account.GetProperty("keys").EnumerateArray().Single(k => k.GetProperty("kind").GetString() == "node" && k.GetProperty("node").GetString() == _nodeName);
         Assert.That(nodeKey.GetProperty("last_used_at").ValueKind, Is.EqualTo(JsonValueKind.String), "the node's last report is its key's last use");
+    }
+
+    [Test]
+    public async Task An_accounts_nodes_say_whether_they_are_open_closed_or_retired()
+    {
+        async Task<string?> StatusOf(string query) =>
+            query == "get-node"
+                ? (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-node?node={_nodeName}"))).GetProperty("node").GetProperty("status").GetString()
+                : (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-nodes"))).GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == _nodeName).GetProperty("status").GetString();
+
+        Assert.That((await StatusOf("get-nodes"), await StatusOf("get-node")), Is.EqualTo(("open", "open")), "a node registered on an account is on the market until it is closed");
+        _factory.Market.Node(_account, _nodeName)!.Status = NodeStatuses.Closed;
+        Assert.That((await StatusOf("get-nodes"), await StatusOf("get-node")), Is.EqualTo(("closed", "closed")));
+        _factory.Market.Node(_account, _nodeName)!.Status = NodeStatuses.Retired;
+        Assert.That((await StatusOf("get-nodes"), await StatusOf("get-node")), Is.EqualTo(("retired", "retired")), "retired, whatever its state says of when it was last heard");
     }
 
     [Test]

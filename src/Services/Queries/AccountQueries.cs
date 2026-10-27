@@ -48,10 +48,11 @@ public static class AccountQueries
     private static string NodeSchema => $$"""
         {
           "type": "object",
-          "required": ["name", "state", "registered_at", "devices"],
+          "required": ["name", "state", "status", "registered_at", "devices"],
           "properties": {
             "name": { "type": "string" },
             "state": { "type": "string", "enum": ["registered", "up", "lost"] },
+            "status": { "type": "string", "enum": ["onboarding", "onboarded", "open", "closed", "retired"], "description": "Where the node is on the market: open (orders are placed on it), closed (none are, open-node opens it again) or retired (never again, its key revoked; its state stays as it was last found)" },
             "driver": { "type": ["string", "null"] },
             "registered_at": { "type": "string", "format": "date-time" },
             "observed_at": { "type": ["string", "null"], "format": "date-time" },
@@ -208,7 +209,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-nodes",
             Version: "1.0",
-            Description: "The account's nodes: the machines its operator registered (register-node), each with its state (registered: not brought up yet, its first readings take up to a few seconds to count; up: the market hears it; lost: silent past the bound, up again once heard), its driver, when it was registered and last heard, and its devices as it last reported them. Takes no parameters.",
+            Description: "The account's nodes: the machines its operator registered (register-node), each with its state (registered: not brought up yet, its first readings take up to a few seconds to count; up: the market hears it; lost: silent past the bound, up again once heard), its status on the market (open, closed or retired), its driver, when it was registered and last heard, and its devices as it last reported them. Takes no parameters.",
             ParametersSchema: $$"""
                 {
                   "description": "The account's nodes. Takes no parameters.",
