@@ -10,11 +10,13 @@ namespace Windlet.FakeNode;
 /// A fake node: what Windlet.Node will be, in the small. Started by scripts/fake-node.ps1 against a running API, it registers
 /// a node on an account with the platform's credential (the person's act, done by the operator's script here), signs in
 /// with the node's key, holds the account's event stream open filtered to itself, reports readings every few seconds (two
-/// devices, whose jobs share <see cref="JobsMemoryBytes"/> of host memory, as a node on a 64 GiB host does by default), and when
+/// devices: two whole 32 GiB cards and, listed after them, one 10 GiB MIG instance; their jobs share <see cref="JobsMemoryBytes"/> of
+/// host memory, as a node on a 64 GiB host does by default), and when
 /// an order is placed on it pulls, starts and finishes the job by reporting the facts a real node would tell. With --order it
 /// also orders, as the account, a large job (whose 64 GiB of host memory this node never has, so it must fail unplaced once its
 /// wait is over) and then two medium ones at once (32 GiB each: the pool holds one, so the second waits for the first to end
-/// though a device is free) and waits for both to end, so one run proves the loop end to end.
+/// though a device is free) and waits for both to end, then a small one, which the market places on the MIG instance, the
+/// smallest device that holds it, and not on a whole card listed before it, so one run proves the loop end to end.
 ///
 /// Settings, by environment: WINDLET_URL (http://localhost:5180), WINDLET_PLATFORM_KEY (the dev key), WINDLET_ACCOUNT (the
 /// account, opened in Windlet.Accounting: scripts/fake-node.ps1 makes an e2e- one and cleans it up), WINDLET_EMAIL (its
@@ -28,7 +30,9 @@ public static class Program
     /// <summary>The host memory this node's jobs share: one medium's floor, under large's.</summary>
     private const long JobsMemoryBytes = 32L * 1024 * 1024 * 1024;
 
-    private static readonly string[] Devices = ["gpu-0", "gpu-1"];
+    private const string MigDevice = "MIG-fake-1g.10gb";
+
+    private static readonly string[] Devices = ["gpu-0", "gpu-1", MigDevice];
 
     public static async Task<int> Main(string[] args)
     {
@@ -226,6 +230,18 @@ public static class Program
                 if (stats?["run_seconds"]?.GetValue<double>() is not > 0) { Console.WriteLine($"order {id}: its stats read no run"); finished = false; }
             }
             if (overlapped) { Console.WriteLine("two medium orders ran at once on a node whose jobs share one medium's host memory"); finished = false; }
+
+            // 7. A small job: the market places it on the smallest free device that holds it, the MIG instance, though both cards are
+            // free and listed first.
+            var smallId = Guid.NewGuid().ToString();
+            await Send(platform, surface, "run-job", "RunJob", new { CorrelationId = smallId, TenantId = account, Size = "small", Image = "ghcr.io/example/hello:1", Args = new[] { "--once" }, DeadlineSeconds = 120 });
+            Console.WriteLine($"order {smallId}: small, placed by the account");
+            var smallEnd = Ending(smallId).Task;
+            if (await Task.WhenAny(smallEnd, Task.Delay(TimeSpan.FromSeconds(60))) != smallEnd) { Console.WriteLine("the small order did not end in time"); stopping.Cancel(); return 1; }
+            var small = await OrderOf(smallId);
+            Console.WriteLine($"order {smallId}: phase {small?["phase"]} outcome {small?["outcome"]}, on {placedHere.GetValueOrDefault(smallId)}");
+            if (small?["outcome"]?.GetValue<string>() != "finished") finished = false;
+            if (placedHere.GetValueOrDefault(smallId) != MigDevice) { Console.WriteLine($"the small order was not placed on {MigDevice}, the smallest device that holds it"); finished = false; }
             var detail = await platform.GetFromJsonAsync<JsonObject>($"{surface}/queries/get-node?node={nodeName}");
             Console.WriteLine($"node {nodeName}: state {detail?["node"]?["state"]}, {detail?["workloads"]?.AsArray().Count} workload(s) seen");
             if (once) { stopping.Cancel(); return finished ? 0 : 1; }
@@ -236,14 +252,19 @@ public static class Program
         return 0;
     }
 
-    private static object Device(string id, bool busy) => new
+    private static object Device(string id, bool busy)
     {
-        id, vendor = "nvidia", name = "NVIDIA GeForce RTX 5090",
-        memory = new { total_bytes = 32L * 1024 * 1024 * 1024, free_bytes = busy ? 8L * 1024 * 1024 * 1024 : 32L * 1024 * 1024 * 1024 },
-        compute = new[] { new { api = "cuda", version = "13.0" } },
-        temperature_c = busy ? 61 : 36, power_w = busy ? 310 : 24, utilisation_pct = busy ? 92 : 0,
-        slicing = "none", isolation = "user-namespace", availability = new { state = "free" }
-    };
+        var mig = id == MigDevice;
+        var total = (mig ? 10L : 32L) * 1024 * 1024 * 1024;
+        return new
+        {
+            id, vendor = "nvidia", name = mig ? "NVIDIA A100-SXM4-80GB MIG 1g.10gb" : "NVIDIA GeForce RTX 5090",
+            memory = new { total_bytes = total, free_bytes = busy ? total / 4 : total },
+            compute = new[] { new { api = "cuda", version = "13.0" } },
+            temperature_c = mig ? (int?)null : busy ? 61 : 36, power_w = mig ? (int?)null : busy ? 310 : 24, utilisation_pct = mig ? (int?)null : busy ? 92 : 0,
+            slicing = mig ? "mig" : "none", isolation = "user-namespace", availability = new { state = "free" }
+        };
+    }
 
     private static object Fact(string type, string order, object data) => new
     {
