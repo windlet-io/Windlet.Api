@@ -92,7 +92,7 @@ public class DeviceFlowTests
         Assert.That(token.GetProperty("mcp").GetProperty("mcpServers").TryGetProperty("windlet-dev", out var entry), Is.True, "the mcp entry is keyed by the name");
         Assert.That(entry.GetProperty("env").GetProperty("BEST_WINDLET_API_KEY").GetString(), Is.EqualTo("<access_token>"), "the mcp block names where the key goes, never the key");
         Assert.That(token.GetProperty("note").GetString(), Does.Not.Contain(key));
-        Assert.That(token.GetProperty("note").GetString(), Does.Contain("<access_token>").And.Contain("never appears in a command").And.Contain("reads the credential from where you saved it"));
+        Assert.That(token.GetProperty("note").GetString(), Does.Contain("<access_token>").And.Contain("never appears in a command").And.Contain("reads the credential from where you saved it and puts it in that place"));
         Assert.That(Regex.Matches(token.GetRawText(), Regex.Escape(key)).Count, Is.EqualTo(1), "the key appears in access_token alone");
         Assert.That(token.GetProperty("http").GetRawText(), Does.Not.Contain(key));
 
