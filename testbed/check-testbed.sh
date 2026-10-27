@@ -7,7 +7,7 @@ logs="$here/logs"
 port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 state() { if port_open "$1"; then echo up; else echo DOWN; fi; }
 
-for row in "Elasticsearch 9200" "Telemetry ES 5188" "KurrentDB 2113" "RabbitMQ 5672" "synchroniser 5185" "api 5180" "ui 5182"; do
+for row in "Elasticsearch 9200" "Telemetry ES 5188" "Registry 5187" "KurrentDB 2113" "RabbitMQ 5672" "synchroniser 5185" "api 5180" "ui 5182"; do
     name="${row% *}"; port="${row##* }"
     printf '%-14s :%-5s %s\n' "$name" "$port" "$(state "$port")"
 done

@@ -24,6 +24,7 @@ public class RegistryTokenController(IDataReader dataReader, RegistryTokens toke
     [HttpGet("~" + TokenPath)]
     public Task<IActionResult> Basic([FromQuery] string? service, [FromQuery(Name = "scope")] string[]? scope)
     {
+        NoStore();
         string? user = null, password = null;
         if (AuthenticationHeaderValue.TryParse(Request.Headers.Authorization, out var header)
             && string.Equals(header.Scheme, "Basic", StringComparison.OrdinalIgnoreCase) && header.Parameter is { } encoded)
@@ -46,15 +47,22 @@ public class RegistryTokenController(IDataReader dataReader, RegistryTokens toke
         [FromForm(Name = "service")] string? service,
         [FromForm(Name = "scope")] string? scope,
         [FromForm(Name = "username")] string? username,
-        [FromForm(Name = "password")] string? password) =>
-        grantType == "password"
+        [FromForm(Name = "password")] string? password)
+    {
+        NoStore();
+        return grantType == "password"
             ? IssueAsync(service, [scope], username, password)
             : Task.FromResult<IActionResult>(BadRequest(new { error = "unsupported_grant_type", error_description = "grant_type must be password, with username = the account id and password = its key." }));
+    }
 
-    private async Task<IActionResult> IssueAsync(string? service, IEnumerable<string?> scopes, string? tenantId, string? key)
+    private void NoStore()
     {
         Response.Headers.CacheControl = "no-store";
         Response.Headers.Pragma = "no-cache";
+    }
+
+    private async Task<IActionResult> IssueAsync(string? service, IEnumerable<string?> scopes, string? tenantId, string? key)
+    {
         if (!tokens.Enabled) return NotFound();
         if (service is not null && service != settings.Registry.Host)
             return BadRequest(new { error = "invalid_request", error_description = $"service must be {settings.Registry.Host}." });

@@ -183,6 +183,8 @@ public class Program
         });
 
         var app = builder.Build();
+        // The registry's signing key is read at the start: a key file that is missing stops the host, never a token request later.
+        app.Services.GetRequiredService<RegistryTokens>();
 
         if (app.Environment.IsDevelopment())
             app.MapOpenApi();

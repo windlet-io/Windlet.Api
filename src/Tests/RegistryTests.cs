@@ -129,6 +129,15 @@ public class RegistryTests
 
         var other = await _http.PostAsync(Path, Testbed.Form(("grant_type", "refresh_token"), ("refresh_token", "x")));
         Assert.That(other.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(other.Headers.CacheControl?.NoStore, Is.True, "every answer of a token endpoint is no-store");
+    }
+
+    [Test]
+    public void A_signing_key_file_that_is_not_there_stops_the_host_at_its_start()
+    {
+        using var factory = new WindletServerFactory();
+        factory.Settings["Registry:SigningKeyFile"] = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"windlet-no-such-key-{Guid.NewGuid()}.pem");
+        Assert.Throws<FileNotFoundException>(() => factory.CreateClient());
     }
 
     [Test]

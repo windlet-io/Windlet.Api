@@ -16,7 +16,7 @@ public static class RegistryQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-registry",
             Version: "1.0",
-            Description: $"The account's own image registry, {registry.Host}: an OCI registry (Docker, Podman, containerd and BuildKit push to it) where the account keeps the images its jobs run, private to it. Its repositories are under the account's id, {registry.Host}/<account id>/<repository>:<tag>; nothing outside it is pushed or pulled. Log in with the account id as the username and the account key (the key this connection holds) as the password, read from where it is saved through --password-stdin, never on a command line or in a message. The answer says the login, what the account may keep there and when the images no tag points at are deleted. Takes no parameters.",
+            Description: $"The account's own image registry, {registry.Host}: an OCI registry (Docker, Podman, containerd and BuildKit push to it) where the account keeps the images its jobs run, private to it. Its repositories are under the account's id, {registry.Host}/<account id>/<repository>:<tag>; nothing outside it is pushed or pulled. Log in with the account id as the username and the account key (the key this connection holds) as the password, read from where it is saved through --password-stdin, never on a command line or in a message. The answer says the login, the account's quota there and when the images no tag points at are deleted. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The account's image registry. Takes no parameters.",
@@ -37,7 +37,7 @@ public static class RegistryQueries
                         }
                       },
                       "token_seconds": { "type": "integer", "description": "How long a login's token works; the client asks for another on its own" },
-                      "quota_bytes": { "type": "integer", "description": "What the account may keep in the registry, its images' layers counted once each" },
+                      "quota_bytes": { "type": "integer", "description": "The account's quota in the registry, its images' layers counted once each. What it keeps is not measured yet, so no push is refused for it: keep within it" },
                       "untagged": { "type": "string", "description": "What becomes of an image no tag points at, and when" }
                     }
                   }

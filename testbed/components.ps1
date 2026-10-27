@@ -14,6 +14,7 @@ $PlatformKey = (Get-Content "$WindletRoot\Windlet.Api\src\Api\appsettings.Develo
 # The registry's (spec#144): its config, and the signing key and JWKS registry-key.ps1 makes beside it (git-ignored).
 $RegistryDir = Join-Path $PSScriptRoot 'registry'
 . "$PSScriptRoot\registry-key.ps1"
+Initialize-RegistryKey $RegistryDir
 
 # Start order = the order a change ships in: the components that append, the projector, the telemetry, the edge, the process
 # manager that drives the market through it, the page.

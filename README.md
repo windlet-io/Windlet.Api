@@ -63,8 +63,9 @@ login`, GET) or as an OAuth2 password grant (containerd, POST). It answers an ES
 its key named by its RFC 7638 thumbprint, granting pull and push on the repositories under `<account id>/` and nothing else
 asked: another account's repository and the catalog are left out, so the registry refuses them. `Registry:SigningKeyFile`
 is the key's PEM (a sealed secret mounted on the cluster; the testbed's is made by `testbed/registry-key.ps1`); without it
-there is no registry route and no `get-registry`. `Registry:QuotaBytes` is what an account may keep there (50 GiB) until
-its own limit is set; `Registry:CleanUp` says when the untagged images go.
+there is no registry route and no `get-registry`, and a key file that is missing stops the host at its start.
+`Registry:QuotaBytes` is every account's quota there (50 GiB), which `get-registry` states; what an account keeps is not
+measured yet, so no push is refused for it. `Registry:CleanUp` says when the untagged images go.
 
 **The authenticated space** (`/api/best/tenants/{account}`; the account is the person's tenant, the Hanko user id):
 
