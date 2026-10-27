@@ -3,7 +3,7 @@ namespace Windlet.Api.Services;
 /// <summary>
 /// The published recipes (io.best.agents.workflows): named sequences of catalogue operations, strictly descriptive, the caller
 /// driving every step. A step references the live catalogue by its dataschema and never duplicates a schema; a recipe whose
-/// commands the host allow-list hides is hidden with them.
+/// commands the host allow-list hides, or whose queries this host does not answer (get-registry without a registry), is hidden with them.
 /// </summary>
 public static class BestWorkflowCatalogue
 {
@@ -23,6 +23,16 @@ public static class BestWorkflowCatalogue
                 new("query", "get-job-stats", "To show what the job did with its device: utilisation, memory against the total, power, temperature and the energy used over the run, as a summary and a series, with the seconds billed and their cost.", Optional: true),
                 new("command", "stop-job", "Only when the person asks to stop it, or it runs past what they expected: CorrelationId = the order's id, TenantId. Its JobStopped follows.", Optional: true),
                 new("query", "get-usage", "What the job cost: the seconds it ran at the receipt's price, and the account's totals and cap.", Optional: true)
+            ]),
+        new("io.windlet.workflows.push-and-run-an-image",
+            "Push an image to the account's registry and run it",
+            "Build the person's job as a container image, keep it in the account's own registry, private to it, and order it by size. Only the account pushes there and only the node its order is placed on pulls it, for that order alone. The account key is the registry's password: read it from where it is saved, never put it on a command line or in a message.",
+            [
+                new("query", "get-registry", "Read the registry's host, the account's namespace (its id) and the login. Log in once with the command it gives, the account key piped in on standard input. Tag the image <host>/<namespace>/<repository>:<tag> and push it with the person's own tools (docker, podman, buildah); a tag pushed again moves, and the image it left is deleted at the next clean-up the answer names, so give each build its own tag."),
+                new("query", "get-menu", "Read the sizes and their prices. Pick the smallest size that is offered and whose device memory fits the image's work; tell the person its price per second before you order."),
+                new("command", "run-job", "A fresh UUID as CorrelationId, TenantId, Size, Image = the reference just pushed, <host>/<namespace>/<repository>:<tag> (an image under another account's id is refused), Args when the person gave any, DeadlineSeconds when they bounded it. The 201 acknowledges; the node it is placed on pulls it from the registry."),
+                new("query", "get-orders", "Read the order by its id until phase is ended: pulling while the node fetches the image, then running; outcome says finished, failed, stopped or lost, and reason says why when it did not finish."),
+                new("query", "get-job-logs", "To show what the job writes: order = its id, wait_seconds = 25 to follow, then after = the answer's next, until complete is true.", Optional: true)
             ]),
         new("io.windlet.workflows.connect-a-node",
             "Connect a machine as a node",
@@ -71,16 +81,16 @@ public static class BestWorkflowCatalogue
             ])
     ];
 
-    /// <summary>The recipes whose every command the host exposes.</summary>
-    private static IEnumerable<Recipe> Published(Func<string, bool>? commandAllowed) =>
-        Recipes.Where(r => commandAllowed is null || r.Steps.Where(s => s.Kind == "command").All(s => commandAllowed(s.Schema)));
+    /// <summary>The recipes whose every step the caller can take: each command the host exposes to it, each query this host answers it.</summary>
+    private static IEnumerable<Recipe> Published(Func<string, string, bool>? drivable) =>
+        Recipes.Where(r => drivable is null || r.Steps.All(s => drivable(s.Kind, s.Schema)));
 
-    public static object[] BuildIndex(Func<string, bool>? commandAllowed = null) =>
-        Published(commandAllowed).Select(r => (object)new { id = r.Id, name = r.Name, description = r.Description }).ToArray();
+    public static object[] BuildIndex(Func<string, string, bool>? drivable = null) =>
+        Published(drivable).Select(r => (object)new { id = r.Id, name = r.Name, description = r.Description }).ToArray();
 
-    public static object? BuildRecipe(string id, string baseUrl, Func<string, bool>? commandAllowed = null)
+    public static object? BuildRecipe(string id, string baseUrl, Func<string, string, bool>? drivable = null)
     {
-        var recipe = Published(commandAllowed).FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
+        var recipe = Published(drivable).FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
         if (recipe is null) return null;
         return new
         {
@@ -105,7 +115,7 @@ public static class BestWorkflowCatalogue
     public static IReadOnlyDictionary<string, string[]> WorkflowsByQuery { get; } = BuildLookup("query", Recipes);
 
     /// <summary>The recipes an operation is a step of, among those published to this caller: a link it can follow.</summary>
-    public static IReadOnlyDictionary<string, string[]> WorkflowsBy(string kind, Func<string, bool> commandAllowed) => BuildLookup(kind, Published(commandAllowed));
+    public static IReadOnlyDictionary<string, string[]> WorkflowsBy(string kind, Func<string, string, bool> drivable) => BuildLookup(kind, Published(drivable));
 
     private static Dictionary<string, string[]> BuildLookup(string kind, IEnumerable<Recipe> recipes) =>
         recipes.SelectMany(r => r.Steps.Where(s => s.Kind == kind).Select(s => (s.Schema, r.Id)))

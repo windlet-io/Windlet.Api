@@ -4,7 +4,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Windlet.Contracts.Model;
 
-namespace Windlet.Api.Auth;
+namespace Windlet.Services.Platform;
 
 /// <summary>One repository and what a token lets its holder do there.</summary>
 public sealed record RegistryAccess(string Name, string[] Actions);

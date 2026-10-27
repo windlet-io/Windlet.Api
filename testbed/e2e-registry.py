@@ -2,13 +2,17 @@
 
 Two throwaway accounts are onboarded and keyed through the bus (as e2e-accounts.py does). The first reads get-registry, logs
 in with its id and key (`docker login --password-stdin`), pushes a small image to its own namespace and pulls it back; the
-second logs in with its own key and is refused both pushing to the first's namespace and pulling from it. Docker runs on a
-config of the run's own, so no login of the person's is touched. Free, under a minute.
+second logs in with its own key and is refused both pushing to the first's namespace and pulling from it. Then the first
+orders its image (run-job refuses the second's namespace), the order is placed on a node of the second's, as market-pm would
+place it, and that node's get-pull-credential pulls the image's manifest from the registry, and nothing else of it: not
+another repository, not a push. Docker runs on a config of the run's own, so no login of the person's is touched. Free,
+under a minute.
 
     python Windlet.Api/testbed/e2e-registry.py           (KEEP=1 leaves the accounts and the image standing)
 
 THE RULE: the run cleans up after itself, whatever happens (atexit): the accounts (`e2e_support.Cleanup`), the logins and
-the local tags, and the first account's repositories in the registry, its layers freed by a garbage collection.
+the local tags, and the first account's repositories in the registry, its layers freed by a garbage collection; the order and
+the node go with their accounts.
 """
 import atexit
 import hashlib
@@ -21,7 +25,7 @@ import time
 import urllib.parse
 import uuid
 
-from e2e_support import API, ES, INDEX, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
+from e2e_support import API, ES, INDEX, MARKET_QUEUE, PLATFORM_KEY, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
 
 REGISTRY = os.environ.get("WINDLET_REGISTRY", "localhost:5187")
 CONTAINER = "windlet-registry"
@@ -35,13 +39,13 @@ def stamp():
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(last_ms // 1000)) + f".{last_ms % 1000:03d}Z"
 
 
-def publish(kind, schema, data):
+def publish(kind, schema, data, source="accounting", queue=QUEUE):
     envelope = {"Id": str(uuid.uuid4()), "Time": stamp(),
-                "Type": kind, "Source": "accounting", "DataSchema": schema, "DataContentType": "application/json", "Data": data}
+                "Type": kind, "Source": source, "DataSchema": schema, "DataContentType": "application/json", "Data": data}
     s, r = http("POST", f"{RABBIT}/api/exchanges/%2F/amq.default/publish",
-                {"properties": {}, "routing_key": QUEUE, "payload": json.dumps(envelope), "payload_encoding": "string"}, auth="guest:guest")
+                {"properties": {}, "routing_key": queue, "payload": json.dumps(envelope), "payload_encoding": "string"}, auth="guest:guest")
     if s != 200 or not r.get("routed"):
-        fail(f"{kind} was not routed to {QUEUE}: {s} {r}")
+        fail(f"{kind} was not routed to {queue}: {s} {r}")
 
 
 def keyed_account():
@@ -148,4 +152,81 @@ if code == 0:
     fail("another account pushed into the owner's namespace")
 print("ok: another account cannot push into it")
 
-print("E2E GREEN: an account pushes and pulls its own namespace with its key; another account can do neither")
+
+
+def command(tenant, schema, kind, data, key):
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-registry", "type": kind,
+                "datacontenttype": "application/json", "dataschema": f"{schema}/1.0", "data": data}
+    return http("POST", f"{API}/api/best/tenants/{tenant}/commands", envelope,
+                headers={"X-Api-Key": key, "Content-Type": "application/cloudevents+json"})
+
+
+def keyed_node(tenant, name):
+    """A node of the account's with a key of the run's: registered through the bus, as the person's session would, read back."""
+    key = uuid.uuid4().hex + uuid.uuid4().hex
+    key_hash = hashlib.sha256(key.encode()).hexdigest()
+    publish("RegisterNode", "register-node/1.0", {"TenantId": tenant, "Name": name, "KeyHash": key_hash}, source="market", queue=MARKET_QUEUE)
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        http("POST", f"{ES}/{INDEX}/_refresh")
+        s, r = http("POST", f"{ES}/{INDEX}/_search?size=1", {"query": {"bool": {"filter": [
+            {"term": {"partition.keyword": tenant}}, {"term": {"docType.keyword": "Node"}}, {"term": {"name.keyword": name}}]}}})
+        hits = r["hits"]["hits"] if s == 200 else []
+        if hits and hits[0]["_source"].get("keyHash") == key_hash:
+            print(f"node {tenant}/{name}: registered and keyed")
+            return hits[0]["_source"]["id"], key
+        time.sleep(0.5)
+    fail(f"node {name} was not keyed within 30s")
+
+
+def manifest(repository, token, reference="1"):
+    accept = ", ".join(["application/vnd.oci.image.index.v1+json", "application/vnd.oci.image.manifest.v1+json",
+                        "application/vnd.docker.distribution.manifest.list.v2+json", "application/vnd.docker.distribution.manifest.v2+json"])
+    s, _ = http("GET", f"http://{REGISTRY}/v2/{repository}/manifests/{reference}", headers={"Authorization": f"Bearer {token}", "Accept": accept})
+    return s
+
+
+s, r = command(owner, "run-job", "RunJob", {"CorrelationId": str(uuid.uuid4()), "TenantId": owner, "Size": "small", "Image": f"{REGISTRY}/{stranger}/lane:1"}, owner_key)
+if s != 400 or "Image" not in json.dumps(r):
+    fail(f"run-job took an image of another account's namespace: {s} {r}")
+print("ok: run-job refuses an image under another account's id")
+order = str(uuid.uuid4())
+s, r = command(owner, "run-job", "RunJob", {"CorrelationId": order, "TenantId": owner, "Size": "small", "Image": image, "Args": ["true"]}, owner_key)
+if s != 201:
+    fail(f"run-job refused the account's own image: {s} {r}")
+print(f"ok: ordered {image}")
+
+node_name = "e2e-pull"
+node_id, node_key = keyed_node(stranger, node_name)
+s, r = command(owner, "place-job", "PlaceJob", {"CorrelationId": order, "TenantId": owner, "NodeId": node_id, "Node": node_name,
+                                               "NodeTenantId": stranger, "Device": "gpu-0"}, PLATFORM_KEY)
+if s != 201:
+    fail(f"place-job was refused: {s} {r}")
+
+pull_credential = f"{API}/api/best/tenants/{stranger}/queries/get-pull-credential?order={order}"
+deadline = time.time() + 30
+while True:
+    s, credential = http("GET", pull_credential, headers={"X-Api-Key": node_key})
+    if s == 200 or time.time() > deadline:
+        break
+    time.sleep(0.5)
+if s != 200 or credential.get("registry") != REGISTRY:
+    fail(f"the node it is placed on was not given a pull credential: {s} {credential}")
+token = credential["token"]
+print(f"ok: the node it is placed on is given a pull for {credential['expires_in']}s")
+
+if manifest(f"{owner}/lane", token) != 200:
+    fail("the node's credential did not pull the order's image")
+print("ok: the node pulls the order's image with it")
+if manifest(f"{owner}/planted", token) == 200 or manifest(f"{stranger}/lane", token) == 200:
+    fail("the node's credential reached another repository")
+s, _ = http("POST", f"http://{REGISTRY}/v2/{owner}/lane/blobs/uploads/", headers={"Authorization": f"Bearer {token}"})
+if s not in (401, 403):
+    fail(f"the node's credential opened an upload: {s}")
+print("ok: and nothing else: no other repository, no push")
+s, _ = http("GET", pull_credential, headers={"X-Api-Key": owner_key})
+if s == 200:
+    fail("the account's own key was given a node's pull credential")
+print("ok: only a node asks for it")
+
+print("E2E GREEN: an account pushes and pulls its own namespace with its key; another account can do neither; the node its order is placed on pulls that image alone")

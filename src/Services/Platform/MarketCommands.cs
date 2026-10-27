@@ -124,7 +124,13 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!ImageRegistry.Readable(image))
             throw new InvalidPayloadException("Image: this does not read as an image reference as Docker reads one: an optional registry (a host, its port), a lowercase path, a tag and a digest, such as ghcr.io/acme/train:1.2 or busybox@sha256:<hex>. Name the image as its registry lists it.", new { field = "Image" });
         var registry = ImageRegistry.Of(image);
-        if (ImageRegistry.IsLocal(registry))
+        // The platform's own registry is no local one, even where it is on localhost (the testbed's): an account runs from it
+        // only what is under its own id, and the node it is placed on is given a pull of that repository alone.
+        var own = settings.Registry.Enabled && ImageRegistry.IsOn(image, settings.Registry.Host);
+        var tenantId = Text(payload, "TenantId")!;
+        if (own && !ImageRegistry.IsInNamespace(image, tenantId))
+            throw new InvalidPayloadException($"Image: on {settings.Registry.Host} an account runs only the images under its own id, {settings.Registry.Host}/{tenantId}/<repository>:<tag>. Push the image there (read get-registry) and order it by that name.", new { field = "Image" });
+        if (!own && ImageRegistry.IsLocal(registry))
             throw new InvalidPayloadException($"Image: its registry, {registry}, is localhost or a loopback, private, link-local or other address that is not public, which no node pulls from, since its Docker would reach the host's own network. Push the image to a public registry, such as ghcr.io or docker.io, and order it from there.", new { field = "Image" });
         BoundArgs(payload["Args"] as JsonArray);
         var sizeName = Text(payload, "Size");

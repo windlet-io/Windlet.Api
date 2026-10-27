@@ -108,7 +108,7 @@ public class BestController(
     [HttpGet("commands")]
     public IActionResult GetCommandCatalogue(string tenantId)
     {
-        var linked = BestWorkflowCatalogue.WorkflowsBy("command", CommandAllowed);
+        var linked = BestWorkflowCatalogue.WorkflowsBy("command", Drivable);
         var commands = VisibleCommands().SelectMany(s => s.Versions.Select(v =>
         {
             var entry = new Dictionary<string, object?>
@@ -134,7 +134,7 @@ public class BestController(
             return NotFound(BestError.From("SCHEMA_NOT_FOUND", NearestCommands.Refusal(schema, VisibleCommands().Select(s => s.Name))));
         try
         {
-            return Content(ServedSchema.Command(schemaProvider.GetSchema(schema, version), schema, BestWorkflowCatalogue.WorkflowsBy("command", CommandAllowed)), "application/schema+json");
+            return Content(ServedSchema.Command(schemaProvider.GetSchema(schema, version), schema, BestWorkflowCatalogue.WorkflowsBy("command", Drivable)), "application/schema+json");
         }
         catch (FileNotFoundException)
         {
@@ -347,24 +347,25 @@ public class BestController(
 
     // ── Workflows ──
 
-    /// <summary>A recipe is published to the caller that can drive it: the host's allow-list, and the commands this credential may send.</summary>
-    private Func<string, bool> CommandAllowed
+    /// <summary>A recipe is published to the caller that can drive it: the host's allow-list, the commands this credential may send and the queries this host answers on its lane.</summary>
+    private Func<string, string, bool> Drivable
     {
         get
         {
             var visible = VisibleCommands().Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            return visible.Contains;
+            var lane = QueryLane;
+            return (kind, schema) => kind == "command" ? visible.Contains(schema) : queryEndpoint.GetSchema(schema, "1.0", lane) is not null;
         }
     }
 
     [HttpGet("workflows")]
-    public IActionResult GetWorkflows(string tenantId) => Ok(new { workflows = BestWorkflowCatalogue.BuildIndex(CommandAllowed) });
+    public IActionResult GetWorkflows(string tenantId) => Ok(new { workflows = BestWorkflowCatalogue.BuildIndex(Drivable) });
 
     [HttpGet("workflows/{id}")]
     public IActionResult GetWorkflow(string tenantId, string id)
     {
         var baseUrl = $"{Origin}/api/best/tenants/{tenantId}";
-        var recipe = BestWorkflowCatalogue.BuildRecipe(id, baseUrl, CommandAllowed);
+        var recipe = BestWorkflowCatalogue.BuildRecipe(id, baseUrl, Drivable);
         if (recipe is not null) return Ok(recipe);
         var name = id.Split('.').Last();
         var query = queryEndpoint.GetCatalogue(tenantId, $"{baseUrl}/queries", QueryLane).FirstOrDefault(q => string.Equals(q.Schema, name, StringComparison.OrdinalIgnoreCase));
@@ -379,7 +380,7 @@ public class BestController(
     public IActionResult GetQueryCatalogue(string tenantId)
     {
         var baseUrl = $"{Origin}/api/best/tenants/{tenantId}/queries";
-        var linked = BestWorkflowCatalogue.WorkflowsBy("query", CommandAllowed);
+        var linked = BestWorkflowCatalogue.WorkflowsBy("query", Drivable);
         var queries = queryEndpoint.GetCatalogue(tenantId, baseUrl, QueryLane)
             .Select(e => linked.TryGetValue(e.Schema, out var workflows)
                 ? new { schema = e.Schema, version = e.Version, description = e.Description, dataschema = e.DataSchema, workflows }
@@ -393,7 +394,7 @@ public class BestController(
     {
         var json = queryEndpoint.GetSchema(schema, version, QueryLane);
         if (json is null) return NotFound(BestError.From("SCHEMA_NOT_FOUND", $"No query schema found for '{schema}/{version}'"));
-        return Content(ServedSchema.Query(json, schema, BestWorkflowCatalogue.WorkflowsBy("query", CommandAllowed)), "application/schema+json");
+        return Content(ServedSchema.Query(json, schema, BestWorkflowCatalogue.WorkflowsBy("query", Drivable)), "application/schema+json");
     }
 
     [HttpGet("queries/{schema}")]
@@ -413,6 +414,7 @@ public class BestController(
         if (CallerAdmin is { } admin) parameters[QueryEndpoint.AdminParameter] = admin;
 
         var result = await queryEndpoint.ExecuteAsync(tenantId, schema, parameters, QueryLane);
+        if (result.NoStore) Response.Headers.CacheControl = "no-store";
         if (result.IsError)
         {
             if (result.RetryAfterSeconds is { } retry) Response.Headers.RetryAfter = retry.ToString();

@@ -43,7 +43,7 @@ public class PublicSurfaceController(IQueryEndpoint queryEndpoint) : ControllerB
         return json is null
             ? NotFound(BestError.From("SCHEMA_NOT_FOUND", $"No query schema found for '{schema}/{version}' on the public surface."))
             // No credential sends a command here, so no recipe is published to link: the public surface has no workflows.
-            : Content(ServedSchema.Query(json, schema, BestWorkflowCatalogue.WorkflowsBy("query", _ => false)), "application/schema+json");
+            : Content(ServedSchema.Query(json, schema, BestWorkflowCatalogue.WorkflowsBy("query", (_, _) => false)), "application/schema+json");
     }
 
     [HttpGet("queries/{schema}")]

@@ -117,8 +117,28 @@ public static class ImageRegistry
         return slash >= 0 && Names(name[..slash]) ? Canonical(name[..slash]) : "docker.io";
     }
 
+    /// <summary>The repository a reference names on its registry: its path, without the registry, the tag or the digest.</summary>
+    public static string Repository(string reference)
+    {
+        var name = reference.Split('@')[0];
+        var slash = name.IndexOf('/');
+        if (slash >= 0 && Names(name[..slash])) name = name[(slash + 1)..];
+        var colon = name.LastIndexOf(':');
+        return colon > name.LastIndexOf('/') ? name[..colon] : name;
+    }
+
     private static bool Names(string first) =>
         first.IndexOfAny(['.', ':']) >= 0 || first == "localhost" || first.Any(char.IsAsciiLetterUpper);
+
+    /// <summary>Whether a reference is on <paramref name="host"/>, the platform's own registry.</summary>
+    public static bool IsOn(string reference, string host) => string.Equals(Of(reference), Canonical(host), StringComparison.Ordinal);
+
+    /// <summary>Whether a reference's repository is under <paramref name="account"/>'s namespace, <c>&lt;account&gt;/&lt;repository&gt;</c>.</summary>
+    public static bool IsInNamespace(string reference, string account)
+    {
+        var repository = Repository(reference);
+        return repository.Length > account.Length + 1 && repository.StartsWith(account + "/", StringComparison.Ordinal);
+    }
 
     private static string Canonical(string registry) => registry.ToLowerInvariant() switch
     {

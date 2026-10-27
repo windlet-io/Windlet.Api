@@ -65,7 +65,10 @@ asked: another account's repository and the catalog are left out, so the registr
 is the key's PEM (a sealed secret mounted on the cluster; the testbed's is made by `testbed/registry-key.ps1`); without it
 there is no registry route and no `get-registry`, and a key file that is missing stops the host at its start.
 `Registry:QuotaBytes` is every account's quota there (50 GiB), which `get-registry` states; what an account keeps is not
-measured yet, so no push is refused for it. `Registry:CleanUp` says when the untagged images go.
+measured yet, so no push is refused for it. `Registry:CleanUp` says when the untagged images go. `run-job` takes an image
+on `Registry:Host` only under the ordering account's id (the testbed's registry on localhost is the platform's, not a
+local one), and the node the order is placed on asks `get-pull-credential` for a pull of that repository alone, while the
+order is live; the recipe `push-and-run-an-image` leads an agent from the login to the job's logs.
 
 **The authenticated space** (`/api/best/tenants/{account}`; the account is the person's tenant, the Hanko user id):
 
@@ -76,6 +79,7 @@ measured yet, so no push is refused for it. `Registry:CleanUp` says when the unt
 | query | `get-job-logs` (`order=`, `after=` a seq, `from=end` for a tail, `limit=`, `wait_seconds=` up to 25 to follow), `get-job-stats` (`order=`, `points=`: run and billed seconds, the cost, the device's readings in the job's window, summarised and as a series), an order of another account answering `ORDER_NOT_FOUND` | the account's key, the person's session |
 | command | `run-job`, `stop-job`, `revoke-api-key` | the account's key, the person's session |
 | command | `approve-registration`, `deny-registration`, `generate-api-key`, `register-node`, `revoke-node-key` | the person's session only (`x-sender: person`) |
+| query | `get-pull-credential` (`order=`, spec#144): a token pulling a live order's repository on `Registry:Host`, for the node it is placed on alone, served no-store; `NOT_ON_REGISTRY` for an image elsewhere | a node's key only |
 | command | `report-readings`, `report-logs` (to the telemetry, never the market's queue; logs only for an order placed on that node, live or ended within 5 minutes), `report-facts` | a node's key only (`x-scope: node`) |
 | command | `place-job`, `fail-job`, `stop-overdue-job`, `end-unconfirmed-stop`, `mark-node-up`, `mark-node-lost` | the platform's credential only (`x-scope: platform`): the market's process manager |
 | query | `get-market-board` (every account's live orders with their floors, the host memory one included, every node with its state, latest readings and the host memory its jobs share, the telemetry's pulse), on the platform's tenant | the platform's credential only |

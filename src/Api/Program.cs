@@ -86,7 +86,7 @@ public class Program
             MarketBoardQueries.RegisterWith(endpoint, market);
             FleetQueries.RegisterWith(endpoint, market, settings);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
-            RegistryQueries.RegisterWith(endpoint, settings);
+            RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<RegistryTokens>());
             return endpoint;
         });
 

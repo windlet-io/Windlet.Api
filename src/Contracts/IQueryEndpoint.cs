@@ -18,8 +18,11 @@ public sealed class QueryResult
     public int Status { get; private init; } = 400;
     /// <summary>Seconds before the caller may try again, on a 429.</summary>
     public int? RetryAfterSeconds { get; private init; }
+    /// <summary>The answer carries a credential: served no-store, kept by no cache.</summary>
+    public bool NoStore { get; private init; }
 
     public static QueryResult Ok(object data) => new() { Data = data };
+    public static QueryResult Credential(object data) => new() { Data = data, NoStore = true };
     public static QueryResult Error(string code, string message) => new() { ErrorCode = code, ErrorMessage = message };
     public static QueryResult Missing(string code, string message) => new() { ErrorCode = code, ErrorMessage = message, IsNotFound = true, Status = 404 };
     public static QueryResult Unavailable(string code, string message) => new() { ErrorCode = code, ErrorMessage = message, Status = 503 };
