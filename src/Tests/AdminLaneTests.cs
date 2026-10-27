@@ -100,7 +100,7 @@ public class AdminLaneTests
         Assert.That(block.GetProperty("name").GetString(), Does.StartWith("admin."));
         var entry = block.GetProperty("mcp").GetProperty("mcpServers").EnumerateObject().Single().Value;
         Assert.That(entry.GetProperty("env").GetProperty("BEST_WINDLET_ADMIN_API_KEY").GetString(), Is.EqualTo("<access_token>"), "the mcp block names where the key goes, never the key");
-        Assert.That(block.GetProperty("note").GetString(), Does.Contain("<access_token>").And.Contain("client config"));
+        Assert.That(block.GetProperty("note").GetString(), Does.Contain("<access_token>").And.Contain("never appears in a command"));
         Assert.That(Regex.Matches(block.GetRawText(), Regex.Escape(key)).Count, Is.EqualTo(1), "the key appears in access_token alone");
         Assert.That(_factory.Accounting.Administrator(_admin)!.KeyHash, Is.EqualTo(AuthConstants.Sha256Hex(key)), "only its hash, on the administrator's own record");
         await Task.Delay(1100);

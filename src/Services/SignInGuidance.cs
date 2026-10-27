@@ -22,7 +22,7 @@ public static class SignInGuidance
         " This account holds one agent key at a time: a new sign-in, anywhere and under any name, replaces it, and a connection still holding the old key is answered 401 and signs in again. The person can mint a key themselves on their account page, where only they see it.";
 
     public const string McpKey =
-        " The key is in access_token alone. In the mcp block the key's place is <access_token>: replace it with the access_token value when the client config is written.";
+        " The key is in access_token alone. In the mcp block the key's place is <access_token>. Build the client config with something that reads access_token from where you saved the answer, such as jq over the saved answer or your client's own credential store, so the key never appears in a command, in a file you write or in any output.";
 
     /// <summary>The shape of a connection's name (BEST 0.9.17).</summary>
     public static readonly System.Text.RegularExpressions.Regex ConnectionName = new("^[a-z0-9][a-z0-9-]{0,63}$", System.Text.RegularExpressions.RegexOptions.Compiled);
