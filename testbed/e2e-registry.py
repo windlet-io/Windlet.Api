@@ -179,6 +179,28 @@ def keyed_node(tenant, name):
     fail(f"node {name} was not keyed within 30s")
 
 
+def up(tenant, name, node_id, key):
+    """The node reporting readings, as a node does, until market-pm marks it up: an order placed on a node that is not up is failed at once."""
+    device = {"id": "GPU-e2e-0", "vendor": "nvidia", "name": "NVIDIA A100 80GB PCIe",
+              "memory": {"total_bytes": 80 << 30, "free_bytes": 80 << 30}, "compute": [{"api": "cuda", "version": "13.0"}],
+              "slicing": "none", "isolation": "user-namespace", "availability": {"state": "free"}}
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        s, r = command(tenant, "report-readings", "ReportReadings",
+                       {"TenantId": tenant, "Node": name, "Driver": "580.95", "Devices": [device], "HostMemoryBytes": 200 << 30}, key)
+        if s != 201:
+            fail(f"report-readings answered {s}: {str(r)[:300]}")
+        http("POST", f"{ES}/{INDEX}/_refresh")
+        s, r = http("POST", f"{ES}/{INDEX}/_search?size=1", {"query": {"bool": {"filter": [
+            {"term": {"partition.keyword": tenant}}, {"term": {"docType.keyword": "Node"}}, {"term": {"id.keyword": node_id}}]}}})
+        hits = r["hits"]["hits"] if s == 200 else []
+        if hits and hits[0]["_source"].get("state") == "up":
+            print(f"node {tenant}/{name}: up")
+            return
+        time.sleep(1)
+    fail(f"node {name} was not up within 30s (is market-pm running?)")
+
+
 def manifest(repository, token, reference="1"):
     accept = ", ".join(["application/vnd.oci.image.index.v1+json", "application/vnd.oci.image.manifest.v1+json",
                         "application/vnd.docker.distribution.manifest.list.v2+json", "application/vnd.docker.distribution.manifest.v2+json"])
@@ -198,6 +220,7 @@ print(f"ok: ordered {image}")
 
 node_name = "e2e-pull"
 node_id, node_key = keyed_node(stranger, node_name)
+up(stranger, node_name, node_id, node_key)
 s, r = command(owner, "place-job", "PlaceJob", {"CorrelationId": order, "TenantId": owner, "NodeId": node_id, "Node": node_name,
                                                "NodeTenantId": stranger, "Device": "gpu-0"}, PLATFORM_KEY)
 if s != 201:

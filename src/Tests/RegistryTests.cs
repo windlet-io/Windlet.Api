@@ -272,6 +272,25 @@ public class RegistryTests
     }
 
     [Test]
+    public async Task A_node_that_asks_before_its_order_reads_as_placed_is_answered_once_it_does()
+    {
+        var renter = Guid.NewGuid().ToString();
+        var @operator = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, renter));
+        var (key, node, _) = await Testbed.NodeKeyFor(_factory, @operator, "lab-a");
+        using var nodeClient = _factory.WithKey(key);
+        var order = Guid.NewGuid().ToString();
+        var ordered = await RunJob(agent, renter, $"{WindletServerFactory.RegistryHost}/{renter}/qwen-coder:1", order);
+        Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
+
+        var asked = PullCredential(nodeClient, @operator, order);
+        await Task.Delay(500);
+        _factory.Market.Place(order, @operator, node);
+        var answer = await asked;
+        Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK), await answer.Content.ReadAsStringAsync());
+    }
+
+    [Test]
     public async Task No_other_node_nor_the_account_nor_an_ended_order_is_given_one()
     {
         var (renter, @operator, _, key, order) = await PlacedOrder(renter => $"{WindletServerFactory.RegistryHost}/{renter}/qwen-coder:1");

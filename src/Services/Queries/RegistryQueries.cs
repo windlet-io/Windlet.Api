@@ -1,5 +1,6 @@
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
 using Windlet.Services.Platform;
 
 namespace Windlet.Services.Queries;
@@ -12,6 +13,12 @@ public static class RegistryQueries
 {
     public static string Untagged(RegistrySettings registry) =>
         $"An image is untagged once no tag points at it: its tag was moved by a newer push of the same tag, its tag was deleted, or it was pushed by digest alone. The registry deletes every untagged image, and the layers no tagged image uses, {registry.CleanUp}; for those minutes a push or a pull may fail, and is tried again after. Tag what you mean to keep; a digest that is not tagged is gone after the next clean-up.";
+
+    /// <summary>
+    /// How long a node's ask waits for its order to read as placed on it: the node hears JobPlaced off the change stream
+    /// before the index serves it to a search, by up to a refresh.
+    /// </summary>
+    public static readonly TimeSpan Placed = TimeSpan.FromSeconds(3);
 
     public static void RegisterWith(QueryEndpoint endpoint, AppSettings settings, IMarketStore market, RegistryTokens tokens)
     {
@@ -92,7 +99,9 @@ public static class RegistryQueries
                 var node = parameters.GetValueOrDefault(QueryEndpoint.NodeParameter);
                 var id = parameters.GetValueOrDefault("order");
                 if (node is null || id is null) return QueryResult.Missing("ORDER_NOT_FOUND", "No order of that id is placed on this node.");
-                var (read, order) = await market.TryGetOrderAsync(id);
+                (bool Read, Order? Order) found = (false, null);
+                await Settle.UntilAsync(async () => (found = await market.TryGetOrderAsync(id)) is (true, { IsLive: true } placed) && placed.Node == node && placed.NodeTenantId == tenant, Placed);
+                var (read, order) = found;
                 if (!read) return QueryResult.Unavailable("UNAVAILABLE", "The orders could not be read; try again in a moment.");
                 if (order is not { IsLive: true } || order.Node != node || order.NodeTenantId != tenant)
                     return QueryResult.Missing("ORDER_NOT_FOUND", "No live order of that id is placed on this node: read the order's events again.");
