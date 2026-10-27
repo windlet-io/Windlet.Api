@@ -154,6 +154,75 @@ public class NodeTests
     }
 
     [Test]
+    public async Task Args_past_their_bound_are_refused_at_the_edge_naming_the_field_and_the_limit()
+    {
+        async Task<JsonElement> Refused(object args, string because)
+        {
+            var sent = await _agent.PostAsync($"{Surface}/commands",
+                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1", Args = args }));
+            Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), because);
+            var error = (await Testbed.Json(sent)).GetProperty("error");
+            Assert.That(error.GetProperty("message").GetString(), Does.Contain("Args"), because);
+            return error;
+        }
+
+        await Refused(Enumerable.Repeat("a", 65).ToArray(), "65 arguments are one past the count");
+        await Refused(new[] { new string('a', 1025) }, "1025 characters are one past an argument's length");
+
+        var combining = await Refused(new[] { "e" + new string('\u0301', 1100) }, "1101 characters are past an argument's length, however few graphemes they make");
+        Assert.That(combining.GetProperty("details").GetProperty("field").GetString(), Is.EqualTo("Args"));
+        Assert.That(combining.GetProperty("message").GetString(), Does.Contain("1024"));
+
+        var heavy = await Refused(Enumerable.Repeat(new string('<', 1024), 64).ToArray(), "each argument fits, but their event would be about 384 KiB");
+        Assert.That(heavy.GetProperty("details").GetProperty("field").GetString(), Is.EqualTo("Args"));
+        Assert.That(heavy.GetProperty("message").GetString(), Does.Contain("65536"));
+
+        Assert.That(_factory.Market.SentOf("run-job"), Is.Empty, "no order past the bound reaches the market");
+    }
+
+    [Test]
+    public async Task The_largest_order_the_edge_takes_reaches_the_node_as_an_event_far_under_its_one_MiB_cap()
+    {
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var nodeStream = Testbed.ReadStreamAsync(_node, $"{Surface}/events/stream", events => events.Any(e => e.Type() == "JobPlaced"), TimeSpan.FromSeconds(8));
+        await Task.Delay(150);
+        var orderId = Guid.NewGuid().ToString();
+        var image = "ghcr.io/" + new string('a', 504);
+        var args = Enumerable.Repeat(new string('<', 170), 64).ToArray();
+        var sent = await _agent.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "medium", Image = image, Args = args, DeadlineSeconds = 604800 }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        _factory.Market.Place(orderId, _account, _nodeName);
+
+        var placed = (await nodeStream).Single(e => e.Type() == "JobPlaced").Data;
+        Assert.That(placed.GetProperty("data").GetProperty("args").GetArrayLength(), Is.EqualTo(64));
+        Assert.That(System.Text.Encoding.UTF8.GetByteCount(placed.GetRawText()), Is.LessThan(80 * 1024), "64 KiB of args and the rest of the order, a fraction of the node's 1 MiB");
+    }
+
+    [Test]
+    public async Task A_fact_past_its_bound_is_refused_whole_naming_the_field_and_the_limit()
+    {
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var orderId = Guid.NewGuid().ToString();
+        var sent = await _agent.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "medium", Image = "ghcr.io/example/train:1" }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        _factory.Market.Place(orderId, _account, _nodeName);
+
+        var large = await Facts(
+            Fact("ImagePulling", orderId, new { job = orderId, peer = _nodeName, image = "ghcr.io/example/train:1", progress_pct = 10 }),
+            Fact("JobFailed", orderId, new { job = orderId, peer = _nodeName, reason = new string('x', 16 * 1024) }));
+        Assert.That(large.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        var error = (await Testbed.Json(large)).GetProperty("error");
+        Assert.That(error.GetProperty("details").GetProperty("field").GetString(), Is.EqualTo("Facts"));
+        Assert.That(error.GetProperty("message").GetString(), Does.Contain("JobFailed").And.Contain("16384"));
+        Assert.That(_factory.Market.SentOf("report-facts"), Is.Empty, "refused whole: not even the fact that fits is sent");
+
+        var fits = await Facts(Fact("JobFailed", orderId, new { job = orderId, peer = _nodeName, reason = new string('x', 15 * 1024) }));
+        Assert.That(fits.StatusCode, Is.EqualTo(HttpStatusCode.Created), await fits.Content.ReadAsStringAsync());
+    }
+
+    [Test]
     public async Task An_order_is_placed_on_the_node_that_reads_it_off_its_stream_and_reports_the_run_whose_facts_are_retold_to_the_account()
     {
         Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));

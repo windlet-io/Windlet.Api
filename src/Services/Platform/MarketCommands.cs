@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using CloudEventData;
 using Microsoft.Extensions.Logging;
@@ -60,6 +61,18 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <summary>The most text one report-logs carries, in UTF-8 bytes.</summary>
     public const int LogsReportBytes = 256 * 1024;
 
+    /// <summary>The longest argument of an order, in characters (Unicode code points), as run-job's schema states it.</summary>
+    public const int ArgLongest = 1024;
+
+    /// <summary>
+    /// The most an order's args take together, in UTF-8 bytes of the JSON its JobPlaced carries them in (a character outside printable
+    /// ASCII, or a quote, &lt;, &gt;, &amp; or +, is escaped there, up to six bytes a UTF-16 unit), so the largest JobPlaced stays far under a node's 1 MiB per event.
+    /// </summary>
+    public const int ArgsBytes = 64 * 1024;
+
+    /// <summary>The most one fact of report-facts takes as JSON, in UTF-8 bytes: each is re-told as one event on the account's stream.</summary>
+    public const int FactBytes = 16 * 1024;
+
     /// <summary>How long after its order ended a node may still send a job's logs: what it read before the end, sent late.</summary>
     public static readonly TimeSpan LogsAfterEnd = TimeSpan.FromMinutes(5);
 
@@ -108,6 +121,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new InvalidPayloadException("CorrelationId: the empty UUID is no order's id; mint a fresh one.", new { field = "CorrelationId" });
         if (InputText.Sanitise(Text(payload, "Image"), 512) is null)
             throw new InvalidPayloadException("Image: name the container image as a registry names it, such as ghcr.io/acme/train:1.2; blanks and control characters name none.", new { field = "Image" });
+        BoundArgs(payload["Args"] as JsonArray);
         var sizeName = Text(payload, "Size");
         var size = menu.Find(sizeName)
             ?? throw new InvalidPayloadException($"Size: '{sizeName}' is not on the menu. The sizes are {string.Join(", ", menu.Sizes.Select(s => s.Name))}: read get-menu.", new { field = "Size" });
@@ -126,6 +140,26 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var tenant = Text(payload, "TenantId");
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } order) && order.AccountId == tenant, Within))
             throw new PlatformUnavailableException("The order is not confirmed yet: read get-orders in a moment before you order it again (with the same CorrelationId, it is never taken twice).");
+    }
+
+    /// <summary>
+    /// An order's args within what every reader of its JobPlaced holds: each at most <see cref="ArgLongest"/> code points (the
+    /// schema's maxLength, which the validator counts in graphemes, lets combining marks through) and all of them at most
+    /// <see cref="ArgsBytes"/> as the event's JSON writes them.
+    /// </summary>
+    private static void BoundArgs(JsonArray? args)
+    {
+        if (args is null) return;
+        for (var i = 0; i < args.Count; i++)
+        {
+            if (args[i] is not JsonValue value || !value.TryGetValue<string>(out var arg)) continue;
+            var length = arg.EnumerateRunes().Count();
+            if (length > ArgLongest)
+                throw new InvalidPayloadException($"Args: argument {i + 1} is {length} characters long; each is at most {ArgLongest}. Put longer input in the image, or have the job fetch it.", new { field = "Args" });
+        }
+        var bytes = Encoding.UTF8.GetByteCount(args.ToJsonString());
+        if (bytes > ArgsBytes)
+            throw new InvalidPayloadException($"Args: the arguments take {bytes} bytes as the order's event carries them (JSON, where an escaped character, one outside printable ASCII or a quote, <, >, & or +, takes up to six bytes); together they are at most {ArgsBytes} (64 KiB). Shorten them, or put the input in the image.", new { field = "Args" });
     }
 
     private async Task StopJobAsync(CloudEventRequest request, JsonObject payload)
@@ -375,6 +409,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 ?? throw new InvalidPayloadException($"Facts: '{type}' has no source; a node's fact carries the node's own, such as best-peer/{node.Name}.", new { field = "Facts", type });
             if (source.StartsWith("io.windlet", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidPayloadException($"Facts: '{type}' names the platform as its source; a node's fact carries the node's own source, such as best-peer/{node.Name}.", new { field = "Facts", type });
+            var factBytes = Encoding.UTF8.GetByteCount(fact.ToJsonString());
+            if (factBytes > FactBytes)
+                throw new InvalidPayloadException($"Facts: '{type}' takes {factBytes} bytes as JSON; a fact is at most {FactBytes} (16 KiB), since each is re-told as one event on the account's stream. Send a job's output with report-logs.", new { field = "Facts", type });
             var factData = fact["data"] as JsonObject;
             var orderId = (factData is null ? null : BestEvents.Text(factData, "order") ?? BestEvents.Text(factData, "job")) ?? BestEvents.Text(fact, "correlationid");
             var (orderRead, order) = orderId is null ? (true, null) : await market.TryGetOrderAsync(orderId);
