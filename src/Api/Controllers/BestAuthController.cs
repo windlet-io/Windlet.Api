@@ -333,7 +333,7 @@ public class BestAuthController(
             ["endpoint"] = endpoint,
             ["manifest"] = $"{origin}/.well-known/best/{WellKnownController.AdminManifestId}",
             ["ready_check"] = $"{endpoint}/queries/get-administrators",
-            ["note"] = SignInGuidance.Token +
+            ["note"] = SignInGuidance.Token + SignInGuidance.McpKey +
                        " This is an ADMINISTRATOR'S key: it opens the admin lane on the platform tenant's route and no account's own surface, and only while the administrator who approved you is one. They hold one admin key at a time: approving another agent replaces it." +
                        $" For the rest of this conversation call the service directly as http describes, with the key in one header read from where you saved it; start with GET {endpoint}/queries to see what the lane offers.",
             ["mcp"] = new
@@ -347,7 +347,7 @@ public class BestAuthController(
                         env = new Dictionary<string, string>
                         {
                             ["BEST_WINDLET_ADMIN_BASE_URL"] = $"{origin}/api/best",
-                            ["BEST_WINDLET_ADMIN_API_KEY"] = key,
+                            ["BEST_WINDLET_ADMIN_API_KEY"] = "<access_token>",
                             ["BEST_WINDLET_ADMIN_TENANT_ID"] = settings.PlatformTenantId,
                             ["BEST_WINDLET_ADMIN_AUTH_TYPE"] = "apikey"
                         }
@@ -388,7 +388,7 @@ public class BestAuthController(
             ["endpoint"] = endpoint,
             ["manifest"] = $"{origin}/.well-known/best/{tenantId}",
             ["ready_check"] = $"{endpoint}/queries/get-account",
-            ["note"] = SignInGuidance.Token + SignInGuidance.KeyModel +
+            ["note"] = SignInGuidance.Token + SignInGuidance.McpKey + SignInGuidance.KeyModel +
                        $" For the rest of this conversation call the service directly as http describes, with the key in one header read from where you saved it; start with GET {endpoint}/workflows/io.windlet.workflows.run-a-job.",
             ["mcp"] = new
             {
@@ -401,7 +401,7 @@ public class BestAuthController(
                         env = new Dictionary<string, string>
                         {
                             ["BEST_WINDLET_BASE_URL"] = $"{origin}/api/best",
-                            ["BEST_WINDLET_API_KEY"] = key,
+                            ["BEST_WINDLET_API_KEY"] = "<access_token>",
                             ["BEST_WINDLET_TENANT_ID"] = tenantId,
                             ["BEST_WINDLET_AUTH_TYPE"] = "apikey"
                         }

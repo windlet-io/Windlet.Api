@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using Windlet.Api.Auth;
 using Windlet.Contracts.Model;
@@ -97,6 +98,10 @@ public class AdminLaneTests
         Assert.That(block.GetProperty("tenant_id").GetString(), Is.EqualTo("platform-001"));
         Assert.That(block.GetProperty("manifest").GetString(), Does.EndWith("/.well-known/best/admin"));
         Assert.That(block.GetProperty("name").GetString(), Does.StartWith("admin."));
+        var entry = block.GetProperty("mcp").GetProperty("mcpServers").EnumerateObject().Single().Value;
+        Assert.That(entry.GetProperty("env").GetProperty("BEST_WINDLET_ADMIN_API_KEY").GetString(), Is.EqualTo("<access_token>"), "the mcp block names where the key goes, never the key");
+        Assert.That(block.GetProperty("note").GetString(), Does.Contain("<access_token>").And.Contain("client config"));
+        Assert.That(Regex.Matches(block.GetRawText(), Regex.Escape(key)).Count, Is.EqualTo(1), "the key appears in access_token alone");
         Assert.That(_factory.Accounting.Administrator(_admin)!.KeyHash, Is.EqualTo(AuthConstants.Sha256Hex(key)), "only its hash, on the administrator's own record");
         await Task.Delay(1100);
         Assert.That((await Testbed.Json(await redeem())).GetProperty("error").GetString(), Is.EqualTo("invalid_grant"), "a device code redeems once");

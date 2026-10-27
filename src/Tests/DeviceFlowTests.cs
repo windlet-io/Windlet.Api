@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Windlet.Services;
 
 namespace Windlet.Tests;
@@ -89,8 +90,10 @@ public class DeviceFlowTests
         Assert.That(token.GetProperty("name").GetString(), Is.EqualTo("windlet-dev"), "the connection's name, given back");
         Assert.That(token.GetProperty("note").GetString(), Does.StartWith(SignInGuidance.Token));
         Assert.That(token.GetProperty("mcp").GetProperty("mcpServers").TryGetProperty("windlet-dev", out var entry), Is.True, "the mcp entry is keyed by the name");
-        Assert.That(entry.GetProperty("env").GetProperty("BEST_WINDLET_API_KEY").GetString(), Is.EqualTo(key));
-        Assert.That(token.GetProperty("note").GetString(), Does.Not.Contain(key), "the key appears in access_token and mcp only");
+        Assert.That(entry.GetProperty("env").GetProperty("BEST_WINDLET_API_KEY").GetString(), Is.EqualTo("<access_token>"), "the mcp block names where the key goes, never the key");
+        Assert.That(token.GetProperty("note").GetString(), Does.Not.Contain(key));
+        Assert.That(token.GetProperty("note").GetString(), Does.Contain("<access_token>").And.Contain("client config"));
+        Assert.That(Regex.Matches(token.GetRawText(), Regex.Escape(key)).Count, Is.EqualTo(1), "the key appears in access_token alone");
         Assert.That(token.GetProperty("http").GetRawText(), Does.Not.Contain(key));
 
         await Task.Delay(1100);
