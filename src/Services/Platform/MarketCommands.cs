@@ -121,6 +121,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new InvalidPayloadException("CorrelationId: the empty UUID is no order's id; mint a fresh one.", new { field = "CorrelationId" });
         var image = InputText.Sanitise(Text(payload, "Image"), 512)
             ?? throw new InvalidPayloadException("Image: name the container image as a registry names it, such as ghcr.io/acme/train:1.2; blanks and control characters name none.", new { field = "Image" });
+        if (!ImageRegistry.Readable(image))
+            throw new InvalidPayloadException("Image: this does not read as an image reference as Docker reads one: an optional registry (a host, its port), a lowercase path, a tag and a digest, such as ghcr.io/acme/train:1.2 or busybox@sha256:<hex>. Name the image as its registry lists it.", new { field = "Image" });
         var registry = ImageRegistry.Of(image);
         if (ImageRegistry.IsLocal(registry))
             throw new InvalidPayloadException($"Image: its registry, {registry}, is localhost or a loopback, private, link-local or other address that is not public, which no node pulls from, since its Docker would reach the host's own network. Push the image to a public registry, such as ghcr.io or docker.io, and order it from there.", new { field = "Image" });

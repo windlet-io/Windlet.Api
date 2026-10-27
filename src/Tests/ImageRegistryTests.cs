@@ -4,13 +4,70 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// An image's registry read as Windlet.Node's src/image.rs reads it, on the same cases: the first path component is a registry
-/// only when it has a dot or a colon, is localhost, or has an uppercase letter; one on a local address is refused at run-job.
+/// An image reference read as Windlet.Node's src/image.rs reads it, on the same cases: whether it reads as Docker's grammar
+/// at all, and its registry, which the first path component names only when it has a dot or a colon, is localhost, or has an
+/// uppercase letter; one on a local address is refused at run-job.
 /// </summary>
 [TestFixture]
 public class ImageRegistryTests
 {
     private const string Digest = "sha256:6f8a2e3c9d1b4a5f7e0c2d4b6a8f1e3c5d7b9a0f2e4c6d8b1a3f5e7c9d0b2a4f";
+
+    [TestCase("busybox")]
+    [TestCase("busybox:1.36")]
+    [TestCase("library/busybox:latest")]
+    [TestCase("ghcr.io/example/train:1")]
+    [TestCase("nvcr.io/nvidia/pytorch:24.01-py3")]
+    [TestCase("localhost:5000/a/b:tag")]
+    [TestCase("Registry.Example.com:443/x/y")]
+    [TestCase("[::1]:5000/x")]
+    [TestCase("a__b/c-d--e/f.g_h:V_1.2-rc")]
+    [TestCase("ghcr.io/example/train@" + Digest)]
+    [TestCase("train:1@" + Digest)]
+    [TestCase("localhost:5000")]
+    public void A_reference_reads_as_dockers_with_its_registry_path_tag_and_digest(string reference) =>
+        Assert.That(ImageRegistry.Readable(reference), Is.True);
+
+    [TestCase("")]
+    [TestCase("Busybox")]
+    [TestCase("ghcr.io/Example/train")]
+    [TestCase("busybox:")]
+    [TestCase(":tag")]
+    [TestCase("a//b")]
+    [TestCase("a/")]
+    [TestCase("/a")]
+    [TestCase("a b")]
+    [TestCase("a\nb")]
+    [TestCase("a\u001b[31m")]
+    [TestCase("a:tag:more")]
+    [TestCase("a:ta g")]
+    [TestCase("a:-tag")]
+    [TestCase("-a")]
+    [TestCase("a-")]
+    [TestCase("a..b")]
+    [TestCase("a___b")]
+    [TestCase("@" + Digest)]
+    [TestCase("a@sha256:abc")]
+    [TestCase("a@sha256")]
+    [TestCase("a@1sha:6f8a2e3c9d1b4a5f7e0c2d4b6a8f1e3c")]
+    [TestCase("6f8a2e3c9d1b4a5f7e0c2d4b6a8f1e3c5d7b9a0f2e4c6d8b1a3f5e7c9d0b2a4f")]
+    [TestCase("bad_host.example.com:x/a")]
+    [TestCase("-host.example.com/a")]
+    [TestCase("[::1/a")]
+    [TestCase("localhost.:5000/x")]
+    [TestCase("127.0.0.1.:5000/x")]
+    [TestCase("ghcr.io./x")]
+    public void Anything_else_is_refused_before_its_registry_is_read(string reference) =>
+        Assert.That(ImageRegistry.Readable(reference), Is.False);
+
+    [Test]
+    public void A_name_and_a_tag_read_up_to_the_nodes_lengths()
+    {
+        Assert.That(ImageRegistry.Readable("a:" + new string('t', 128)), Is.True);
+        Assert.That(ImageRegistry.Readable("a:" + new string('t', 129)), Is.False);
+        Assert.That(ImageRegistry.Readable(new string('a', 255)), Is.True);
+        Assert.That(ImageRegistry.Readable(new string('a', 256)), Is.False);
+    }
 
     [TestCase("ubuntu", "docker.io")]
     [TestCase("ubuntu:24.04", "docker.io")]

@@ -157,7 +157,7 @@ public class NodeTests
     [Test]
     public async Task An_image_from_a_registry_on_localhost_or_a_local_address_is_refused_at_the_edge_naming_the_field_and_the_fix()
     {
-        foreach (var image in new[] { "localhost:5000/x", "registry.localhost/x", "[::1]:5000/x", "127.0.0.1:5000/x", "10.0.0.5/x:1", "169.254.169.254/x", "100.64.0.1/x", "[::ffff:192.168.1.1]/x" })
+        foreach (var image in new[] { "localhost:5000/x", "registry.localhost/x", "[::1]:5000/x", "127.0.0.1:5000/x", "10.0.0.5/x:1", "169.254.169.254/x", "100.64.0.1/x", "[::ffff:c0a8:101]/x" })
         {
             var sent = await _agent.PostAsync($"{Surface}/commands",
                 Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = image }));
@@ -165,6 +165,15 @@ public class NodeTests
             var error = (await Testbed.Json(sent)).GetProperty("error");
             Assert.That(error.GetProperty("details").GetProperty("field").GetString(), Is.EqualTo("Image"), image);
             Assert.That(error.GetProperty("message").GetString(), Does.Contain(ImageRegistry.Of(image)).And.Contain("public registry"), image);
+        }
+        foreach (var image in new[] { "localhost.:5000/x", "127.0.0.1.:5000/x", "ghcr.io./x", "Busybox", "a b", "ghcr.io/x:tag:more" })
+        {
+            var sent = await _agent.PostAsync($"{Surface}/commands",
+                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = image }));
+            Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), image);
+            var error = (await Testbed.Json(sent)).GetProperty("error");
+            Assert.That(error.GetProperty("details").GetProperty("field").GetString(), Is.EqualTo("Image"), image);
+            Assert.That(error.GetProperty("message").GetString(), Does.Contain("as Docker reads one"), image);
         }
         Assert.That(_factory.Market.SentOf("run-job"), Is.Empty, "no order for a local registry reaches the market");
 
@@ -210,7 +219,7 @@ public class NodeTests
         var nodeStream = Testbed.ReadStreamAsync(_node, $"{Surface}/events/stream", events => events.Any(e => e.Type() == "JobPlaced"), TimeSpan.FromSeconds(8));
         await Task.Delay(150);
         var orderId = Guid.NewGuid().ToString();
-        var image = "ghcr.io/" + new string('a', 504);
+        var image = "ghcr.io/" + new string('a', 247) + ":" + new string('t', 128) + "@sha256:" + new string('f', 120);
         var args = Enumerable.Repeat(new string('<', 170), 64).ToArray();
         var sent = await _agent.PostAsync($"{Surface}/commands",
             Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "medium", Image = image, Args = args, DeadlineSeconds = 604800 }));

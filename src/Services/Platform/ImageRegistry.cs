@@ -1,10 +1,12 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// An image's registry, read as Windlet.Node's src/image.rs reads it (and Docker before it): the first path component names a
+/// An image reference, read as Windlet.Node's src/image.rs reads it (and Docker before it): whether it reads as one at all (a
+/// registry, a path, a tag and a digest in Docker's grammar), and its registry. The first path component names a
 /// registry only when it has a dot or a colon, is localhost, or has an uppercase letter; otherwise the registry is docker.io.
 /// One named by localhost or by an address that is not public is local, and run-job refuses it: Docker pulls as root on the
 /// host's network, so a local registry would reach the host's loopback or its LAN. The edge looks nothing up; the node resolves
@@ -12,6 +14,102 @@ namespace Windlet.Services.Platform;
 /// </summary>
 public static class ImageRegistry
 {
+    public const int LongestName = 255;
+    public const int LongestTag = 128;
+
+    public static bool Readable(string reference)
+    {
+        var at = reference.IndexOf('@');
+        var rest = at < 0 ? reference : reference[..at];
+        var digest = at < 0 ? null : reference[(at + 1)..];
+        var afterSlash = rest.LastIndexOf('/') + 1;
+        var colon = rest[afterSlash..].LastIndexOf(':');
+        var name = colon < 0 ? rest : rest[..(afterSlash + colon)];
+        var tag = colon < 0 ? null : rest[(afterSlash + colon + 1)..];
+        return Named(name) && (tag is null || Tagged(tag)) && (digest is null || Digested(digest));
+    }
+
+    private static bool Named(string name)
+    {
+        if (name.Length == 0 || Encoding.UTF8.GetByteCount(name) > LongestName) return false;
+        var slash = name.IndexOf('/');
+        var domain = slash >= 0 && Names(name[..slash]) ? name[..slash] : null;
+        var path = domain is null ? name : name[(slash + 1)..];
+        if (domain is null && path.Length == 64 && path.All(char.IsAsciiHexDigit)) return false;
+        return (domain is null || Hosted(domain)) && path.Split('/').All(Component);
+    }
+
+    private static bool Hosted(string domain)
+    {
+        string? host, port;
+        if (domain.StartsWith('['))
+        {
+            var close = domain.IndexOf(']');
+            if (close < 0) return false;
+            var address = domain[1..close];
+            if (address.Length == 0 || !address.All(c => char.IsAsciiHexDigit(c) || c == ':')) return false;
+            var after = domain[(close + 1)..];
+            if (after.Length > 0 && after[0] != ':') return false;
+            host = null;
+            port = after.Length == 0 ? null : after[1..];
+        }
+        else
+        {
+            var colon = domain.IndexOf(':');
+            host = colon < 0 ? domain : domain[..colon];
+            port = colon < 0 ? null : domain[(colon + 1)..];
+        }
+        var portReads = port is null || (port.Length > 0 && port.All(char.IsAsciiDigit));
+        var hostReads = host is null || host.Split('.').All(part =>
+            part.Length > 0 && char.IsAsciiLetterOrDigit(part[0]) && char.IsAsciiLetterOrDigit(part[^1])
+            && part.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'));
+        return portReads && hostReads;
+    }
+
+    private static bool Component(string part)
+    {
+        static bool Lower(char c) => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c);
+        if (part.Length == 0 || !Lower(part[0])) return false;
+        var i = 0;
+        while (i < part.Length)
+        {
+            var c = part[i++];
+            if (Lower(c)) continue;
+            switch (c)
+            {
+                case '.':
+                    break;
+                case '_':
+                    if (i < part.Length && part[i] == '_') i++;
+                    break;
+                case '-':
+                    while (i < part.Length && part[i] == '-') i++;
+                    break;
+                default:
+                    return false;
+            }
+            if (i >= part.Length || !Lower(part[i])) return false;
+        }
+        return true;
+    }
+
+    private static bool Tagged(string tag)
+    {
+        static bool Word(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
+        return tag.Length <= LongestTag && tag.Length > 0 && Word(tag[0]) && tag.All(c => Word(c) || c == '.' || c == '-');
+    }
+
+    private static bool Digested(string digest)
+    {
+        var colon = digest.IndexOf(':');
+        if (colon < 0) return false;
+        var algorithm = digest[..colon];
+        var hex = digest[(colon + 1)..];
+        var algorithmReads = algorithm.Split('+', '.', '-', '_').All(part =>
+            part.Length > 0 && char.IsAsciiLetter(part[0]) && part.All(char.IsAsciiLetterOrDigit));
+        return algorithmReads && hex.Length >= 32 && hex.All(char.IsAsciiHexDigit);
+    }
+
     public static string Of(string reference)
     {
         var name = reference.Split('@')[0];
