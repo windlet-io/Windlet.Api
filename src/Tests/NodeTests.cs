@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Windlet.Bus.RabbitMq;
+using Windlet.Services.Platform;
 
 namespace Windlet.Tests;
 
@@ -151,6 +152,28 @@ public class NodeTests
         Assert.That(empty.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the empty UUID is no order's id");
         Assert.That(await empty.Content.ReadAsStringAsync(), Does.Contain("CorrelationId"));
         Assert.That(_factory.Market.SentOf("run-job"), Is.Empty, "nothing the market would drop is sent to it");
+    }
+
+    [Test]
+    public async Task An_image_from_a_registry_on_localhost_or_a_local_address_is_refused_at_the_edge_naming_the_field_and_the_fix()
+    {
+        foreach (var image in new[] { "localhost:5000/x", "registry.localhost/x", "[::1]:5000/x", "127.0.0.1:5000/x", "10.0.0.5/x:1", "169.254.169.254/x", "100.64.0.1/x", "[::ffff:192.168.1.1]/x" })
+        {
+            var sent = await _agent.PostAsync($"{Surface}/commands",
+                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = image }));
+            Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), image);
+            var error = (await Testbed.Json(sent)).GetProperty("error");
+            Assert.That(error.GetProperty("details").GetProperty("field").GetString(), Is.EqualTo("Image"), image);
+            Assert.That(error.GetProperty("message").GetString(), Does.Contain(ImageRegistry.Of(image)).And.Contain("public registry"), image);
+        }
+        Assert.That(_factory.Market.SentOf("run-job"), Is.Empty, "no order for a local registry reaches the market");
+
+        foreach (var image in new[] { "localhost-tools/x:1", "registry.example:5000/x", "203.0.113.10:5000/x" })
+        {
+            var sent = await _agent.PostAsync($"{Surface}/commands",
+                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = image }));
+            Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), $"{image}: {await sent.Content.ReadAsStringAsync()}");
+        }
     }
 
     [Test]

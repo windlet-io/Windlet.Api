@@ -119,8 +119,11 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var id = Text(payload, "CorrelationId")!;
         if (Guid.TryParse(id, out var uuid) && uuid == Guid.Empty)
             throw new InvalidPayloadException("CorrelationId: the empty UUID is no order's id; mint a fresh one.", new { field = "CorrelationId" });
-        if (InputText.Sanitise(Text(payload, "Image"), 512) is null)
-            throw new InvalidPayloadException("Image: name the container image as a registry names it, such as ghcr.io/acme/train:1.2; blanks and control characters name none.", new { field = "Image" });
+        var image = InputText.Sanitise(Text(payload, "Image"), 512)
+            ?? throw new InvalidPayloadException("Image: name the container image as a registry names it, such as ghcr.io/acme/train:1.2; blanks and control characters name none.", new { field = "Image" });
+        var registry = ImageRegistry.Of(image);
+        if (ImageRegistry.IsLocal(registry))
+            throw new InvalidPayloadException($"Image: its registry, {registry}, is localhost or a loopback, private, link-local or other address that is not public, which no node pulls from, since its Docker would reach the host's own network. Push the image to a public registry, such as ghcr.io or docker.io, and order it from there.", new { field = "Image" });
         BoundArgs(payload["Args"] as JsonArray);
         var sizeName = Text(payload, "Size");
         var size = menu.Find(sizeName)
