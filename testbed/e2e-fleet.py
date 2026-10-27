@@ -3,7 +3,8 @@ opened, closed and retired from the admin lane, over Windlet.Market, Windlet.Syn
 
 The administrator's commands are sent with the platform's dev credential, the one thing here that stands in for them. The lane
 plays the machine: it claims the onboarding with the startup script's token and the hash of a key it made, as windlet-node
-does, reports one reading with that key, and is refused once the node is retired. Every answer comes from the stores, never
+does, reports one reading with that key (market-pm marks it up), and is refused once the node is retired (market-pm marks it
+lost at once, since it holds no key). Every answer comes from the stores, never
 the API's memory. Free, seconds.
 
     python Windlet.Api/testbed/e2e-fleet.py           (KEEP=1 leaves the node standing)
@@ -18,6 +19,7 @@ import os
 import re
 import secrets
 import sys
+import time
 import urllib.parse
 import uuid
 
@@ -47,6 +49,18 @@ def fleet_node():
     if s != 200:
         fail(f"get-fleet-node answered {s}: {str(r)[:300]}")
     return r["node"]
+
+
+def fleet_node_state(state, what, seconds=30):
+    """The node's state once it is `state`, which market-pm decides off the readings and the market's events."""
+    deadline, node = time.time() + seconds, {}
+    while time.time() < deadline:
+        node = fleet_node()
+        if node.get("state") == state:
+            print(f"ok: {what}")
+            return node
+        time.sleep(1)
+    fail(f"{what}: the node is {node.get('state')} after {seconds} s (is market-pm running?)")
 
 
 def node_documents(query):
@@ -179,6 +193,7 @@ node = fleet_node()
 if (node.get("status"), node.get("holds_key"), node.get("on_market")) != ("onboarded", True, False) or node.get("expires_at") is not None:
     fail(f"get-fleet-node does not show the node onboarded and off the market: {node}")
 print("ok: the node is onboarded, keyed, reporting, and off the market")
+fleet_node_state("up", "market-pm heard the node and marked it up")
 
 # 4. Opened, closed and retired from the admin lane, each answered once the store says so.
 command("open-node", "OpenNode", {"Node": NAME})
@@ -193,6 +208,7 @@ node = fleet_node()
 if (node.get("status"), node.get("holds_key")) != ("retired", False) or not node.get("retired_at"):
     fail(f"get-fleet-node does not show the node retired and keyless: {node}")
 print("ok: opened, refused retirement while open, closed and retired")
+fleet_node_state("lost", "market-pm marked the retired node lost at once, since it holds no key", seconds=15)
 
 # 5. Retired for good: its key opens nothing, its token claims nothing, and its name is not onboarded again.
 if readings(key) != 401:
