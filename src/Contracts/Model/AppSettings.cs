@@ -89,6 +89,7 @@ public class AppSettings
 
     public BestAuthSettings BestAuth { get; set; } = new();
     public OnboardingSettings Onboarding { get; set; } = new();
+    public RegistrySettings Registry { get; set; } = new();
 }
 
 public class SchemaSettings
@@ -103,6 +104,28 @@ public class BestAuthSettings
 {
     public string TokenSigningSecret { get; set; } = string.Empty;
     public int TokenTtlSeconds { get; set; } = 600;
+}
+
+/// <summary>
+/// The account's image registry (spec#144): an OCI registry an account pushes its images to under its own id, logging in with its
+/// key. This host issues the registry's tokens (Docker token authentication). Inert while the signing key is empty.
+/// </summary>
+public class RegistrySettings
+{
+    /// <summary>The registry's host, and the service its tokens are for.</summary>
+    public string Host { get; set; } = "registry.windlet.io";
+    /// <summary>The issuer the registry trusts (its <c>auth.token.issuer</c>).</summary>
+    public string Issuer { get; set; } = "windlet.io";
+    /// <summary>The file of the P-256 key the tokens are signed with (PEM, a sealed secret mounted on the cluster); the registry trusts its public half by its RFC 7638 thumbprint. Empty = no registry.</summary>
+    public string SigningKeyFile { get; set; } = string.Empty;
+    /// <summary>How long a token works; a client asks for another when it runs out.</summary>
+    public int TokenSeconds { get; set; } = 900;
+    /// <summary>What an account may keep in the registry until its own limit is set.</summary>
+    public long QuotaBytes { get; set; } = 50L * 1024 * 1024 * 1024;
+    /// <summary>When the registry deletes the untagged images and the layers no tagged image uses, said to accounts as it reads.</summary>
+    public string CleanUp { get; set; } = "every Sunday from 03:30 UTC, for a few minutes";
+
+    public bool Enabled => !string.IsNullOrWhiteSpace(SigningKeyFile);
 }
 
 /// <summary>Agent registration (RFC 8628): the page the person approves on, how long a code lives, how fast an agent may poll.</summary>

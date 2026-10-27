@@ -86,6 +86,7 @@ public class Program
             MarketBoardQueries.RegisterWith(endpoint, market);
             FleetQueries.RegisterWith(endpoint, market, settings);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
+            RegistryQueries.RegisterWith(endpoint, settings);
             return endpoint;
         });
 
@@ -93,6 +94,7 @@ public class Program
         builder.Services.AddSingleton<DeviceAuthorizations>();
         builder.Services.AddSingleton<AdminDeviceAuthorizations>();
         builder.Services.AddSingleton<DeviceCodeTracker>();
+        builder.Services.AddSingleton<RegistryTokens>();
         builder.Services.AddSingleton(_ => new WrongCodes());
         builder.Services.AddSingleton<EventStreams>();
         builder.Services.AddHttpClient();

@@ -72,6 +72,7 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
         // Matched the way routing matches it: a trailing slash reaches the same endpoint.
         (path.Value?.TrimEnd('/') ?? string.Empty) is var p
         && (p.Equals(Controllers.BestAuthController.TokenPath, StringComparison.OrdinalIgnoreCase)
+            || p.Equals(Controllers.RegistryTokenController.TokenPath, StringComparison.OrdinalIgnoreCase)
             || p.Equals(Controllers.DeviceAuthorizationController.DevicePath, StringComparison.OrdinalIgnoreCase)
             || p.Equals(Windlet.Services.Platform.NodeOnboarding.ClaimPath, StringComparison.OrdinalIgnoreCase));
 

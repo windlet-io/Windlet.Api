@@ -4,6 +4,8 @@
 . "$PSScriptRoot\components.ps1"
 Remove-Item $TestbedPids -ErrorAction SilentlyContinue
 
+Initialize-RegistryKey $RegistryDir
+
 # 0. The shared infra: a stopped container of this machine's is started (the siblings use the same ones), else stop here.
 foreach ($i in $Infra) {
     if (Test-Port $i.Port) { continue }

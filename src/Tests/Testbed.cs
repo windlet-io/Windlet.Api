@@ -29,6 +29,15 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
     public const string PlatformKey = "test-platform-key";
     public const string TokenSecret = "test-best-token-signing-secret";
     public static readonly RsaSecurityKey Key = new(RSA.Create(2048)) { KeyId = "hanko-test" };
+    public const string RegistryHost = "registry.windlet.test";
+    /// <summary>The key the registry's tokens are signed with, and the file the host reads it from.</summary>
+    public static readonly ECDsa RegistryKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    private static readonly Lazy<string> RegistryKeyFile = new(() =>
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"windlet-registry-test-{Environment.ProcessId}.pem");
+        File.WriteAllText(path, RegistryKey.ExportPkcs8PrivateKeyPem());
+        return path;
+    });
 
     public Dictionary<string, string?> Settings { get; } = new();
 
@@ -64,6 +73,8 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
         builder.UseSetting("RateLimit:PublicWritePermitLimit", "500");
         builder.UseSetting("RateLimit:PublicReadPermitLimit", "5000");
         builder.UseSetting("SettleSeconds", "2");
+        builder.UseSetting("Registry:Host", RegistryHost);
+        builder.UseSetting("Registry:SigningKeyFile", RegistryKeyFile.Value);
         foreach (var (k, v) in Settings) builder.UseSetting(k, v);
         builder.ConfigureServices(services =>
         {

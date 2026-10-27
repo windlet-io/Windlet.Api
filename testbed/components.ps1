@@ -11,6 +11,9 @@ $Hanko = 'https://acf5d3eb-63f4-4392-af8a-626b0f147687.hanko.io'
 # The API's dev-only platform credential, which market-pm sends its commands with: read from the API's Development settings,
 # so the two never differ.
 $PlatformKey = (Get-Content "$WindletRoot\Windlet.Api\src\Api\appsettings.Development.json" -Raw | ConvertFrom-Json).PlatformApiKey
+# The registry's (spec#144): its config, and the signing key and JWKS registry-key.ps1 makes beside it (git-ignored).
+$RegistryDir = Join-Path $PSScriptRoot 'registry'
+. "$PSScriptRoot\registry-key.ps1"
 
 # Start order = the order a change ships in: the components that append, the projector, the telemetry, the edge, the process
 # manager that drives the market through it, the page.
@@ -26,7 +29,7 @@ $Components = [ordered]@{
     telemetry    = @{ Dir = "$WindletRoot\Windlet.Telemetry\src\Host"; Port = 0; Queue = 'windlet-telemetry'; Match = 'Windlet\.Telemetry\\src\\Host\\bin\\Debug\\[^\\]+\\Host\.exe"?\s*$'
                       Cmd = 'dotnet run' }
     api          = @{ Dir = "$WindletRoot\Windlet.Api"; Port = 5180; Match = 'Windlet\.Api\\src\\Api\\bin\\Debug\\[^\\]+\\Api\.exe"?\s*$'
-                      Cmd = "set JwtSettings__Issuer=$Hanko&& set JwtSettings__Audience=localhost&& set JwtSettings__JwksEndpoint=$Hanko/.well-known/jwks.json&& set AdminJwtSettings__Issuer=$Hanko&& set AdminJwtSettings__Audience=localhost&& set AdminJwtSettings__JwksEndpoint=$Hanko/.well-known/jwks.json&& dotnet run --project src/Api --launch-profile http" }
+                      Cmd = "set JwtSettings__Issuer=$Hanko&& set JwtSettings__Audience=localhost&& set JwtSettings__JwksEndpoint=$Hanko/.well-known/jwks.json&& set AdminJwtSettings__Issuer=$Hanko&& set AdminJwtSettings__Audience=localhost&& set AdminJwtSettings__JwksEndpoint=$Hanko/.well-known/jwks.json&& set Registry__SigningKeyFile=$RegistryDir\signing-key.pem&& dotnet run --project src/Api --launch-profile http" }
     'market-pm'  = @{ Dir = "$WindletRoot\Windlet.ProcessManagers\src\MarketPm"; Port = 0; Ready = 'market-pm: event-driven on'; Match = 'Windlet\.ProcessManagers\\src\\MarketPm\\bin\\Debug\\[^\\]+\\MarketPm\.exe"?\s*$'
                       Cmd = "set ProcessManager__BaasApiKey=$PlatformKey&& dotnet run" }
     ui           = @{ Dir = $(if ($env:WINDLET_UI_DIR) { $env:WINDLET_UI_DIR } else { "$WindletRoot\Windlet.Ui\frontend" }); Port = 5182; Match = $null
@@ -34,13 +37,16 @@ $Components = [ordered]@{
 }
 
 # The infra (docker): port, what it is, the container that serves it on this machine. All SHARED with Sudio and DotQuant but
-# the telemetry store, Windlet's own (as windlet.io's telemetry-elasticsearch is apart from the read models' store), in
-# Windlet's port block: Create makes it when it is not there yet.
+# the telemetry store and the registry, Windlet's own (as windlet.io's telemetry-elasticsearch is apart from the read models'
+# store), in Windlet's port block: Create makes it when it is not there yet.
 $Infra = @(
     @{ Port = 9200; Name = 'Elasticsearch'; Container = 'elasticsearch9' },
     @{ Port = 5188; Name = 'Telemetry ES'; Container = 'windlet-telemetry-es'
        Create = @('run', '-d', '--name', 'windlet-telemetry-es', '-p', '5188:9200', '-e', 'discovery.type=single-node', '-e', 'xpack.security.enabled=false',
                   '-e', 'ES_JAVA_OPTS=-Xms512m -Xmx512m', '-e', 'cluster.name=windlet-telemetry-testbed', 'docker.elastic.co/elasticsearch/elasticsearch:9.2.0') },
+    @{ Port = 5187; Name = 'Registry'; Container = 'windlet-registry'
+       Create = @('run', '-d', '--name', 'windlet-registry', '-p', '5187:5000', '-v', "$RegistryDir\config.yml:/etc/distribution/config.yml:ro",
+                  '-v', "$RegistryDir\jwks.json:/etc/distribution/jwks.json:ro", '-v', 'windlet-registry-data:/var/lib/registry', 'registry:3') },
     @{ Port = 2113; Name = 'KurrentDB'; Container = 'kurrentdb-node' },
     @{ Port = 5672; Name = 'RabbitMQ'; Container = 'rabbitmq' }
 )

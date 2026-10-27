@@ -1,0 +1,19 @@
+# The testbed's registry (spec#144), as registry.windlet.io is configured but on the disk of its container: tokens from the API
+# on 5180, trusted by the JWKS registry-key.ps1 makes beside this file; delete on, so get-images' deletes and the clean-up work.
+version: 0.1
+log:
+  level: info
+storage:
+  filesystem:
+    rootdirectory: /var/lib/registry
+  delete:
+    enabled: true
+http:
+  addr: :5000
+auth:
+  token:
+    realm: http://host.docker.internal:5180/api/best/auth/registry-token
+    service: localhost:5187
+    issuer: windlet.io
+    jwks: /etc/distribution/jwks.json
+    signingalgorithms: [ES256]

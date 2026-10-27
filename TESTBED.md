@@ -15,8 +15,8 @@ pwsh <workspace>/Windlet.Api/testbed/setup-workspace.ps1      # clones the other
 Then the infra, once per machine, as docker containers with the names the scripts know (on a machine that runs Sudio's or
 DotQuant's testbed they are there already): `elasticsearch9` (one node, security off, `:9200`), `kurrentdb-node` (insecure,
 `:2113`, admin/changeit) and `rabbitmq` (`rabbitmq:4.3.6-management`, `:5672` and `:15672`, guest/guest). Windlet's
-own telemetry store, `windlet-telemetry-es` (Elasticsearch 9.2.0, one node, security off, `:5188`), the start script makes
-when it is not there. .NET 10, Node 24,
+own telemetry store, `windlet-telemetry-es` (Elasticsearch 9.2.0, one node, security off, `:5188`), and its registry,
+`windlet-registry` (`registry:3`, `:5187`), the start script makes when they are not there. .NET 10, Node 24,
 Python 3 and PowerShell 7 on the path (on Linux or macOS, bash, curl and jq instead, for the two scripts that have a `.sh` beside them). A session started in the workspace folder has `/windlet-review` (this repository's
 `.claude/skills`) and each repository's own skills.
 
@@ -44,6 +44,7 @@ On Linux or macOS the components run however the contributor starts them, on the
 |---|---|---|---|
 | Elasticsearch, KurrentDB, RabbitMQ | docker, SHARED with Sudio and DotQuant (`elasticsearch9`, `kurrentdb-node`, `rabbitmq`) | 9200, 2113, 5672 (mgmt 15672) | the start script starts a stopped container, never a new one |
 | Telemetry Elasticsearch | docker, Windlet's own (`windlet-telemetry-es`) | 5188 | the telemetry's store, as on the cluster: the start script starts it, or makes it once; `check-testbed.ps1` reads the pulse and the data streams' health from it |
+| Registry | docker, Windlet's own (`windlet-registry`, its disk the volume `windlet-registry-data`) | 5187 | the account's image registry (spec#144), as `registry.windlet.io` but on its own disk: `testbed/registry/config.yml`, its tokens from the API on 5180 (the realm is `host.docker.internal:5180`, since Docker Desktop's engine pulls from inside its VM), trusted by the JWKS `testbed/registry-key.ps1` makes once into `testbed/registry` beside the API's signing key (git-ignored); an image is `localhost:5187/<account id>/<repository>:<tag>` |
 | Windlet.Accounting | `Windlet.Accounting/src/Host` (MUST run from there: it reads `appsettings.Development.json` from the working directory) | — | queue `sbq-windlet-accounting`, category `WindletAccounting`; writes no read model |
 | Windlet.Market | `Windlet.Market/src/Host` (MUST run from there, as Accounting) | — | queue `sbq-windlet-market`, category `WindletMarket`; keeps no clock (market-pm decides when); writes no read model |
 | Windlet.Synchroniser | `Windlet.Synchroniser/src/Synchroniser` (its launch profile sets `ASPNETCORE_ENVIRONMENT=dev`) | 5185 (`/synchub`, `/health`) | the only writer of `windlet-platform-dev` and of the change stream `windlet-changes`; every start replays the whole history (`CatchUpFrom` 0) into the index and tells the stream from its own checkpoint (`windlet-changes-position`) |
@@ -54,8 +55,8 @@ On Linux or macOS the components run however the contributor starts them, on the
 
 Windlet's ports are **5180–5189**: the API 5180, the API gate's own host 5181 (`scripts/gate.ps1`), the UI 5182, the
 admin UI 5184 (Windlet.Ui.Admin's dev server, not started by the script: on its fixtures, or against the API on 5180 with
-DotQuanto Local, which must allow `http://localhost:5184`), the Synchroniser 5185, the UI on its fixtures 5186 and the
-telemetry's store 5188. Sudio holds 5300/7300, 5164/7275, 5065, 3399, 5173, 5174 (its admin UI), 5176 and 5190–5193;
+DotQuanto Local, which must allow `http://localhost:5184`), the Synchroniser 5185, the UI on its fixtures 5186, the
+registry 5187 and the telemetry's store 5188. Sudio holds 5300/7300, 5164/7275, 5065, 3399, 5173, 5174 (its admin UI), 5176 and 5190–5193;
 DotQuant 5041/7220, 5064/7175, 5196/7180, 5055, 5067, 5099, 5198/5199 (its live UIs 5174/5175). Never move a Windlet
 process outside its block, a preview in the workspace's `.claude/launch.json` included. One sibling reaches in:
 the desktop preview of Sudio's workspace (its `.claude/launch.json`) serves a DotQuant UI on 5183, so Windlet leaves
@@ -85,6 +86,7 @@ take), then the lanes the change touches, all green, before the review and the p
 | `python Windlet.Api/testbed/e2e-device.py` | the account's keys through the API, from Accounting's store: an account opened, a key minted as on the account page, an agent registered by the device flow and approved, its key replacing the first, found by the tenants root, revoked; a forged or reused device code refused. Seconds | Windlet.Api, Windlet.Accounting, Windlet.Synchroniser |
 | `python Windlet.Api/testbed/e2e-admin.py` | the admin lane (spec#129): an administrator's agent registered by the admin device flow and approved for the testbed's administrator (`e2e-admin-testbed`, whose approval the platform's dev credential stands in for; every person signed in on DotQuanto Local is an administrator too), its admin key opening the admin lane alone and reading its events, the admin feed's id refused as an account's route, refused an approval, revoking itself; a second agent's key ended by the platform with `forget-apikey`, naming the administrator. Seconds | Windlet.Api, Windlet.Accounting, Windlet.Synchroniser |
 | `python Windlet.Api/testbed/e2e-fleet.py` | the fleet (spec#129): a node onboarded on the fleet's account from the admin lane (the platform's dev credential standing in for the administrator), its startup script answered once, claimed by the machine with the hash of a key it made (a wrong token refused, the same claim answered again, the spent token refused for another key), reporting on its own key and marked up by market-pm, opened, refused retirement while open, closed and retired, marked lost by market-pm at once since it holds no key, its key and claim then opening nothing and its name not onboarded again. Seconds | Windlet.Api, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.ProcessManagers |
+| `python Windlet.Api/testbed/e2e-registry.py` | the account's registry (spec#144): two accounts keyed through the bus; the first reads `get-registry`, logs in to `localhost:5187` with its id and key, pushes a small image to its namespace and pulls it back, a wrong key refused at login; the second, logged in with its own key, refused pulling it and pushing into the namespace. Docker on a config of the run's own; the namespace's repositories and their layers removed after. Under a minute | Windlet.Api, Windlet.Accounting, Windlet.Synchroniser |
 | `python Windlet.Api/testbed/e2e-accounts.py` | an account onboarded, keyed (its hash) and closed by commands straight on the queue, each step read back from the Synchroniser's document. Seconds | Windlet.Accounting, Windlet.Synchroniser |
 | the browser on `http://localhost:5182` | a page change in every state it adds, at desktop width and at 375 px; signing in is the person's own (Hanko email or passkey), an assistant drives everything around it | Windlet.Ui |
 | `bash Windlet.Node/scripts/gate.sh` | the node on its fakes: the card, the engine and the platform's surface faked, every order ending in a fact. Its local gate is its lane; no testbed process needed | Windlet.Node |

@@ -432,3 +432,5 @@ FodyWeavers.xsd
 testbed/logs/
 testbed/pids.txt
 __pycache__/
+testbed/registry/*
+!testbed/registry/config.yml

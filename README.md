@@ -57,11 +57,21 @@ Administrator (Hanko session, admin project)  ·  the administrator's agent (adm
 `get-onboarding-info`, and sign-in: a person signs in with Hanko on the site; an agent registers by the device flow
 (`POST /api/best/auth/device`, the person approves on the site, the key from `POST /api/best/auth/token`).
 
+**The registry's tokens** (spec#144): `registry.windlet.io` (CNCF Distribution) sends a client to
+`/api/best/auth/registry-token`, Docker token authentication: the account id and its key as Basic credentials (`docker
+login`, GET) or as an OAuth2 password grant (containerd, POST). It answers an ES256 token for the registry's service alone,
+its key named by its RFC 7638 thumbprint, granting pull and push on the repositories under `<account id>/` and nothing else
+asked: another account's repository and the catalog are left out, so the registry refuses them. `Registry:SigningKeyFile`
+is the key's PEM (a sealed secret mounted on the cluster; the testbed's is made by `testbed/registry-key.ps1`); without it
+there is no registry route and no `get-registry`. `Registry:QuotaBytes` is what an account may keep there (50 GiB) until
+its own limit is set; `Registry:CleanUp` says when the untagged images go.
+
 **The authenticated space** (`/api/best/tenants/{account}`; the account is the person's tenant, the Hanko user id):
 
 | Kind | Name | Who sends it |
 |---|---|---|
 | query | `get-account`, `get-orders`, `get-workloads`, `get-usage`, `get-nodes`, `get-node` (`node=`), `get-menu`, `get-registration` (`userCode=`) | the account's key, the person's session |
+| query | `get-registry` (spec#144): the account's image registry, its namespace (the account id), the `docker login` with the key on standard input, how long a token works, the quota and when untagged images are deleted; served only on a host with a registry signing key | the account's key, the person's session |
 | query | `get-job-logs` (`order=`, `after=` a seq, `from=end` for a tail, `limit=`, `wait_seconds=` up to 25 to follow), `get-job-stats` (`order=`, `points=`: run and billed seconds, the cost, the device's readings in the job's window, summarised and as a series), an order of another account answering `ORDER_NOT_FOUND` | the account's key, the person's session |
 | command | `run-job`, `stop-job`, `revoke-api-key` | the account's key, the person's session |
 | command | `approve-registration`, `deny-registration`, `generate-api-key`, `register-node`, `revoke-node-key` | the person's session only (`x-sender: person`) |
