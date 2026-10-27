@@ -52,7 +52,7 @@ public static class AccountQueries
           "properties": {
             "name": { "type": "string" },
             "state": { "type": "string", "enum": ["registered", "up", "lost"] },
-            "status": { "type": "string", "enum": ["onboarding", "onboarded", "open", "closed", "retired"], "description": "Where the node is on the market: open (orders are placed on it), closed (none are, open-node opens it again) or retired (never again, its key revoked; its state stays as it was last found)" },
+            "status": { "type": "string", "enum": ["onboarding", "onboarded", "open", "closed", "retired"], "description": "Where the node is on the market: open (orders are placed on it), closed (none are until it is opened again) or retired (never again, its key revoked; its state stays as it was last found). The platform's operator opens, closes and retires nodes; the account cannot." },
             "driver": { "type": ["string", "null"] },
             "registered_at": { "type": "string", "format": "date-time" },
             "observed_at": { "type": ["string", "null"], "format": "date-time" },
