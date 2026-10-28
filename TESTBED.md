@@ -9,7 +9,7 @@ same one: it is this repository's `testbed/`, never a file of one machine's.
 
 ```powershell
 git clone git@github.com:Amarcode-Studios/Windlet.Api.git <workspace>/Windlet.Api
-pwsh <workspace>/Windlet.Api/testbed/setup-workspace.ps1      # clones the other seven beside it, writes the workspace CLAUDE.md
+pwsh <workspace>/Windlet.Api/testbed/setup-workspace.ps1      # clones the other eight beside it, writes the workspace CLAUDE.md
 ```
 
 Then the infra, once per machine, as docker containers with the names the scripts know (on a machine that runs Sudio's or
@@ -157,5 +157,6 @@ Windlet.Node has no deployment: its push is its release, and a host owner builds
 For each it takes the sha the component's `origin/main` holds, waits for the DotQuant.Iac pull request CI opens for it
 (stopping at a red CI run), squash-merges it, nudges the component's Argo CD Application (`refresh=hard`), waits for the
 rollout and for the replaced pod to be gone, and prints the image the deployment runs; it ends, once windlet.io answers
-`/healthz` and `/.well-known/best`, with the site lane on windlet.io. `<component>=<full sha>`
+`/healthz` and `/.well-known/best`, with the site lane on windlet.io, and, when `ui-admin` was among them, once
+admin.windlet.io answers. `<component>=<full sha>`
 deploys another sha.

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-How Windlet is built and shipped is [`SDLC.md`](SDLC.md): the one lifecycle of the eight Windlet repositories, kept
+How Windlet is built and shipped is [`SDLC.md`](SDLC.md): the one lifecycle of the nine Windlet repositories, kept
 here with the local testbed ([`TESTBED.md`](TESTBED.md), `testbed/`) and the review gate (`.claude/skills/windlet-review`);
 this repository's own rules are
 [`.github/instructions/general.instructions.md`](.github/instructions/general.instructions.md). Read both before changing

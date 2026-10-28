@@ -1,7 +1,7 @@
 # How Windlet is built and shipped
 
 > The one lifecycle of Windlet: Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.Api,
-> Windlet.ProcessManagers, Windlet.Ui and Windlet.Node, and
+> Windlet.ProcessManagers, Windlet.Ui, Windlet.Ui.Admin and Windlet.Node, and
 > Windlet's part of DotQuant.Iac. No other repository has an `SDLC.md`: each holds only its own design and build rules,
 > in `.github/instructions/general.instructions.md`, and points here. It lives in Windlet.Api with what it relies on —
 > the local testbed (`TESTBED.md`, `testbed/`) and the review gate (`.claude/skills/windlet-review`) — so every
@@ -92,7 +92,7 @@
      page change seen in the browser on `http://localhost:5182` in every state it adds, at desktop width and at 375 px.
   3. **The review**: `/windlet-review` (`.claude/skills/windlet-review`), of everything every repository's `main` holds
      that `origin/main` does not and of every uncommitted change, by reviewers that have not seen the conversation, on
-     the model each pins. Windlet.Ui and Windlet.Node are reviewed by their own `best-review` skills, which it runs.
+     the model each pins. Windlet.Ui, Windlet.Ui.Admin and Windlet.Node are reviewed by their own `best-review` skills, which it runs.
      The author's session verifies each finding and fixes it on `main` with a test, or sets it aside with its reason
      (in a `Review:` commit where the repository keeps them, empty when nothing changed); nothing is dropped silently.
      Work changed after the review is reviewed again, for what is new, and the gates run again on the head that is
@@ -130,7 +130,7 @@
 ## 6. Verify in production, then close the loop
 
 - Every deploy is checked on windlet.io: `deploy-prod.sh` ends with `WINDLET_SITE=https://windlet.io python
-  testbed/e2e-site.py`, and a change a person or an agent meets is walked on windlet.io along the path they take. The
+  testbed/e2e-site.py`, and with admin.windlet.io answering when the admin UI was among what it deployed, and a change a person or an agent meets is walked on windlet.io along the path they take. The
   review does not replace the live check.
 - What a page or the node cannot read is a comment on the slice's issue, answered in the repository that serves it. A
   slice's issue moves to In review once live and closes when every "Done when" line on it holds on windlet.io.
@@ -150,6 +150,6 @@
 ## The repositories this applies to
 
 `Windlet.Accounting`, `Windlet.Market`, `Windlet.Synchroniser`, `Windlet.Telemetry`, `Windlet.Api`, `Windlet.ProcessManagers`,
-`Windlet.Ui`, `Windlet.Node` (all under
+`Windlet.Ui`, `Windlet.Ui.Admin`, `Windlet.Node` (all under
 `Amarcode-Studios`), cloned side by side by `testbed/setup-workspace.ps1`. `DotQuant.Iac` (shared with DotQuant and
 Sudio) holds the deployment under `upcloud/windlet`; its CI pull requests are merged by `testbed/deploy-prod.sh`.

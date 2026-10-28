@@ -1,6 +1,6 @@
 ---
 name: windlet-review
-description: The review gate of the Windlet workspace (Windlet.Api/SDLC.md section 4), mandatory before every push to main of Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.Api, Windlet.ProcessManagers, Windlet.Ui or Windlet.Node and of DotQuant.Iac's upcloud/windlet. Reviews every unpushed change (main's commits ahead of origin, any leftover branch, every uncommitted change) with reviewers that have not seen the conversation, verifies each finding, fixes the real ones on main with a test, proves them on the Windlet testbed (Windlet.Api/TESTBED.md), commits, and reports what is ready to push. Use whenever a contributor types /windlet-review or asks to review the open work, the batch, or what is waiting to be pushed in Windlet.
+description: The review gate of the Windlet workspace (Windlet.Api/SDLC.md section 4), mandatory before every push to main of Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.Api, Windlet.ProcessManagers, Windlet.Ui, Windlet.Ui.Admin or Windlet.Node and of DotQuant.Iac's upcloud/windlet. Reviews every unpushed change (main's commits ahead of origin, any leftover branch, every uncommitted change) with reviewers that have not seen the conversation, verifies each finding, fixes the real ones on main with a test, proves them on the Windlet testbed (Windlet.Api/TESTBED.md), commits, and reports what is ready to push. Use whenever a contributor types /windlet-review or asks to review the open work, the batch, or what is waiting to be pushed in Windlet.
 ---
 
 # Windlet review
@@ -8,14 +8,14 @@ description: The review gate of the Windlet workspace (Windlet.Api/SDLC.md secti
 The review gate of the workspace's lifecycle (`Windlet.Api/SDLC.md` section 4). In these repositories the work is made on
 `main` itself; this review and the testbed's lanes gate the push. Nothing is pushed, deployed or deleted here.
 
-The workspace is the folder Windlet.Api is cloned in (`Windlet.Api/testbed/setup-workspace.ps1` puts the other seven
+The workspace is the folder Windlet.Api is cloned in (`Windlet.Api/testbed/setup-workspace.ps1` puts the other eight
 repositories beside it). DotQuant.Iac is the checkout at `<workspace>/../dotquant/DotQuant.Iac`, `<workspace>/DotQuant.Iac`
 or where `WINDLET_IAC` points; a contributor without it leaves it out.
 
 ## 1. What is open
 
 ```bash
-PYTHONIOENCODING=utf-8 python Windlet.Api/.claude/skills/windlet-review/open_branches.py <workspace>/Windlet.Accounting <workspace>/Windlet.Market <workspace>/Windlet.Synchroniser <workspace>/Windlet.Telemetry <workspace>/Windlet.Api <workspace>/Windlet.ProcessManagers <workspace>/Windlet.Ui <workspace>/Windlet.Node <DotQuant.Iac>:windlet/
+PYTHONIOENCODING=utf-8 python Windlet.Api/.claude/skills/windlet-review/open_branches.py <workspace>/Windlet.Accounting <workspace>/Windlet.Market <workspace>/Windlet.Synchroniser <workspace>/Windlet.Telemetry <workspace>/Windlet.Api <workspace>/Windlet.ProcessManagers <workspace>/Windlet.Ui <workspace>/Windlet.Ui.Admin <workspace>/Windlet.Node <DotQuant.Iac>:windlet/
 ```
 
 It prints, per repository, `main`'s commits not yet on origin, each other local branch ahead of origin/main (its pull
@@ -31,9 +31,10 @@ Sort what it lists before reading any code:
 
 ## 2. Review, in parallel
 
-**Windlet.Ui** and **Windlet.Node** are reviewed by their own gates: when one has anything open, run its `best-review`
-skill in that repository (`Windlet.Ui/.claude/skills/best-review` section A; `Windlet.Node/.claude/skills/best-review`)
-and follow it to the end; its reviewer holds that repository's rules and pins its own model. Never review either twice.
+**Windlet.Ui**, **Windlet.Ui.Admin** and **Windlet.Node** are reviewed by their own gates: when one has anything open, run its `best-review`
+skill in that repository (`Windlet.Ui/.claude/skills/best-review` section A; `Windlet.Ui.Admin/.claude/skills/best-review` section A;
+`Windlet.Node/.claude/skills/best-review`) and follow it to the end; its reviewer holds that repository's rules and pins its own model.
+Never review one twice.
 Both review commits and stop on uncommitted work, so the work in either is committed on `main` first (one commit per
 piece, as SDLC.md section 4 says), never stashed or left out.
 
@@ -64,7 +65,7 @@ conversation that wrote the code. Each gets this prompt, filled in (`<branch>` i
 > Report only defects you can show: file:line, what is wrong, and a concrete failure (inputs/state → wrong result). No style
 > notes, no edits. Correctness first, then the house rules.
 
-**A contributor's pull request** (SDLC.md section 5) in Windlet.Ui is `/best-review <number>` there. In any other
+**A contributor's pull request** (SDLC.md section 5) in Windlet.Ui or Windlet.Ui.Admin is `/best-review <number>` there. In any other
 repository, Windlet.Node included, fetch its head without switching anything
 (`git -C <repo> fetch origin +refs/pull/<n>/head:refs/review/pr-<n>`) and give one reviewer the prompt above with
 `refs/review/pr-<n>` as `<branch>` and without the uncommitted part, since the pull request is all it reviews (for
@@ -102,7 +103,7 @@ One block per reviewed repository, and nothing longer:
 - owner's call: <what needs a decision>
 ```
 
-`no findings` when there are none; Windlet.Ui's and Windlet.Node's blocks are their own skills'. Then one line listing the leftovers, and one
+`no findings` when there are none; Windlet.Ui's, Windlet.Ui.Admin's and Windlet.Node's blocks are their own skills'. Then one line listing the leftovers, and one
 line saying what is ready to push, by repository, in the order a change ships in (Windlet.Accounting, Windlet.Market,
-Windlet.Synchroniser, Windlet.Telemetry, Windlet.Api, Windlet.ProcessManagers, Windlet.Ui, Windlet.Node; DotQuant.Iac's Windlet files before the component that needs them), with
+Windlet.Synchroniser, Windlet.Telemetry, Windlet.Api, Windlet.ProcessManagers, Windlet.Ui, Windlet.Ui.Admin, Windlet.Node; DotQuant.Iac's Windlet files before the component that needs them), with
 the lanes that ran green and any that still have to run. Push nothing.
