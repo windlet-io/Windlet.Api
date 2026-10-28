@@ -85,7 +85,7 @@ For a real one, on `main` of that repository:
 1. A test that fails without the fix, where one applies; then the fix, matching the surrounding code and comments.
 2. The repository's local gate, `scripts/gate.ps1` (or `scripts/gate.sh`), ending in `GATE GREEN`.
 3. The testbed lanes the change touches (`Windlet.Api/TESTBED.md`, "Proving a change"), after
-   `Windlet.Api/testbed/restart-component.ps1 <component>`. A page change is seen in the browser on `http://localhost:5182`;
+   `Windlet.Api/testbed/restart-component.ps1 <component>`. A page change is seen in the browser on `http://localhost:5182` (the admin UI's on `http://localhost:5184`);
    signing in there is the person's own.
 4. Commit on `main` with the repository's attribution line (its `CLAUDE.md`). Line endings as they were
    (`git diff --stat --ignore-cr-at-eol` shows no whole-file churn).
