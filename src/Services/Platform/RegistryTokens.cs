@@ -12,7 +12,8 @@ public sealed record RegistryAccess(string Name, string[] Actions);
 /// <summary>
 /// The registry's tokens (spec#144, Docker token authentication): ES256, the key named by its RFC 7638 thumbprint, which the
 /// registry finds in the JWKS it is given. An account is granted pull and push on the repositories under its own id and
-/// nothing else: a scope outside it is left out of the token, so the registry refuses what it asked.
+/// nothing else: a scope outside it is left out of the token, so the registry refuses what it asked. An administrator's agent
+/// key is granted pull and push on the stacks namespace alone (spec#154), and no account is ever granted anything there.
 /// </summary>
 public sealed class RegistryTokens
 {
@@ -41,7 +42,16 @@ public sealed class RegistryTokens
     /// space-separated): pull and push on a repository under <c>&lt;account id&gt;/</c>, merged by repository. Anything else,
     /// another account's repository or the catalog, is granted nothing.
     /// </summary>
-    public static IReadOnlyList<RegistryAccess> Grant(string tenantId, IEnumerable<string?> scopes)
+    public static IReadOnlyList<RegistryAccess> Grant(string tenantId, IEnumerable<string?> scopes) =>
+        Granted(scopes, name => name.StartsWith(tenantId + "/", StringComparison.Ordinal) && name.Length > tenantId.Length + 1);
+
+    /// <summary>
+    /// What an administrator's agent key is granted of the scopes asked: pull and push on a repository in the stacks namespace,
+    /// <c>stacks/&lt;repository&gt;</c>, merged by repository. An account's repository, or anything else, is granted nothing.
+    /// </summary>
+    public static IReadOnlyList<RegistryAccess> GrantStacks(IEnumerable<string?> scopes) => Granted(scopes, StackCatalogue.InNamespace);
+
+    private static IReadOnlyList<RegistryAccess> Granted(IEnumerable<string?> scopes, Func<string, bool> inside)
     {
         var granted = new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal);
         foreach (var scope in scopes.SelectMany(s => (s ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries)))
@@ -50,7 +60,7 @@ public sealed class RegistryTokens
             var last = scope.LastIndexOf(':');
             if (first <= 0 || last <= first + 1 || scope[..first] != "repository") continue;
             var name = scope[(first + 1)..last];
-            if (!name.StartsWith(tenantId + "/", StringComparison.Ordinal) || name.Length == tenantId.Length + 1) continue;
+            if (!inside(name)) continue;
             var actions = scope[(last + 1)..].Split(',').Where(AccountActions.Contains).ToArray();
             if (actions.Length == 0) continue;
             if (!granted.TryGetValue(name, out var held)) granted[name] = held = new SortedSet<string>(StringComparer.Ordinal);

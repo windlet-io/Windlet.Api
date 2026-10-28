@@ -6,8 +6,9 @@ pushes a small image to its own namespace and pulls it back; the second logs in 
 pushing to the first's namespace and pulling from it. Then the first
 orders its image (run-job refuses the second's namespace), the order is placed on a node of the second's, as market-pm would
 place it, and that node's get-pull-credential pulls the image's manifest from the registry, and nothing else of it: not
-another repository, not a push. Docker runs on a config of the run's own, so no login of the person's is touched. Free,
-under a minute.
+another repository, not a push. Neither account pushes into the platform's stacks or is granted a pull of one, get-stacks
+answers a signed-in account alone, and run-job refuses a stack the catalogue does not pin (spec#154). Docker runs on a
+config of the run's own, so no login of the person's is touched. Free, under a minute.
 
     python Windlet.Api/testbed/e2e-registry.py           (KEEP=1 leaves the accounts and the image standing)
 
@@ -16,20 +17,17 @@ the local tags, and the first account's repositories in the registry, its layers
 the node go with their accounts.
 """
 import atexit
+import base64
 import hashlib
 import json
 import os
-import shutil
-import subprocess
-import tempfile
 import time
 import urllib.parse
 import uuid
 
-from e2e_support import API, ES, INDEX, MARKET_QUEUE, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
+from e2e_support import (API, ES, INDEX, MARKET_QUEUE, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, REGISTRY, Cleanup, Docker, fail, http,
+                         new_account, remove_repositories, require_consumer, sweep)
 
-REGISTRY = os.environ.get("WINDLET_REGISTRY", "localhost:5187")
-CONTAINER = "windlet-registry"
 SOURCE = "busybox:1.36"
 last_ms = 0
 
@@ -67,35 +65,17 @@ def keyed_account():
     fail(f"{tenant} was not keyed within 30s")
 
 
-config = tempfile.mkdtemp(prefix="windlet-e2e-docker-")
-# The engine the person's docker reaches, so the run's own config reaches it too; their logins stay where they are.
-engine = subprocess.run(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], capture_output=True, text=True).stdout.strip()
-with open(os.path.join(config, "config.json"), "w", encoding="utf-8") as f:
-    json.dump({}, f)
-DOCKER_ENV = {**os.environ, "DOCKER_CONFIG": config, **({"DOCKER_HOST": engine} if engine else {})}
-
-
-def docker(*args, stdin=None):
-    p = subprocess.run(["docker", *args], input=stdin, capture_output=True, text=True, env=DOCKER_ENV, timeout=300)
-    return p.returncode, (p.stdout + p.stderr).strip()
-
-
-tags = []
+docker = Docker()
 
 
 def cleanup_registry(tenant):
     if os.environ.get("KEEP") == "1":
         return
-    for tag in tags:
-        docker("rmi", "-f", tag)
-    shutil.rmtree(config, ignore_errors=True)
-    # The registry's own disk: the account's repositories, then the layers nothing else uses.
-    for cmd in (["rm", "-rf", f"/var/lib/registry/docker/registry/v2/repositories/{tenant}"],
-                ["registry", "garbage-collect", "--delete-untagged", "/etc/distribution/config.yml"]):
-        p = subprocess.run(["docker", "exec", CONTAINER, *cmd], capture_output=True, text=True)
-        if p.returncode != 0:
-            print(f"E2E RED: the registry's cleanup failed: {(p.stdout + p.stderr).strip()[-300:]}")
-            os._exit(1)
+    docker.forget()
+    problem = remove_repositories(tenant)
+    if problem:
+        print(f"E2E RED: the registry's cleanup failed: {problem}")
+        os._exit(1)
 
 
 require_consumer()
@@ -120,8 +100,7 @@ code, out = docker("pull", "-q", SOURCE)
 if code != 0:
     fail(f"could not pull {SOURCE}: {out}")
 image = f"{REGISTRY}/{owner}/lane:1"
-tags.append(image)
-docker("tag", SOURCE, image)
+docker.tag(SOURCE, image)
 
 code, out = docker("login", REGISTRY, "--username", owner, "--password-stdin", stdin=owner_key)
 if code != 0:
@@ -151,12 +130,36 @@ if code == 0:
     fail("another account pulled the owner's image")
 print("ok: another account cannot pull it")
 theirs = f"{REGISTRY}/{owner}/planted:1"
-tags.append(theirs)
-docker("tag", SOURCE, theirs)
+docker.tag(SOURCE, theirs)
 code, out = docker("push", theirs)
 if code == 0:
     fail("another account pushed into the owner's namespace")
 print("ok: another account cannot push into it")
+
+# The platform's stacks (spec#154): no account pushes there or is granted a pull, whatever it asks; get-stacks answers a
+# signed-in account alone, and run-job takes no image under stacks/ the catalogue does not pin.
+planted = f"{REGISTRY}/stacks/planted:1"
+docker.tag(SOURCE, planted)
+code, out = docker("push", planted)
+if code == 0:
+    fail("an account pushed into the platform's stacks")
+print("ok: an account cannot push into stacks/")
+basic = base64.b64encode(f"{owner}:{owner_key}".encode()).decode()
+s, granted = http("GET", f"{API}/api/best/auth/registry-token?service={urllib.parse.quote(REGISTRY)}&scope=repository:stacks/qwen2.5-coder-7b:pull",
+                  headers={"Authorization": f"Basic {basic}"})
+if s != 200:
+    fail(f"the owner's login was refused at the token endpoint: {s}")
+claims = json.loads(base64.urlsafe_b64decode(granted["token"].split(".")[1] + "=="))
+if claims.get("access"):
+    fail(f"an account was granted a pull of a stack: {claims['access']}")
+print("ok: an account is granted no pull of a stack: the weights are pulled by a node for an order alone")
+s, stacks = http("GET", f"{API}/api/best/tenants/{owner}/queries/get-stacks", headers={"X-Api-Key": owner_key})
+if s != 200 or not isinstance((stacks or {}).get("stacks"), list)         or any("/stacks/" not in x["image"] or "@sha256:" not in x["image"] for x in stacks["stacks"]):
+    fail(f"get-stacks did not answer the catalogue's stacks, each pinned by digest: {s} {str(stacks)[:300]}")
+s, _ = http("GET", f"{API}/api/best/tenants/{owner}/queries/get-stacks")
+if s != 401:
+    fail(f"get-stacks answered {s} without a credential")
+print(f"ok: get-stacks lists {len(stacks['stacks'])} stack(s), pinned by digest, to the signed-in account alone")
 
 
 
@@ -218,6 +221,11 @@ s, r = command(owner, "run-job", "RunJob", {"CorrelationId": str(uuid.uuid4()), 
 if s != 400 or "Image" not in json.dumps(r):
     fail(f"run-job took an image of another account's namespace: {s} {r}")
 print("ok: run-job refuses an image under another account's id")
+s, r = command(owner, "run-job", "RunJob", {"CorrelationId": str(uuid.uuid4()), "TenantId": owner, "Size": "small",
+                                             "Image": f"{REGISTRY}/stacks/qwen2.5-coder-7b@sha256:{'1' * 64}"}, owner_key)
+if s != 400 or "get-stacks" not in json.dumps(r):
+    fail(f"run-job took an image under stacks/ the catalogue does not pin: {s} {r}")
+print("ok: run-job refuses an image under stacks/ the catalogue does not pin, naming get-stacks")
 order = str(uuid.uuid4())
 s, r = command(owner, "run-job", "RunJob", {"CorrelationId": order, "TenantId": owner, "Size": "small", "Image": image, "Args": ["true"]}, owner_key)
 if s != 201:
@@ -258,4 +266,4 @@ if s == 200:
     fail("the account's own key was given a node's pull credential")
 print("ok: only a node asks for it")
 
-print("E2E GREEN: an account pushes and pulls its own namespace with its key; another account can do neither; the node its order is placed on pulls that image alone")
+print("E2E GREEN: an account pushes and pulls its own namespace with its key; another account can do neither; no account reaches the stacks; the node its order is placed on pulls that image alone")

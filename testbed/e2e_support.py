@@ -18,7 +18,10 @@ import base64
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -41,6 +44,8 @@ QUEUE = "sbq-windlet-accounting"
 MARKET_QUEUE = "sbq-windlet-market"
 PLATFORM_KEY = os.environ.get("WINDLET_PLATFORM_KEY", "dev-only-platform-key-windlet")
 PLATFORM = "platform-001"
+REGISTRY = os.environ.get("WINDLET_REGISTRY", "localhost:5187")
+REGISTRY_CONTAINER = "windlet-registry"
 E2E_ACCOUNT = re.compile(r"^e2e-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 ATOM = {"Accept": "application/vnd.eventstore.atom+json"}
 
@@ -381,3 +386,40 @@ if __name__ == "__main__":
         run.registration(rid)
     run.run()
     print("CLEANUP GREEN")
+
+
+class Docker:
+    """docker on a config of the run's own, reaching the engine the person's docker reaches: a lane's logins stay out of theirs."""
+
+    def __init__(self):
+        self.config = tempfile.mkdtemp(prefix="windlet-e2e-docker-")
+        engine = subprocess.run(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], capture_output=True, text=True).stdout.strip()
+        with open(os.path.join(self.config, "config.json"), "w", encoding="utf-8") as f:
+            json.dump({}, f)
+        self.env = {**os.environ, "DOCKER_CONFIG": self.config, **({"DOCKER_HOST": engine} if engine else {})}
+        self.tags = []
+
+    def __call__(self, *args, stdin=None):
+        p = subprocess.run(["docker", *args], input=stdin, capture_output=True, text=True, env=self.env, timeout=300)
+        return p.returncode, (p.stdout + p.stderr).strip()
+
+    def tag(self, source, target):
+        self.tags.append(target)
+        return self("tag", source, target)
+
+    def forget(self):
+        """The run's local tags and its config, logins included."""
+        for tag in self.tags:
+            self("rmi", "-f", tag)
+        shutil.rmtree(self.config, ignore_errors=True)
+
+
+def remove_repositories(*paths):
+    """Repositories off the testbed registry's own disk (a namespace's whole folder, or one repository), then the layers nothing else uses.
+    Answers what went wrong, or None."""
+    for cmd in [["rm", "-rf", *[f"/var/lib/registry/docker/registry/v2/repositories/{path}" for path in paths]],
+                ["registry", "garbage-collect", "--delete-untagged", "/etc/distribution/config.yml"]]:
+        p = subprocess.run(["docker", "exec", REGISTRY_CONTAINER, *cmd], capture_output=True, text=True)
+        if p.returncode != 0:
+            return (p.stdout + p.stderr).strip()[-300:]
+    return None

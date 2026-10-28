@@ -4,14 +4,15 @@ and Windlet.Synchroniser, no person.
 An agent registers at the admin device endpoint; the registration is approved for the testbed's administrator
 (`e2e-admin-testbed`); the token endpoint hands the agent its admin
 key, which opens the admin lane on the platform tenant's route and no account's; the agent cannot approve an agent, sets the
-platform's registry quota (spec#148), and revokes its own key. The administrator's approval is sent with the platform's dev credential, the one thing here that
+platform's registry quota (spec#148), pushes to the registry's stacks namespace and to no account's (spec#154), and revokes
+its own key. The administrator's approval is sent with the platform's dev credential, the one thing here that
 stands in for them. Every answer comes from Accounting's store, never the API's memory. Free, seconds.
 
     python Windlet.Api/testbed/e2e-admin.py           (KEEP=1 leaves the registration standing)
 
 THE RULE: the run cleans up after itself, whatever happens (atexit): the testbed administrator's key is revoked, and the
-admin registration's stream is tombstoned and its document deleted, and the registry quota is set back to the value the run
-found. The administrator's own stream stays, keyless: it is
+admin registration's stream is tombstoned and its document deleted, the registry quota is set back to the value the run
+found, and the stack the run pushed is removed from the registry with its layers. The administrator's own stream stays, keyless: it is
 the testbed's one administrator, the same every run, and a tombstoned stream could never be written again.
 """
 import atexit
@@ -22,12 +23,14 @@ import time
 import urllib.parse
 import uuid
 
-from e2e_support import API, ATOM, ES, INDEX, KURRENT, PLATFORM, PLATFORM_KEY, fail, http, require_consumer, tombstoned
+from e2e_support import API, ATOM, ES, INDEX, KURRENT, PLATFORM, PLATFORM_KEY, REGISTRY, Docker, fail, http, remove_repositories, require_consumer, tombstoned
 
 ADMIN = "e2e-admin-testbed"
 LANE = f"{API}/api/best/tenants/{PLATFORM}"
 GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 QUOTA = "registry.quota_bytes"
+STACK = f"stacks/e2e-admin-{uuid.uuid4().hex[:12]}"
+docker = Docker()
 SETTINGS = f"WindletAccounting-ConfiguringPlatform-{PLATFORM}"
 registrations = set()
 restore = {}
@@ -148,6 +151,12 @@ def cleanup():
         print(f"deleted {gone} admin registration document(s)")
         if gone is None:
             problems.append("the index did not delete an admin registration's document")
+    # The stack this run pushed, off the registry's disk, and the run's docker config with its login.
+    docker.forget()
+    problem = remove_repositories(STACK)
+    print(f"removed {STACK} from the registry: {problem or 'ok'}")
+    if problem:
+        problems.append(f"the registry's cleanup failed: {problem}")
     if problems:
         print("CLEANUP RED: " + "; ".join(problems))
         sys.stdout.flush()
@@ -245,6 +254,26 @@ command("set-platform-setting", "SetPlatformSetting", {"Name": QUOTA, "Value": s
 if quota(key)["value"] != value:
     fail("a value out of bounds changed the setting")
 
+# 6b. The admin key pushes the platform's stacks (spec#154): logged in as the platform, granted stacks/ and no account's namespace.
+code, out = docker("pull", "-q", "busybox:1.36")
+if code != 0:
+    fail(f"could not pull busybox: {out}")
+code, out = docker("login", REGISTRY, "--username", PLATFORM, "--password-stdin", stdin=key)
+if code != 0:
+    fail(f"the admin key's login to the registry was refused: {out}")
+stack = f"{REGISTRY}/{STACK}:1"
+docker.tag("busybox:1.36", stack)
+code, out = docker("push", stack)
+if code != 0:
+    fail(f"the admin key could not push to {STACK}: {out}")
+print(f"ok: the admin key pushed {STACK}")
+accounts = f"{REGISTRY}/{uuid.uuid4()}/planted:1"
+docker.tag("busybox:1.36", accounts)
+code, out = docker("push", accounts)
+if code == 0:
+    fail("the admin key pushed into an account's namespace")
+print("ok: and nothing into an account's namespace")
+
 # 7. Revoked by the agent itself: the 201 comes once the administrator no longer holds it.
 command("revoke-admin-key", "RevokeAdminKey", {}, key=key)
 s, _ = http("GET", f"{LANE}/queries/get-administrators", headers={"X-Api-Key": key})
@@ -267,4 +296,4 @@ if s != 401:
     fail(f"the forgotten admin key still opens the admin lane: {s}")
 print("ok: the forgotten admin key opens nothing")
 
-print("E2E GREEN: registered at the admin device flow, approved, keyed, held to the admin lane, set the registry quota, revoked and forgotten, all from Accounting's store")
+print("E2E GREEN: registered at the admin device flow, approved, keyed, held to the admin lane, set the registry quota, pushed a stack, revoked and forgotten, all from Accounting's store")

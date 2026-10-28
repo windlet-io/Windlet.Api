@@ -55,6 +55,7 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
         builder.UseEnvironment("Test");
         builder.UseSetting("Schema:PathRoot", Testbed.SchemasDir());
         builder.UseSetting("MenuPath", Testbed.MenuPath());
+        builder.UseSetting("StacksPath", Testbed.StacksPath());
         builder.UseSetting("Onboarding:PollIntervalSeconds", "1");
         builder.UseSetting("Onboarding:VerificationUri", "https://windlet.test/activate");
         builder.UseSetting("SiteUrl", "https://windlet.test");
@@ -147,6 +148,7 @@ public static partial class Testbed
 
     public static string SchemasDir() => Path.Combine(SrcDir(), "Api", "Schemas");
     public static string MenuPath() => Path.Combine(SrcDir(), "Api", "menu.json");
+    public static string StacksPath() => Path.Combine(SrcDir(), "Api", "stacks.json");
 
     public static string Session(string subject, DateTime? expires = null, RsaSecurityKey? key = null, string issuer = WindletServerFactory.Issuer, string audience = WindletServerFactory.Audience, string? email = null) =>
         new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor

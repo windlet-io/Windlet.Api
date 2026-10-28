@@ -19,7 +19,7 @@ namespace Windlet.Services.Platform;
 /// A node's readings and its jobs' logs are not the market's: they are telemetry, published to the readings exchange
 /// (<see cref="IReadingsBus"/>) and the logs exchange (<see cref="ILogsBus"/>).
 /// </summary>
-public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogsBus logs, IMarketStore market, Menu menu, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
+public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogsBus logs, IMarketStore market, Menu menu, StackCatalogue stacks, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
 {
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -125,10 +125,16 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new InvalidPayloadException("Image: this does not read as an image reference as Docker reads one: an optional registry (a host, its port), a lowercase path, a tag and a digest, such as ghcr.io/acme/train:1.2 or busybox@sha256:<hex>. Name the image as its registry lists it.", new { field = "Image" });
         var registry = ImageRegistry.Of(image);
         // The platform's own registry is no local one, even where it is on localhost (the testbed's): an account runs from it
-        // only what is under its own id, and the node it is placed on is given a pull of that repository alone.
+        // only what is under its own id, or a stack by the exact reference the catalogue pins (spec#154), and the node it is
+        // placed on is given a pull of that repository alone.
         var own = settings.Registry.Enabled && ImageRegistry.IsOn(image, settings.Registry.Host);
         var tenantId = Text(payload, "TenantId")!;
-        if (own && !ImageRegistry.IsInNamespace(image, tenantId))
+        if (own && StackCatalogue.IsStackRepository(image))
+        {
+            if (stacks.Find(image) is null)
+                throw new InvalidPayloadException($"Image: {settings.Registry.Host}/{StackCatalogue.Namespace}/ holds the platform's stacks, and an order runs one only by the exact image get-stacks lists, pinned by its digest. Read get-stacks and copy the stack's image as it is.", new { field = "Image" });
+        }
+        else if (own && !ImageRegistry.IsInNamespace(image, tenantId))
             throw new InvalidPayloadException($"Image: on {settings.Registry.Host} an account runs only the images under its own id, {settings.Registry.Host}/{tenantId}/<repository>:<tag>. Push the image there (read get-registry) and order it by that name.", new { field = "Image" });
         if (!own && ImageRegistry.IsLocal(registry))
             throw new InvalidPayloadException($"Image: its registry, {registry}, is localhost or a loopback, private, link-local or other address that is not public, which no node pulls from, since its Docker would reach the host's own network. Push the image to a public registry, such as ghcr.io or docker.io, and order it from there.", new { field = "Image" });

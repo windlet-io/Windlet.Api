@@ -72,16 +72,30 @@ on `Registry:Host` only under the ordering account's id (the testbed's registry 
 local one), and the node the order is placed on asks `get-pull-credential` for a pull of that repository alone, while the
 order is live; the recipe `push-and-run-an-image` leads an agent from the login to the job's logs.
 
+**The stacks** (spec#154): ready images, each a runner with an open model baked in, kept by the platform under
+`<Registry:Host>/stacks/` and listed in `src/Api/stacks.json`, each pinned by its digest, so what runs is what was
+reviewed; a new push under a stack's tag changes nothing until the catalogue moves. `get-stacks` lists them to a signed-in
+account alone (the account's key or the person's session; never the public lane), with the model, the licence of its
+weights, the smallest size it runs on and that size's price, and how to give it prompts. `run-job` takes an image under
+`stacks/` only when it is exactly one the catalogue lists, and the node an order of one is placed on is given a pull of
+that stack's repository alone by `get-pull-credential` (`STACK_NOT_LISTED` once the catalogue no longer lists it). No
+account is ever granted anything under `stacks/` at the token endpoint, so the weights are pulled by a node for an order
+and never downloaded by anyone. Only an administrator pushes there: `docker login <Registry:Host> --username platform-001
+--password-stdin`, their agent's admin key piped in, is granted pull and push on `stacks/<repository>` and nothing else,
+an account's namespace included. The stacks' Dockerfiles and their runner are `stacks/` (its README says how one is built,
+proved and listed); the recipe `run-a-model` leads an agent from the stacks to the answers in the job's logs.
+
 **The authenticated space** (`/api/best/tenants/{account}`; the account is the person's tenant, the Hanko user id):
 
 | Kind | Name | Who sends it |
 |---|---|---|
 | query | `get-account`, `get-orders`, `get-workloads`, `get-usage`, `get-nodes`, `get-node` (`node=`), `get-menu`, `get-registration` (`userCode=`) | the account's key, the person's session |
 | query | `get-registry` (spec#144): the account's image registry, its namespace (the account id), the `docker login` with the key on standard input, how long a token works, the quota and when untagged images are deleted; served only on a host with a registry signing key | the account's key, the person's session |
+| query | `get-stacks` (spec#154): the platform's stacks, each with its image pinned by digest, its model and the licence of its weights, the smallest size it runs on with that size's price, how to give it prompts and what it prints; served only on a host with a registry signing key | the account's key, the person's session |
 | query | `get-job-logs` (`order=`, `after=` a seq, `from=end` for a tail, `limit=`, `wait_seconds=` up to 25 to follow), `get-job-stats` (`order=`, `points=`: run and billed seconds, the cost, the device's readings in the job's window, summarised and as a series), an order of another account answering `ORDER_NOT_FOUND` | the account's key, the person's session |
 | command | `run-job`, `stop-job`, `revoke-api-key` | the account's key, the person's session |
 | command | `approve-registration`, `deny-registration`, `generate-api-key`, `register-node`, `revoke-node-key` | the person's session only (`x-sender: person`) |
-| query | `get-pull-credential` (`order=`, spec#144): a token pulling a live order's repository on `Registry:Host`, for the node it is placed on alone, served no-store; `NOT_ON_REGISTRY` for an image elsewhere | a node's key only |
+| query | `get-pull-credential` (`order=`, spec#144): a token pulling a live order's repository on `Registry:Host` (the account's own, or the stack the catalogue lists), for the node it is placed on alone, served no-store; `NOT_ON_REGISTRY` for an image elsewhere, `STACK_NOT_LISTED` for a stack the catalogue no longer lists | a node's key only |
 | command | `report-readings` (with the node's build, the commit it was built from, which `get-nodes`, `get-node`, `get-fleet`, `get-fleet-node` and `get-market-board` serve as `build`), `report-logs` (to the telemetry, never the market's queue; logs only for an order placed on that node, live or ended within 5 minutes), `report-facts` | a node's key only (`x-scope: node`) |
 | command | `place-job`, `fail-job`, `stop-overdue-job`, `end-unconfirmed-stop`, `mark-node-up`, `mark-node-lost` | the platform's credential only (`x-scope: platform`): the market's process manager |
 | query | `get-market-board` (every account's live orders with their floors, the host memory one included, every node with its state, latest readings, the build it runs and the host memory its jobs share, the telemetry's pulse), on the platform's tenant | the platform's credential only |

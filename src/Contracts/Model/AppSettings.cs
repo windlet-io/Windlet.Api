@@ -51,6 +51,8 @@ public class AppSettings
 
     /// <summary>The menu the platform sells from, a JSON file beside the host.</summary>
     public string MenuPath { get; set; } = "menu.json";
+    /// <summary>The stacks the platform keeps in its registry (spec#154), a JSON file beside the host.</summary>
+    public string StacksPath { get; set; } = "stacks.json";
     /// <summary>The spending cap get-usage shows for every account, in the menu's currency, until an account's own cap is a fact.</summary>
     public double SpendingCapAmount { get; set; } = 50;
 

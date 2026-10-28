@@ -46,6 +46,12 @@ holds every change to.
   stream. A node's facts are re-told verbatim. Nothing an account reads names the hardware; an order names a size.
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from
   the environment or from the placeholders in `appsettings.Development.json`.
+- The registry's token endpoint grants an account its own namespace alone (`<account id>/`), and an administrator's agent
+  key, logged in as `PlatformTenantId`, the stacks namespace alone (`stacks/`). Nothing else is ever granted to anyone.
+  A stack (`src/Api/stacks.json`, its image built from `stacks/`) is pinned by digest. It is listed to a signed-in
+  account alone, `run-job` takes it only by that exact reference, and only the node an order of it is placed on pulls it,
+  for that order. A new stack, or a new digest of one, is a reviewed change to the catalogue, proved on a real card first
+  (`stacks/README.md`).
 - The accounts, their keys and the registrations are Windlet.Accounting's, the orders and the nodes Windlet.Market's:
   commands go to their queues (`ICommandBus`, RabbitMQ), reads come from the Synchroniser's index (`IAccountStore`,
   `IMarketStore`, Elasticsearch), the events from its change stream (`IEventFeed`), and nothing of them is kept in this

@@ -1,0 +1,275 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+using Windlet.Services.Platform;
+
+namespace Windlet.Tests;
+
+/// <summary>
+/// The platform's stacks (spec#154): ready images with an open model baked in, listed to a signed-in account alone, run by the
+/// exact reference the catalogue pins, pulled only by the node an order of one is placed on, and pushed only by an
+/// administrator's agent key. No account, signed in or not, is ever granted the stacks namespace.
+/// </summary>
+[TestFixture]
+public class StackTests
+{
+    private const string TokenPath = "/api/best/auth/registry-token";
+    private const string Digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+    private static readonly string Image = $"{WindletServerFactory.RegistryHost}/stacks/qwen2.5-coder-7b@{Digest}";
+    private WindletServerFactory _factory = null!;
+    private HttpClient _http = null!;
+    private string _stacksFile = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _stacksFile = Path.Combine(Path.GetTempPath(), $"windlet-stacks-{Guid.NewGuid():N}.json");
+        File.WriteAllText(_stacksFile, JsonSerializer.Serialize(new
+        {
+            stacks = new[]
+            {
+                new
+                {
+                    name = "qwen2.5-coder-7b",
+                    description = "Writes and fixes code.",
+                    image = Image,
+                    model = new { name = "Qwen2.5-Coder-7B-Instruct", licence = "Apache-2.0", source = "https://huggingface.co/Qwen", quantisation = "Q4_K_M" },
+                    size = "small",
+                    usage = new { args = "One prompt per argument.", output = "One JSON line per answer.", example_args = new[] { "Write a test." } },
+                    measured = "Loads in 9 s; 120 tokens per second on small."
+                }
+            }
+        }));
+        _factory = new WindletServerFactory();
+        _factory.Settings["StacksPath"] = _stacksFile;
+        _http = _factory.CreateClient();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _http.Dispose();
+        _factory.Dispose();
+        File.Delete(_stacksFile);
+    }
+
+    private Task<HttpResponseMessage> Login(string user, string password, params string[] scopes)
+    {
+        var query = string.Join("&", new[] { $"service={WindletServerFactory.RegistryHost}" }.Concat(scopes.Select(s => "scope=" + Uri.EscapeDataString(s))));
+        var request = new HttpRequestMessage(HttpMethod.Get, $"{TokenPath}?{query}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user}:{password}")));
+        return _http.SendAsync(request);
+    }
+
+    private static async Task<JsonWebToken> Verified(HttpResponseMessage response)
+    {
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
+        Assert.That(response.Headers.CacheControl!.NoStore, Is.True);
+        var raw = (await Testbed.Json(response)).GetProperty("token").GetString()!;
+        var publicKey = new ECDsaSecurityKey(ECDsa.Create(WindletServerFactory.RegistryKey.ExportParameters(false)));
+        var result = await new JsonWebTokenHandler().ValidateTokenAsync(raw, new TokenValidationParameters
+        {
+            ValidIssuer = "windlet.io",
+            ValidAudience = WindletServerFactory.RegistryHost,
+            IssuerSigningKey = publicKey,
+            ValidAlgorithms = [SecurityAlgorithms.EcdsaSha256]
+        });
+        Assert.That(result.IsValid, Is.True, result.Exception?.Message);
+        return (JsonWebToken)result.SecurityToken;
+    }
+
+    private static (string Name, string[] Actions)[] Access(JsonWebToken token) =>
+        JsonDocument.Parse(Base64UrlEncoder.Decode(token.EncodedPayload)).RootElement.GetProperty("access").EnumerateArray()
+            .Select(a => (a.GetProperty("name").GetString()!, a.GetProperty("actions").EnumerateArray().Select(x => x.GetString()!).ToArray()))
+            .ToArray();
+
+    private static Task<HttpResponseMessage> RunJob(HttpClient agent, string tenant, string image, string? order = null) =>
+        agent.PostAsync($"/api/best/tenants/{tenant}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = order ?? Guid.NewGuid().ToString(), TenantId = tenant, Size = "small", Image = image, Args = new[] { "Write a test." } }));
+
+    [Test]
+    public async Task A_signed_in_account_reads_the_stacks_with_their_image_licence_size_and_price()
+    {
+        var person = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+
+        var read = await agent.GetAsync($"/api/best/tenants/{person}/queries/get-stacks");
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), await read.Content.ReadAsStringAsync());
+        var body = await Testbed.Json(read);
+        var stack = body.GetProperty("stacks").EnumerateArray().Single();
+        Assert.That(stack.GetProperty("image").GetString(), Is.EqualTo(Image));
+        Assert.That(stack.GetProperty("model").GetProperty("licence").GetString(), Is.EqualTo("Apache-2.0"));
+        Assert.That(stack.GetProperty("size").GetString(), Is.EqualTo("small"));
+        Assert.That(stack.GetProperty("price_per_second").GetDouble(), Is.EqualTo(0.00004));
+        Assert.That(stack.GetProperty("usage").GetProperty("example_args").GetArrayLength(), Is.GreaterThan(0));
+        Assert.That(body.GetProperty("currency").GetString(), Is.EqualTo("EUR"));
+
+        using var person_ = _factory.WithSession(person);
+        Assert.That((await person_.GetAsync($"/api/best/tenants/{person}/queries/get-stacks")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "the person on the site reads them too");
+    }
+
+    [Test]
+    public async Task Nobody_unauthenticated_reads_the_stacks()
+    {
+        var person = Guid.NewGuid().ToString();
+        await Testbed.KeyFor(_factory, person);
+
+        Assert.That((await _http.GetAsync("/api/best/public/queries/get-stacks")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK), "not on the public lane");
+        Assert.That((await _http.GetAsync($"/api/best/tenants/{person}/queries/get-stacks")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "no credential, no stacks");
+        using var wrong = _factory.WithKey("not-a-key");
+        Assert.That((await wrong.GetAsync($"/api/best/tenants/{person}/queries/get-stacks")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That((await Testbed.Json(await _http.GetAsync("/api/best/public/queries"))).ToString(), Does.Not.Contain("get-stacks"), "the public catalogue does not list it");
+    }
+
+    [Test]
+    public async Task An_order_runs_a_stack_only_by_the_exact_image_the_catalogue_pins()
+    {
+        var person = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+        var host = WindletServerFactory.RegistryHost;
+
+        var taken = await RunJob(agent, person, Image);
+        Assert.That(taken.StatusCode, Is.EqualTo(HttpStatusCode.Created), await taken.Content.ReadAsStringAsync());
+        Assert.That((await RunJob(agent, person, Image.Replace(host, host.ToUpperInvariant()))).StatusCode, Is.EqualTo(HttpStatusCode.Created), "the registry's host compared as Docker does");
+
+        foreach (var image in new[]
+                 {
+                     $"{host}/stacks/qwen2.5-coder-7b:latest",
+                     $"{host}/stacks/qwen2.5-coder-7b@sha256:{new string('2', 64)}",
+                     $"{host}/stacks/qwen2.5-coder-7b:1@{Digest}",
+                     $"{host}/stacks/something-else@{Digest}",
+                     $"{host}/stacks/qwen2.5-coder-7b/inner@{Digest}"
+                 })
+        {
+            var refused = await RunJob(agent, person, image);
+            Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), image);
+            Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("Image").And.Contain("get-stacks"), "the refusal names the field and where the stacks are listed");
+        }
+    }
+
+    [Test]
+    public async Task The_node_a_stacks_order_is_placed_on_pulls_that_stack_alone_and_nobody_else_pulls_it()
+    {
+        var renter = Guid.NewGuid().ToString();
+        var @operator = Guid.NewGuid().ToString();
+        var renterKey = await Testbed.KeyFor(_factory, renter);
+        using var agent = _factory.WithKey(renterKey);
+        var (nodeKey, node, _) = await Testbed.NodeKeyFor(_factory, @operator, "lab-a");
+        var order = Guid.NewGuid().ToString();
+        Assert.That((await RunJob(agent, renter, Image, order)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Place(order, @operator, node);
+
+        using var nodeClient = _factory.WithKey(nodeKey);
+        var answer = await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-pull-credential?order={order}");
+        Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK), await answer.Content.ReadAsStringAsync());
+        var token = await Verified(answer);
+        Assert.That(Access(token), Is.EquivalentTo(new[] { ("stacks/qwen2.5-coder-7b", new[] { "pull" }) }), "pull, never push, and that one stack");
+        Assert.That(token.Subject, Is.EqualTo($"node:{@operator}/{node}"));
+
+        var renters = await Verified(await Login(renter, renterKey, "repository:stacks/qwen2.5-coder-7b:pull", "repository:stacks/qwen2.5-coder-7b:push"));
+        Assert.That(Access(renters), Is.Empty, "an account's own login is granted nothing of the stacks: the weights are never downloadable");
+
+        _factory.Market.End(order, "finished", "exit 0");
+        Assert.That((await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-pull-credential?order={order}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "an ended order pulls nothing");
+    }
+
+    [Test]
+    public async Task An_administrators_agent_key_pushes_to_the_stacks_namespace_alone()
+    {
+        var admin = Guid.NewGuid().ToString();
+        var adminKey = await Testbed.AdminKeyFor(_factory, admin);
+        var person = Guid.NewGuid().ToString();
+        await Testbed.KeyFor(_factory, person);
+
+        var token = await Verified(await Login("platform-001", adminKey,
+            "repository:stacks/qwen2.5-coder-7b:pull,push", $"repository:{person}/x:pull", "repository:stacks:pull", "registry:catalog:*", "repository:stacks/a:delete"));
+        Assert.That(Access(token), Is.EquivalentTo(new[] { ("stacks/qwen2.5-coder-7b", new[] { "pull", "push" }) }), "the stacks namespace alone, never an account's");
+        Assert.That(token.Subject, Is.EqualTo($"admin:{admin}"));
+    }
+
+    [Test]
+    public async Task Only_an_administrators_agent_key_logs_in_as_the_platform()
+    {
+        var person = Guid.NewGuid().ToString();
+        var accountKey = await Testbed.KeyFor(_factory, person);
+        var adminKey = await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString());
+
+        foreach (var (user, password) in new[] { ("platform-001", accountKey), ("platform-001", "not-a-key"), (person, adminKey), ("platform-001", WindletServerFactory.PlatformKey) })
+        {
+            var refused = await Login(user, password, "repository:stacks/qwen2.5-coder-7b:push");
+            Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), $"{user} with {(password == adminKey ? "the admin key" : "another key")}");
+            Assert.That(await refused.Content.ReadAsStringAsync(), Does.Not.Contain(password));
+        }
+
+        var accounts = await Verified(await Login(person, accountKey, "repository:stacks/qwen2.5-coder-7b:push"));
+        Assert.That(Access(accounts), Is.Empty, "an account is never granted the stacks, whatever it asks");
+    }
+
+    [Test]
+    public async Task A_revoked_admin_key_pushes_nothing()
+    {
+        var adminKey = await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString());
+        using var admin = _factory.WithKey(adminKey);
+        var revoked = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("revoke-admin-key", "RevokeAdminKey", new { }));
+        Assert.That(revoked.StatusCode, Is.EqualTo(HttpStatusCode.Created), await revoked.Content.ReadAsStringAsync());
+
+        Assert.That((await Login("platform-001", adminKey, "repository:stacks/qwen2.5-coder-7b:push")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+    }
+
+    [TestCase("repository:stacks:pull")]
+    [TestCase("repository:stacks/:pull")]
+    [TestCase("repository:stacksx/a:pull")]
+    [TestCase("repository:other/stacks/a:pull")]
+    [TestCase("repository:stacks/a:delete")]
+    [TestCase("repository:stacks/a:*")]
+    [TestCase("registry:catalog:*")]
+    [TestCase("")]
+    public void An_administrator_is_granted_nothing_outside_the_stacks_namespace_nor_beyond_pull_and_push(string scope) =>
+        Assert.That(RegistryTokens.GrantStacks([scope]), Is.Empty);
+
+    private const string RunAModel = "io.windlet.workflows.run-a-model";
+
+    [Test]
+    public async Task The_run_a_model_recipe_leads_from_the_stacks_to_the_answers_through_live_operations()
+    {
+        var person = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+
+        var recipe = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/workflows/{RunAModel}"));
+        var steps = recipe.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("dataschema").GetString()!).ToList();
+        Assert.That(steps.Select(s => s.Split('/')[^2]), Is.EqualTo(new[] { "get-stacks", "get-menu", "run-job", "get-orders", "get-job-logs", "get-job-stats" }));
+        foreach (var url in steps)
+            Assert.That((await agent.GetAsync(url)).StatusCode, Is.EqualTo(HttpStatusCode.OK), url);
+        Assert.That(recipe.GetProperty("description").GetString(), Does.Contain("no network").And.Contain("no inbound port"));
+    }
+
+    /// <summary>The catalogue the host ships, src/Api/stacks.json: every stack pinned by digest in the stacks namespace, on a size the menu sells, under a licence that lets the person use the answers.</summary>
+    [Test]
+    public void Every_shipped_stack_is_pinned_by_digest_in_the_stacks_namespace_on_a_size_of_the_menu()
+    {
+        var catalogue = StackCatalogue.Load(Testbed.StacksPath());
+        var menu = Menu.Load(Testbed.MenuPath());
+        Assert.That(catalogue.Stacks.Select(s => s.Name), Is.Unique);
+        foreach (var stack in catalogue.Stacks)
+        {
+            Assert.That(Menu.NameShape.IsMatch(stack.Name), Is.True, stack.Name);
+            Assert.That(ImageRegistry.Readable(stack.Image), Is.True, stack.Image);
+            Assert.That(ImageRegistry.Of(stack.Image), Is.EqualTo("registry.windlet.io"), stack.Image);
+            Assert.That(ImageRegistry.Repository(stack.Image), Is.EqualTo($"stacks/{stack.Name}"), stack.Image);
+            var digest = Regex.Match(stack.Image, "@sha256:([0-9a-f]{64})$");
+            Assert.That(digest.Success, Is.True, $"{stack.Image} is pinned by its digest, and only by it");
+            Assert.That(digest.Groups[1].Value.Distinct().Count(), Is.GreaterThan(1), $"{stack.Image} names the digest of a pushed image, not a placeholder");
+            Assert.That(menu.Find(stack.Size), Is.Not.Null, stack.Size);
+            Assert.That(stack.Model.Licence, Is.AnyOf("Apache-2.0", "MIT"), stack.Name);
+            Assert.That(stack.Model.Source, Does.StartWith("https://"));
+            Assert.That(stack.Usage.Args, Is.Not.Empty);
+            Assert.That(stack.Usage.Output, Is.Not.Empty);
+            Assert.That(stack.Usage.ExampleArgs, Is.Not.Empty);
+        }
+    }
+}

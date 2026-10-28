@@ -7,7 +7,8 @@ namespace Windlet.Services.Queries;
 
 /// <summary>
 /// The account's image registry (spec#144): how to push to it, what it may keep there, and what is cleaned up; and the pull
-/// the node an order is placed on is given of that order's image, for that one repository alone.
+/// the node an order is placed on is given of that order's image, for that one repository alone: the account's own, or the
+/// stack the order names when the catalogue lists it (spec#154).
 /// </summary>
 public static class RegistryQueries
 {
@@ -20,7 +21,7 @@ public static class RegistryQueries
     /// </summary>
     public static readonly TimeSpan Placed = TimeSpan.FromSeconds(3);
 
-    public static void RegisterWith(QueryEndpoint endpoint, AppSettings settings, IMarketStore market, IDataReader reader, RegistryTokens tokens)
+    public static void RegisterWith(QueryEndpoint endpoint, AppSettings settings, IMarketStore market, IDataReader reader, RegistryTokens tokens, StackCatalogue stacks)
     {
         var registry = settings.Registry;
         if (!registry.Enabled) return;
@@ -79,7 +80,7 @@ public static class RegistryQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-pull-credential",
             Version: "1.0",
-            Description: $"For a node: a credential to pull the image of an order placed on it from {registry.Host}, the platform's registry, where an account keeps the images it orders. It pulls that order's repository alone, never pushes, and works for expires_in seconds; ask again for a later pull. Answered only while the order is live on this node. An image on any other registry is pulled without one (NOT_ON_REGISTRY). Pass it to the registry as a bearer token; never write it to a log.",
+            Description: $"For a node: a credential to pull the image of an order placed on it from {registry.Host}, the platform's registry, where an account keeps the images it orders and the platform its stacks. It pulls that order's repository alone, never pushes, and works for expires_in seconds; ask again for a later pull. Answered only while the order is live on this node. An image on any other registry is pulled without one (NOT_ON_REGISTRY). Pass it to the registry as a bearer token; never write it to a log.",
             ParametersSchema: """
                 {
                   "description": "The pull credential of an order placed on this node.",
@@ -111,9 +112,13 @@ public static class RegistryQueries
                 if (!read) return QueryResult.Unavailable("UNAVAILABLE", "The orders could not be read; try again in a moment.");
                 if (order is not { IsLive: true } || order.Node != node || order.NodeTenantId != tenant)
                     return QueryResult.Missing("ORDER_NOT_FOUND", "No live order of that id is placed on this node: read the order's events again.");
-                var access = ImageRegistry.IsOn(order.Image, registry.Host)
-                    ? RegistryTokens.Grant(order.AccountId, [$"repository:{ImageRegistry.Repository(order.Image)}:pull"])
-                    : [];
+                var repository = ImageRegistry.Repository(order.Image);
+                var onRegistry = ImageRegistry.IsOn(order.Image, registry.Host);
+                if (onRegistry && StackCatalogue.InNamespace(repository) && stacks.Find(order.Image) is null)
+                    return QueryResult.Error("STACK_NOT_LISTED", "The order's stack is not one get-stacks lists any more: nothing pulls it.");
+                IReadOnlyList<RegistryAccess> access = !onRegistry ? []
+                    : StackCatalogue.InNamespace(repository) ? [new RegistryAccess(repository, ["pull"])]
+                    : RegistryTokens.Grant(order.AccountId, [$"repository:{repository}:pull"]);
                 if (access.Count == 0)
                     return QueryResult.Error("NOT_ON_REGISTRY", $"The order's image is not one of {registry.Host}'s accounts': pull it as it is named, without a credential.");
                 var (token, expiresIn, _) = tokens.Issue($"node:{tenant}/{node}", access, DateTimeOffset.UtcNow);

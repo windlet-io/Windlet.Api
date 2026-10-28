@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Windlet.Api.Auth;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
 using Windlet.Services.Platform;
 
 namespace Windlet.Api.Controllers;
@@ -13,7 +14,8 @@ namespace Windlet.Api.Controllers;
 /// The registry's token endpoint (spec#144), the realm <c>registry.windlet.io</c> sends a client to: Docker token
 /// authentication, asked with the account's id and key as Basic credentials (<c>docker login</c>, GET) or as an OAuth2 password
 /// grant (containerd, POST). It answers a short-lived token granting pull and push on the repositories under the account's own
-/// id, and nothing else asked. Every response is no-store; the credentials are never logged.
+/// id, and nothing else asked. An administrator pushing a stack (spec#154) logs in with the platform tenant's id and their
+/// agent's admin key, and is granted the stacks namespace alone. Every response is no-store; the credentials are never logged.
 /// </summary>
 [AllowAnonymous]
 [ApiController]
@@ -68,6 +70,8 @@ public class RegistryTokenController(IDataReader dataReader, RegistryTokens toke
             return BadRequest(new { error = "invalid_request", error_description = $"service must be {settings.Registry.Host}." });
         if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(key))
             return Refused();
+        if (string.Equals(tenantId, settings.PlatformTenantId, StringComparison.Ordinal))
+            return await IssueToAdministratorAsync(scopes, key);
         bool valid;
         try { valid = await dataReader.TryValidateApiKeyAsync(tenantId, AuthConstants.Sha256Hex(key)); }
         catch (PlatformUnavailableException) { return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" }); }
@@ -78,9 +82,23 @@ public class RegistryTokenController(IDataReader dataReader, RegistryTokens toke
         return Ok(new { token, access_token = token, expires_in = expiresIn, issued_at = issuedAt.ToString("O") });
     }
 
+    private async Task<IActionResult> IssueToAdministratorAsync(IEnumerable<string?> scopes, string key)
+    {
+        if (!settings.HasAdministrators) return Refused();
+        (bool Read, Administrator? Administrator) found;
+        try { found = await dataReader.TryFindAdministratorByKeyHashAsync(AuthConstants.Sha256Hex(key)); }
+        catch (PlatformUnavailableException) { return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" }); }
+        if (!found.Read) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
+        if (found.Administrator is not { } administrator) return Refused();
+        var access = RegistryTokens.GrantStacks(scopes);
+        var (token, expiresIn, issuedAt) = tokens.Issue($"admin:{administrator.Id}", access, DateTimeOffset.UtcNow);
+        logger.LogInformation("Registry token: issued to an administrator for {Count} stack repositories, {Seconds}s", access.Count, expiresIn);
+        return Ok(new { token, access_token = token, expires_in = expiresIn, issued_at = issuedAt.ToString("O") });
+    }
+
     private IActionResult Refused()
     {
         Response.Headers.WWWAuthenticate = $"Basic realm=\"{settings.Registry.Host}\"";
-        return Unauthorized(new { error = "invalid_client", error_description = "The username is the account id and the password its key (the one your connection holds)." });
+        return Unauthorized(new { error = "invalid_client", error_description = $"The username is the account id and the password its key (the one your connection holds). An administrator pushing a stack logs in as {settings.PlatformTenantId} with their admin key." });
     }
 }

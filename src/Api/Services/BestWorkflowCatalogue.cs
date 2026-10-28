@@ -34,6 +34,17 @@ public static class BestWorkflowCatalogue
                 new("query", "get-orders", "Read the order by its id until phase is ended: pulling while the node fetches the image, then running; outcome says finished, failed, stopped or lost, and reason says why when it did not finish."),
                 new("query", "get-job-logs", "To show what the job writes: order = its id, wait_seconds = 25 to follow, then after = the answer's next, until complete is true.", Optional: true)
             ]),
+        new("io.windlet.workflows.run-a-model",
+            "Run an open model on the person's prompts",
+            "Use when the person wants answers from an open model (code, text) without building anything: order one of the platform's stacks, a ready image with the model baked in, give it every prompt in one order and read the answers from its logs. A stack answers a batch and ends; it is no endpoint to call, since a job has no network and no inbound port.",
+            [
+                new("query", "get-stacks", "Pick the stack whose model fits what the person asks. Tell them the model, the licence its weights are under, the size it runs on and that size's price per second, and that the answers come back as a batch, before you order. None listed, or none that fits: push-and-run-an-image builds the job's own."),
+                new("query", "get-menu", "Check the stack's size is offered; available_now says whether a device is free to start it at once, else the order queues until one is."),
+                new("command", "run-job", "A fresh UUID as CorrelationId, TenantId, Size = the stack's size, Image = the stack's image exactly as get-stacks gives it (pinned by digest: any other image under stacks/ is refused), Args = the stack's options, then every prompt of the person's, one argument each, in ONE order, since the model loads once per order. DeadlineSeconds bounds the bill: the stack's measured load time plus a minute or two per long answer is plenty for a handful of prompts."),
+                new("query", "get-orders", "Read the order by its id until phase is ended. The first order of a stack on a node is pulling for minutes while the node downloads the image; pulling is not billed. outcome finished with exit code 0 means every prompt was answered."),
+                new("query", "get-job-logs", "order = its id, wait_seconds = 25 to follow, then after = the answer's next, until complete is true. Each line is one JSON object: an answer (index, prompt, answer, tokens, tokens_per_second, seconds), an error for that prompt, or the closing summary. Show the person the answers; the logs are kept 7 days."),
+                new("query", "get-job-stats", "What the run cost: the seconds billed and their price, with the device's memory and utilisation over the run.", Optional: true)
+            ]),
         new("io.windlet.workflows.connect-a-node",
             "Connect a machine as a node",
             "Register a machine of the person's as a node of their account, so the platform can place orders on it. The key the registration answers is the node's own, shown once: the person gives it to the machine's operator, never to you. Only the signed-in person may register a node.",

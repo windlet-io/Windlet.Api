@@ -67,6 +67,7 @@ public class Program
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddHostedService<EdgePulse>();
         builder.Services.AddSingleton(_ => Menu.Load(Path.IsPathRooted(settings.MenuPath) ? settings.MenuPath : Path.Combine(AppContext.BaseDirectory, settings.MenuPath)));
+        builder.Services.AddSingleton(_ => StackCatalogue.Load(Path.IsPathRooted(settings.StacksPath) ? settings.StacksPath : Path.Combine(AppContext.BaseDirectory, settings.StacksPath)));
         builder.Services.AddSingleton<IDataReader, PlatformReader>();
         builder.Services.AddSingleton<CommandAnswers>();
         builder.Services.AddSingleton<AccountingCommands>();
@@ -87,7 +88,8 @@ public class Program
             MarketBoardQueries.RegisterWith(endpoint, market);
             FleetQueries.RegisterWith(endpoint, market, settings);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
-            RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>());
+            RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>(), sp.GetRequiredService<StackCatalogue>());
+            StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), menu, settings);
             return endpoint;
         });
 

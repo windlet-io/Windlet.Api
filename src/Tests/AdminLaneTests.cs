@@ -38,25 +38,8 @@ public class AdminLaneTests
     }
 
     /// <summary>The admin device flow to its end: the agent asks, the administrator approves in person, the agent collects its key.</summary>
-    private async Task<string> AdminKeyAsync(string label = "Claude on the admin's laptop", string? email = null, string? admin = null)
-    {
-        using var http = _factory.CreateClient();
-        var asked = await http.PostAsync("/api/best/admin/auth/device", Testbed.Form(("client_id", "best-mcp"), ("agent_label", label)));
-        Assert.That(asked.StatusCode, Is.EqualTo(HttpStatusCode.OK), await asked.Content.ReadAsStringAsync());
-        var answer = await Testbed.Json(asked);
-        var deviceCode = answer.GetProperty("device_code").GetString()!;
-        var userCode = answer.GetProperty("user_code").GetString()!;
-
-        using var session = _factory.WithAdminSession(admin ?? _admin, email: email);
-        var shown = await Testbed.Json(await session.GetAsync($"{Lane}/queries/get-admin-registration?userCode={userCode}"));
-        var approved = await session.PostAsync($"{Lane}/commands", Testbed.Envelope("approve-admin-registration", "ApproveAdminRegistration",
-            new { CorrelationId = shown.GetProperty("registrationId").GetString(), UserCode = userCode }));
-        Assert.That(approved.StatusCode, Is.EqualTo(HttpStatusCode.Created), await approved.Content.ReadAsStringAsync());
-
-        var redeemed = await http.PostAsync("/api/best/auth/token", Testbed.Form(("grant_type", Grant), ("device_code", deviceCode), ("client_id", "best-mcp")));
-        Assert.That(redeemed.StatusCode, Is.EqualTo(HttpStatusCode.OK), await redeemed.Content.ReadAsStringAsync());
-        return (await Testbed.Json(redeemed)).GetProperty("access_token").GetString()!;
-    }
+    private Task<string> AdminKeyAsync(string label = "Claude on the admin's laptop", string? email = null, string? admin = null) =>
+        Testbed.AdminKeyFor(_factory, admin ?? _admin, label, email);
 
     [Test]
     public async Task An_administrators_agent_registers_the_administrator_approves_in_person_and_the_key_opens_the_admin_lane_alone()
