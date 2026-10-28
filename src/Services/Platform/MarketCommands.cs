@@ -172,7 +172,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             if (args[i] is not JsonValue value || !value.TryGetValue<string>(out var arg)) continue;
             var length = arg.EnumerateRunes().Count();
             if (length > ArgLongest)
-                throw new InvalidPayloadException($"Args: argument {i + 1} is {length} characters long; each is at most {ArgLongest}. Put longer input in the image, or have the job fetch it.", new { field = "Args" });
+                throw new InvalidPayloadException($"Args: argument {i + 1} is {length} characters long; each is at most {ArgLongest}. Put longer input in the image: a job has no network to fetch it with.", new { field = "Args" });
         }
         var bytes = Encoding.UTF8.GetByteCount(args.ToJsonString());
         if (bytes > ArgsBytes)
