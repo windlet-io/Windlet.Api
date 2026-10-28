@@ -2,7 +2,7 @@
 
 Every backend component of Windlet is exactly ONE of the kinds below, never two. These are the rules DotQuant and Sudio
 run on (DotQuant's workspace rules, `DotQuant.ProcessManagers`, `Synion.ProcessManagers`, `Synion.Synchroniser`), held
-here for the eight Windlet repositories. Before a component takes on a new job, name its kind and check the job belongs
+here for the nine Windlet repositories. Before a component takes on a new job, name its kind and check the job belongs
 to it; if it does not, the job is another component's.
 
 ## Processing component (Windlet.Accounting, Windlet.Market)

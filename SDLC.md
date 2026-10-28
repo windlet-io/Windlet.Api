@@ -89,7 +89,7 @@
   1. **The local gate** of each repository the change touched: its `scripts/gate.ps1` or `scripts/gate.sh` (Windlet.Ui
      `scripts/gate.sh all`) ending in `GATE GREEN`. CI runs the same script on the push.
   2. **The testbed's lanes** the change touches (`TESTBED.md`, "Proving a change"), green against the new build, and a
-     page change seen in the browser on `http://localhost:5182` in every state it adds, at desktop width and at 375 px.
+     page change seen in the browser on `http://localhost:5182` (the admin UI's on `http://localhost:5184`) in every state it adds, at desktop width and at 375 px.
   3. **The review**: `/windlet-review` (`.claude/skills/windlet-review`), of everything every repository's `main` holds
      that `origin/main` does not and of every uncommitted change, by reviewers that have not seen the conversation, on
      the model each pins. Windlet.Ui, Windlet.Ui.Admin and Windlet.Node are reviewed by their own `best-review` skills, which it runs.
@@ -118,7 +118,7 @@
 - **A maintainer works as the owner does**: on `main`, with write access, the three gates before every push, the
   deploy after it. Its commit names the spec text it satisfies or the issue it serves.
 - **A contributor without write access sends a pull request from a fork**, held to the same sections. A maintainer
-  runs the repository's review on it (`/best-review <number>` in Windlet.Ui, which posts its findings on the pull
+  runs the repository's review on it (`/best-review <number>` in Windlet.Ui or Windlet.Ui.Admin, which posts its findings on the pull
   request; elsewhere, Windlet.Node included, the reviewer `/windlet-review` names for it, on its fetched head, its
   findings posted as a comment-only review) and leaves the
   findings for the contributor to answer. Once they are answered and the maintainer has read the diff, the maintainer
