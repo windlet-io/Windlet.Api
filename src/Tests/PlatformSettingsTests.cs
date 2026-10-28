@@ -89,7 +89,7 @@ public class PlatformSettingsTests
     }
 
     [Test]
-    public async Task The_command_reaches_Accounting_on_the_platforms_stream_with_the_value_as_digits_and_the_administrator_from_the_credential()
+    public async Task The_command_reaches_Accounting_on_the_platforms_stream_with_the_value_as_digits_and_the_administrator_as_its_sender()
     {
         using var session = _factory.WithAdminSession(_admin);
         Assert.That((await Set(session, 2 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "a JSON integer is taken too");
@@ -97,11 +97,11 @@ public class PlatformSettingsTests
         var sent = (JsonObject)_factory.Accounting.Sent.Single(r => r.DataSchema!.ToString() == "set-platform-setting/1.0").Data!;
         Assert.That(sent.ToDictionary(p => p.Key, p => p.Value!.GetValue<string>()), Is.EquivalentTo(new Dictionary<string, string>
         {
-            ["CorrelationId"] = "platform-001", ["AdminId"] = _admin, ["Name"] = Quota, ["Value"] = (2 * GiB).ToString()
+            ["CorrelationId"] = "platform-001", ["Name"] = Quota, ["Value"] = (2 * GiB).ToString(), ["SenderId"] = _admin, ["SenderKind"] = "admin"
         }));
 
-        var smuggled = await session.PostAsync($"{Lane}/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { AdminId = "someone-else", Name = Quota, Value = "5368709120" }));
-        Assert.That(smuggled.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        foreach (var smuggled in new object[] { new { AdminId = "someone-else", Name = Quota, Value = "5368709120" }, new { SenderId = "someone-else", Name = Quota, Value = "5368709120" } })
+            Assert.That((await session.PostAsync($"{Lane}/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", smuggled))).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "no caller names who set it");
     }
 
     [Test]

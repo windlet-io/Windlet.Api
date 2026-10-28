@@ -14,9 +14,11 @@ holds every change to.
 - A command is a schema under `src/Api/Schemas/<name>/1.0/`, an entry in the host allow-list (`BestToolPolicy` in
   `appsettings.json`), the component that takes it and a test: an account's command is Windlet.Accounting's, its
   fields listed in `AccountingCommands.Fields` as the component's own schema declares them (the component refuses any
-  other, the sender this host writes included); a market's command is Windlet.Market's, its fields in
-  `MarketCommands.Fields`, the edge writing what it alone knows (the menu's floors and price, the sender, a node key's
-  hash). A query
+  other); a market's command is Windlet.Market's, its fields in `MarketCommands.Fields`, the edge writing what it alone
+  knows (the menu's floors and price, a node key's hash). Every command either component is sent also carries its sender,
+  `SenderId` and `SenderKind` from the credential (`CommandSender.Carry`), which no schema declares: the component lifts
+  them into its facts' metadata as `sender-id` and `sender-kind` (behavioralstate/spec#149), the one record of who did
+  it, never an event's field. A query
   is one registration in `Services/Queries` and one line in `Program.cs`. A recipe step references a live operation by
   its dataschema.
 - Two deny-by-default gates in front of every command: the host allow-list and the schema's scope against the

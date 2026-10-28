@@ -166,12 +166,12 @@ public class ElasticAccountStoreTests
         _elastic.Hits.Add(new JsonObject
         {
             ["id"] = "registry.quota_bytes", ["docType"] = "PlatformSetting", ["partition"] = "platform-001", ["name"] = "registry.quota_bytes",
-            ["settingValue"] = "107374182400", ["adminId"] = "admin-1", ["applies"] = "2026-10-28T10:00:00Z"
+            ["settingValue"] = "107374182400", ["senderId"] = "admin-1", ["senderKind"] = "admin", ["applies"] = "2026-10-28T10:00:00Z"
         });
         var (read, settings) = await _store.TryGetPlatformSettingsAsync();
         Assert.That(read, Is.True);
         var quota = settings.Single();
-        Assert.That((quota.Name, quota.Value, quota.AdminId, quota.SetAt), Is.EqualTo(("registry.quota_bytes", "107374182400", (string?)"admin-1", (DateTime?)new DateTime(2026, 10, 28, 10, 0, 0, DateTimeKind.Utc))));
+        Assert.That((quota.Name, quota.Value, quota.SenderId, quota.SenderKind, quota.SetAt), Is.EqualTo(("registry.quota_bytes", "107374182400", (string?)"admin-1", (string?)"admin", (DateTime?)new DateTime(2026, 10, 28, 10, 0, 0, DateTimeKind.Utc))));
         Assert.That(_elastic.Bodies.Last(), Does.Contain("\"platform-001\"").And.Contain("\"PlatformSetting\""));
 
         _elastic.Failing = true;

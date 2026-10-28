@@ -24,7 +24,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "PricePerSecond", "Currency", CommandSender.IdField, CommandSender.KindField],
+        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "PricePerSecond", "Currency"],
         ["stop-job"] = ["CorrelationId", "TenantId"],
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
@@ -445,6 +445,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             DataSchema = new Uri($"{schema}/1.0", UriKind.Relative),
             Data = payload
         };
+        CommandSender.Carry(request.Data, payload);
         try
         {
             await bus.SendAsync(command, settings.MarketQueue);

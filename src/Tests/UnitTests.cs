@@ -13,6 +13,16 @@ namespace Windlet.Tests;
 public class UnitTests
 {
     [Test]
+    public void The_platform_names_the_sender_of_a_flow_it_carries_only_as_a_kind_and_an_id_a_component_records()
+    {
+        Assert.That(CommandSender.Parse("admin:admin-1"), Is.EqualTo(new CommandSender("admin-1", CommandSender.Admin)));
+        Assert.That(CommandSender.Parse($"agent:{new string('a', CommandSender.IdMaxLength)}")?.Id, Has.Length.EqualTo(CommandSender.IdMaxLength));
+        Assert.That(CommandSender.Parse($"agent:{new string('a', CommandSender.IdMaxLength + 1)}"), Is.Null, "a component refuses an id that long");
+        Assert.That(CommandSender.Parse("root:admin-1"), Is.Null);
+        Assert.That(CommandSender.Parse("admin: "), Is.Null);
+    }
+
+    [Test]
     public void A_user_code_is_eight_unambiguous_symbols_and_normalises_whatever_a_person_typed()
     {
         var code = UserCode.Mint();

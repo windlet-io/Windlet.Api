@@ -9,8 +9,9 @@ namespace Windlet.Services.Platform;
 /// <summary>
 /// Where a validated account command goes: to Windlet.Accounting's queue, as the component's own command. The envelope is the
 /// component's (source <c>accounting</c>, the schema's dataschema, the platform's clock as its <c>time</c>) and the payload only
-/// the fields the component's schema declares, which refuses any other: the sender this host wrote is not one of them.
-/// Accounting answers nothing and refuses silently, so the edge has refused in words already; a key is minted here and only
+/// the fields the component's schema declares, which refuses any other, and the sender this host wrote, which the component
+/// lifts into its events' metadata before its schema reads the rest (spec#149).
+/// Accounting answers nothing and refuses silently (a malformed message it dead-letters), so the edge has refused in words already; a key is minted here and only
 /// its hash leaves. A command a person waits on (a key, a decision) answers once its effect shows in the store.
 /// </summary>
 public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, CommandAnswers answers, AppSettings settings, ILogger<AccountingCommands> logger) : IMessageSender
@@ -32,8 +33,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         ["claim-admin-registration"] = ["CorrelationId", "AdminId", "AdminEmail", "KeyHash", "KeyLabel"],
         ["revoke-admin-key"] = ["CorrelationId", "AdminId"],
         ["forget-apikey"] = ["User"],
-        // The platform's settings (spec#148): an administrator's, on the platform's own stream.
-        ["set-platform-setting"] = ["CorrelationId", "AdminId", "Name", "Value"]
+        // The platform's settings (spec#148): on the platform's own stream, the administrator who set one its sender (spec#149).
+        ["set-platform-setting"] = ["CorrelationId", "Name", "Value"]
     };
 
     public const string Source = "accounting";
@@ -173,7 +174,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
                 ? throw new InvalidPayloadException("User is the email of more than one administrator holding an admin key: name the one whose key ends by their Hanko user id, as get-administrators lists it.")
                 : byEmail.SingleOrDefault())
             ?? throw new InvalidPayloadException("User holds no admin key: name the administrator by their Hanko user id or the email they approved their agent with, as get-administrators lists them.");
-        await RevokeAdminKeyAsync(new CloudEventRequest { Id = request.Id, Type = "RevokeAdminKey" }, new JsonObject { ["CorrelationId"] = holder.Id, ["AdminId"] = holder.Id });
+        await RevokeAdminKeyAsync(new CloudEventRequest { Id = request.Id, Type = "RevokeAdminKey", Data = request.Data }, new JsonObject { ["CorrelationId"] = holder.Id, ["AdminId"] = holder.Id });
     }
 
     private async Task ForwardAsync(CloudEventRequest request, string schema, JsonObject payload)
@@ -188,6 +189,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
             DataSchema = new Uri($"{schema}/1.0", UriKind.Relative),
             Data = payload
         };
+        CommandSender.Carry(request.Data, payload);
         try
         {
             await bus.SendAsync(command, settings.AccountingQueue);

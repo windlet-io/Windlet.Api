@@ -77,7 +77,7 @@ public sealed class FakeAccounting : IAccountStore
             Assert.That(request.DataContentType, Is.EqualTo("application/json"));
         });
         var data = (JsonObject)request.Data!;
-        Assert.That(data.Select(p => p.Key), Is.SubsetOf(AccountingCommands.Fields[schema!]), $"{schema} carries only what its schema declares");
+        Assert.That(data.Select(p => p.Key), Is.SubsetOf(AccountingCommands.Fields[schema!].Append(CommandSender.IdField).Append(CommandSender.KindField)), $"{schema} carries only what its schema declares, and its sender");
         lock (_gate)
         {
             _sent.Add(request);
@@ -184,7 +184,7 @@ public sealed class FakeAccounting : IAccountStore
                 case "set-platform-setting":
                     // As the component records it: the platform's stream alone, a value it already holds changing nothing.
                     if (Text(data, "CorrelationId") == "platform-001" && (!_settings.TryGetValue(Text(data, "Name")!, out var held) || held.Value != Text(data, "Value")))
-                        _settings[Text(data, "Name")!] = new PlatformSetting { Name = Text(data, "Name")!, Value = Text(data, "Value")!, AdminId = Text(data, "AdminId"), SetAt = now };
+                        _settings[Text(data, "Name")!] = new PlatformSetting { Name = Text(data, "Name")!, Value = Text(data, "Value")!, SenderId = Text(data, CommandSender.IdField), SenderKind = Text(data, CommandSender.KindField), SetAt = now };
                     break;
                 case "revoke-admin-key":
                     if (_administrators.TryGetValue(Text(data, "CorrelationId")!, out var adminRevoked))

@@ -31,8 +31,11 @@ internal sealed class PlatformDocument
     public DateTime? ClaimedAt { get; set; }
     /// <summary>An admin registration's deciding administrator, and an Administrator's own id.</summary>
     public string? AdminId { get; set; }
-    /// <summary>A PlatformSetting's value as text; its name is Name, who set it AdminId, when Applies.</summary>
+    /// <summary>A PlatformSetting's value as text; its name is Name, who set it SenderId and SenderKind, when Applies.</summary>
     public string? SettingValue { get; set; }
+    /// <summary>Who sent the command a document's fact came from (spec#149), where the Synchroniser keeps it.</summary>
+    public string? SenderId { get; set; }
+    public string? SenderKind { get; set; }
 
     // An order (the ordering account's partition) and a node (its operator's), as the Synchroniser folds Windlet.Market's facts.
     public string? Cloud { get; set; }

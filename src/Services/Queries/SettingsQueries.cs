@@ -41,7 +41,7 @@ public static class SettingsQueries
                             "minimum": { "type": "integer" },
                             "maximum": { "type": "integer" },
                             "is_default": { "type": "boolean", "description": "True while no administrator has set it" },
-                            "set_by": { "type": ["string", "null"], "description": "The administrator who set it last (their id), null while it is the default" },
+                            "set_by": { "type": ["string", "null"], "description": "Who set it last: an administrator's id, or platform when the platform's own credential did; null while it is the default" },
                             "set_by_self": { "type": "boolean", "description": "Whether that administrator is you" },
                             "set_at": { "type": ["string", "null"], "format": "date-time" }
                           }
@@ -75,8 +75,8 @@ public static class SettingsQueries
                             minimum = d.Minimum,
                             maximum = d.Maximum,
                             is_default = isDefault,
-                            set_by = isDefault ? null : held!.AdminId,
-                            set_by_self = !isDefault && caller is not null && string.Equals(held!.AdminId, caller, StringComparison.Ordinal),
+                            set_by = isDefault ? null : held!.SenderId,
+                            set_by_self = !isDefault && caller is not null && held!.SenderKind == CommandSender.Admin && string.Equals(held.SenderId, caller, StringComparison.Ordinal),
                             set_at = isDefault ? null : held!.SetAt
                         };
                     }).ToArray()

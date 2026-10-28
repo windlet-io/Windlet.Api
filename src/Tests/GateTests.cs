@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Windlet.Contracts;
 
 namespace Windlet.Tests;
 
@@ -77,6 +78,46 @@ public class GateTests
         Assert.That((await Testbed.Json(stop)).GetProperty("error").GetProperty("code").GetString(), Is.EqualTo("OPERATION_NOT_ALLOWED"));
         var workflows = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{account}/workflows"))).GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()).ToList();
         Assert.That(workflows, Does.Not.Contain("io.windlet.workflows.connect-a-node"), "a recipe whose command is hidden is hidden with it");
+    }
+
+    [Test]
+    public async Task The_platform_names_who_a_command_is_for_in_a_header_and_one_it_cannot_read_is_refused_by_name()
+    {
+        using var platform = _factory.AsPlatform();
+        var other = Guid.NewGuid().ToString();
+        async Task<HttpResponseMessage> Register(string[]? onBehalfOf, string name)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, $"/api/best/tenants/{other}/commands")
+            {
+                Content = Testbed.Envelope("register-node", "RegisterNode", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = other, Name = name })
+            };
+            if (onBehalfOf is not null) request.Headers.TryAddWithoutValidation(CommandSender.OnBehalfOfHeader, onBehalfOf);
+            return await platform.SendAsync(request);
+        }
+        (string?, string?) LastSender()
+        {
+            var sent = _factory.Market.SentOf("register-node").Last();
+            return (sent[CommandSender.IdField]?.GetValue<string>(), sent[CommandSender.KindField]?.GetValue<string>());
+        }
+
+        Assert.That((await Register(["system:market-pm"], "lab-a")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That(LastSender(), Is.EqualTo(((string?)"market-pm", (string?)"system")));
+        Assert.That((await Register(null, "lab-b")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That(LastSender(), Is.EqualTo(((string?)"platform", (string?)"system")), "the platform's own command is the platform's");
+
+        var sent = _factory.Market.SentOf("register-node").Count;
+        string[][] unreadable =
+        [
+            ["Admin:admin-1"], ["root:admin-1"], ["admin:"], ["admin-1"], [" "], [$"agent:{new string('a', CommandSender.IdMaxLength + 1)}"],
+            ["admin:a1", "admin:a2"]
+        ];
+        foreach (var header in unreadable)
+        {
+            var refused = await Register(header, "lab-c");
+            Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), string.Join(" | ", header));
+            Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain(CommandSender.OnBehalfOfHeader), string.Join(" | ", header));
+        }
+        Assert.That(_factory.Market.SentOf("register-node"), Has.Count.EqualTo(sent), "nothing refused reaches the market");
     }
 
     [Test]

@@ -167,6 +167,11 @@ public class BestController(
         var normalized = envelopeNormalizer.Normalize(ce);
 
         if (CheckGates(ce, normalized.SchemaName) is { } refused) return refused;
+        // The platform names who a flow it carries is for (spec#149); a name it cannot read is refused, never recorded as the platform.
+        var named = Request.Headers.TryGetValue(CommandSender.OnBehalfOfHeader, out var onBehalfOfValues);
+        var onBehalfOf = onBehalfOfValues.Count == 1 ? onBehalfOfValues[0] : null;
+        if (IsPlatformCaller && named && CommandSender.Parse(onBehalfOf) is null)
+            return BadRequest(BestError.From("INVALID_PARAMETER", $"{CommandSender.OnBehalfOfHeader} must be kind:id, the kind one of person, agent, node, admin or system and the id 1 to {CommandSender.IdMaxLength} characters; leave it out for a command of the platform's own."));
         if (NodeEdge(normalized.SchemaName, ce) is { } notThisNode) return notThisNode;
         if (AdminEdge(normalized.SchemaName, ce) is { } notThisAdmin) return notThisAdmin;
         if (await RegistrationDecisionEdgeAsync(normalized.SchemaName, ce, tenantId) is { } wrongCode) return wrongCode;
@@ -175,7 +180,7 @@ public class BestController(
         if (!IsPlatformCaller && !IsAdminCaller && ce.Data is JsonObject payload && payload["TenantId"] is null) payload["TenantId"] = tenantId;
 
         // Exceptions from Process (validation, a refusal by the platform) are mapped to the BEST error envelope by BestExceptionFilter.
-        var sender = CommandSenders.From(User, Request.Headers[CommandSender.OnBehalfOfHeader].ToString());
+        var sender = CommandSenders.From(User, onBehalfOf);
         var result = await cloudEventsHandler.Process(ce, sender: sender);
 
         // BEST 0.9.2: the 201 echoes the effective correlation identifier, the value events carry and ?correlationId= filters by.
@@ -294,8 +299,8 @@ public class BestController(
     private IActionResult? AdminEdge(string? schemaName, CloudEventRequest ce)
     {
         if (!IsAdminCaller || schemaName is null) return null;
-        // The market's admin commands name no administrator: the node is the fleet's, and the sender is stamped as for every command.
-        if (MarketCommands.AdminNodeCommands.Contains(schemaName)) return null;
+        // The market's admin commands and a platform setting name no administrator: the sender, stamped as for every command, says who.
+        if (MarketCommands.AdminNodeCommands.Contains(schemaName) || string.Equals(schemaName, "set-platform-setting", StringComparison.OrdinalIgnoreCase)) return null;
         // forget-apikey names the administrator whose key ends, any of them: the payload's User, never the caller.
         if (string.Equals(schemaName, "forget-apikey", StringComparison.OrdinalIgnoreCase)) return null;
         if (CloudEventTenant.AsObject((object?)ce.Data) is not { } data) return null;

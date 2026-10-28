@@ -79,7 +79,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
             Assert.That(request.Time, Is.Not.EqualTo(default(DateTime)));
         });
         var data = (JsonObject)request.Data!;
-        Assert.That(data.Select(p => p.Key), Is.SubsetOf(MarketCommands.Fields[schema!]), $"{schema} carries only what its schema declares");
+        Assert.That(data.Select(p => p.Key), Is.SubsetOf(MarketCommands.Fields[schema!].Append(CommandSender.IdField).Append(CommandSender.KindField)), $"{schema} carries only what its schema declares, and its sender");
         lock (_gate)
         {
             _sent.Add(request);
@@ -362,10 +362,21 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
     private static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
 }
 
-/// <summary>The components' queues: Accounting's to its fake, the market's to its own.</summary>
+/// <summary>
+/// The components' queues: Accounting's to its fake, the market's to its own. Every command the API sends either carries who
+/// sent it (spec#149), which the component records in its facts' metadata: one that does not fails the test that sent it.
+/// </summary>
 public sealed class FakeQueues(FakeAccounting accounting, FakeMarket market) : ICommandBus
 {
-    public Task SendAsync(CloudEventRequest request, string queue) => queue switch
+    public Task SendAsync(CloudEventRequest request, string queue)
+    {
+        var data = request.Data as JsonObject;
+        Assert.That(new[] { data?[CommandSender.IdField]?.GetValue<string>(), data?[CommandSender.KindField]?.GetValue<string>() }, Has.None.Null.And.None.Empty,
+            $"{request.DataSchema} reaches {queue} without its sender");
+        return Route(request, queue);
+    }
+
+    private Task Route(CloudEventRequest request, string queue) => queue switch
     {
         "sbq-windlet-accounting" => accounting.SendAsync(request),
         "sbq-windlet-market" => market.Receive(request),

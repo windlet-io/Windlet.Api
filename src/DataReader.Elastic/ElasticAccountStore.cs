@@ -257,7 +257,8 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
     {
         Name = d.Name is { Length: > 0 } name ? name : d.Id,
         Value = d.SettingValue!,
-        AdminId = d.AdminId,
+        SenderId = d.SenderId,
+        SenderKind = d.SenderKind,
         SetAt = d.Applies
     };
 

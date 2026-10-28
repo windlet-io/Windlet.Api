@@ -15,6 +15,7 @@ found. The administrator's own stream stays, keyless: it is
 the testbed's one administrator, the same every run, and a tombstoned stream could never be written again.
 """
 import atexit
+import json
 import os
 import sys
 import time
@@ -82,14 +83,20 @@ def quota(key):
     return found[0]
 
 
-def settings_head():
-    """The newest event number on the platform's settings stream, -1 while it has none."""
+def settings_newest():
+    """The newest entry on the platform's settings stream (its body embedded), None while it has none."""
     s, page = http("GET", f"{KURRENT}/streams/{SETTINGS}/head/backward/1?embed=body", headers=ATOM, auth="admin:changeit")
     if s == 404:
-        return -1
+        return None
     if s != 200 or not page.get("entries"):
         fail(f"the platform's settings stream could not be read: {s}")
-    return page["entries"][0]["eventNumber"]
+    return page["entries"][0]
+
+
+def settings_head():
+    """The newest event number on the platform's settings stream, -1 while it has none."""
+    newest = settings_newest()
+    return -1 if newest is None else newest["eventNumber"]
 
 
 def settings_told(key):
@@ -105,12 +112,13 @@ def cleanup():
         print("KEEP=1: the admin registration left standing")
         return
     problems = []
-    # The registry quota as the run found it (a default stays its value, set by the testbed's administrator).
+    # The registry quota as the run found it (a default stays its value), sent for the testbed's administrator.
     if "value" in restore:
         envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-admin", "type": "SetPlatformSetting", "datacontenttype": "application/json",
-                    "dataschema": "set-platform-setting/1.0", "data": {"AdminId": ADMIN, "Name": QUOTA, "Value": str(restore["value"])}}
+                    "dataschema": "set-platform-setting/1.0", "data": {"Name": QUOTA, "Value": str(restore["value"])}}
         try:
-            s, _ = http("POST", f"{LANE}/commands", envelope, headers={"X-Api-Key": PLATFORM_KEY, "Content-Type": "application/cloudevents+json"})
+            s, _ = http("POST", f"{LANE}/commands", envelope, headers={"X-Api-Key": PLATFORM_KEY, "Content-Type": "application/cloudevents+json",
+                                                                    "X-On-Behalf-Of": f"admin:{ADMIN}"})
         except Exception as e:
             s = type(e).__name__
         print(f"set {QUOTA} back to {restore['value']}: {s}")
@@ -220,10 +228,14 @@ print(f"ok: get-platform-settings holds {QUOTA} = {value}, set by the key's admi
 after = settings_head()
 if after != before + 1:
     fail(f"the platform's settings stream went from {before} to {after}, not one fact on")
+fact = settings_newest()
+data, meta = json.loads(fact["data"]), json.loads(fact["metaData"])
+if (meta.get("sender-id"), meta.get("sender-kind")) != (ADMIN, "admin") or "AdminId" in data:
+    fail(f"the fact does not name its administrator as its sender in its metadata alone (spec#149): {data} {meta}")
 new = [e for i, e in settings_told(key).items() if i not in told]
 if [(e["data"].get("name"), e["data"].get("value"), e["data"].get("set_by")) for e in new] != [(QUOTA, str(value), ADMIN)]:
     fail(f"the admin feed did not tell this run's setting once: {str(new)[:300]}")
-print("ok: one fact on the platform's settings stream, told on the admin feed")
+print("ok: one fact on the platform's settings stream, its administrator the sender in its metadata, told on the admin feed")
 command("set-platform-setting", "SetPlatformSetting", {"Name": QUOTA, "Value": value}, key=key)
 time.sleep(3)  # the 201 settles on the value already held: give Accounting the time it would take to append
 if settings_head() != after:
