@@ -52,7 +52,7 @@ public static class MenuQueries
                 // A store that cannot answer leaves the menu readable: nothing is said to be offered or free that was not seen.
                 var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
                 var (ordersRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
-                return QueryResult.Ok(Views.MenuView(menu, size => nodesRead && ordersRead ? Placement.Room(size, nodes, placed) : (false, false)));
+                return QueryResult.Ok(Views.MenuView(menu, size => nodesRead && ordersRead ? Placement.Room(size, menu, nodes, placed) : (false, false)));
             },
             Scope: QueryLanes.Public));
 

@@ -1,5 +1,6 @@
 using Windlet.Contracts;
 using Windlet.Contracts.Model.Platform;
+using Windlet.Services.Platform;
 
 namespace Windlet.Services.Queries;
 
@@ -11,12 +12,12 @@ namespace Windlet.Services.Queries;
 /// </summary>
 public static class MarketBoardQueries
 {
-    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market)
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-market-board",
             Version: "1.0",
-            Description: "The market as its process manager decides on it: every account's live orders (oldest first) with their floors (host_memory_bytes null when the size has none), where each is placed and since when it is running or asked to stop; every node with its state, its status on the market (onboarding, onboarded, open, closed, retired; null for a node registered on an account, placed on until closed), whether it holds a key, when it was last heard, its build (the commit it was built from; null when its readings said none), its latest devices and the host memory its jobs share (null when its readings said none); and the telemetry's pulse (when it last said it was current, and whether it had read every reading by then). Platform only. Takes no parameters.",
+            Description: "The market as its process manager decides on it: every account's live orders (oldest first) with their floors (host_memory_bytes null when the size has none), where each is placed and since when it is running or asked to stop; every node with its state, its status on the market (onboarding, onboarded, open, closed, retired; null for a node registered on an account, placed on until closed), whether it holds a key, when it was last heard, its build (the commit it was built from; null when its readings said none), its latest devices, the host memory its jobs share (null when its readings said none) and the device memory floor of the smallest size it sells (no order with a smaller floor is placed on it; null when its readings named none); and the telemetry's pulse (when it last said it was current, and whether it had read every reading by then). Platform only. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The market's board. Takes no parameters.",
@@ -33,7 +34,7 @@ public static class MarketBoardQueries
                       "nodes": { "type": "array", "items": { "type": "object", "properties": {
                         "node_id": { "type": "string" }, "tenant_id": { "type": "string" }, "name": { "type": "string" }, "state": { "type": "string" }, "status": { "type": ["string", "null"] },
                         "holds_key": { "type": "boolean" }, "heard_at": { "type": ["string", "null"], "format": "date-time" }, "driver": { "type": ["string", "null"] }, "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha. Null: the node did not say (one built before it did)." },
-                        "devices": { "type": "array" }, "host_memory_bytes": { "type": ["integer", "null"] } } } },
+                        "devices": { "type": "array" }, "host_memory_bytes": { "type": ["integer", "null"] }, "smallest_memory_bytes": { "type": ["integer", "null"] } } } },
                       "telemetry": { "type": "object", "properties": {
                         "pulse_at": { "type": ["string", "null"], "format": "date-time" }, "caught_up": { "type": "boolean" } } }
                     }
@@ -49,7 +50,7 @@ public static class MarketBoardQueries
                 return QueryResult.Ok(new
                 {
                     orders = orders.Select(Order).ToArray(),
-                    nodes = nodes.Select(Node).ToArray(),
+                    nodes = nodes.Select(n => Node(n, menu)).ToArray(),
                     telemetry = new { pulse_at = pulse?.PulseAt, caught_up = pulse?.CaughtUp == true }
                 });
             },
@@ -63,9 +64,9 @@ public static class MarketBoardQueries
         stopping_since = o.StoppingSince
     };
 
-    private static object Node(NodeRecord n) => new
+    private static object Node(NodeRecord n, Menu menu) => new
     {
         node_id = n.Id, tenant_id = n.AccountId, name = n.Name, state = n.State, status = n.Status, holds_key = n.KeyHash is not null, heard_at = n.ObservedAt,
-        driver = n.Driver, build = n.Build, devices = n.Devices.DeepClone(), host_memory_bytes = n.HostMemoryBytes
+        driver = n.Driver, build = n.Build, devices = n.Devices.DeepClone(), host_memory_bytes = n.HostMemoryBytes, smallest_memory_bytes = Placement.SmallestFloor(n, menu)
     };
 }

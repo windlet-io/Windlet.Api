@@ -20,9 +20,11 @@ public interface IReadingsBus
 
 /// <summary>
 /// One report of a node's, as the edge received it: the node (its account, id and name), its driver and devices verbatim, when the
-/// edge took it, the host memory the node's jobs share (null when it said none) and the build it runs (null when it said none).
+/// edge took it, the host memory the node's jobs share (null when it said none), the build it runs (null when it said none) and the
+/// smallest size it sells (null when it said none: every size its devices meet).
 /// </summary>
-public sealed record NodeReadings(string TenantId, string NodeId, string Node, string? Driver, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, string? Build = null);
+public sealed record NodeReadings(string TenantId, string NodeId, string Node, string? Driver, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, string? Build = null,
+    string? SmallestSize = null);
 
 /// <summary>
 /// Whether Windlet.Telemetry is keeping up: when it last said so, and whether it had read every reading the exchange held

@@ -52,7 +52,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize"];
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";
@@ -329,10 +329,13 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var (read, node) = await market.TryGetNodeAsync(tenant, name);
         if (!read) throw new PlatformUnavailableException("The node could not be read; try again in a moment.");
         if (node is null) throw new InvalidPayloadException("Node: no node of this account with this name.", new { field = "Node" });
+        var smallest = Text(payload, "SmallestSize");
+        if (smallest is not null && menu.Find(smallest) is null)
+            throw new InvalidPayloadException($"SmallestSize: '{smallest}' is not on the menu. The sizes are {string.Join(", ", menu.Sizes.Select(s => s.Name))}: set the node's smallest size to one of them, or leave it out to sell every size its devices meet.", new { field = "SmallestSize" });
         try
         {
             await readings.PublishAsync(new NodeReadings(tenant, node.Id, node.Name, Text(payload, "Driver"), payload["Devices"] as JsonArray ?? [], DateTime.UtcNow,
-                payload["HostMemoryBytes"] is JsonValue host && host.TryGetValue<double>(out var bytes) ? (long)bytes : null, Text(payload, "Build")));
+                payload["HostMemoryBytes"] is JsonValue host && host.TryGetValue<double>(out var bytes) ? (long)bytes : null, Text(payload, "Build"), smallest));
         }
         catch (Exception ex)
         {

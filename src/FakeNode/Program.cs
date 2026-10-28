@@ -11,10 +11,10 @@ namespace Windlet.FakeNode;
 /// a node on an account with the platform's credential (the person's act, done by the operator's script here), signs in
 /// with the node's key, holds the account's event stream open filtered to itself, reports readings every few seconds (two
 /// devices: two whole 32 GiB cards and, listed after them, one 10 GiB MIG instance; their jobs share <see cref="JobsMemoryBytes"/> of
-/// host memory, as a node on a 64 GiB host does by default), and when
+/// host memory, as a node on a 48 GiB host does by default), and when
 /// an order is placed on it pulls, starts and finishes the job by reporting the facts a real node would tell. With --order it
-/// also orders, as the account, a large job (whose 64 GiB of host memory this node never has, so it must fail unplaced once its
-/// wait is over) and then two medium ones at once (32 GiB each: the pool holds one, so the second waits for the first to end
+/// also orders, as the account, a large job (whose 32 GiB of host memory this node never has, so it must fail unplaced once its
+/// wait is over) and then two medium ones at once (24 GiB each: the pool holds one, so the second waits for the first to end
 /// though a device is free) and waits for both to end, then a small one, which the market places on the MIG instance, the
 /// smallest device that holds it, and not on a whole card listed before it, so one run proves the loop end to end.
 ///
@@ -28,7 +28,7 @@ public static class Program
     private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
     /// <summary>The host memory this node's jobs share: one medium's floor, under large's.</summary>
-    private const long JobsMemoryBytes = 32L * 1024 * 1024 * 1024;
+    private const long JobsMemoryBytes = 24L * 1024 * 1024 * 1024;
 
     private const string MigDevice = "MIG-fake-1g.10gb";
 
@@ -183,7 +183,7 @@ public static class Program
 
         if (placeOrder)
         {
-            // 5. As the account (the platform acting for it), order a large job: its 64 GiB of host memory are more than this node's
+            // 5. As the account (the platform acting for it), order a large job: its 32 GiB of host memory are more than this node's
             // jobs share, so the market never places it here, and it fails once its wait of 10 s is over.
             await Task.Delay(1500);
             var largeId = Guid.NewGuid().ToString();
@@ -199,7 +199,7 @@ public static class Program
                 return 1;
             }
 
-            // 6. Then two medium jobs at once, 32 GiB of host memory each: the pool holds one, so the market places one here and the
+            // 6. Then two medium jobs at once, 24 GiB of host memory each: the pool holds one, so the market places one here and the
             // other only once the first has ended, though the second device is free all along.
             var mediums = new[] { Guid.NewGuid().ToString(), Guid.NewGuid().ToString() };
             foreach (var id in mediums)

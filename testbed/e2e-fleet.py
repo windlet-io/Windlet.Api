@@ -80,13 +80,15 @@ def claim(token, key_hash):
     return http("POST", CLAIM, {"account": FLEET, "node": NAME, "token": token, "key_hash": key_hash})
 
 
-def readings(key):
+def readings(key, smallest=None):
     device = {"id": "GPU-e2e-0", "vendor": "nvidia", "name": "NVIDIA A100 80GB PCIe",
               "memory": {"total_bytes": 80 << 30, "free_bytes": 80 << 30}, "compute": [{"api": "cuda", "version": "13.0"}],
               "slicing": "none", "isolation": "user-namespace", "availability": {"state": "free"}}
     envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-fleet", "type": "ReportReadings",
                 "datacontenttype": "application/json", "dataschema": "report-readings/1.0",
                 "data": {"TenantId": FLEET, "Node": NAME, "Driver": "580.95", "Devices": [device], "HostMemoryBytes": 200 << 30}}
+    if smallest is not None:
+        envelope["data"]["SmallestSize"] = smallest
     s, _ = http("POST", f"{SURFACE}/commands", envelope, headers={"X-Api-Key": key, "Content-Type": "application/cloudevents+json"})
     return s
 
@@ -194,6 +196,22 @@ if (node.get("status"), node.get("holds_key"), node.get("on_market")) != ("onboa
     fail(f"get-fleet-node does not show the node onboarded and off the market: {node}")
 print("ok: the node is onboarded, keyed, reporting, and off the market")
 fleet_node_state("up", "market-pm heard the node and marked it up")
+
+# 3b. The smallest size its owner sells goes with its readings, through the telemetry, to the board market-pm places by (spec#153).
+if readings(key, smallest="huge") != 400:
+    fail("readings naming a size the menu does not list were taken")
+if readings(key, smallest="large") != 201:
+    fail("readings naming the node's smallest size were refused")
+floor = None
+for _ in range(30):
+    s, board = http("GET", f"{LANE}/queries/get-market-board", headers={"X-Api-Key": PLATFORM_KEY})
+    floor = next((n.get("smallest_memory_bytes") for n in (board or {}).get("nodes", []) if n.get("name") == NAME), None) if s == 200 else None
+    if floor == 32 << 30:
+        break
+    time.sleep(1)
+if floor != 32 << 30:
+    fail(f"get-market-board does not give market-pm the floor of the node's smallest size: {floor}")
+print("ok: the node's smallest size, large, reaches market-pm's board as its floor; a size off the menu is refused")
 
 # 4. Opened, closed and retired from the admin lane, each answered once the store says so.
 command("open-node", "OpenNode", {"Node": NAME})

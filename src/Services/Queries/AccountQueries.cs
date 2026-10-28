@@ -57,7 +57,42 @@ public static class AccountQueries
             "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha: which build of the node the readings came from. Null: the node did not say (one built before it did)." },
             "registered_at": { "type": "string", "format": "date-time" },
             "observed_at": { "type": ["string", "null"], "format": "date-time" },
-            "devices": { "type": "array", "items": {{DeviceSchema}} }
+            "devices": { "type": "array", "items": {{DeviceSchema}} },
+            "host_memory_bytes": { "type": ["integer", "null"], "description": "The host memory the node's jobs share, as its latest readings said. Null: they said none, and it takes only sizes whose host memory floor is 16 GiB at most." },
+            "smallest_size": { "type": ["string", "null"], "description": "The smallest size the node sells, as its owner set it (WINDLET_SMALLEST_SIZE). Null: every size its devices meet." },
+            "sizes": {
+              "type": "array",
+              "description": "What each device is sold as, by its id: sells_as, the sizes on the menu it and its node meet from the node's smallest size up, smallest first (an order is placed on the smallest device that holds it); next, the next size up and every floor that stops it (null when no size is larger). A device meets a device memory floor 3% short of it, which the driver keeps.",
+              "items": {
+                "type": "object",
+                "required": ["device", "sells_as", "next"],
+                "properties": {
+                  "device": { "type": "string" },
+                  "sells_as": { "type": "array", "items": { "type": "string" } },
+                  "next": {
+                    "type": ["object", "null"],
+                    "required": ["size", "stopped_by"],
+                    "properties": {
+                      "size": { "type": "string" },
+                      "stopped_by": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": ["floor"],
+                          "properties": {
+                            "floor": { "type": "string", "enum": ["device_memory", "compute", "host_memory"] },
+                            "needs_bytes": { "type": ["integer", "null"], "description": "device_memory: what the device must report (the floor less 3%); host_memory: the size's floor." },
+                            "has_bytes": { "type": ["integer", "null"], "description": "What the device reports, or the host memory the node's jobs share (null when it did not say)." },
+                            "needs_compute": { "type": ["string", "null"], "description": "compute: the API and version the size takes, such as cuda 12.8." },
+                            "has_compute": { "type": ["string", "null"], "description": "compute: the device's own of that API, null when it offers none." }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
         """;
@@ -221,7 +256,7 @@ public static class AccountQueries
             Execute: async (tenant, _) =>
             {
                 var (read, nodes) = await market.TryGetNodesAsync(tenant, withReadings: true);
-                return read ? QueryResult.Ok(new { nodes = nodes.Select(Views.Node).ToArray() }) : Unreadable();
+                return read ? QueryResult.Ok(new { nodes = nodes.Select(n => Views.Node(n, menu)).ToArray() }) : Unreadable();
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -248,7 +283,7 @@ public static class AccountQueries
                 if (node is null) return QueryResult.Missing("NODE_NOT_FOUND", $"No node '{name}' on this account. get-nodes lists them.");
                 var (ordersRead, orders) = await market.TryGetOrdersOnNodeAsync(node.Id, 200);
                 if (!ordersRead) return Unreadable();
-                return QueryResult.Ok(new { node = Views.Node(node), workloads = orders.Select(o => Views.Workload(o, tenant)).ToArray() });
+                return QueryResult.Ok(new { node = Views.Node(node, menu), workloads = orders.Select(o => Views.Workload(o, tenant)).ToArray() });
             }));
     }
 }

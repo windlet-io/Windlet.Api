@@ -4,17 +4,17 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// What get-menu says of a size, read off the nodes the index holds: offered when some node holding a key has the size's host
-/// memory in the pool its jobs share and a device that meets its floors, available now when such a device is on a node that is up,
+/// What get-menu says of a size, read off the nodes the index holds: offered when some node holding a key sells the size (it is not
+/// below the node's smallest), has the size's host memory in the pool its jobs share and a device that meets its floors, available now when such a device is on a node that is up,
 /// is free and runs no live order, and the node's pool, less the host memory floors of its live orders, still holds the size's. The
 /// same rules market-pm places by (Windlet.ProcessManagers, its Fit), on the nodes on the market (a node of the fleet once opened, one
 /// registered on an account until closed); market-pm decides, this only answers the menu.
 /// </summary>
 public static class Placement
 {
-    public static (bool Offered, bool AvailableNow) Room(Size size, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced)
+    public static (bool Offered, bool AvailableNow) Room(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced)
     {
-        var giving = keyedNodes.Where(n => n.OnMarket && Gives(n, size)).ToList();
+        var giving = keyedNodes.Where(n => n.OnMarket && Sells(n, size, menu) && Gives(n, size)).ToList();
         var offered = giving.Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
         var available = giving.Where(n => n.State == NodeStates.Up && Holds(n, size, livePlaced)).Any(n => n.Devices.OfType<JsonObject>().Any(d =>
             Fits(d, size)
@@ -22,6 +22,54 @@ public static class Placement
             && BestEvents.Text(d, "id") is { } id
             && !livePlaced.Any(o => o.NodeId == n.Id && o.Device == id)));
         return (offered, available);
+    }
+
+    /// <summary>
+    /// The device memory floor of the smallest size a node sells, by its readings: null when they named none, or a size no longer on
+    /// the menu (the node sells every size then, as before it said). What get-market-board serves market-pm, which places by it.
+    /// </summary>
+    public static long? SmallestFloor(NodeRecord node, Menu menu) => menu.Find(node.SmallestSize)?.MemoryBytes;
+
+    /// <summary>Whether a node sells a size: one whose device memory floor is not below its smallest size's.</summary>
+    public static bool Sells(NodeRecord node, Size size, Menu menu) => SmallestFloor(node, menu) is not { } floor || size.MemoryBytes >= floor;
+
+    /// <summary>
+    /// What a node's owner reads of each device on the host space: the sizes it is sold as now (those whose floors it and its node
+    /// meet, from the node's smallest size up; the market places an order on the smallest device that holds it), and the next size up
+    /// with every floor that stops it and by how much. A device that meets the floor of no size beyond what it sells has no next.
+    /// </summary>
+    public static IReadOnlyList<DeviceSizes> Sizes(NodeRecord node, Menu menu)
+    {
+        var sizes = menu.Sizes.OrderBy(s => s.MemoryBytes).ToList();
+        var result = new List<DeviceSizes>();
+        foreach (var device in node.Devices.OfType<JsonObject>())
+        {
+            if (BestEvents.Text(device, "id") is not { } id) continue;
+            var meets = sizes.Where(s => Fits(device, s) && Gives(node, s)).ToList();
+            var sold = meets.Where(s => Sells(node, s, menu)).Select(s => s.Name).ToList();
+            var largest = meets.Count > 0 ? meets[^1] : null;
+            var next = sizes.FirstOrDefault(s => largest is null || s.MemoryBytes > largest.MemoryBytes);
+            result.Add(new DeviceSizes(id, sold, next is null ? null : new NextSize(next.Name, Stops(device, node, next))));
+        }
+        return result;
+    }
+
+    /// <summary>The floors of a size a device or its node does not meet, each with what it takes and what there is.</summary>
+    private static IReadOnlyList<Stop> Stops(JsonObject device, NodeRecord node, Size size)
+    {
+        var stops = new List<Stop>();
+        var total = device["memory"] is JsonObject m && m["total_bytes"] is JsonValue t && t.TryGetValue<long>(out var bytes) ? bytes : 0;
+        if (!MeetsMemory(total, size.MemoryBytes))
+            stops.Add(new Stop("device_memory", NeedsBytes: (size.MemoryBytes * (100 - MemoryTolerancePercent) + 99) / 100, HasBytes: total));
+        var offered = device["compute"] is JsonArray apis
+            ? apis.OfType<JsonObject>().FirstOrDefault(c => string.Equals(BestEvents.Text(c, "api"), size.Compute.Api, StringComparison.OrdinalIgnoreCase))
+            : null;
+        if (offered is null || !VersionAtLeast(BestEvents.Text(offered, "version"), size.Compute.Version))
+            stops.Add(new Stop("compute", NeedsCompute: $"{size.Compute.Api} {size.Compute.Version}".Trim(),
+                HasCompute: offered is null ? null : $"{BestEvents.Text(offered, "api")} {BestEvents.Text(offered, "version")}".Trim()));
+        if (!Gives(node, size))
+            stops.Add(new Stop("host_memory", NeedsBytes: size.HostMemoryBytes, HasBytes: node.HostMemoryBytes));
+        return stops;
     }
 
     /// <summary>
@@ -50,13 +98,24 @@ public static class Placement
         || node.HostMemoryBytes - livePlaced.Where(o => o.NodeId == node.Id).Sum(o => o.HostMemoryBytes ?? 0) >= size.HostMemoryBytes;
 
     /// <summary>
-    /// Whether a reported device meets the size's floors a device is held to: its memory, and the compute API at the size's version
-    /// or newer. The host memory is the node's (<see cref="Gives"/>); the disk is not in the readings, so disk_bytes is not checked.
+    /// How far short of a size's device memory floor a device may report and still meet it, in percent: what the driver and the
+    /// system reserve never keeps a card from its size (a 32 GB card reports 31.84 GiB, an 80 GB one 79 GiB; behavioralstate/spec#153),
+    /// and the menu keeps its round numbers. The same as market-pm's Fit.
+    /// </summary>
+    public const int MemoryTolerancePercent = 3;
+
+    /// <summary>Whether a device's memory meets a floor: the floor less <see cref="MemoryTolerancePercent"/> or more.</summary>
+    public static bool MeetsMemory(long totalBytes, long floorBytes) => totalBytes * 100 >= floorBytes * (100 - MemoryTolerancePercent);
+
+    /// <summary>
+    /// Whether a reported device meets the size's floors a device is held to: its memory (<see cref="MeetsMemory"/>), and the compute
+    /// API at the size's version or newer. The host memory is the node's (<see cref="Gives"/>); the disk is not in the readings, so
+    /// disk_bytes is not checked.
     /// </summary>
     public static bool Fits(JsonObject device, Size size)
     {
         var total = device["memory"] is JsonObject m && m["total_bytes"] is JsonValue t && t.TryGetValue<long>(out var bytes) ? bytes : 0;
-        if (total < size.MemoryBytes) return false;
+        if (!MeetsMemory(total, size.MemoryBytes)) return false;
         if (device["compute"] is not JsonArray apis) return false;
         return apis.OfType<JsonObject>().Any(c =>
             string.Equals(BestEvents.Text(c, "api"), size.Compute.Api, StringComparison.OrdinalIgnoreCase)
@@ -80,3 +139,16 @@ public static class Placement
         return true;
     }
 }
+
+/// <summary>One device of a node as its owner reads it: the sizes it is sold as (smallest first; none when it meets no size the node sells) and the next size up, if any.</summary>
+public sealed record DeviceSizes(string Device, IReadOnlyList<string> SellsAs, NextSize? Next);
+
+/// <summary>The next size up from what a device is sold as, and every floor that stops it.</summary>
+public sealed record NextSize(string Size, IReadOnlyList<Stop> StoppedBy);
+
+/// <summary>
+/// A floor a device or its node does not meet: device_memory and host_memory with the bytes it takes (device memory less the
+/// tolerance) and the bytes there are (host memory null when the node did not say), compute with the API and version it takes
+/// and the device's own (null when it offers no such API).
+/// </summary>
+public sealed record Stop(string Floor, long? NeedsBytes = null, long? HasBytes = null, string? NeedsCompute = null, string? HasCompute = null);

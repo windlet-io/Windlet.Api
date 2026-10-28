@@ -126,9 +126,15 @@ public class ReviewTests
         Assert.That(Placement.Fits(Device("cuda", "12.10", 32), medium), Is.True, "dotted numbers, not text");
         Assert.That(Placement.Fits(Device("rocm", "6.0", 32), medium), Is.False);
         Assert.That(Placement.Fits(Device("cuda", "13.0", 16), medium), Is.False, "the memory is a floor");
+        JsonObject Reports(long bytes) { var d = Device("cuda", "13.0", 0); d["memory"]!["total_bytes"] = bytes; return d; }
+        var large = medium with { Name = "large", MemoryBytes = 32L * 1024 * 1024 * 1024 };
+        Assert.That(Placement.Fits(Reports(34190917632L), large), Is.True, "an RTX 5090 reports 31.84 GiB: what the driver keeps never takes a card off its size");
+        Assert.That(Placement.Fits(Reports(25757220864L), medium), Is.True, "nor does it a 24 GB card's, at 23.99 GiB");
+        Assert.That(Placement.Fits(Reports(26039500800L), large), Is.False, "a 24 GB card is not a large one");
+        Assert.That(Placement.Fits(Reports(24L * 1024 * 1024 * 1024 * 97 / 100 - 1), medium), Is.False, "3% short is the most a device may be");
         var node = new NodeRecord { Id = "n-1", Name = "lab-a", AccountId = "t-1" };
         Assert.That(Placement.Gives(node, medium), Is.True, "medium here has no host floor");
-        var large = medium with { HostMemoryBytes = 64L * 1024 * 1024 * 1024 };
+        large = large with { HostMemoryBytes = 64L * 1024 * 1024 * 1024 };
         Assert.That(Placement.Gives(node, large), Is.False, "a node that did not say gives no more than small's");
         node.HostMemoryBytes = 31586676736L;
         Assert.That(Placement.Gives(node, large), Is.False, "29.4 GiB is under 64");
@@ -151,18 +157,61 @@ public class ReviewTests
         };
         var node = new NodeRecord { Id = "n-1", Name = "lab-a", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 48 * GiB, Devices = [Device("gpu-0"), Device("gpu-1"), Device("gpu-2")] };
         Order Live(string device, long? floor, string nodeId = "n-1") => new() { Id = Guid.NewGuid().ToString(), AccountId = "t-2", Size = "x", NodeId = nodeId, Device = device, HostMemoryBytes = floor };
+        var menu = new Menu { Sizes = [small, medium] };
 
-        Assert.That(Placement.Room(medium, [node], []), Is.EqualTo((true, true)));
-        Assert.That(Placement.Room(medium, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, false)), "16 GiB left of 48, two devices free");
-        Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "small's 16 GiB still fits");
-        Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", 16 * GiB)]), Is.EqualTo((true, false)), "the pool is all held, a device still free");
-        Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", null)]), Is.EqualTo((true, true)), "an order queued before the floors holds none");
+        Assert.That(Placement.Room(medium, menu, [node], []), Is.EqualTo((true, true)));
+        Assert.That(Placement.Room(medium, menu, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, false)), "16 GiB left of 48, two devices free");
+        Assert.That(Placement.Room(small, menu, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "small's 16 GiB still fits");
+        Assert.That(Placement.Room(small, menu, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", 16 * GiB)]), Is.EqualTo((true, false)), "the pool is all held, a device still free");
+        Assert.That(Placement.Room(small, menu, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", null)]), Is.EqualTo((true, true)), "an order queued before the floors holds none");
         var other = new NodeRecord { Id = "n-2", Name = "lab-b", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 32 * GiB, Devices = [Device("gpu-0")] };
-        Assert.That(Placement.Room(medium, [node, other], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "another node's pool is its own");
+        Assert.That(Placement.Room(medium, menu, [node, other], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "another node's pool is its own");
         var silent = new NodeRecord { Id = "n-3", Name = "lab-c", AccountId = "t-1", State = NodeStates.Up, Devices = [Device("gpu-0"), Device("gpu-1")] };
-        Assert.That(Placement.Room(small, [silent], [Live("gpu-0", 16 * GiB, "n-3")]), Is.EqualTo((true, true)),
+        Assert.That(Placement.Room(small, menu, [silent], [Live("gpu-0", 16 * GiB, "n-3")]), Is.EqualTo((true, true)),
             "a node whose readings name no host memory takes small, uncounted, as it did before the floors");
-        Assert.That(Placement.Room(medium, [silent], []), Is.EqualTo((false, false)), "and nothing with a larger floor");
+        Assert.That(Placement.Room(medium, menu, [silent], []), Is.EqualTo((false, false)), "and nothing with a larger floor");
+    }
+
+    [Test]
+    public void A_node_sells_no_size_below_its_smallest_and_its_owner_reads_what_each_device_sells_as_and_what_stops_the_next()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var small = new Size("small", null, 8 * GiB, new Compute("cuda", "12"), 16 * GiB, 1, 0.00004, null);
+        var medium = new Size("medium", null, 24 * GiB, new Compute("cuda", "12.8"), 24 * GiB, 1, 0.00011, null);
+        var large = new Size("large", null, 32 * GiB, new Compute("cuda", "12.8"), 32 * GiB, 1, 0.00019, null);
+        var xlarge = new Size("xlarge", null, 80 * GiB, new Compute("cuda", "12"), 128 * GiB, 1, 0.0006, null);
+        var menu = new Menu { Sizes = [small, medium, large, xlarge] };
+        JsonObject Device(string id, long bytes, string version = "13.0") => new()
+        {
+            ["id"] = id, ["memory"] = new JsonObject { ["total_bytes"] = bytes, ["free_bytes"] = bytes },
+            ["compute"] = new JsonArray(new JsonObject { ["api"] = "cuda", ["version"] = version })
+        };
+        var cam = new NodeRecord { Id = "n-1", Name = "cam-01", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 16 * GiB, Devices = [Device("gpu-0", 34190917632L)] };
+
+        var held = Placement.Sizes(cam, menu).Single();
+        Assert.That(held.SellsAs, Is.EqualTo(new[] { "small" }), "16 GiB of host memory holds the RTX 5090 to small");
+        Assert.That(held.Next!.Size, Is.EqualTo("medium"));
+        Assert.That(held.Next.StoppedBy.Single(), Is.EqualTo(new Stop("host_memory", NeedsBytes: 24 * GiB, HasBytes: 16 * GiB)), "its card meets medium; its host memory does not");
+
+        cam.HostMemoryBytes = 32 * GiB;
+        var raised = Placement.Sizes(cam, menu).Single();
+        Assert.That(raised.SellsAs, Is.EqualTo(new[] { "small", "medium", "large" }), "with 32 GiB it is a large card, 0.5% short of 32 GiB");
+        Assert.That(raised.Next!.Size, Is.EqualTo("xlarge"));
+        Assert.That(raised.Next.StoppedBy.Select(st => st.Floor), Is.EqualTo(new[] { "device_memory", "host_memory" }));
+        Assert.That(raised.Next.StoppedBy[0].NeedsBytes, Is.EqualTo((80 * GiB * 97 + 99) / 100), "the floor less what a driver keeps, rounded up");
+
+        cam.SmallestSize = "large";
+        Assert.That(Placement.Sizes(cam, menu).Single().SellsAs, Is.EqualTo(new[] { "large" }), "its owner keeps it for large");
+        Assert.That(Placement.Room(small, menu, [cam], []), Is.EqualTo((false, false)), "small is not sold on it");
+        Assert.That(Placement.Room(large, menu, [cam], []), Is.EqualTo((true, true)));
+        Assert.That(Placement.SmallestFloor(cam, menu), Is.EqualTo(32 * GiB), "what market-pm places by");
+        cam.SmallestSize = "huge";
+        Assert.That(Placement.SmallestFloor(cam, menu), Is.Null, "a size no longer on the menu: every size, as before it said");
+
+        var old = new NodeRecord { Id = "n-2", Name = "old", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 64 * GiB, Devices = [Device("gpu-0", 24 * GiB, "12.4")] };
+        var stopped = Placement.Sizes(old, menu).Single();
+        Assert.That(stopped.SellsAs, Is.EqualTo(new[] { "small" }));
+        Assert.That(stopped.Next!.StoppedBy.Single(), Is.EqualTo(new Stop("compute", NeedsCompute: "cuda 12.8", HasCompute: "cuda 12.4")), "medium's memory it has; its CUDA is too old");
     }
 
     [Test]

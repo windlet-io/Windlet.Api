@@ -96,7 +96,7 @@ proved and listed); the recipe `run-a-model` leads an agent from the stacks to t
 | command | `run-job`, `stop-job`, `revoke-api-key` | the account's key, the person's session |
 | command | `approve-registration`, `deny-registration`, `generate-api-key`, `register-node`, `revoke-node-key` | the person's session only (`x-sender: person`) |
 | query | `get-pull-credential` (`order=`, spec#144): a token pulling a live order's repository on `Registry:Host` (the account's own, or the stack the catalogue lists), for the node it is placed on alone, served no-store; `NOT_ON_REGISTRY` for an image elsewhere, `STACK_NOT_LISTED` for a stack the catalogue no longer lists | a node's key only |
-| command | `report-readings` (with the node's build, the commit it was built from, which `get-nodes`, `get-node`, `get-fleet`, `get-fleet-node` and `get-market-board` serve as `build`), `report-logs` (to the telemetry, never the market's queue; logs only for an order placed on that node, live or ended within 5 minutes), `report-facts` | a node's key only (`x-scope: node`) |
+| command | `report-readings` (with the node's build, the commit it was built from, which `get-nodes`, `get-node`, `get-fleet`, `get-fleet-node` and `get-market-board` serve as `build`, and the smallest size it sells, `SmallestSize`, a name on the menu or refused, which `get-nodes` and `get-node` serve as `smallest_size` and `get-market-board` as `smallest_memory_bytes`, its floor), `report-logs` (to the telemetry, never the market's queue; logs only for an order placed on that node, live or ended within 5 minutes), `report-facts` | a node's key only (`x-scope: node`) |
 | command | `place-job`, `fail-job`, `stop-overdue-job`, `end-unconfirmed-stop`, `mark-node-up`, `mark-node-lost` | the platform's credential only (`x-scope: platform`): the market's process manager |
 | query | `get-market-board` (every account's live orders with their floors, the host memory one included, every node with its state, latest readings, the build it runs and the host memory its jobs share, the telemetry's pulse), on the platform's tenant | the platform's credential only |
 | events | `GET /events/stream` (SSE, `id` on every event, `Last-Event-ID` resumes), `GET /events` (the newest) | all of them; a node reads the stream filtered to itself |
@@ -169,10 +169,12 @@ registered on an account is on the market until an administrator closes it (`Ten
 The stream tells `JobQueued, JobPlaced, ImagePulling, ImagePulled, JobStarted, JobFinished, JobFailed, JobStopped`
 under the order's correlation, with best-peer's data (`peer` is the node's name), `JobStopping` when the platform asks a
 node to stop a job, and `NodeStateChanged { node, state }` for the account's nodes. The market's process manager places
-an order on a node that holds a key, is up, is on the market (opened, or registered on an account and not closed) and has a free device meeting the size's floors; the node advances it by the
+an order on a node that holds a key, is up, is on the market (opened, or registered on an account and not closed) sells the size (it is not below the node's smallest) and has a free device meeting the size's floors (its device memory 3% short of the floor at most, which the driver keeps: a 32 GB card is a large one); the node advances it by the
 facts it reports. An order no node takes in time ends with `JobFailed`; a node heard is brought up, and one silent past
 the bound (while the telemetry is current) is lost and its orders end with `JobFailed`. `get-menu` says a size is
-offered when some keyed node on the market meets its floors.
+offered when some keyed node on the market sells it and meets its floors, by the same rule (`Placement`). `get-nodes` and
+`get-node` tell the node's owner, by device, the sizes it sells as and the next size up with every floor that stops it
+and by how much (`sizes`), what the host space shows.
 
 Every caller is held to a sliding window a minute long (`RateLimit`): an account's people and agents together
 (`GlobalPermitLimit` 120, its writes `WritePermitLimit` 120), the platform's credential apart. A node talks every few
@@ -217,7 +219,7 @@ past the bound: a later poll collects that same key once the account opens with 
 store that cannot be read is a 503 with a retry, never a verdict on a key.
 
 The fake node, end to end (starts the API if none answers, registers a node on a dev account with the platform's dev
-credential, orders as the account a large job that fails unplaced, since the node's jobs share 32 GiB of host memory, two
+credential, orders as the account a large job that fails unplaced, since the node's jobs share 24 GiB of host memory, two
 medium ones, which run on its two devices one after the other through the real entry point, and a small one, which
 market-pm places on its 10 GiB MIG instance, the smallest device that fits):
 

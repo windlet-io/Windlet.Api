@@ -47,7 +47,7 @@ public static class Views
         holder = string.Equals(o.AccountId, viewerAccount, StringComparison.Ordinal) ? "self" : Opaque(o.AccountId)
     };
 
-    public static object Node(NodeRecord n) => new
+    public static object Node(NodeRecord n, Menu menu) => new
     {
         name = n.Name,
         state = n.State,
@@ -56,7 +56,19 @@ public static class Views
         build = n.Build,
         registered_at = n.RegisteredAt,
         observed_at = n.ObservedAt,
-        devices = n.Devices.DeepClone()
+        devices = n.Devices.DeepClone(),
+        host_memory_bytes = n.HostMemoryBytes,
+        smallest_size = n.SmallestSize,
+        sizes = Placement.Sizes(n, menu).Select(d => new
+        {
+            device = d.Device,
+            sells_as = d.SellsAs,
+            next = d.Next is { } next ? new
+            {
+                size = next.Size,
+                stopped_by = next.StoppedBy.Select(s => new { floor = s.Floor, needs_bytes = s.NeedsBytes, has_bytes = s.HasBytes, needs_compute = s.NeedsCompute, has_compute = s.HasCompute }).ToArray()
+            } : null
+        }).ToArray()
     };
 
     /// <summary>An order as the administrators read it on its node: who ordered it, what it runs and how it ended; never its arguments.</summary>

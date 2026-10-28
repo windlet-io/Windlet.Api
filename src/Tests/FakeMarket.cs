@@ -56,6 +56,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
                 node.ObservedAt = readings.ReceivedAt;
                 node.HostMemoryBytes = readings.HostMemoryBytes;
                 node.Build = readings.Build;
+                node.SmallestSize = readings.SmallestSize;
             }
         }
         return Task.CompletedTask;
@@ -355,7 +356,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
     {
         Id = n.Id, Name = n.Name, AccountId = n.AccountId, KeyHash = n.KeyHash, KeyCreatedAt = n.KeyCreatedAt, KeyRevokedAt = n.KeyRevokedAt, KeyLabel = n.KeyLabel, RegisteredAt = n.RegisteredAt, State = n.State,
         Driver = withReadings ? n.Driver : null, ObservedAt = withReadings ? n.ObservedAt : null, Devices = withReadings ? (JsonArray)n.Devices.DeepClone() : [],
-        HostMemoryBytes = withReadings ? n.HostMemoryBytes : null, Build = withReadings ? n.Build : null, Status = n.Status, TokenHash = n.TokenHash, ExpiresAt = n.ExpiresAt, OnboardedAt = n.OnboardedAt,
+        HostMemoryBytes = withReadings ? n.HostMemoryBytes : null, Build = withReadings ? n.Build : null, SmallestSize = withReadings ? n.SmallestSize : null, Status = n.Status, TokenHash = n.TokenHash, ExpiresAt = n.ExpiresAt, OnboardedAt = n.OnboardedAt,
         RetiredAt = n.RetiredAt
     };
 

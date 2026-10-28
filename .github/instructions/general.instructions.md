@@ -46,6 +46,10 @@ holds every change to.
   stream. A node's facts are re-told verbatim. Nothing an account reads names the hardware; an order names a size.
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from
   the environment or from the placeholders in `appsettings.Development.json`.
+- A device meets a size's device memory floor 3% short of it at most (`Placement.MemoryTolerancePercent`), what the driver
+  and the system keep, the same rule as market-pm's `Fit`: get-menu's offered and available now, and placement, never
+  differ. A node sells no size below the smallest its readings name (`SmallestSize`, a name on the menu or refused); the
+  board gives market-pm that size's floor, so market-pm never reads the menu. The menu keeps its round numbers.
 - The registry's token endpoint grants an account its own namespace alone (`<account id>/`), and an administrator's agent
   key, logged in as `PlatformTenantId`, the stacks namespace alone (`stacks/`). Nothing else is ever granted to anyone.
   A stack (`src/Api/stacks.json`, its image built from `stacks/`) is pinned by digest. It is listed to a signed-in

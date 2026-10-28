@@ -88,6 +88,7 @@ internal sealed class TelemetryDocument
     public DateTime? ReceivedAt { get; set; }
     public long? HostMemoryBytes { get; set; }
     public string? Build { get; set; }
+    public string? SmallestSize { get; set; }
 
     public DateTime? PulseAt { get; set; }
     public bool? CaughtUp { get; set; }
