@@ -205,6 +205,12 @@ public class ReviewTests
         Assert.That(Placement.Room(small, menu, [cam], []), Is.EqualTo((false, false)), "small is not sold on it");
         Assert.That(Placement.Room(large, menu, [cam], []), Is.EqualTo((true, true)));
         Assert.That(Placement.SmallestFloor(cam, menu), Is.EqualTo(32 * GiB), "what market-pm places by");
+        cam.HostMemoryBytes = 16 * GiB;
+        var kept = Placement.Sizes(cam, menu).Single();
+        Assert.That(kept.SellsAs, Is.Empty);
+        Assert.That(kept.Next!.Size, Is.EqualTo("large"), "medium is no next for a node kept for large: raising its host memory to 24 GiB would sell nothing");
+        Assert.That(kept.Next.StoppedBy.Single(), Is.EqualTo(new Stop("host_memory", NeedsBytes: 32 * GiB, HasBytes: 16 * GiB)));
+        cam.HostMemoryBytes = 32 * GiB;
         cam.SmallestSize = "huge";
         Assert.That(Placement.SmallestFloor(cam, menu), Is.Null, "a size no longer on the menu: every size, as before it said");
 

@@ -36,7 +36,8 @@ public static class Placement
     /// <summary>
     /// What a node's owner reads of each device on the host space: the sizes it is sold as now (those whose floors it and its node
     /// meet, from the node's smallest size up; the market places an order on the smallest device that holds it), and the next size up
-    /// with every floor that stops it and by how much. A device that meets the floor of no size beyond what it sells has no next.
+    /// that the node sells, with every floor that stops it and by how much: never one below its smallest, which no floor met would
+    /// sell. A device with no size the node sells above the largest it meets has no next.
     /// </summary>
     public static IReadOnlyList<DeviceSizes> Sizes(NodeRecord node, Menu menu)
     {
@@ -48,7 +49,7 @@ public static class Placement
             var meets = sizes.Where(s => Fits(device, s) && Gives(node, s)).ToList();
             var sold = meets.Where(s => Sells(node, s, menu)).Select(s => s.Name).ToList();
             var largest = meets.Count > 0 ? meets[^1] : null;
-            var next = sizes.FirstOrDefault(s => largest is null || s.MemoryBytes > largest.MemoryBytes);
+            var next = sizes.FirstOrDefault(s => (largest is null || s.MemoryBytes > largest.MemoryBytes) && Sells(node, s, menu));
             result.Add(new DeviceSizes(id, sold, next is null ? null : new NextSize(next.Name, Stops(device, node, next))));
         }
         return result;
