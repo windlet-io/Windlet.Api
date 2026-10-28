@@ -83,10 +83,11 @@ public class Program
             AccountQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>(), settings);
             RegistrationQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>(), settings);
             AdminQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>());
+            SettingsQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>());
             MarketBoardQueries.RegisterWith(endpoint, market);
             FleetQueries.RegisterWith(endpoint, market, settings);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
-            RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<RegistryTokens>());
+            RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>());
             return endpoint;
         });
 

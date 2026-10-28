@@ -82,4 +82,6 @@ public sealed class PlatformReader(IAccountStore store, IMarketStore market, App
         if (!read) return (false, []);
         return (true, administrators.Where(a => a.KeyHash is { Length: > 0 }).ToList());
     }
+
+    public Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetPlatformSettingsAsync() => store.TryGetPlatformSettingsAsync();
 }

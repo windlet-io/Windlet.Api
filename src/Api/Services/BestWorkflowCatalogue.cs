@@ -73,6 +73,14 @@ public static class BestWorkflowCatalogue
                 new("query", "get-fleet-node", "node = the name (account = its account, when not the fleet's). Read until no order under orders is live (phase ended). open-node puts it back on the market instead."),
                 new("command", "retire-node", "Only when the machine goes for good: Node (and TenantId as before). Its key stops working and it never comes back.", Optional: true)
             ]),
+        new("io.windlet.workflows.change-a-platform-setting",
+            "Change a platform setting",
+            "Use when the administrator asks to change what the platform allows every account, such as the registry quota: the setting changes for every account at once, with no deploy.",
+            [
+                new("query", "get-platform-settings", "Find the setting by name: value is what it holds now, and unit, minimum and maximum say what it takes."),
+                new("command", "set-platform-setting", "Name = the setting, Value = a whole number in its unit (bytes for the registry quota: 107374182400 is 100 GiB). Say the new value to the administrator and send it only once they confirm: it holds for every account at once."),
+                new("query", "get-platform-settings", "Read it again: value is the new one and set_by_self is true.")
+            ]),
         new("io.windlet.workflows.revoke-this-admin-agent",
             "Revoke this administrator's agent key",
             "Use when the administrator says to disconnect you, or to end their admin agent's access: what ends is the admin key, not the administrator's own session on the admin site. A new admin key always needs the administrator to approve an agent again, in person.",

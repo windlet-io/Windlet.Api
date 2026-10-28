@@ -28,6 +28,9 @@ public interface IAccountStore
 
     /// <summary>Every administrator who has held a key, the current key's hash included (never served).</summary>
     Task<(bool Success, IReadOnlyList<Administrator> Administrators)> TryGetAdministratorsAsync();
+
+    /// <summary>Every platform setting an administrator has set (spec#148); one never set is not among them.</summary>
+    Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetPlatformSettingsAsync();
 }
 
 /// <summary>The components' queues (Windlet.Accounting's, Windlet.Market's): a command sent to one is applied by its component, and its facts reach the store a moment later.</summary>

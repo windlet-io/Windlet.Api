@@ -31,7 +31,9 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         ["deny-admin-registration"] = ["CorrelationId", "AdminId", "UserCode", "Reason"],
         ["claim-admin-registration"] = ["CorrelationId", "AdminId", "AdminEmail", "KeyHash", "KeyLabel"],
         ["revoke-admin-key"] = ["CorrelationId", "AdminId"],
-        ["forget-apikey"] = ["User"]
+        ["forget-apikey"] = ["User"],
+        // The platform's settings (spec#148): an administrator's, on the platform's own stream.
+        ["set-platform-setting"] = ["CorrelationId", "AdminId", "Name", "Value"]
     };
 
     public const string Source = "accounting";
@@ -62,6 +64,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
             case "deny-admin-registration": await DecideAdminAsync(request, schema, payload); break;
             case "revoke-admin-key": await RevokeAdminKeyAsync(request, payload); break;
             case "forget-apikey": await ForgetApiKeyAsync(request, payload); break;
+            case "set-platform-setting": await SetPlatformSettingAsync(request, payload); break;
             default: await ForwardAsync(request, schema, payload); break;
         }
     }
@@ -105,6 +108,23 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         if (account?.KeyHash is not { } revoked) return;
         if (!await Settle.UntilAsync(async () => (await store.TryGetAccountAsync(tenant)) is (true, var a) && a?.KeyHash != revoked, Within))
             throw new PlatformUnavailableException("The revocation is not confirmed yet: read get-account in a moment.");
+    }
+
+    /// <summary>
+    /// A platform setting set: the name one the catalogue holds, the value a whole number within its bounds, recorded as its
+    /// digits on the platform's stream, and answered once get-platform-settings reads it.
+    /// </summary>
+    private async Task SetPlatformSettingAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var definition = PlatformSettings.Find(Text(payload, "Name"))
+            ?? throw new InvalidPayloadException($"Name must be a setting get-platform-settings lists: {string.Join(", ", PlatformSettings.All.Select(d => d.Name))}.");
+        var (value, refusal) = definition.Canonical(payload["Value"]);
+        if (refusal is not null) throw new InvalidPayloadException(refusal);
+        payload["CorrelationId"] = settings.PlatformTenantId;
+        payload["Value"] = value;
+        await ForwardAsync(request, "set-platform-setting", payload);
+        if (!await Settle.UntilAsync(async () => (await store.TryGetPlatformSettingsAsync()) is (true, var all) && all.Any(s => s.Name == definition.Name && s.Value == value), Within))
+            throw new PlatformUnavailableException($"The new value of {definition.Name} is not confirmed yet: read get-platform-settings in a moment, and set it again if it does not show.");
     }
 
     /// <summary>A person's decision on a registration: answered once the registration has left pending, so the agent's next poll reads it.</summary>

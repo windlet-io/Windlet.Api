@@ -31,6 +31,8 @@ internal sealed class PlatformDocument
     public DateTime? ClaimedAt { get; set; }
     /// <summary>An admin registration's deciding administrator, and an Administrator's own id.</summary>
     public string? AdminId { get; set; }
+    /// <summary>A PlatformSetting's value as text; its name is Name, who set it AdminId, when Applies.</summary>
+    public string? SettingValue { get; set; }
 
     // An order (the ordering account's partition) and a node (its operator's), as the Synchroniser folds Windlet.Market's facts.
     public string? Cloud { get; set; }
@@ -96,4 +98,5 @@ internal static class DocTypes
     public const string Node = "Node";
     public const string AdminRegistration = "AdminRegistration";
     public const string Administrator = "Administrator";
+    public const string PlatformSetting = "PlatformSetting";
 }

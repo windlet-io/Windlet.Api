@@ -120,8 +120,6 @@ public class RegistrySettings
     public string SigningKeyFile { get; set; } = string.Empty;
     /// <summary>How long a token works; a client asks for another when it runs out.</summary>
     public int TokenSeconds { get; set; } = 900;
-    /// <summary>What an account may keep in the registry until its own limit is set.</summary>
-    public long QuotaBytes { get; set; } = 50L * 1024 * 1024 * 1024;
     /// <summary>When the registry deletes the untagged images and the layers no tagged image uses, said to accounts as it reads.</summary>
     public string CleanUp { get; set; } = "every Sunday from 03:30 UTC, for a few minutes";
 

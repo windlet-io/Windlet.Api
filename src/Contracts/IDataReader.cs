@@ -31,4 +31,7 @@ public interface IDataReader
 
     /// <summary>The administrators who hold a key.</summary>
     Task<(bool Success, IReadOnlyList<Administrator> Administrators)> TryGetAdministratorsAsync();
+
+    /// <summary>Every platform setting an administrator has set (spec#148); one never set holds its catalogue default.</summary>
+    Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetPlatformSettingsAsync();
 }

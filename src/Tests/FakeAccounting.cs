@@ -21,6 +21,7 @@ public sealed class FakeAccounting : IAccountStore
     private readonly Dictionary<string, Registration> _registrations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AdminRegistration> _adminRegistrations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Administrator> _administrators = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PlatformSetting> _settings = new(StringComparer.Ordinal);
     private readonly List<CloudEventRequest> _sent = [];
     private readonly List<CloudEventRequest> _held = [];
 
@@ -180,6 +181,11 @@ public sealed class FakeAccounting : IAccountStore
                         adminClaimed.ClaimedAt = now;
                     }
                     break;
+                case "set-platform-setting":
+                    // As the component records it: the platform's stream alone, a value it already holds changing nothing.
+                    if (Text(data, "CorrelationId") == "platform-001" && (!_settings.TryGetValue(Text(data, "Name")!, out var held) || held.Value != Text(data, "Value")))
+                        _settings[Text(data, "Name")!] = new PlatformSetting { Name = Text(data, "Name")!, Value = Text(data, "Value")!, AdminId = Text(data, "AdminId"), SetAt = now };
+                    break;
                 case "revoke-admin-key":
                     if (_administrators.TryGetValue(Text(data, "CorrelationId")!, out var adminRevoked))
                     {
@@ -255,6 +261,12 @@ public sealed class FakeAccounting : IAccountStore
     {
         if (!Readable) return Task.FromResult((false, (IReadOnlyList<Administrator>)[]));
         lock (_gate) return Task.FromResult((true, (IReadOnlyList<Administrator>)_administrators.Values.Select(Copy).ToList()));
+    }
+
+    public Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetPlatformSettingsAsync()
+    {
+        if (!Readable) return Task.FromResult((false, (IReadOnlyList<PlatformSetting>)[]));
+        lock (_gate) return Task.FromResult((true, (IReadOnlyList<PlatformSetting>)_settings.Values.ToList()));
     }
 
     private static Account Copy(Account a) => new()

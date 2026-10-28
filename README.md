@@ -66,8 +66,8 @@ is the key's PEM (a sealed secret mounted on the cluster; the testbed's is made 
 there is no registry route and no `get-registry`, and a key file that is missing stops the host at its start.
 The registry checks a token by its signature and expiry alone, so a token works for its whole `Registry:TokenSeconds`
 (15 minutes): one issued before its key was revoked still pushes and pulls until then, and a node's pull, issued while its
-order was live, outlives the order by as long. `Registry:QuotaBytes` is every account's quota there (50 GiB), which `get-registry` states; what an account keeps is not
-measured yet, so no push is refused for it. `Registry:CleanUp` says when the untagged images go. `run-job` takes an image
+order was live, outlives the order by as long. Every account's quota there is the platform setting `registry.quota_bytes` (50 GiB until an administrator sets it), which
+`get-registry` states; what an account keeps is not measured yet, so no push is refused for it. `Registry:CleanUp` says when the untagged images go. `run-job` takes an image
 on `Registry:Host` only under the ordering account's id (the testbed's registry on localhost is the platform's, not a
 local one), and the node the order is placed on asks `get-pull-credential` for a pull of that repository alone, while the
 order is live; the recipe `push-and-run-an-image` leads an agent from the login to the job's logs.
@@ -128,6 +128,8 @@ is never an event).
 |---|---|---|
 | query | `get-administrators` (who holds an admin key, its label and when, `self`; never the key nor its hash), `get-admin-registration` (`userCode=`) | the administrator's session, their agent's admin key |
 | command | `revoke-admin-key` (the caller's own key; the AdminId is the credential's) | the administrator's session, their agent's admin key |
+| query | `get-platform-settings` (every platform setting of the catalogue, `Services/Platform/PlatformSettings.cs`: its `value`, `default`, `unit`, `minimum`, `maximum`, `is_default`, and `set_by`, `set_by_self`, `set_at` once set; spec#148) | the administrator's session, their agent's admin key |
+| command | `set-platform-setting` (`Name` a setting of the catalogue, `Value` a whole number in its unit within its bounds, else a 400 naming the field; recorded on Windlet.Accounting's platform stream and answered once `get-platform-settings` reads it; the AdminId is the credential's). A setting holds for every account at once, with no deploy: the registry quota is what `get-registry` serves | the administrator's session, their agent's admin key |
 | command | `forget-apikey` (`User` = any administrator's Hanko user id or email: their admin key ends; refused, naming `User`, when they hold none) | the administrator's session, the platform's credential; never an agent |
 | command | `approve-admin-registration`, `deny-admin-registration` (the approver is the credential, the code counted per administrator as a person's is) | the administrator's session only (`x-sender: person`) |
 | query | `get-fleet` (every node, the fleet's and those registered on an account: its `node_id`, `owner`, account, status on the market, state, key held, hardware as last reported, and its `orders` not ended), `get-fleet-node` (`node=` its id or its name, `account=` with a name of a node registered on an account; with its readings, its orders and `jobs`, `jobs_truncated` and `key`) | the administrator's session, their agent's admin key |

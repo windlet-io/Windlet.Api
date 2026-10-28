@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetPlatformSetting",
+  "description": "USE THIS WHEN AN ADMINISTRATOR SAYS change a platform setting, such as every account's registry quota: sets one of the platform's settings to a value, for every account, from the moment it is set, with no deploy. Name is a setting get-platform-settings lists; Value is a whole number in the setting's unit (bytes for the registry quota: 107374182400 is 100 GiB), between the minimum and maximum get-platform-settings gives, else a 400 names Value and the bounds. Answered once get-platform-settings reads the new value. Setting the value it already holds changes nothing. AdminId is set from the credential.",
+  "type": "object",
+  "properties": {
+    "AdminId": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The administrator: bound to the credential." },
+    "Name": { "type": "string", "enum": ["registry.quota_bytes"], "description": "The setting, as get-platform-settings names it." },
+    "Value": { "type": ["integer", "string"], "description": "The setting's new value: a whole number in its unit, as a JSON integer or its digits." }
+  },
+  "required": ["AdminId", "Name", "Value"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "admin",
+  "impact": {
+    "categories": ["configuration"],
+    "confirmation": "required",
+    "warning": "The value holds for every account from the moment it is set."
+  }
+}

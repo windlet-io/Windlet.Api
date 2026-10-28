@@ -167,6 +167,12 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         return (read, read ? docs.Select(ToAdministrator).ToList() : []);
     }
 
+    public async Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetPlatformSettingsAsync()
+    {
+        var (read, docs) = await SearchPlatformAsync(DocTypes.PlatformSetting, "the platform settings' read", 200);
+        return (read, read ? docs.Where(d => d.SettingValue is { Length: > 0 }).Select(ToPlatformSetting).ToList() : []);
+    }
+
     /// <summary>A search of one document type in the platform's partition. A missing index holds nothing; any other failure is the store's.</summary>
     private async Task<(bool Success, IReadOnlyList<PlatformDocument> Docs)> SearchPlatformAsync(string docType, string what, int size,
         params Action<QueryDescriptor<PlatformDocument>>[] filters)
@@ -245,6 +251,14 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         ApprovedAt = d.ApprovedAt,
         DeniedAt = d.DeniedAt,
         ClaimedAt = d.ClaimedAt
+    };
+
+    internal static PlatformSetting ToPlatformSetting(PlatformDocument d) => new()
+    {
+        Name = d.Name is { Length: > 0 } name ? name : d.Id,
+        Value = d.SettingValue!,
+        AdminId = d.AdminId,
+        SetAt = d.Applies
     };
 
     internal static Administrator ToAdministrator(PlatformDocument d) => new()

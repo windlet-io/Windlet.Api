@@ -161,6 +161,24 @@ public class ElasticAccountStoreTests
     }
 
     [Test]
+    public async Task The_platforms_settings_are_read_in_its_partition_by_their_own_type_each_with_its_value_who_set_it_and_when()
+    {
+        _elastic.Hits.Add(new JsonObject
+        {
+            ["id"] = "registry.quota_bytes", ["docType"] = "PlatformSetting", ["partition"] = "platform-001", ["name"] = "registry.quota_bytes",
+            ["settingValue"] = "107374182400", ["adminId"] = "admin-1", ["applies"] = "2026-10-28T10:00:00Z"
+        });
+        var (read, settings) = await _store.TryGetPlatformSettingsAsync();
+        Assert.That(read, Is.True);
+        var quota = settings.Single();
+        Assert.That((quota.Name, quota.Value, quota.AdminId, quota.SetAt), Is.EqualTo(("registry.quota_bytes", "107374182400", (string?)"admin-1", (DateTime?)new DateTime(2026, 10, 28, 10, 0, 0, DateTimeKind.Utc))));
+        Assert.That(_elastic.Bodies.Last(), Does.Contain("\"platform-001\"").And.Contain("\"PlatformSetting\""));
+
+        _elastic.Failing = true;
+        Assert.That((await _store.TryGetPlatformSettingsAsync()).Success, Is.False, "a store that does not answer is never the defaults");
+    }
+
+    [Test]
     public async Task An_admin_key_is_found_among_the_administrators_and_confirmed_on_the_administrator_itself()
     {
         _elastic.Docs["platform-001:admin-1"] = Administrator("admin-1");
