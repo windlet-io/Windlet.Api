@@ -7,7 +7,7 @@ namespace Windlet.Contracts;
 /// index every account shares (an order in the ordering account's partition, a node in its operator's). Every method answers
 /// <c>(Success, value)</c>: Success=false means the STORE could not answer, never that the value is absent. Lists are newest
 /// first. A read lags the market's fact by the fold: a door that must see its command's effect waits for it (Settle). A node's
-/// driver, devices and when it was last heard are not the market's: they are its latest readings, read from Windlet.Telemetry's
+/// driver, build, devices and when it was last heard are not the market's: they are its latest readings, read from Windlet.Telemetry's
 /// index, every node's joined in.
 /// </summary>
 public interface IMarketStore

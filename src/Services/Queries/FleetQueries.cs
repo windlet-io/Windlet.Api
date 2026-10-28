@@ -43,7 +43,7 @@ public static class FleetQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-fleet",
             Version: "1.0",
-            Description: "Every node: the fleet's (onboarded by an administrator) and those registered on an account, each with its id, its owner (kind fleet, or hosted with the host's account), its account, its status on the market (onboarding, onboarded, open, closed, retired; none for a node registered on an account, which is on the market until closed), whether it is heard (state up or lost), whether it holds a key, its hardware as it last reported it (a MIG card as its instances) and the orders on it that are not ended, with the account that ordered each, its size, its phase (queued once placed, then pulling and running) and the device it holds. Takes no parameters.",
+            Description: "Every node: the fleet's (onboarded by an administrator) and those registered on an account, each with its id, its owner (kind fleet, or hosted with the host's account), its account, its status on the market (onboarding, onboarded, open, closed, retired; none for a node registered on an account, which is on the market until closed), whether it is heard (state up or lost), whether it holds a key, its build (the commit it was built from, as its readings said; null when they did not), its hardware as it last reported it (a MIG card as its instances) and the orders on it that are not ended, with the account that ordered each, its size, its phase (queued once placed, then pulling and running) and the device it holds. Takes no parameters.",
             ParametersSchema: $$"""
                 {
                   "description": "Every node. Takes no parameters.",

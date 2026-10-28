@@ -16,7 +16,7 @@ public static class MarketBoardQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-market-board",
             Version: "1.0",
-            Description: "The market as its process manager decides on it: every account's live orders (oldest first) with their floors (host_memory_bytes null when the size has none), where each is placed and since when it is running or asked to stop; every node with its state, its status on the market (onboarding, onboarded, open, closed, retired; null for a node registered on an account, placed on until closed), whether it holds a key, when it was last heard, its latest devices and the host memory its jobs share (null when its readings said none); and the telemetry's pulse (when it last said it was current, and whether it had read every reading by then). Platform only. Takes no parameters.",
+            Description: "The market as its process manager decides on it: every account's live orders (oldest first) with their floors (host_memory_bytes null when the size has none), where each is placed and since when it is running or asked to stop; every node with its state, its status on the market (onboarding, onboarded, open, closed, retired; null for a node registered on an account, placed on until closed), whether it holds a key, when it was last heard, its build (the commit it was built from; null when its readings said none), its latest devices and the host memory its jobs share (null when its readings said none); and the telemetry's pulse (when it last said it was current, and whether it had read every reading by then). Platform only. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The market's board. Takes no parameters.",
@@ -32,7 +32,7 @@ public static class MarketBoardQueries
                         "started_at": { "type": ["string", "null"], "format": "date-time" }, "stopping_since": { "type": ["string", "null"], "format": "date-time" } } } },
                       "nodes": { "type": "array", "items": { "type": "object", "properties": {
                         "node_id": { "type": "string" }, "tenant_id": { "type": "string" }, "name": { "type": "string" }, "state": { "type": "string" }, "status": { "type": ["string", "null"] },
-                        "holds_key": { "type": "boolean" }, "heard_at": { "type": ["string", "null"], "format": "date-time" }, "driver": { "type": ["string", "null"] }, "build": { "type": ["string", "null"] },
+                        "holds_key": { "type": "boolean" }, "heard_at": { "type": ["string", "null"], "format": "date-time" }, "driver": { "type": ["string", "null"] }, "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha. Null: the node did not say (one built before it did)." },
                         "devices": { "type": "array" }, "host_memory_bytes": { "type": ["integer", "null"] } } } },
                       "telemetry": { "type": "object", "properties": {
                         "pulse_at": { "type": ["string", "null"], "format": "date-time" }, "caught_up": { "type": "boolean" } } }

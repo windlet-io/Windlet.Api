@@ -210,7 +210,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-nodes",
             Version: "1.0",
-            Description: "The account's nodes: the machines its operator registered (register-node), each with its state (registered: not brought up yet, its first readings take up to a few seconds to count; up: the market hears it; lost: silent past the bound, up again once heard), its status on the market (open, closed or retired), its driver, when it was registered and last heard, and its devices as it last reported them. Takes no parameters.",
+            Description: "The account's nodes: the machines its operator registered (register-node), each with its state (registered: not brought up yet, its first readings take up to a few seconds to count; up: the market hears it; lost: silent past the bound, up again once heard), its status on the market (open, closed or retired), its driver, its build (the commit it was built from, null when it did not say), when it was registered and last heard, and its devices as it last reported them. Takes no parameters.",
             ParametersSchema: $$"""
                 {
                   "description": "The account's nodes. Takes no parameters.",
@@ -227,7 +227,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-node",
             Version: "1.0",
-            Description: "One node of the account by name, with the workloads on it whoever holds them: this account's own say holder self, another account's an opaque handle. Parameter: node, the name given on register-node.",
+            Description: "One node of the account by name, as get-nodes shows it (its build among it: the commit it was built from), with the workloads on it whoever holds them: this account's own say holder self, another account's an opaque handle. Parameter: node, the name given on register-node.",
             ParametersSchema: $$"""
                 {
                   "description": "One node and its workloads.",
