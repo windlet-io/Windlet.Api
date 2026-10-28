@@ -3,14 +3,15 @@ and Windlet.Synchroniser, no person.
 
 An agent registers at the admin device endpoint; the registration is approved for the testbed's administrator
 (`e2e-admin-testbed`); the token endpoint hands the agent its admin
-key, which opens the admin lane on the platform tenant's route and no account's; the agent cannot approve an agent, and it
-revokes its own key. The administrator's approval is sent with the platform's dev credential, the one thing here that
+key, which opens the admin lane on the platform tenant's route and no account's; the agent cannot approve an agent, sets the
+platform's registry quota (spec#148), and revokes its own key. The administrator's approval is sent with the platform's dev credential, the one thing here that
 stands in for them. Every answer comes from Accounting's store, never the API's memory. Free, seconds.
 
     python Windlet.Api/testbed/e2e-admin.py           (KEEP=1 leaves the registration standing)
 
 THE RULE: the run cleans up after itself, whatever happens (atexit): the testbed administrator's key is revoked, and the
-admin registration's stream is tombstoned and its document deleted. The administrator's own stream stays, keyless: it is
+admin registration's stream is tombstoned and its document deleted, and the registry quota is set back to the value the run
+found. The administrator's own stream stays, keyless: it is
 the testbed's one administrator, the same every run, and a tombstoned stream could never be written again.
 """
 import atexit
@@ -20,12 +21,15 @@ import time
 import urllib.parse
 import uuid
 
-from e2e_support import API, ES, INDEX, KURRENT, PLATFORM, PLATFORM_KEY, fail, http, require_consumer, tombstoned
+from e2e_support import API, ATOM, ES, INDEX, KURRENT, PLATFORM, PLATFORM_KEY, fail, http, require_consumer, tombstoned
 
 ADMIN = "e2e-admin-testbed"
 LANE = f"{API}/api/best/tenants/{PLATFORM}"
 GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+QUOTA = "registry.quota_bytes"
+SETTINGS = f"WindletAccounting-ConfiguringPlatform-{PLATFORM}"
 registrations = set()
+restore = {}
 
 
 def command(schema, kind, data, key=PLATFORM_KEY, expect=201, surface=LANE):
@@ -70,11 +74,40 @@ def sweep():
             print(f"swept {delete_admin_registration(rid)} admin registration document(s) of an e2e run")
 
 
+def quota(key):
+    s, r = http("GET", f"{LANE}/queries/get-platform-settings", headers={"X-Api-Key": key})
+    found = [x for x in (r or {}).get("settings", []) if x.get("name") == QUOTA] if s == 200 else []
+    if len(found) != 1:
+        fail(f"get-platform-settings does not hold {QUOTA}: {s} {str(r)[:300]}")
+    return found[0]
+
+
+def settings_head():
+    """The newest event number on the platform's settings stream, -1 while it has none."""
+    s, page = http("GET", f"{KURRENT}/streams/{SETTINGS}/head/backward/1?embed=body", headers=ATOM, auth="admin:changeit")
+    if s == 404:
+        return -1
+    if s != 200 or not page.get("entries"):
+        fail(f"the platform's settings stream could not be read: {s}")
+    return page["entries"][0]["eventNumber"]
+
+
 def cleanup():
     if os.environ.get("KEEP") == "1":
         print("KEEP=1: the admin registration left standing")
         return
     problems = []
+    # The registry quota as the run found it (a default stays its value, set by the testbed's administrator).
+    if "value" in restore:
+        envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-admin", "type": "SetPlatformSetting", "datacontenttype": "application/json",
+                    "dataschema": "set-platform-setting/1.0", "data": {"AdminId": ADMIN, "Name": QUOTA, "Value": str(restore["value"])}}
+        try:
+            s, _ = http("POST", f"{LANE}/commands", envelope, headers={"X-Api-Key": PLATFORM_KEY, "Content-Type": "application/cloudevents+json"})
+        except Exception as e:
+            s = type(e).__name__
+        print(f"set {QUOTA} back to {restore['value']}: {s}")
+        if s != 201:
+            problems.append(f"set-platform-setting answered {s} to the restore")
     # The administrator's key, whoever holds it: the platform may revoke anybody's, and a keyless one is unchanged.
     envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-admin", "type": "RevokeAdminKey",
                 "datacontenttype": "application/json", "dataschema": "revoke-admin-key/1.0", "data": {"CorrelationId": ADMIN, "AdminId": ADMIN}}
@@ -148,9 +181,9 @@ if s != 200 or [a["adminId"] for a in me] != [ADMIN] or key in str(admins):
     fail(f"get-administrators did not name the key's administrator as self: {s} {str(admins)[:300]}")
 print("ok: the admin key opens the admin lane as its administrator")
 s, catalogue = http("GET", f"{LANE}/commands", headers={"X-Api-Key": key})
-if s != 200 or sorted(c["schema"] for c in catalogue["commands"]) != ["close-node", "onboard-node", "open-node", "retire-node", "revoke-admin-key"]:
-    fail(f"the agent's catalogue is not revoke-admin-key and the fleet's commands: {s} {str(catalogue)[:300]}")
-print("ok: the agent's catalogue is revoke-admin-key and the fleet's commands, never an approval")
+if s != 200 or sorted(c["schema"] for c in catalogue["commands"]) != ["close-node", "onboard-node", "open-node", "retire-node", "revoke-admin-key", "set-platform-setting"]:
+    fail(f"the agent's catalogue is not revoke-admin-key, set-platform-setting and the fleet's commands: {s} {str(catalogue)[:300]}")
+print("ok: the agent's catalogue is revoke-admin-key, set-platform-setting and the fleet's commands, never an approval")
 s, _ = http("GET", f"{API}/api/best/tenants/e2e-{uuid.uuid4()}/queries/get-account", headers={"X-Api-Key": key})
 if s != 401:
     fail(f"the admin key opened an account's route: {s}")
@@ -165,14 +198,40 @@ if s != 403:
 print("ok: the admin feed's id is no account's route")
 command("approve-admin-registration", "ApproveAdminRegistration", {"CorrelationId": registration_id, "UserCode": user_code}, key=key, expect=403)
 
-# 6. Revoked by the agent itself: the 201 comes once the administrator no longer holds it.
+# 6. The agent sets the registry quota (spec#148): read back as set by its administrator, told on the admin feed, one fact on
+# the platform's settings stream, none for the same value again, a value out of bounds refused; the run's value restored after.
+held = quota(key)
+restore["value"] = held["value"]
+value = held["value"] + 2**30 if held["value"] + 2**30 <= held["maximum"] else held["value"] - 2**30
+before = settings_head()
+command("set-platform-setting", "SetPlatformSetting", {"Name": QUOTA, "Value": str(value)}, key=key)
+now = quota(key)
+if now["value"] != value or now["is_default"] or now["set_by"] != ADMIN or not now["set_by_self"] or not now["set_at"]:
+    fail(f"get-platform-settings does not hold {value} set by {ADMIN}: {now}")
+print(f"ok: get-platform-settings holds {QUOTA} = {value}, set by the key's administrator")
+after = settings_head()
+if after != before + 1:
+    fail(f"the platform's settings stream went from {before} to {after}, not one fact on")
+s, feed = http("GET", f"{LANE}/events?limit=20", headers={"X-Api-Key": key})
+if s != 200 or "PlatformSettingSet" not in str(feed) or str(value) not in str(feed):
+    fail(f"the admin feed does not tell the setting: {s} {str(feed)[:300]}")
+print("ok: one fact on the platform's settings stream, told on the admin feed")
+command("set-platform-setting", "SetPlatformSetting", {"Name": QUOTA, "Value": value}, key=key)
+if settings_head() != after:
+    fail("the same value again appended a fact")
+print("ok: the same value again appends nothing")
+command("set-platform-setting", "SetPlatformSetting", {"Name": QUOTA, "Value": str(held["maximum"] + 1)}, key=key, expect=400)
+if quota(key)["value"] != value:
+    fail("a value out of bounds changed the setting")
+
+# 7. Revoked by the agent itself: the 201 comes once the administrator no longer holds it.
 command("revoke-admin-key", "RevokeAdminKey", {}, key=key)
 s, _ = http("GET", f"{LANE}/queries/get-administrators", headers={"X-Api-Key": key})
 if s != 401:
     fail(f"the revoked admin key still opens the admin lane: {s}")
 print("ok: the revoked admin key opens nothing")
 
-# 7. Forgotten by the platform: a second agent keyed for the administrator, its key ended by naming the administrator.
+# 8. Forgotten by the platform: a second agent keyed for the administrator, its key ended by naming the administrator.
 s, asked = http("POST", f"{API}/api/best/admin/auth/device", form={"client_id": "e2e-lane", "agent_label": f"e2e-admin lane {uuid.uuid4()}"})
 if s != 200:
     fail(f"the admin device endpoint answered {s} to a second agent: {str(asked)[:300]}")
@@ -187,4 +246,4 @@ if s != 401:
     fail(f"the forgotten admin key still opens the admin lane: {s}")
 print("ok: the forgotten admin key opens nothing")
 
-print("E2E GREEN: registered at the admin device flow, approved, keyed, held to the admin lane, revoked and forgotten, all from Accounting's store")
+print("E2E GREEN: registered at the admin device flow, approved, keyed, held to the admin lane, set the registry quota, revoked and forgotten, all from Accounting's store")

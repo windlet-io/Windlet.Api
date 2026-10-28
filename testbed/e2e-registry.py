@@ -1,8 +1,9 @@
 """THE ACCOUNT'S REGISTRY (spec#144): the testbed's registry on :5187, its tokens from the API on :5180.
 
-Two throwaway accounts are onboarded and keyed through the bus (as e2e-accounts.py does). The first reads get-registry, logs
-in with its id and key (`docker login --password-stdin`), pushes a small image to its own namespace and pulls it back; the
-second logs in with its own key and is refused both pushing to the first's namespace and pulling from it. Then the first
+Two throwaway accounts are onboarded and keyed through the bus (as e2e-accounts.py does). The first reads get-registry (its
+quota the platform's registry.quota_bytes setting, spec#148), logs in with its id and key (`docker login --password-stdin`),
+pushes a small image to its own namespace and pulls it back; the second logs in with its own key and is refused both
+pushing to the first's namespace and pulling from it. Then the first
 orders its image (run-job refuses the second's namespace), the order is placed on a node of the second's, as market-pm would
 place it, and that node's get-pull-credential pulls the image's manifest from the registry, and nothing else of it: not
 another repository, not a push. Docker runs on a config of the run's own, so no login of the person's is touched. Free,
@@ -25,7 +26,7 @@ import time
 import urllib.parse
 import uuid
 
-from e2e_support import API, ES, INDEX, MARKET_QUEUE, PLATFORM_KEY, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
+from e2e_support import API, ES, INDEX, MARKET_QUEUE, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
 
 REGISTRY = os.environ.get("WINDLET_REGISTRY", "localhost:5187")
 CONTAINER = "windlet-registry"
@@ -109,6 +110,11 @@ if s != 200:
 if registry["host"] != REGISTRY or registry["namespace"] != owner or "--password-stdin" not in registry["login"]["command"]:
     fail(f"get-registry reads {registry}")
 print(f"ok: get-registry names {registry['host']}/{owner} and the login")
+s, settings = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/get-platform-settings", headers={"X-API-Key": PLATFORM_KEY})
+quota = [x["value"] for x in (settings or {}).get("settings", []) if x.get("name") == "registry.quota_bytes"] if s == 200 else []
+if quota != [registry["quota_bytes"]]:
+    fail(f"get-registry's quota {registry['quota_bytes']} is not the platform's registry.quota_bytes setting: {s} {str(settings)[:300]}")
+print(f"ok: get-registry's quota is the platform's setting ({registry['quota_bytes']} bytes)")
 
 code, out = docker("pull", "-q", SOURCE)
 if code != 0:
