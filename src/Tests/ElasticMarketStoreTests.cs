@@ -153,6 +153,7 @@ public class ElasticMarketStoreTests
         _elastic.Hits.Add(Node("n-2"));
         var giving = Readings("n-1");
         giving["hostMemoryBytes"] = 31586676736L;
+        giving["build"] = "9a2921af55229be51762db476cc1422b2b3bffb5";
         _elastic.HitsIn["windlet-telemetry-test"] = [giving];
         var (read, nodes) = await _store.TryGetAllNodesAsync();
         Assert.That(read, Is.True);
@@ -162,6 +163,7 @@ public class ElasticMarketStoreTests
             Assert.That(heard.Driver, Is.EqualTo("580.95"));
             Assert.That(heard.HostMemoryBytes, Is.EqualTo(31586676736L), "the host memory its jobs share");
             Assert.That(nodes.Single(n => n.Id == "n-2").HostMemoryBytes, Is.Null);
+            Assert.That((heard.Build, nodes.Single(n => n.Id == "n-2").Build), Is.EqualTo(("9a2921af55229be51762db476cc1422b2b3bffb5", (string?)null)), "the build its readings said, none for a node never heard");
             Assert.That(heard.ObservedAt, Is.EqualTo(new DateTime(2026, 10, 24, 8, 0, 0, DateTimeKind.Utc)), "when the edge took them");
             Assert.That(heard.Devices.Single()!["id"]!.GetValue<string>(), Is.EqualTo("gpu-0"));
             Assert.That(nodes.Single(n => n.Id == "n-2").ObservedAt, Is.Null);

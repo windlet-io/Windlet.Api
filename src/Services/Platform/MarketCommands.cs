@@ -52,7 +52,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Devices", "HostMemoryBytes"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes"];
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";
@@ -326,7 +326,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         try
         {
             await readings.PublishAsync(new NodeReadings(tenant, node.Id, node.Name, Text(payload, "Driver"), payload["Devices"] as JsonArray ?? [], DateTime.UtcNow,
-                payload["HostMemoryBytes"] is JsonValue host && host.TryGetValue<double>(out var bytes) ? (long)bytes : null));
+                payload["HostMemoryBytes"] is JsonValue host && host.TryGetValue<double>(out var bytes) ? (long)bytes : null, Text(payload, "Build")));
         }
         catch (Exception ex)
         {

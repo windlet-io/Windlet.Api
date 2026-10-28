@@ -44,7 +44,7 @@ public class AdminFleetTests
         _fleetNodeId = FakeMarket.NodeIdOf(Fleet, "fleet-a1");
         _hostNodeId = FakeMarket.NodeIdOf(_host, "host-b1");
         _fleetKeyHash = Keys.Sha256Hex("fleet-key");
-        await _factory.Market.PublishAsync(new NodeReadings(Fleet, _fleetNodeId, "fleet-a1", "580.95", new JsonArray(Mig.DeepClone()), DateTime.UtcNow));
+        await _factory.Market.PublishAsync(new NodeReadings(Fleet, _fleetNodeId, "fleet-a1", "580.95", new JsonArray(Mig.DeepClone()), DateTime.UtcNow, Build: "9a2921af55229be51762db476cc1422b2b3bffb5"));
         _factory.Market.Up(Fleet, "fleet-a1");
     }
 
@@ -100,6 +100,7 @@ public class AdminFleetTests
             Assert.That((fleet.GetProperty("status").GetString(), fleet.GetProperty("on_market").GetBoolean(), fleet.GetProperty("holds_key").GetBoolean(), fleet.GetProperty("fleet").GetBoolean()),
                 Is.EqualTo(("onboarded", false, true, true)), "what it served before");
             Assert.That((fleet.GetProperty("state").GetString(), fleet.GetProperty("driver").GetString()), Is.EqualTo(("up", "580.95")));
+            Assert.That(fleet.GetProperty("build").GetString(), Is.EqualTo("9a2921af55229be51762db476cc1422b2b3bffb5"), "the build the node runs, for the administrators");
             Assert.That(fleet.GetProperty("devices")[0].GetProperty("slicing").GetString(), Is.EqualTo("mig"), "the devices as the node reported them");
             var orders = fleet.GetProperty("orders").EnumerateArray().ToList();
             Assert.That(orders, Has.Count.EqualTo(1), "an order waiting for a node is on none");

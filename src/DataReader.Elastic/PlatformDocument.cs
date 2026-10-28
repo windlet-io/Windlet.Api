@@ -82,6 +82,7 @@ internal sealed class TelemetryDocument
     public string? DevicesJson { get; set; }
     public DateTime? ReceivedAt { get; set; }
     public long? HostMemoryBytes { get; set; }
+    public string? Build { get; set; }
 
     public DateTime? PulseAt { get; set; }
     public bool? CaughtUp { get; set; }

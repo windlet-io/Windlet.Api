@@ -31,7 +31,8 @@ public static class FleetQueries
             "expires_at": { "type": ["string", "null"], "format": "date-time", "description": "while onboarding: when its startup script stops working" },
             "registered_at": { "type": "string", "format": "date-time" }, "onboarded_at": { "type": ["string", "null"], "format": "date-time" },
             "retired_at": { "type": ["string", "null"], "format": "date-time" }, "observed_at": { "type": ["string", "null"], "format": "date-time" },
-            "driver": { "type": ["string", "null"] }, "host_memory_bytes": { "type": ["integer", "null"] }, "devices": { "type": "array" },
+            "driver": { "type": ["string", "null"] }, "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha: which build of the node the readings came from. Null: the node did not say (one built before it did)." },
+            "host_memory_bytes": { "type": ["integer", "null"] }, "devices": { "type": "array" },
             "orders": { "type": "array", "items": {{OrderSchema}}, "description": "the orders placed on it and not ended" } } }
         """;
 
@@ -149,6 +150,7 @@ public static class FleetQueries
         retired_at = n.RetiredAt,
         observed_at = n.ObservedAt,
         driver = n.Driver,
+        build = n.Build,
         host_memory_bytes = n.HostMemoryBytes,
         devices = n.Devices.DeepClone(),
         orders = orders.OrderBy(o => o.QueuedAt).ThenBy(o => o.Id, StringComparer.Ordinal)

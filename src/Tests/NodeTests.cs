@@ -54,7 +54,9 @@ public class NodeTests
     private string Surface => $"/api/best/tenants/{_account}";
 
     private Task<HttpResponseMessage> Readings() => _node.PostAsync($"{Surface}/commands",
-        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Driver = "580.95", Devices = new[] { Rtx }, HostMemoryBytes = 31586676736L }));
+        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Driver = "580.95", Build = Build, Devices = new[] { Rtx }, HostMemoryBytes = 31586676736L }));
+
+    private const string Build = "9a2921af55229be51762db476cc1422b2b3bffb5";
 
     private Task<HttpResponseMessage> Facts(params object[] facts) => _node.PostAsync($"{Surface}/commands",
         Testbed.Envelope("report-facts", "ReportFacts", new { TenantId = _account, Node = _nodeName, Facts = facts }));
@@ -92,6 +94,14 @@ public class NodeTests
         Assert.That(published.HostMemoryBytes, Is.EqualTo(31586676736L), "the host memory the node's jobs share");
         var message = JsonNode.Parse(RabbitMqReadingsBus.Message(published).Body)!;
         Assert.That(message["hostMemoryBytes"]!.GetValue<long>(), Is.EqualTo(31586676736L), "on the exchange, for the telemetry and market-pm");
+        Assert.That((published.Build, message["build"]!.GetValue<string>()), Is.EqualTo((Build, Build)), "the build the node runs, kept by the telemetry");
+        foreach (var bad in new[] { "9a2921a", "9A2921AF55229BE51762DB476CC1422B2B3BFFB5", Build + "\n" })
+        {
+            var notABuild = await _node.PostAsync($"{Surface}/commands",
+                Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Build = bad, Devices = new[] { Rtx } }));
+            Assert.That(notABuild.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), $"a build is a full lowercase sha: {bad}");
+            Assert.That(await notABuild.Content.ReadAsStringAsync(), Does.Contain("Build"));
+        }
         var refused = await _node.PostAsync($"{Surface}/commands",
             Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Devices = new[] { Rtx }, HostMemoryBytes = -1 }));
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "no node gives less than nothing");
@@ -411,6 +421,7 @@ public class NodeTests
         Assert.That(node.GetProperty("heard_at").ValueKind, Is.EqualTo(JsonValueKind.String));
         Assert.That(node.GetProperty("devices").EnumerateArray().Single().GetProperty("id").GetString(), Is.EqualTo("gpu-0"));
         Assert.That(node.GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(31586676736L), "the host memory its jobs share");
+        Assert.That(node.GetProperty("build").GetString(), Is.EqualTo(Build), "the build it runs");
         Assert.That(order.GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(16L * 1024 * 1024 * 1024), "small's host floor");
         Assert.That(board.GetProperty("telemetry").GetProperty("caught_up").GetBoolean(), Is.True);
 

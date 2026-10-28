@@ -76,7 +76,7 @@ public static class Program
         {
             while (!stopping.IsCancellationRequested)
             {
-                await Send(node, surface, "report-readings", "ReportReadings", new { TenantId = account, Node = nodeName, Driver = "580.95", Devices = Devices.Select(d => Device(d, placedHere.Any(p => p.Value == d && runs.ContainsKey(p.Key)))).ToArray(), HostMemoryBytes = JobsMemoryBytes }, quiet: true);
+                await Send(node, surface, "report-readings", "ReportReadings", new { TenantId = account, Node = nodeName, Driver = "580.95", Build = "f4ce0000f4ce0000f4ce0000f4ce0000f4ce0000", Devices = Devices.Select(d => Device(d, placedHere.Any(p => p.Value == d && runs.ContainsKey(p.Key)))).ToArray(), HostMemoryBytes = JobsMemoryBytes }, quiet: true);
                 try { await Task.Delay(TimeSpan.FromSeconds(5), stopping.Token); } catch (OperationCanceledException) { }
             }
         });

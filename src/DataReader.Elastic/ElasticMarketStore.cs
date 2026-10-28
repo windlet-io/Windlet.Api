@@ -183,6 +183,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         node.ObservedAt = readings.ReceivedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null;
         node.Devices = Devices(readings.DevicesJson);
         node.HostMemoryBytes = readings.HostMemoryBytes;
+        node.Build = readings.Build;
     }
 
     private static Action<QueryDescriptor<PlatformDocument>> Term(string field, string value) => f => f.Term(t => t.Field(field).Value(value));

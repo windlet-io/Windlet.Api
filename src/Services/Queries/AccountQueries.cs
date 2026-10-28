@@ -54,6 +54,7 @@ public static class AccountQueries
             "state": { "type": "string", "enum": ["registered", "up", "lost"] },
             "status": { "type": "string", "enum": ["onboarding", "onboarded", "open", "closed", "retired"], "description": "Where the node is on the market: open (orders are placed on it), closed (none are until it is opened again) or retired (never again, its key revoked; its state stays as it was last found). The platform's operator opens, closes and retires nodes; the account cannot." },
             "driver": { "type": ["string", "null"] },
+            "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha: which build of the node the readings came from. Null: the node did not say (one built before it did)." },
             "registered_at": { "type": "string", "format": "date-time" },
             "observed_at": { "type": ["string", "null"], "format": "date-time" },
             "devices": { "type": "array", "items": {{DeviceSchema}} }

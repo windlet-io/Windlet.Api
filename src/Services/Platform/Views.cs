@@ -53,6 +53,7 @@ public static class Views
         state = n.State,
         status = n.Status ?? NodeStatuses.Open,
         driver = n.Driver,
+        build = n.Build,
         registered_at = n.RegisteredAt,
         observed_at = n.ObservedAt,
         devices = n.Devices.DeepClone()

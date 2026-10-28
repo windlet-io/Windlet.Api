@@ -32,7 +32,7 @@ public static class MarketBoardQueries
                         "started_at": { "type": ["string", "null"], "format": "date-time" }, "stopping_since": { "type": ["string", "null"], "format": "date-time" } } } },
                       "nodes": { "type": "array", "items": { "type": "object", "properties": {
                         "node_id": { "type": "string" }, "tenant_id": { "type": "string" }, "name": { "type": "string" }, "state": { "type": "string" }, "status": { "type": ["string", "null"] },
-                        "holds_key": { "type": "boolean" }, "heard_at": { "type": ["string", "null"], "format": "date-time" }, "driver": { "type": ["string", "null"] },
+                        "holds_key": { "type": "boolean" }, "heard_at": { "type": ["string", "null"], "format": "date-time" }, "driver": { "type": ["string", "null"] }, "build": { "type": ["string", "null"] },
                         "devices": { "type": "array" }, "host_memory_bytes": { "type": ["integer", "null"] } } } },
                       "telemetry": { "type": "object", "properties": {
                         "pulse_at": { "type": ["string", "null"], "format": "date-time" }, "caught_up": { "type": "boolean" } } }
@@ -66,6 +66,6 @@ public static class MarketBoardQueries
     private static object Node(NodeRecord n) => new
     {
         node_id = n.Id, tenant_id = n.AccountId, name = n.Name, state = n.State, status = n.Status, holds_key = n.KeyHash is not null, heard_at = n.ObservedAt,
-        driver = n.Driver, devices = n.Devices.DeepClone(), host_memory_bytes = n.HostMemoryBytes
+        driver = n.Driver, build = n.Build, devices = n.Devices.DeepClone(), host_memory_bytes = n.HostMemoryBytes
     };
 }
