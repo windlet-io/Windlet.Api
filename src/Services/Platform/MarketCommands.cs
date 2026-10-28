@@ -330,12 +330,13 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!read) throw new PlatformUnavailableException("The node could not be read; try again in a moment.");
         if (node is null) throw new InvalidPayloadException("Node: no node of this account with this name.", new { field = "Node" });
         var smallest = Text(payload, "SmallestSize");
-        if (smallest is not null && menu.Find(smallest) is null)
+        var floor = menu.Find(smallest);
+        if (smallest is not null && floor is null)
             throw new InvalidPayloadException($"SmallestSize: '{smallest}' is not on the menu. The sizes are {string.Join(", ", menu.Sizes.Select(s => s.Name))}: set the node's smallest size to one of them, or leave it out to sell every size its devices meet.", new { field = "SmallestSize" });
         try
         {
             await readings.PublishAsync(new NodeReadings(tenant, node.Id, node.Name, Text(payload, "Driver"), payload["Devices"] as JsonArray ?? [], DateTime.UtcNow,
-                payload["HostMemoryBytes"] is JsonValue host && host.TryGetValue<double>(out var bytes) ? (long)bytes : null, Text(payload, "Build"), smallest));
+                payload["HostMemoryBytes"] is JsonValue host && host.TryGetValue<double>(out var bytes) ? (long)bytes : null, Text(payload, "Build"), smallest, floor?.MemoryBytes));
         }
         catch (Exception ex)
         {

@@ -121,6 +121,28 @@ public class NodeTests
     }
 
     [Test]
+    public async Task A_nodes_smallest_size_reaches_market_pm_with_every_reading_as_its_floor()
+    {
+        var kept = await _node.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Devices = new[] { Rtx }, SmallestSize = "large" }));
+        Assert.That(kept.StatusCode, Is.EqualTo(HttpStatusCode.Created), await kept.Content.ReadAsStringAsync());
+        var published = _factory.Market.Published.Single();
+        Assert.That((published.SmallestSize, published.SmallestMemoryBytes), Is.EqualTo(("large", 32L * 1024 * 1024 * 1024)));
+        var message = JsonNode.Parse(RabbitMqReadingsBus.Message(published).Body)!;
+        Assert.That((message["smallestSize"]!.GetValue<string>(), message["smallestMemoryBytes"]!.GetValue<long>()), Is.EqualTo(("large", 32L * 1024 * 1024 * 1024)),
+            "a node registered or restarted after market-pm read the board is placed by its floor from its first reading");
+
+        var huge = await _node.PostAsync($"{Surface}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Devices = new[] { Rtx }, SmallestSize = "huge" }));
+        Assert.That(huge.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await huge.Content.ReadAsStringAsync(), Does.Contain("SmallestSize"));
+
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var every = JsonNode.Parse(RabbitMqReadingsBus.Message(_factory.Market.Published.Last()).Body)!;
+        Assert.That((every["smallestSize"], every["smallestMemoryBytes"]), Is.EqualTo(((JsonNode?)null, (JsonNode?)null)), "no smallest size named: every size");
+    }
+
+    [Test]
     public async Task An_accounts_nodes_say_whether_they_are_open_closed_or_retired()
     {
         async Task<string?> StatusOf(string query) =>

@@ -34,6 +34,7 @@ public sealed class RabbitMqReadingsBus(AppSettings settings, ILogger<RabbitMqRe
             ["hostMemoryBytes"] = readings.HostMemoryBytes,
             ["build"] = readings.Build,
             ["smallestSize"] = readings.SmallestSize,
+            ["smallestMemoryBytes"] = readings.SmallestMemoryBytes,
             ["receivedAt"] = readings.ReceivedAt.ToUniversalTime().ToString("O")
         });
         return (new BasicProperties { Persistent = false, ContentType = "application/json", Type = ReadingsType }, body);
