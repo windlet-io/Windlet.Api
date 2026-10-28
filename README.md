@@ -64,7 +64,9 @@ its key named by its RFC 7638 thumbprint, granting pull and push on the reposito
 asked: another account's repository and the catalog are left out, so the registry refuses them. `Registry:SigningKeyFile`
 is the key's PEM (a sealed secret mounted on the cluster; the testbed's is made by `testbed/registry-key.ps1`); without it
 there is no registry route and no `get-registry`, and a key file that is missing stops the host at its start.
-`Registry:QuotaBytes` is every account's quota there (50 GiB), which `get-registry` states; what an account keeps is not
+The registry checks a token by its signature and expiry alone, so a token works for its whole `Registry:TokenSeconds`
+(15 minutes): one issued before its key was revoked still pushes and pulls until then, and a node's pull, issued while its
+order was live, outlives the order by as long. `Registry:QuotaBytes` is every account's quota there (50 GiB), which `get-registry` states; what an account keeps is not
 measured yet, so no push is refused for it. `Registry:CleanUp` says when the untagged images go. `run-job` takes an image
 on `Registry:Host` only under the ordering account's id (the testbed's registry on localhost is the platform's, not a
 local one), and the node the order is placed on asks `get-pull-credential` for a pull of that repository alone, while the

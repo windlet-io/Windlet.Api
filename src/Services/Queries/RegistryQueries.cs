@@ -47,7 +47,7 @@ public static class RegistryQueries
                           "command": { "type": "string", "description": "The login, the key piped in on standard input" }
                         }
                       },
-                      "token_seconds": { "type": "integer", "description": "How long a login's token works; the client asks for another on its own" },
+                      "token_seconds": { "type": "integer", "description": "How long a login's token works; the client asks for another on its own. A token already issued works that long whatever becomes of the key: one issued before the key was revoked still pushes and pulls until it runs out" },
                       "quota_bytes": { "type": "integer", "description": "The account's quota in the registry, its images' layers counted once each. What it keeps is not measured yet, so no push is refused for it: keep within it" },
                       "untagged": { "type": "string", "description": "What becomes of an image no tag points at, and when" }
                     }
