@@ -2,9 +2,10 @@
 # Deploys pushed Windlet images to windlet.io (SDLC: Windlet.Api/SDLC.md section 4). For each component, in the order given:
 # wait for the DotQuant.Iac pull request CI opens for the pushed sha, squash-merge it, nudge the component's Argo CD
 # Application (refresh=hard), wait for the rollout and for the replaced pod to be gone, and print the image the deployment
-# runs; then, once windlet.io answers its /healthz and /.well-known/best, the site lane on windlet.io.
+# runs; then, once windlet.io answers its /healthz and /.well-known/best, the site lane on windlet.io, and, when the admin UI
+# was deployed, that admin.windlet.io answers.
 #   bash Windlet.Api/testbed/deploy-prod.sh ui                          # the sha is the checkout's origin/main, as pushed
-#   bash Windlet.Api/testbed/deploy-prod.sh synchroniser api ui         # the order a change ships in: accounting, market, synchroniser, telemetry, api, market-pm, ui
+#   bash Windlet.Api/testbed/deploy-prod.sh synchroniser api ui         # the order a change ships in: accounting, market, synchroniser, telemetry, api, market-pm, ui, ui-admin
 #   bash Windlet.Api/testbed/deploy-prod.sh api=<full sha>              # a sha of its own
 # One component is live and checked before the next one's pull request is merged. Stops at a red CI run, and at a pull
 # request that is not CI's own image bump.
@@ -12,12 +13,14 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 iac=Amarcode-Studios/DotQuant.Iac
-declare -A repo=([accounting]=Windlet.Accounting [market]=Windlet.Market [synchroniser]=Windlet.Synchroniser [telemetry]=Windlet.Telemetry [api]=Windlet.Api [market-pm]=Windlet.ProcessManagers [ui]=Windlet.Ui)
+declare -A repo=([accounting]=Windlet.Accounting [market]=Windlet.Market [synchroniser]=Windlet.Synchroniser [telemetry]=Windlet.Telemetry [api]=Windlet.Api [market-pm]=Windlet.ProcessManagers [ui]=Windlet.Ui [ui-admin]=Windlet.Ui.Admin)
+# Windlet.Ui.Admin's CI names its pull request's branch update-windlet-admin-ui-image-<sha>; every other one's is the component's.
+declare -A branch_name=([ui-admin]=admin-ui)
 
 comps=() shas=()
 for arg in "$@"; do
   comp=${arg%%=*}
-  [ -n "${repo[$comp]:-}" ] || { echo "unknown component '$comp'; one of accounting market synchroniser telemetry api market-pm ui"; exit 1; }
+  [ -n "${repo[$comp]:-}" ] || { echo "unknown component '$comp'; one of accounting market synchroniser telemetry api market-pm ui ui-admin"; exit 1; }
   if [[ "$arg" == *=* ]]; then sha=${arg#*=}; else git -C "$root/${repo[$comp]}" fetch -q origin; sha=$(git -C "$root/${repo[$comp]}" rev-parse origin/main); fi
   [ ${#sha} -eq 40 ] || { echo "$comp: '$sha' is not a full sha"; exit 1; }
   comps+=("$comp"); shas+=("$sha")
@@ -26,7 +29,7 @@ done
 
 for i in "${!comps[@]}"; do
   comp=${comps[$i]} sha=${shas[$i]} dep="windlet-${comps[$i]}"
-  branch="update-windlet-$comp-image-$sha"
+  branch="update-windlet-${branch_name[$comp]:-$comp}-image-$sha"
   pr=""
   for _ in $(seq 1 120); do
     pr=$(gh pr list -R "$iac" --state all --head "$branch" --json number,state --jq '.[0] | "\(.number) \(.state)"' 2>/dev/null || true)
@@ -77,3 +80,11 @@ until curl -fsS --max-time 10 -o /dev/null https://windlet.io/healthz && curl -f
   sleep 5
 done
 WINDLET_SITE=https://windlet.io PYTHONIOENCODING=utf-8 python "$here/e2e-site.py"
+if [[ " ${comps[*]} " == *" ui-admin "* ]]; then
+  deadline=$((SECONDS + 120))
+  until curl -fsS --max-time 10 -o /dev/null https://admin.windlet.io/; do
+    [ "$SECONDS" -lt "$deadline" ] || { echo "admin.windlet.io did not answer 200 within two minutes of the rollout"; exit 1; }
+    sleep 5
+  done
+  echo "admin.windlet.io answers"
+fi

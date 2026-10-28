@@ -67,7 +67,7 @@
 - Across repositories, in the order a change ships in: Windlet.Accounting and Windlet.Market (the command, the aggregate, the event) →
   Windlet.Synchroniser (the fold, the document, what the hub tells) and Windlet.Telemetry (the readings it keeps) →
   Windlet.Api (the schema, the gate, the query, the recipe) → Windlet.ProcessManagers (what decides when, through the
-  API) → Windlet.Ui (what the page reads and sends) and Windlet.Node (what the node reads and reports). Within a
+  API) → Windlet.Ui and Windlet.Ui.Admin (what the pages read and send) and Windlet.Node (what the node reads and reports). Within a
   repository, its instructions file gives the order.
 - Tests first where one applies; a failing count is never reported as passing.
 - A behavioural change is exercised on the local testbed (`TESTBED.md`): the whole platform on one machine, beside the
@@ -101,16 +101,16 @@
   projection is live before the edge that reads it and the edge before the page and the node. Pushes are
   fast-forwards. A red `main` is fixed before anything else is pushed.
 - **CI** builds the image `ghcr.io/amarcode-studios/windlet-<component>:<sha>` beside the gate (accounting,
-  market, synchroniser, telemetry, api, market-pm, ui; an image of a red gate may reach the registry, where nothing points at it) and, once the
+  market, synchroniser, telemetry, api, market-pm, ui, ui-admin; an image of a red gate may reach the registry, where nothing points at it) and, once the
   gate is green, opens one pull request on DotQuant.Iac moving
-  `upcloud/windlet/<component>/base/deployment.yaml` to it (branch `update-windlet-<component>-image-<sha>`).
+  `upcloud/windlet/<component>/base/deployment.yaml` to it (branch `update-windlet-<component>-image-<sha>`, Windlet.Ui.Admin's `update-windlet-admin-ui-image-<sha>`).
   Windlet.Node has no image: its push is its release, and a host owner builds the node from `main` (its README).
 - **The deploy follows at once**: `bash testbed/deploy-prod.sh <component> ...`, in the §3 order, by a maintainer with
   merge rights on DotQuant.Iac and the cluster's kube context. It waits for each pull request (stopping at a red CI
   run), squash-merges it (the code was proven and reviewed before the push and the change is machine-written, so nobody
   reads it twice), nudges the component's Argo CD Application (`refresh=hard`), waits for the rollout and for the
   replaced pod to be gone, checks that the deployment runs the sha that was pushed, and, once windlet.io answers
-  `/healthz` and `/.well-known/best`, runs the site lane on windlet.io. A change to DotQuant.Iac's Windlet files by hand (a new setting, a sealed secret) is pushed to its `main`
+  `/healthz` and `/.well-known/best`, runs the site lane on windlet.io, and, when `ui-admin` was among them, waits for admin.windlet.io to answer. A change to DotQuant.Iac's Windlet files by hand (a new setting, a sealed secret) is pushed to its `main`
   before the component that needs it, and Argo CD is nudged the same way.
 
 ## 5. A change from another maintainer, or from a contributor
