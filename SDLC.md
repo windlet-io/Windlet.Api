@@ -106,7 +106,8 @@
   `upcloud/windlet/<component>/base/deployment.yaml` to it (branch `update-windlet-<component>-image-<sha>`, Windlet.Ui.Admin's `update-windlet-admin-ui-image-<sha>`).
   Windlet.Node has no image: its push is its release. Once the gate is green, its CI signs the build and puts it in the
   public bucket `windlet-releases`, and a host owner installs or upgrades it with that bucket's `install.sh` (its
-  README, Install and upgrade); nothing reaches a node until its owner runs it.
+  README, Install and upgrade); nothing reaches a node until its owner runs it. The release job releases nothing (it says so
+  in a notice) until the owner has set its three secrets and `packaging/release-key.pub` is in Windlet.Node.
 - **The deploy follows at once**: `bash testbed/deploy-prod.sh <component> ...`, in the §3 order, by a maintainer with
   merge rights on DotQuant.Iac and the cluster's kube context. It waits for each pull request (stopping at a red CI
   run), squash-merges it (the code was proven and reviewed before the push and the change is machine-written, so nobody

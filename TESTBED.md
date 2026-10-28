@@ -153,7 +153,8 @@ A lane that makes an account makes a real one, in the store every testbed on the
 
 A maintainer with merge rights on DotQuant.Iac and the cluster's kube context deploys (`SDLC.md` section 4):
 `bash Windlet.Api/testbed/deploy-prod.sh <component> ...` (accounting, market, synchroniser, telemetry, api, market-pm, ui, ui-admin, in that order) after the push.
-Windlet.Node has no deployment: its push is its release, and a host owner builds the node from `main`.
+Windlet.Node has no deployment: its push is its release, which its CI signs and puts in the bucket `windlet-releases`,
+and a host owner installs or upgrades it with that bucket's `install.sh` (its README, Install and upgrade).
 For each it takes the sha the component's `origin/main` holds, waits for the DotQuant.Iac pull request CI opens for it
 (stopping at a red CI run), squash-merges it, nudges the component's Argo CD Application (`refresh=hard`), waits for the
 rollout and for the replaced pod to be gone, and prints the image the deployment runs; it ends, once windlet.io answers
