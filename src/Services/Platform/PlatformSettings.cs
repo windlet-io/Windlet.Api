@@ -1,26 +1,33 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Windlet.Contracts.Model.Platform;
 
 namespace Windlet.Services.Platform;
 
 /// <summary>One platform setting the edge knows: what it governs, its unit, its default until an administrator sets it, and its bounds.</summary>
-public sealed record PlatformSettingDefinition(string Name, string Label, string Unit, long Default, long Minimum, long Maximum, string Description)
+public sealed partial record PlatformSettingDefinition(string Name, string Label, string Unit, long Default, long Minimum, long Maximum, string Description)
 {
     /// <summary>The value as text, the way Accounting records it, or the refusal naming Value and the bounds.</summary>
     public (string? Value, string? Refusal) Canonical(JsonNode? value)
     {
-        long? number = value switch
+        var text = value switch
         {
-            JsonValue v when v.TryGetValue<long>(out var l) => l,
-            JsonValue v when v.TryGetValue<string>(out var s) && long.TryParse(s.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) => parsed,
+            JsonValue v when v.GetValueKind() == JsonValueKind.Number => v.ToJsonString(),
+            JsonValue v when v.TryGetValue<string>(out var s) => s.Trim(),
             _ => null
         };
-        if (number is null) return (null, $"Value must be a whole number of {Unit} for {Name}, as digits or a JSON integer.");
-        if (number < Minimum || number > Maximum)
-            return (null, $"Value must be between {Minimum} and {Maximum} {Unit} for {Name} ({PlatformSettings.Show(this, Minimum)} to {PlatformSettings.Show(this, Maximum)}).");
-        return (number.Value.ToString(CultureInfo.InvariantCulture), null);
+        var bounds = $"between {Minimum} and {Maximum} {Unit} for {Name} ({PlatformSettings.Show(this, Minimum)} to {PlatformSettings.Show(this, Maximum)})";
+        if (text is null || !WholeNumber().IsMatch(text))
+            return (null, $"Value must be a whole number of {Unit}, as digits or a JSON integer, {bounds}.");
+        if (!long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number) || number < Minimum || number > Maximum)
+            return (null, $"Value must be {bounds}.");
+        return (number.ToString(CultureInfo.InvariantCulture), null);
     }
+
+    [GeneratedRegex(@"^-?[0-9]+\z")]
+    private static partial Regex WholeNumber();
 
     /// <summary>The value this setting holds: the one an administrator set, when it is one this catalogue takes, else the default.</summary>
     public long ValueOf(PlatformSetting? set) =>
@@ -31,7 +38,7 @@ public sealed record PlatformSettingDefinition(string Name, string Label, string
 /// The platform's settings (behavioralstate/spec#148): what the platform allows every account, set by an administrator on the
 /// admin lane (<c>set-platform-setting</c>) and read there (<c>get-platform-settings</c>), in place of configuration. Each is a
 /// fact on Windlet.Accounting's platform stream; this catalogue is what each one means, its bounds and the value it holds
-/// until set. A new setting is one entry here.
+/// until set. A new setting is one entry here and its name in set-platform-setting's Name enum (a test holds the two equal).
 /// </summary>
 public static class PlatformSettings
 {

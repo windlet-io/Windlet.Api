@@ -114,11 +114,24 @@ public class PlatformSettingsTests
             Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), $"{value}: {await refused.Content.ReadAsStringAsync()}");
             Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("Value"), $"{value}");
         }
+        foreach (var value in new object[] { "-1", "20000000000000000000", -1, JsonNode.Parse("20000000000000000000")!, (10241 * GiB).ToString() })
+        {
+            var refused = await Set(session, value);
+            Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("between 1073741824 and 10995116277760"), $"{value}: the bounds, as for any whole number past them");
+        }
         var unknown = await Set(session, "1", name: "registry.colour");
         Assert.That(unknown.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That(await unknown.Content.ReadAsStringAsync(), Does.Contain("Name"));
         Assert.That(_factory.Accounting.Sent.Where(r => r.DataSchema!.ToString() == "set-platform-setting/1.0"), Is.Empty);
         Assert.That((await QuotaSetting(session)).GetProperty("is_default").GetBoolean(), Is.True);
+    }
+
+    [Test]
+    public void The_schemas_Name_takes_every_setting_of_the_catalogue_and_no_other()
+    {
+        var schema = JsonNode.Parse(File.ReadAllText(Path.Combine(Testbed.SchemasDir(), "set-platform-setting", "1.0", "schema.json")))!;
+        var names = schema["properties"]!["Name"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>());
+        Assert.That(names, Is.EquivalentTo(Windlet.Services.Platform.PlatformSettings.All.Select(d => d.Name)), "a new setting is an entry in PlatformSettings.All and in this enum");
     }
 
     [Test]

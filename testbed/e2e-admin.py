@@ -92,6 +92,14 @@ def settings_head():
     return page["entries"][0]["eventNumber"]
 
 
+def settings_told(key):
+    """The admin feed's newest PlatformSettingSet events, by id."""
+    s, r = http("GET", f"{LANE}/events?type=PlatformSettingSet&limit=50", headers={"X-Api-Key": key})
+    if s != 200:
+        fail(f"the admin feed's settings could not be read: {s} {str(r)[:300]}")
+    return {e["id"]: e for e in r.get("events", [])}
+
+
 def cleanup():
     if os.environ.get("KEEP") == "1":
         print("KEEP=1: the admin registration left standing")
@@ -203,7 +211,7 @@ command("approve-admin-registration", "ApproveAdminRegistration", {"CorrelationI
 held = quota(key)
 restore["value"] = held["value"]
 value = held["value"] + 2**30 if held["value"] + 2**30 <= held["maximum"] else held["value"] - 2**30
-before = settings_head()
+before, told = settings_head(), settings_told(key)
 command("set-platform-setting", "SetPlatformSetting", {"Name": QUOTA, "Value": str(value)}, key=key)
 now = quota(key)
 if now["value"] != value or now["is_default"] or now["set_by"] != ADMIN or not now["set_by_self"] or not now["set_at"]:
@@ -212,11 +220,12 @@ print(f"ok: get-platform-settings holds {QUOTA} = {value}, set by the key's admi
 after = settings_head()
 if after != before + 1:
     fail(f"the platform's settings stream went from {before} to {after}, not one fact on")
-s, feed = http("GET", f"{LANE}/events?limit=20", headers={"X-Api-Key": key})
-if s != 200 or "PlatformSettingSet" not in str(feed) or str(value) not in str(feed):
-    fail(f"the admin feed does not tell the setting: {s} {str(feed)[:300]}")
+new = [e for i, e in settings_told(key).items() if i not in told]
+if [(e["data"].get("name"), e["data"].get("value"), e["data"].get("set_by")) for e in new] != [(QUOTA, str(value), ADMIN)]:
+    fail(f"the admin feed did not tell this run's setting once: {str(new)[:300]}")
 print("ok: one fact on the platform's settings stream, told on the admin feed")
 command("set-platform-setting", "SetPlatformSetting", {"Name": QUOTA, "Value": value}, key=key)
+time.sleep(3)  # the 201 settles on the value already held: give Accounting the time it would take to append
 if settings_head() != after:
     fail("the same value again appended a fact")
 print("ok: the same value again appends nothing")

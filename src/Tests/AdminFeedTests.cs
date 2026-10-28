@@ -80,12 +80,27 @@ public class AdminFeedTests
     }
 
     [Test]
-    public async Task NodeRegistered_and_NodeStatusChanged_are_the_admin_feeds_alone_and_an_accounts_stream_refuses_to_filter_by_them()
+    public async Task NodeRegistered_NodeStatusChanged_and_PlatformSettingSet_are_the_admin_feeds_alone_and_an_accounts_stream_refuses_to_filter_by_them()
     {
         var account = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
-        foreach (var type in new[] { "NodeRegistered", "NodeStatusChanged" })
+        foreach (var type in new[] { "NodeRegistered", "NodeStatusChanged", "PlatformSettingSet" })
             Assert.That((await agent.GetAsync($"/api/best/tenants/{account}/events/stream?type={type}")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), type);
+    }
+
+    [Test]
+    public async Task An_administrators_agent_watches_the_platforms_settings_by_type_and_the_manifest_names_the_event()
+    {
+        Tell("NodeRegistered", new JsonObject { ["node_id"] = "n-1" }, "n-1");
+        Tell("PlatformSettingSet", new JsonObject { ["name"] = "registry.quota_bytes", ["value"] = "107374182400", ["set_by"] = _admin }, "registry.quota_bytes");
+
+        using var client = _factory.WithAdminSession(_admin);
+        var typed = await Read(client, e => e.Count >= 1, lastEventId: "0", query: "?type=PlatformSettingSet");
+        Assert.That(typed.Select(e => e.Type()), Is.EqualTo(new[] { "PlatformSettingSet" }));
+        Assert.That(typed[0].Data.GetProperty("data").GetProperty("value").GetString(), Is.EqualTo("107374182400"));
+        var logged = await Testbed.Json(await client.GetAsync($"{Lane}/events?type=PlatformSettingSet"));
+        Assert.That(logged.GetProperty("events").GetArrayLength(), Is.EqualTo(1));
+        Assert.That(await (await client.GetAsync("/.well-known/best/admin")).Content.ReadAsStringAsync(), Does.Contain("PlatformSettingSet"));
     }
 
     [Test]
