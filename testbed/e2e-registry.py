@@ -8,8 +8,10 @@ orders its image (run-job refuses the second's namespace), the order is placed o
 place it, and that node's get-pull-credential pulls the image's manifest from the registry, and nothing else of it: not
 another repository, not a push. Neither account pushes into the platform's stacks or is granted a pull of one, get-stacks
 answers a signed-in account alone, and run-job refuses a stack the catalogue does not pin (spec#154). Anyone reads
-get-runtimes, and a node's get-pull-credential with runtime= is a pull of a listed runtime's stacks/<its name> alone, and
-RUNTIME_NOT_LISTED for a name get-runtimes does not list, the shipped runtime on registry.windlet.io included (spec#161).
+get-runtimes, which lists only the runtimes on this registry: none on the testbed, the shipped one being on
+registry.windlet.io. A node's get-pull-credential with runtime= is RUNTIME_NOT_LISTED for that one and for an unknown name, and
+an account's key is given none (spec#161); that a listed runtime's pull is of stacks/<its name> alone is StackTests', and the
+loop below checks it too on a registry that lists one.
 Docker runs on a
 config of the run's own, so no login of the person's is touched. Free, under a minute.
 
