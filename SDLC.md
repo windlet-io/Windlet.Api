@@ -135,6 +135,11 @@
 - Every deploy is checked on windlet.io: `deploy-prod.sh` ends with `WINDLET_SITE=https://windlet.io python
   testbed/e2e-site.py`, and with admin.windlet.io answering when the admin UI was among what it deployed, and a change a person or an agent meets is walked on windlet.io along the path they take. The
   review does not replace the live check.
+- **Every test against windlet.io or the testbed is driven as an outsider drives it**: through `best` (best-cli), from its
+  help, the manifest, the catalogues, the schemas and the workflows, and through the tools a description names
+  (Docker for the registry), never from what the code says or a script that calls what the catalogue does not name.
+  Wherever the surface does not say what to do next, or says it and it fails, that is a gap: filed at once as a bug
+  (`windlet-01`, under #55), whatever the test was for.
 - What a page or the node cannot read is a comment on the slice's issue, answered in the repository that serves it. A
   slice's issue moves to In review once live and closes when every "Done when" line on it holds on windlet.io.
 
