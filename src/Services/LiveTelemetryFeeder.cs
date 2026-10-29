@@ -16,8 +16,8 @@ namespace Windlet.Services;
 /// atomically, so none is lost to a read already gathering): the Synchroniser told the fact once it had written it, but its write
 /// waits for no refresh. A reading asks for a read <see cref="Settle"/> later and once more after <see cref="Confirm"/>, since
 /// the telemetry index shows a write only after its refresh. A read the store could not answer is never told, and is tried
-/// again after <see cref="Reopen"/>; so is a refresh that failed, at most <see cref="RefreshTries"/> times a fact. Only facts
-/// refresh, at most one a <see cref="Gather"/> per host.
+/// again after <see cref="Reopen"/>; so is a refresh that failed, by the next reads and at most <see cref="RefreshTries"/> times
+/// a fact. Only a fact's read and those retries refresh, at most one a <see cref="Gather"/> per host.
 /// </summary>
 public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readings, IEventFeed facts, Menu menu, IMarketStore market, TimeProvider clock, ILogger<LiveTelemetryFeeder> logger) : BackgroundService
 {
@@ -29,7 +29,8 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     public static TimeSpan Reopen { get; set; } = TimeSpan.FromSeconds(5);
     /// <summary>How long after a reading's change the menu is read a second time: past the telemetry index's refresh (1 s).</summary>
     public static TimeSpan Confirm { get; set; } = TimeSpan.FromSeconds(3);
-    /// <summary>How many times a fact's refresh of the platform index is tried, one <see cref="Reopen"/> apart, before its read stands as it is.</summary>
+    /// <summary>How many reads try a fact's refresh of the platform index before the read stands as it is: the retry a
+    /// <see cref="Reopen"/> later, or a reading's read if one comes first.</summary>
     public const int RefreshTries = 3;
 
     private readonly Channel<bool> _moved = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
