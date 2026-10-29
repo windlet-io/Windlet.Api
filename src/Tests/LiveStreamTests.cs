@@ -109,12 +109,38 @@ public class LiveStreamTests
         try
         {
             _factory.Market.Refreshable = false;
+            var before = _factory.Market.Refreshes;
             Placed(id, host, "lab-g", account);
-            await Task.Delay(LiveTelemetryFeeder.Gather + TimeSpan.FromMilliseconds(300));
+            for (var waited = 0; _factory.Market.Refreshes == before && waited < 3000; waited += 20) await Task.Delay(20);
+            Assert.That(_factory.Market.Refreshes, Is.GreaterThan(before), "the fact's refresh was tried, and failed");
             _factory.Market.Refreshable = true;
             var menus = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(Small).ToList();
             Assert.That(menus, Is.EqualTo(new[] { (true, true), (true, false) }),
                 "the read after the failed refresh missed the order; the retry refreshes and tells it, with no other change");
+            Assert.That(_factory.Market.Refreshes - before, Is.GreaterThanOrEqualTo(2), "the retry refreshed again");
+        }
+        finally
+        {
+            _factory.Market.Refreshable = true;
+            _factory.Market.Unrefreshed = false;
+            node.Dispose();
+        }
+    }
+
+    [Test]
+    public async Task A_refresh_that_never_answers_is_given_up_after_a_few_tries_and_reads_nothing_more()
+    {
+        var (watching, node, host, account, id) = await OrderedAsync("lab-h");
+        try
+        {
+            _factory.Market.Refreshable = false;
+            var before = _factory.Market.Refreshes;
+            Placed(id, host, "lab-h", account);
+            await Task.Delay((LiveTelemetryFeeder.RefreshTries + 3) * (LiveTelemetryFeeder.Reopen + LiveTelemetryFeeder.Gather));
+            Assert.That(_factory.Market.Refreshes - before, Is.EqualTo(LiveTelemetryFeeder.RefreshTries),
+                "each try a Reopen apart, then no more: a store that never refreshes is not read on a timer");
+            var menus = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(Small).ToList();
+            Assert.That(menus, Is.EqualTo(new[] { (true, true) }), "the index never showed the order, so the menu never moved");
         }
         finally
         {

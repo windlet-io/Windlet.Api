@@ -16,7 +16,8 @@ namespace Windlet.Services;
 /// atomically, so none is lost to a read already gathering): the Synchroniser told the fact once it had written it, but its write
 /// waits for no refresh. A reading asks for a read <see cref="Settle"/> later and once more after <see cref="Confirm"/>, since
 /// the telemetry index shows a write only after its refresh. A read the store could not answer is never told, and is tried
-/// again after <see cref="Reopen"/>. Only facts refresh, at most one a <see cref="Gather"/> per host.
+/// again after <see cref="Reopen"/>; so is a refresh that failed, at most <see cref="RefreshTries"/> times a fact. Only facts
+/// refresh, at most one a <see cref="Gather"/> per host.
 /// </summary>
 public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readings, IEventFeed facts, Menu menu, IMarketStore market, TimeProvider clock, ILogger<LiveTelemetryFeeder> logger) : BackgroundService
 {
@@ -28,6 +29,8 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     public static TimeSpan Reopen { get; set; } = TimeSpan.FromSeconds(5);
     /// <summary>How long after a reading's change the menu is read a second time: past the telemetry index's refresh (1 s).</summary>
     public static TimeSpan Confirm { get; set; } = TimeSpan.FromSeconds(3);
+    /// <summary>How many times a fact's refresh of the platform index is tried, one <see cref="Reopen"/> apart, before its read stands as it is.</summary>
+    public const int RefreshTries = 3;
 
     private readonly Channel<bool> _moved = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private int _refresh;
@@ -46,20 +49,33 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 await Task.Delay(Gather, clock, ct);
                 // A change told after this is told again: its write finds the channel empty and asks for the next read.
                 _moved.Reader.TryRead(out _);
-                var refresh = Interlocked.Exchange(ref _refresh, 0) == 1;
+                var tries = Interlocked.Exchange(ref _refresh, 0);
+                var refreshed = tries == 0;
+                var again = false;
                 try
                 {
-                    // A refresh that failed is asked for again, with a read: this one may miss the fact.
-                    if (refresh && !await market.RefreshAsync()) Retry(refresh: true, ct);
+                    refreshed = refreshed || await market.RefreshAsync();
                     var (read, answer) = await MenuQueries.TryReadAsync(menu, market);
                     if (read) live.TellMenu(answer, clock.GetUtcNow().UtcDateTime);
-                    else Retry(refresh, ct);
+                    else
+                    {
+                        logger.LogWarning("The menu could not be read for the streams: read again in {Seconds} s", Reopen.TotalSeconds);
+                        again = true;
+                    }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    logger.LogWarning(ex, "The menu could not be read for the streams");
-                    Retry(refresh, ct);
+                    logger.LogWarning(ex, "The menu could not be read for the streams: read again in {Seconds} s", Reopen.TotalSeconds);
+                    again = true;
                 }
+                // The read after a failed refresh may miss the fact: the refresh is tried again, a few times at most, unless a fact
+                // told meanwhile already asked for it afresh.
+                if (!refreshed)
+                {
+                    logger.LogWarning("The platform index could not be refreshed before the menu's read: {Left} more tries", tries - 1);
+                    if (tries > 1 && Interlocked.CompareExchange(ref _refresh, tries - 1, 0) == 0) again = true;
+                }
+                if (again) Again(Reopen, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -95,19 +111,11 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         });
     }
 
-    /// <summary>Marks the menu moved; a fact asks for the platform index to be refreshed before the read.</summary>
+    /// <summary>Marks the menu moved; a fact asks for the platform index to be refreshed before the read, <see cref="RefreshTries"/> times at most.</summary>
     private void Moved(bool fact = false)
     {
-        if (fact) Volatile.Write(ref _refresh, 1);
+        if (fact) Volatile.Write(ref _refresh, RefreshTries);
         _moved.Writer.TryWrite(true);
-    }
-
-    /// <summary>Reads the menu again after <see cref="Reopen"/>, refreshing first when this read was to.</summary>
-    private void Retry(bool refresh, CancellationToken ct)
-    {
-        logger.LogWarning("The menu could not be read for the streams: read again in {Seconds} s", Reopen.TotalSeconds);
-        if (refresh) Volatile.Write(ref _refresh, 1);
-        Again(Reopen, ct);
     }
 
     /// <summary>Marks the menu moved once more after a while.</summary>
