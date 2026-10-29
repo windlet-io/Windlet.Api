@@ -50,6 +50,13 @@ holds every change to.
   and the system keep, the same rule as market-pm's `Fit`: get-menu's offered and available now, and placement, never
   differ. A node sells no size below the smallest its readings name (`SmallestSize`, a name on the menu or refused); the
   board and every reading give market-pm that size's floor, so market-pm never reads the menu. The menu keeps its round numbers.
+- The account's storage (spec#150) is one platform credential held by this host alone (`Storage:` configuration, sealed in production, never a
+  platform setting, never on an event or in a log). An account's objects are under `<account id>/` and nothing else is ever granted: a key is at
+  most 256 bytes (the index's `ignore_above`), never under `orders/`, and every reference by the caller is checked against its own prefix by field
+  name. A renter's upload goes to a staging key (`_uploads/stage/`) with its declared size signed into the URL, and is copied into place only at
+  completion, which reads the size, re-checks the quota and never destroys a stored object on failure. Open uploads count toward the quota; the
+  account's storage is listed and counted from its facts, never from the bucket; the node gets URLs for one order's objects only, and never reports
+  an output stored. An upload left open is aborted and its staged object deleted by `UploadSweeper`.
 - The registry's token endpoint grants an account its own namespace alone (`<account id>/`), and an administrator's agent
   key, logged in as `PlatformTenantId`, the stacks namespace alone (`stacks/`). Nothing else is ever granted to anyone.
   A stack (`src/Api/stacks.json`, its image built from `stacks/`) is pinned by digest. It is listed to a signed-in

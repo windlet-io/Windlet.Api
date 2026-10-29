@@ -9,11 +9,13 @@ public sealed class ObjectStoreException(string message, Exception? inner = null
 public interface IObjectStore
 {
     Task<string> CreateMultipartAsync(string key, CancellationToken ct = default);
-    string PresignPut(string key, TimeSpan expires);
-    string PresignPart(string key, string uploadId, int partNumber, TimeSpan expires);
+    string PresignPut(string key, TimeSpan expires, long? contentLength = null);
+    string PresignPart(string key, string uploadId, int partNumber, TimeSpan expires, long? contentLength = null);
     string PresignGet(string key, TimeSpan expires);
     Task<bool> CompleteMultipartAsync(string key, string uploadId, IReadOnlyList<UploadedPart> parts, CancellationToken ct = default);
     Task AbortMultipartAsync(string key, string uploadId, CancellationToken ct = default);
+    Task CopyAsync(string from, string to, long bytes, CancellationToken ct = default);
+    Task EnsureBucketAsync(CancellationToken ct = default);
     Task<long?> SizeAsync(string key, CancellationToken ct = default);
     Task DeleteAsync(string key, CancellationToken ct = default);
     Task<int> DeletePrefixAsync(string prefix, CancellationToken ct = default);
@@ -22,7 +24,7 @@ public interface IObjectStore
     Task<IReadOnlyList<ObjectInfo>> ListAsync(string prefix, CancellationToken ct = default);
 }
 
-public sealed record StoredObject(string Key, long Bytes, DateTime StoredAt);
+public sealed record StoredObject(string Key, long Bytes, DateTime StoredAt, string Upload = "");
 
 public interface IStorageStore
 {

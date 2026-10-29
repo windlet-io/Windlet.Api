@@ -149,6 +149,7 @@ public class StorageSettings
     public bool PathStyle { get; set; } = true;
     public int AbortAfterHours { get; set; } = 24;
     public int SweepMinutes { get; set; } = 30;
+    public bool CreateBucket { get; set; }
 
     public bool Enabled => !string.IsNullOrWhiteSpace(Endpoint) && !string.IsNullOrWhiteSpace(Bucket);
 }

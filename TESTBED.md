@@ -16,7 +16,7 @@ Then the infra, once per machine, as docker containers with the names the script
 DotQuant's testbed they are there already): `elasticsearch9` (one node, security off, `:9200`), `kurrentdb-node` (insecure,
 `:2113`, admin/changeit) and `rabbitmq` (`rabbitmq:4.3.6-management`, `:5672` and `:15672`, guest/guest). Windlet's
 own telemetry store, `windlet-telemetry-es` (Elasticsearch 9.2.0, one node, security off, `:5188`), and its registry,
-`windlet-registry` (`registry:3`, `:5187`), the start script makes when they are not there. .NET 10, Node 24,
+`windlet-registry` (`registry:3`, `:5187`) and its object store, `windlet-storage` (RustFS, `:5189`), the start script makes when they are not there. .NET 10, Node 24,
 Python 3 and PowerShell 7 on the path (on Linux or macOS, bash, curl and jq instead, for the two scripts that have a `.sh` beside them). A session started in the workspace folder has `/windlet-review` (this repository's
 `.claude/skills`) and each repository's own skills.
 

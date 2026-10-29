@@ -6,15 +6,20 @@ namespace Windlet.Services.Storage;
 
 public sealed record UploadRecord(string Account, string Key, long Bytes, string? MultipartId, long PartBytes, string Kind, string? Order, DateTime CreatedAt, DateTime? CompletedAt = null)
 {
-    public const string Prefix = "_uploads/";
+    public const string Prefix = "_uploads/open/";
+    public const string StagePrefix = "_uploads/stage/";
     public const string ObjectKind = "object";
     public const string OutputKind = "output";
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
-    public static string KeyOf(string upload) => Prefix + upload;
+    public static string KeyOf(string account, string upload) => $"{Prefix}{account}/{upload}";
 
-    public static string KeyOfOutput(string order) => $"{Prefix}order-{order.ToLowerInvariant()}";
+    public static string AccountPrefix(string account) => $"{Prefix}{account}/";
+
+    public static string StageKey(string upload) => StagePrefix + upload;
+
+    public static string KeyOfOutput(string account, string order) => $"{Prefix}{account}/order-{order}";
 
     public static string NewId() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 

@@ -31,24 +31,24 @@ public sealed class S3ObjectStore(StorageSettings settings, HttpClient http, Tim
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
-    private string Presigned(string method, string key, Dictionary<string, string> query, TimeSpan expires)
+    private string Presigned(string method, string key, Dictionary<string, string> query, TimeSpan expires, long? contentLength = null)
     {
         var path = PathOf(key);
-        var signed = SigV4.Presign(method, HostOf, path, query, settings.AccessKey, settings.SecretKey, settings.Region, Now, (int)Math.Max(1, expires.TotalSeconds));
+        var signed = SigV4.Presign(method, HostOf, path, query, settings.AccessKey, settings.SecretKey, settings.Region, Now, (int)Math.Max(1, expires.TotalSeconds), contentLength);
         return $"{Base.Scheme}://{HostOf}{SigV4.CanonicalPath(path)}?{signed}";
     }
 
-    public string PresignPut(string key, TimeSpan expires) => Presigned("PUT", key, [], expires);
+    public string PresignPut(string key, TimeSpan expires, long? contentLength = null) => Presigned("PUT", key, [], expires, contentLength);
 
-    public string PresignPart(string key, string uploadId, int partNumber, TimeSpan expires) =>
-        Presigned("PUT", key, new Dictionary<string, string> { ["partNumber"] = partNumber.ToString(), ["uploadId"] = uploadId }, expires);
+    public string PresignPart(string key, string uploadId, int partNumber, TimeSpan expires, long? contentLength = null) =>
+        Presigned("PUT", key, new Dictionary<string, string> { ["partNumber"] = partNumber.ToString(), ["uploadId"] = uploadId }, expires, contentLength);
 
     public string PresignGet(string key, TimeSpan expires) => Presigned("GET", key, [], expires);
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, Dictionary<string, string> query, byte[]? body, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, Dictionary<string, string> query, byte[]? body, CancellationToken ct, Dictionary<string, string>? extra = null)
     {
         var payload = body ?? [];
-        var headers = SigV4.SignHeaders(method.Method, HostOf, path, query, SigV4.Hash(payload), settings.AccessKey, settings.SecretKey, settings.Region, Now);
+        var headers = SigV4.SignHeaders(method.Method, HostOf, path, query, SigV4.Hash(payload), settings.AccessKey, settings.SecretKey, settings.Region, Now, extra);
         using var request = new HttpRequestMessage(method, Url(path, query));
         foreach (var (name, value) in headers) request.Headers.TryAddWithoutValidation(name, value);
         if (body is not null) request.Content = new ByteArrayContent(payload);
@@ -97,6 +97,48 @@ public sealed class S3ObjectStore(StorageSettings settings, HttpClient http, Tim
     {
         using var response = await SendAsync(HttpMethod.Delete, PathOf(key), new Dictionary<string, string> { ["uploadId"] = uploadId }, null, ct);
         await Ensure(response, "the abort of an upload", HttpStatusCode.NotFound);
+    }
+
+    public async Task EnsureBucketAsync(CancellationToken ct = default)
+    {
+        var path = settings.PathStyle ? $"{Base.AbsolutePath.TrimEnd('/')}/{settings.Bucket}" : "/";
+        using var response = await SendAsync(HttpMethod.Put, path, [], [], ct);
+        await Ensure(response, "the bucket", HttpStatusCode.Conflict);
+    }
+
+    public const long CopyLimit = 5L * 1024 * 1024 * 1024;
+
+    public async Task CopyAsync(string from, string to, long bytes, CancellationToken ct = default)
+    {
+        var source = new Dictionary<string, string> { ["x-amz-copy-source"] = SigV4.CanonicalPath($"/{settings.Bucket}/{from}") };
+        if (bytes <= CopyLimit)
+        {
+            using var response = await SendAsync(HttpMethod.Put, PathOf(to), [], [], ct, source);
+            await Ensure(response, "a copy");
+            if ((await response.Content.ReadAsStringAsync(ct)).Contains("<Error", StringComparison.Ordinal)) throw new ObjectStoreException("The object store refused a copy.");
+            return;
+        }
+        var upload = await CreateMultipartAsync(to, ct);
+        try
+        {
+            var partBytes = Math.Min(CopyLimit, Math.Max(64L * 1024 * 1024, (bytes + 9999) / 10000));
+            var parts = new List<UploadedPart>();
+            for (long start = 0, n = 1; start < bytes; start += partBytes, n++)
+            {
+                var range = new Dictionary<string, string>(source) { ["x-amz-copy-source-range"] = $"bytes={start}-{Math.Min(bytes, start + partBytes) - 1}" };
+                using var response = await SendAsync(HttpMethod.Put, PathOf(to), new Dictionary<string, string> { ["partNumber"] = n.ToString(), ["uploadId"] = upload }, [], ct, range);
+                await Ensure(response, "a part copy");
+                var etag = XDocument.Parse(await response.Content.ReadAsStringAsync(ct)).Descendants().FirstOrDefault(e => e.Name.LocalName == "ETag")?.Value
+                    ?? throw new ObjectStoreException("The object store named no part.");
+                parts.Add(new UploadedPart((int)n, etag));
+            }
+            if (!await CompleteMultipartAsync(to, upload, parts, ct)) throw new ObjectStoreException("The object store lost the copy.");
+        }
+        catch
+        {
+            await AbortMultipartAsync(to, upload, CancellationToken.None);
+            throw;
+        }
     }
 
     public async Task<long?> SizeAsync(string key, CancellationToken ct = default)

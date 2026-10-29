@@ -12,7 +12,7 @@ $Hanko = 'https://acf5d3eb-63f4-4392-af8a-626b0f147687.hanko.io'
 # so the two never differ.
 $PlatformKey = (Get-Content "$WindletRoot\Windlet.Api\src\Api\appsettings.Development.json" -Raw | ConvertFrom-Json).PlatformApiKey
 # The account's storage (spec#150): an S3 store on 5189, RustFS (one container, its credential given by the environment; Garage needs a
-# layout and a key made by its CLI first). The bucket is made by testbed\e2e-storage.py and by the API's first use; the credential is
+# layout and a key made by its CLI first). The bucket is made by the API when it starts (Storage:CreateBucket, on in its Development settings) and, idempotently, by testbed\e2e-storage.py; the credential is
 # the API's Development placeholder, never a real one.
 $Storage = (Get-Content "$WindletRoot\Windlet.Api\src\Api\appsettings.Development.json" -Raw | ConvertFrom-Json).Storage
 # The registry's (spec#144): its config, and the signing key and JWKS registry-key.ps1 makes beside it (git-ignored).

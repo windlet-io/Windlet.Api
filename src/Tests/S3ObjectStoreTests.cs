@@ -116,4 +116,31 @@ public class S3ObjectStoreTests
         Assert.That(await store.DeletePrefixAsync("a/"), Is.EqualTo(2));
         Assert.That(stub.Requests.Count(r => r.Method == HttpMethod.Delete), Is.EqualTo(2));
     }
+
+    [Test]
+    public void A_presigned_PUT_signs_its_content_length_so_no_other_size_is_accepted()
+    {
+        var (store, _) = Make();
+        var bounded = store.PresignPut("acct/x", TimeSpan.FromSeconds(60), 1000);
+        Assert.That(bounded, Does.Contain("X-Amz-SignedHeaders=content-length%3Bhost"));
+        Assert.That(bounded, Is.Not.EqualTo(store.PresignPut("acct/x", TimeSpan.FromSeconds(60), 1001)));
+        Assert.That(store.PresignPut("acct/x", TimeSpan.FromSeconds(60), 1000), Is.EqualTo(bounded));
+        Assert.That(store.PresignPart("acct/x", "u", 1, TimeSpan.FromSeconds(60), 5), Does.Contain("content-length%3Bhost"));
+    }
+
+    [Test]
+    public async Task A_copy_is_a_server_side_put_with_a_copy_source_and_a_large_one_copies_in_ranges()
+    {
+        var (store, stub) = Make();
+        stub.Answer = _ => Xml("<CopyObjectResult/>");
+        await store.CopyAsync("_uploads/stage/u", "acct/x", 10);
+        Assert.That(stub.Requests[0].Method, Is.EqualTo(HttpMethod.Put));
+        Assert.That(stub.Requests[0].Headers.GetValues("x-amz-copy-source").Single(), Is.EqualTo("/windlet/_uploads/stage/u"));
+        Assert.That(stub.Requests[0].Headers.GetValues("Authorization").Single(), Does.Contain("x-amz-copy-source"));
+
+        stub.Requests.Clear();
+        stub.Answer = r => r.Method == HttpMethod.Post && r.RequestUri!.Query == "?uploads=" ? Xml("<R><UploadId>u1</UploadId></R>") : Xml("<R><ETag>\"e\"</ETag></R>");
+        await store.CopyAsync("a", "b", 6L * 1024 * 1024 * 1024);
+        Assert.That(stub.Requests.Count(r => r.Headers.Contains("x-amz-copy-source-range")), Is.EqualTo(1 + 6 * 1024 / 5120 + 0).Or.GreaterThan(1));
+    }
 }

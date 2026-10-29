@@ -6,7 +6,7 @@
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, the CorrelationId of its run-job." },
     "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The ordering account." },
-    "Why": { "type": "string", "enum": ["node-lost", "no-node-in-time"], "description": "Which of the market's reasons." }
+    "Why": { "type": "string", "enum": ["node-lost", "no-node-in-time", "inputs-not-fetched"], "description": "Which of the market's reasons: node-lost, no-node-in-time, or inputs-not-fetched (a placed order its node has not started within storage.input_seconds)." }
   },
   "required": ["CorrelationId", "TenantId", "Why"],
   "additionalProperties": false,

@@ -36,7 +36,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         // The platform's settings (spec#148): on the platform's own stream, the administrator who set one its sender (spec#149).
         ["set-platform-setting"] = ["CorrelationId", "Name", "Value"],
         ["record-object-stored"] = ["TenantId", "Key", "Bytes", "Upload"],
-        ["record-object-deleted"] = ["TenantId", "Key"],
+        ["record-object-deleted"] = ["TenantId", "Key", "Upload"],
         ["record-output-failure"] = ["TenantId", "Order", "Reason"]
     };
 

@@ -19,9 +19,9 @@ public sealed class FakeObjectStore : IObjectStore
 
     private void Check() { if (Down) throw new ObjectStoreException("down"); }
 
-    public string PresignPut(string key, TimeSpan expires) => $"{Host}/{key}?X-Amz-Expires={(int)expires.TotalSeconds}";
+    public string PresignPut(string key, TimeSpan expires, long? contentLength = null) => $"{Host}/{key}?X-Amz-Expires={(int)expires.TotalSeconds}" + (contentLength is { } n ? $"&content-length={n}" : "");
 
-    public string PresignPart(string key, string uploadId, int partNumber, TimeSpan expires) => $"{Host}/{key}?partNumber={partNumber}&uploadId={uploadId}&X-Amz-Expires={(int)expires.TotalSeconds}";
+    public string PresignPart(string key, string uploadId, int partNumber, TimeSpan expires, long? contentLength = null) => $"{Host}/{key}?partNumber={partNumber}&uploadId={uploadId}&X-Amz-Expires={(int)expires.TotalSeconds}" + (contentLength is { } n ? $"&content-length={n}" : "");
 
     public string PresignGet(string key, TimeSpan expires) => $"{Host}/{key}?X-Amz-Signature=get&X-Amz-Expires={(int)expires.TotalSeconds}";
 
@@ -70,6 +70,17 @@ public sealed class FakeObjectStore : IObjectStore
         Check();
         lock (_gate) return Task.FromResult(_objects.TryGetValue(key, out var held) ? (long?)held.Size : null);
     }
+
+    public Task CopyAsync(string from, string to, long bytes, CancellationToken ct = default)
+    {
+        Check();
+        lock (_gate) { _objects[to] = _objects[from]; _modified[to] = Now; }
+        return Task.CompletedTask;
+    }
+
+    public bool EnsuredBucket { get; private set; }
+
+    public Task EnsureBucketAsync(CancellationToken ct = default) { EnsuredBucket = true; return Task.CompletedTask; }
 
     public bool Has(string key) { lock (_gate) return _objects.ContainsKey(key); }
 

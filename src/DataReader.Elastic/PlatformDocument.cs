@@ -77,6 +77,7 @@ internal sealed class PlatformDocument
     public string? OutputReason { get; set; }
     public DateTime? OutputAt { get; set; }
     public long? ObjectBytes { get; set; }
+    public string? ObjectUpload { get; set; }
     public DateTime? StoredAt { get; set; }
 
     public string? Name { get; set; }

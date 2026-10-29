@@ -9,7 +9,7 @@ public static class SigV4
     public const string Algorithm = "AWS4-HMAC-SHA256";
     public const string UnsignedPayload = "UNSIGNED-PAYLOAD";
 
-    public static string Presign(string method, string host, string path, IReadOnlyDictionary<string, string> query, string accessKey, string secretKey, string region, DateTime now, int expiresSeconds)
+    public static string Presign(string method, string host, string path, IReadOnlyDictionary<string, string> query, string accessKey, string secretKey, string region, DateTime now, int expiresSeconds, long? contentLength = null)
     {
         var stamp = now.ToUniversalTime().ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         var date = stamp[..8];
@@ -20,28 +20,37 @@ public static class SigV4
             ["X-Amz-Credential"] = $"{accessKey}/{scope}",
             ["X-Amz-Date"] = stamp,
             ["X-Amz-Expires"] = expiresSeconds.ToString(CultureInfo.InvariantCulture),
-            ["X-Amz-SignedHeaders"] = "host"
+            ["X-Amz-SignedHeaders"] = contentLength is null ? "host" : "content-length;host"
         };
         var canonicalQuery = CanonicalQuery(parameters);
-        var canonical = $"{method}\n{CanonicalPath(path)}\n{canonicalQuery}\nhost:{host}\n\nhost\n{UnsignedPayload}";
+        var canonical = contentLength is null
+            ? $"{method}\n{CanonicalPath(path)}\n{canonicalQuery}\nhost:{host}\n\nhost\n{UnsignedPayload}"
+            : $"{method}\n{CanonicalPath(path)}\n{canonicalQuery}\ncontent-length:{contentLength}\nhost:{host}\n\ncontent-length;host\n{UnsignedPayload}";
         var signature = Sign(canonical, stamp, scope, secretKey, date, region);
         return $"{canonicalQuery}&X-Amz-Signature={signature}";
     }
 
-    public static Dictionary<string, string> SignHeaders(string method, string host, string path, IReadOnlyDictionary<string, string> query, string payloadHash, string accessKey, string secretKey, string region, DateTime now)
+    public static Dictionary<string, string> SignHeaders(string method, string host, string path, IReadOnlyDictionary<string, string> query, string payloadHash, string accessKey, string secretKey, string region, DateTime now,
+        IReadOnlyDictionary<string, string>? extra = null)
     {
+        extra ??= new Dictionary<string, string>();
         var stamp = now.ToUniversalTime().ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         var date = stamp[..8];
         var scope = $"{date}/{region}/s3/aws4_request";
         var canonicalQuery = CanonicalQuery(new SortedDictionary<string, string>(query.ToDictionary(p => p.Key, p => p.Value), StringComparer.Ordinal));
-        var canonical = $"{method}\n{CanonicalPath(path)}\n{canonicalQuery}\nhost:{host}\nx-amz-content-sha256:{payloadHash}\nx-amz-date:{stamp}\n\nhost;x-amz-content-sha256;x-amz-date\n{payloadHash}";
+        var headers = new SortedDictionary<string, string>(StringComparer.Ordinal) { ["host"] = host, ["x-amz-content-sha256"] = payloadHash, ["x-amz-date"] = stamp };
+        foreach (var (name, value) in extra) headers[name] = value;
+        var signedNames = string.Join(';', headers.Keys);
+        var canonical = $"{method}\n{CanonicalPath(path)}\n{canonicalQuery}\n{string.Concat(headers.Select(h => $"{h.Key}:{h.Value}\n"))}\n{signedNames}\n{payloadHash}";
         var signature = Sign(canonical, stamp, scope, secretKey, date, region);
-        return new Dictionary<string, string>
+        var result = new Dictionary<string, string>
         {
             ["x-amz-date"] = stamp,
             ["x-amz-content-sha256"] = payloadHash,
-            ["Authorization"] = $"{Algorithm} Credential={accessKey}/{scope}, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature={signature}"
+            ["Authorization"] = $"{Algorithm} Credential={accessKey}/{scope}, SignedHeaders={signedNames}, Signature={signature}"
         };
+        foreach (var (name, value) in extra) result[name] = value;
+        return result;
     }
 
     public static string Hash(byte[] body) => Convert.ToHexString(SHA256.HashData(body)).ToLowerInvariant();

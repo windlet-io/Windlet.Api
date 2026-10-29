@@ -191,6 +191,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             payload.Remove("Inputs");
             return;
         }
+        if (size.DiskBytes is not > 0)
+            throw new InvalidPayloadException($"Inputs: size {size.Name} has no disk for them. Order a size whose disk holds the inputs (get-menu lists disk_bytes).", new { field = "Inputs" });
         var resolved = new List<InputObject>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         void Add(string key, long bytes)
@@ -218,6 +220,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 if (Storage.ObjectKeys.PrefixRefusal(entry, "Inputs") is { } refused) throw new InvalidPayloadException(refused, new { field = "Inputs", entry });
                 var (read, listed) = await storage.TryListObjectsAsync(tenantId, entry, null, MaxInputObjects + 1);
                 if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
+                if (listed.Count > MaxInputObjects)
+                    throw new InvalidPayloadException($"Inputs: the prefix '{entry}' holds more than {MaxInputObjects} objects. Name fewer, or pack the files into an archive and name that.", new { field = "Inputs", entry });
                 if (listed.Count == 0) throw new InvalidPayloadException($"Inputs: the prefix '{entry}' holds nothing. get-storage lists what the account stored.", new { field = "Inputs", entry });
                 foreach (var item in listed) Add(item.Key, item.Bytes);
             }

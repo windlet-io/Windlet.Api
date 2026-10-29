@@ -32,8 +32,8 @@ public static class StorageQueries
                   "parameters": {
                     "type": "object",
                     "properties": {
-                      "prefix": { "type": "string", "maxLength": 512 },
-                      "after": { "type": "string", "maxLength": 512 },
+                      "prefix": { "type": "string", "maxLength": 256 },
+                      "after": { "type": "string", "maxLength": 256 },
                       "limit": { "type": "integer", "minimum": 1, "maximum": 1000 }
                     },
                     "additionalProperties": false
@@ -78,7 +78,7 @@ public static class StorageQueries
             ParametersSchema: """
                 {
                   "description": "The download of one object.",
-                  "parameters": { "type": "object", "required": ["key"], "properties": { "key": { "type": "string", "maxLength": 512 } }, "additionalProperties": false },
+                  "parameters": { "type": "object", "required": ["key"], "properties": { "key": { "type": "string", "maxLength": 256 } }, "additionalProperties": false },
                   "response": {
                     "type": "object",
                     "required": ["key", "bytes", "url", "expires_at"],
@@ -136,18 +136,18 @@ public static class StorageQueries
                 var (platformRead, _, urlSeconds) = await PlatformAsync();
                 if (!platformRead) return Unreadable("settings");
                 UploadRecord? record;
-                try { record = await UploadRecord.ReadAsync(objects, UploadRecord.KeyOf(upload)); }
+                try { record = await UploadRecord.ReadAsync(objects, UploadRecord.KeyOf(tenant, upload)); }
                 catch (ObjectStoreException) { return Unreadable("upload"); }
                 if (record is null || record.Account != tenant || record.Kind != UploadRecord.ObjectKind || record.MultipartId is null || record.CompletedAt is not null)
                     return QueryResult.Missing("UPLOAD_NOT_FOUND", "No open multipart upload of this account with this id. request-upload opens one.");
                 var total = (int)((record.Bytes + record.PartBytes - 1) / record.PartBytes);
                 var expires = TimeSpan.FromSeconds(urlSeconds);
-                var key = ObjectKeys.Stored(tenant, record.Key);
+                var key = UploadRecord.StageKey(upload);
                 var numbers = Enumerable.Range(from, Math.Max(0, Math.Min(limit, total - from + 1))).ToList();
                 return QueryResult.Credential(new
                 {
                     upload,
-                    parts = numbers.Select(n => new { number = n, url = objects.PresignPart(key, record.MultipartId, n, expires) }).ToArray(),
+                    parts = numbers.Select(n => new { number = n, url = objects.PresignPart(key, record.MultipartId, n, expires, n < total ? record.PartBytes : record.Bytes - (total - 1) * record.PartBytes) }).ToArray(),
                     expires_at = DateTime.UtcNow + expires,
                     next = from + numbers.Count <= total ? (int?)(from + numbers.Count) : null
                 });
@@ -271,7 +271,7 @@ public static class StorageQueries
                 var (platformRead, _, urlSeconds) = await PlatformAsync();
                 if (!platformRead) return Unreadable("settings");
                 UploadRecord? record;
-                try { record = await UploadRecord.ReadAsync(objects, UploadRecord.KeyOfOutput(order.Id)); }
+                try { record = await UploadRecord.ReadAsync(objects, UploadRecord.KeyOfOutput(order.AccountId, order.Id)); }
                 catch (ObjectStoreException) { return Unreadable("upload"); }
                 if (record is not { MultipartId: { } multipart, CompletedAt: null } || record.Kind != UploadRecord.OutputKind)
                     return QueryResult.Missing("ORDER_NOT_FOUND", "No output upload is open for this order: begin-job-output opens one.");

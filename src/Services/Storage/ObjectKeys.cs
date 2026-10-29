@@ -5,7 +5,7 @@ namespace Windlet.Services.Storage;
 
 public static partial class ObjectKeys
 {
-    public const int MaxBytes = 512;
+    public const int MaxBytes = 256;
     public const int MaxSegments = 32;
     public const string OrdersPrefix = "orders/";
     public const string ArchiveName = "output.tar.gz";
@@ -43,7 +43,7 @@ public static partial class ObjectKeys
 
     public static string OutputKey(string account, string order) => $"{account}/{OrdersPrefix}{order}/{ArchiveName}";
 
-    public static string? OrderOfPrefix(string entry) => OrderPrefix().Match(entry) is { Success: true } m ? m.Groups[1].Value.ToLowerInvariant() : null;
+    public static string? OrderOfPrefix(string entry) => OrderPrefix().Match(entry) is { Success: true } m ? m.Groups[1].Value : null;
 
     public static bool IsOrderKey(string key) => key.StartsWith(OrdersPrefix, StringComparison.Ordinal);
 }

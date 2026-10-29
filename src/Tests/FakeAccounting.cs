@@ -32,7 +32,7 @@ public sealed class FakeAccounting : IAccountStore
 
     public IReadOnlyList<(string Account, string Order, string Reason)> OutputFailures { get { lock (_gate) return _outputFailures.ToList(); } }
 
-    public void Seed(string account, string key, long bytes) { lock (_gate) _objects[(account, key)] = new StoredObject(key, bytes, DateTime.UtcNow); }
+    public void Seed(string account, string key, long bytes) { lock (_gate) _objects[(account, key)] = new StoredObject(key, bytes, DateTime.UtcNow, "seed"); }
 
     /// <summary>Off: the command waits in the queue and nothing of it shows in the store (a component down, a fold stuck).</summary>
     public bool Applies { get; set; } = true;
@@ -110,10 +110,10 @@ public sealed class FakeAccounting : IAccountStore
                     break;
                 case "record-object-stored":
                     if (_accounts.TryGetValue(Text(data, "TenantId")!, out var storing) && storing.ClosedAt is null && _uploads.Add(Text(data, "Upload")!))
-                        _objects[(storing.Id, Text(data, "Key")!)] = new StoredObject(Text(data, "Key")!, data["Bytes"]!.GetValue<long>(), now);
+                        _objects[(storing.Id, Text(data, "Key")!)] = new StoredObject(Text(data, "Key")!, data["Bytes"]!.GetValue<long>(), now, Text(data, "Upload")!);
                     break;
                 case "record-object-deleted":
-                    _objects.Remove((Text(data, "TenantId")!, Text(data, "Key")!));
+                    if (_objects.TryGetValue((Text(data, "TenantId")!, Text(data, "Key")!), out var current) && current.Upload == Text(data, "Upload")) _objects.Remove((Text(data, "TenantId")!, Text(data, "Key")!));
                     break;
                 case "record-output-failure":
                     _outputFailures.Add((Text(data, "TenantId")!, Text(data, "Order")!, Text(data, "Reason")!));

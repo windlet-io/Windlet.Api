@@ -68,12 +68,16 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         return (PlatformSettings.Value(set, PlatformSettings.StorageQuotaBytes), PlatformSettings.Value(set, PlatformSettings.StorageUrlSeconds), PlatformSettings.Value(set, PlatformSettings.StorageOutputSeconds));
     }
 
-    private async Task<(long Used, long Quota)> UsageAsync(string account, long quota)
+    private async Task<(long Used, long Quota)> UsageAsync(string account, long quota, string? exceptUpload = null)
     {
         var (objectsRead, objectBytes) = await storage.TryGetObjectBytesAsync(account);
         var (outputsRead, outputBytes) = await storage.TryGetOutputBytesAsync(account);
         if (!objectsRead || !outputsRead) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
-        return (objectBytes + outputBytes, quota);
+        long open = 0;
+        foreach (var item in await objects.ListAsync(UploadRecord.AccountPrefix(account)))
+            if (await UploadRecord.ReadAsync(objects, item.Key) is { CompletedAt: null, Kind: UploadRecord.ObjectKind } record && !item.Key.EndsWith("/" + exceptUpload, StringComparison.Ordinal))
+                open += record.Bytes;
+        return (objectBytes + outputBytes + open, quota);
     }
 
     private async Task EnsureOpenAsync(string account)
@@ -127,14 +131,14 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var upload = UploadRecord.NewId();
         var expires = TimeSpan.FromSeconds(urlSeconds);
         var expiresAt = DateTime.UtcNow + expires;
-        var objectKey = ObjectKeys.Stored(account, key!);
+        var objectKey = UploadRecord.StageKey(upload);
         var limit = single ? SingleMaxBytes : SingleDefaultBytes;
         var answer = new JsonObject { ["upload"] = upload, ["key"] = key, ["bytes"] = bytes, ["expires_at"] = expiresAt.ToString("O") };
         UploadRecord record;
         if (bytes <= limit)
         {
             record = new UploadRecord(account, key!, bytes, null, 0, UploadRecord.ObjectKind, null, DateTime.UtcNow);
-            answer["single"] = new JsonObject { ["url"] = objects.PresignPut(objectKey, expires) };
+            answer["single"] = new JsonObject { ["url"] = objects.PresignPut(objectKey, expires, bytes) };
         }
         else
         {
@@ -147,10 +151,10 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                 ["part_bytes"] = partBytes,
                 ["parts_total"] = total,
                 ["parts"] = new JsonArray(Enumerable.Range(1, Math.Min(total, PartsInAnswer)).Select(n =>
-                    (JsonNode)new JsonObject { ["number"] = n, ["url"] = objects.PresignPart(objectKey, multipart, n, expires) }).ToArray())
+                    (JsonNode)new JsonObject { ["number"] = n, ["url"] = objects.PresignPart(objectKey, multipart, n, expires, n < total ? partBytes : bytes - (total - 1) * partBytes) }).ToArray())
             };
         }
-        await objects.PutAsync(UploadRecord.KeyOf(upload), record.ToJson());
+        await objects.PutAsync(UploadRecord.KeyOf(account, upload), record.ToJson());
         answers.PutPlain(request.Id, answer);
     }
 
@@ -158,28 +162,48 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
     {
         var account = Text(data, "TenantId")!;
         var upload = Text(data, "Upload")!;
-        var record = await UploadRecord.ReadAsync(objects, UploadRecord.KeyOf(upload));
+        var record = await UploadRecord.ReadAsync(objects, UploadRecord.KeyOf(account, upload));
         if (record is null || record.Account != account || record.Kind != UploadRecord.ObjectKind)
             throw new InvalidPayloadException("Upload: no upload of this account with this id. request-upload opens one.", new { field = "Upload" });
+        var stage = UploadRecord.StageKey(upload);
         var objectKey = ObjectKeys.Stored(account, record.Key);
         if (record.CompletedAt is null)
         {
+            try { await EnsureOpenAsync(account); }
+            catch (InvalidPayloadException)
+            {
+                await DiscardAsync(account, upload, record);
+                throw;
+            }
             if (record.MultipartId is not null)
             {
                 var parts = (data["Parts"] as JsonArray ?? []).OfType<JsonObject>().Select(p => new UploadedPart((int)Whole(p, "Number"), Text(p, "ETag") ?? string.Empty)).ToList();
                 if (parts.Count == 0)
                     throw new InvalidPayloadException("Parts: this upload is multipart; send every part's Number and the ETag its PUT answered.", new { field = "Parts" });
-                await objects.CompleteMultipartAsync(objectKey, record.MultipartId, parts);
+                var assembled = await objects.CompleteMultipartAsync(stage, record.MultipartId, parts);
+                if (!assembled && await objects.SizeAsync(stage) is null)
+                    throw new InvalidPayloadException("Upload: this multipart upload is no longer open (it was aborted or expired); request a new upload.", new { field = "Upload" });
             }
-            var size = await objects.SizeAsync(objectKey);
+            var size = await objects.SizeAsync(stage);
             if (size is null)
                 throw new InvalidPayloadException("Upload: nothing is stored under this upload yet. PUT the bytes to its URL first, then complete it.", new { field = "Upload" });
             if (size != record.Bytes)
             {
-                await objects.DeleteAsync(objectKey);
-                throw new InvalidPayloadException($"Bytes: the object holds {size} bytes and the upload declared {record.Bytes}; it was deleted. Request a new upload with the size of the bytes you send.", new { field = "Bytes", stored_bytes = size, declared_bytes = record.Bytes });
+                await objects.DeleteAsync(stage);
+                throw new InvalidPayloadException($"Bytes: the upload holds {size} bytes and it declared {record.Bytes}; it was discarded and the stored object, if any, is untouched. Request a new upload with the size of the bytes you send.", new { field = "Bytes", stored_bytes = size, declared_bytes = record.Bytes });
             }
-            await objects.PutAsync(UploadRecord.KeyOf(upload), (record with { CompletedAt = DateTime.UtcNow }).ToJson());
+            var (quota, _, _) = await PlatformAsync();
+            var (used, _) = await UsageAsync(account, quota, upload);
+            var (readHeld, held) = await storage.TryGetObjectAsync(account, record.Key);
+            if (!readHeld) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
+            if (used - (held?.Bytes ?? 0) + record.Bytes > quota)
+            {
+                await objects.DeleteAsync(stage);
+                throw new CommandRefusedException(QuotaExceeded, $"The account's storage cannot hold {record.Bytes} more bytes within its {quota}; the upload was discarded. Delete objects first, then upload again.", new { field = "Bytes", quota_bytes = quota });
+            }
+            await objects.CopyAsync(stage, objectKey, record.Bytes);
+            await objects.DeleteAsync(stage);
+            await objects.PutAsync(UploadRecord.KeyOf(account, upload), (record with { CompletedAt = DateTime.UtcNow }).ToJson());
         }
         await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-object-stored",
             new JsonObject { ["TenantId"] = account, ["Key"] = record.Key, ["Bytes"] = record.Bytes, ["Upload"] = upload });
@@ -187,15 +211,21 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             throw new PlatformUnavailableException("The object is stored but get-storage does not list it yet: read it in a moment; completing again is safe.");
     }
 
+    private async Task DiscardAsync(string account, string upload, UploadRecord record)
+    {
+        if (record.MultipartId is not null && record.CompletedAt is null) await objects.AbortMultipartAsync(UploadRecord.StageKey(upload), record.MultipartId);
+        await objects.DeleteAsync(UploadRecord.StageKey(upload));
+        await objects.DeleteAsync(UploadRecord.KeyOf(account, upload));
+    }
+
     private async Task AbortUploadAsync(JsonObject data)
     {
         var account = Text(data, "TenantId")!;
         var upload = Text(data, "Upload")!;
-        var record = await UploadRecord.ReadAsync(objects, UploadRecord.KeyOf(upload));
+        var record = await UploadRecord.ReadAsync(objects, UploadRecord.KeyOf(account, upload));
         if (record is null || record.Account != account || record.Kind != UploadRecord.ObjectKind)
             throw new InvalidPayloadException("Upload: no open upload of this account with this id.", new { field = "Upload" });
-        if (record.MultipartId is not null && record.CompletedAt is null) await objects.AbortMultipartAsync(ObjectKeys.Stored(account, record.Key), record.MultipartId);
-        await objects.DeleteAsync(UploadRecord.KeyOf(upload));
+        await DiscardAsync(account, upload, record);
     }
 
     private async Task DeleteObjectsAsync(CloudEventRequest request, JsonObject data)
@@ -216,19 +246,41 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         else
         {
             if (ObjectKeys.PrefixRefusal(prefix, "Prefix") is { } refused) throw new InvalidPayloadException(refused, new { field = "Prefix" });
-            var (read, listed) = await storage.TryListObjectsAsync(account, prefix, null, MaxObjectsPerDelete);
-            if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
-            if (listed.Count == 0) throw new InvalidPayloadException($"Prefix: nothing is stored under {prefix}.", new { field = "Prefix" });
-            targets = listed.ToList();
+            targets = await ListAllAsync(account, prefix);
+            if (targets.Count == 0) throw new InvalidPayloadException($"Prefix: nothing is stored under {prefix}.", new { field = "Prefix" });
         }
         foreach (var target in targets)
         {
             await objects.DeleteAsync(ObjectKeys.Stored(account, target.Key));
-            await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-object-deleted", new JsonObject { ["TenantId"] = account, ["Key"] = target.Key });
+            await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-object-deleted", new JsonObject { ["TenantId"] = account, ["Key"] = target.Key, ["Upload"] = target.Upload });
         }
         var last = targets[^1].Key;
         if (!await Settle.UntilAsync(async () => (await storage.TryGetObjectAsync(account, last)) is (true, null), Within))
             throw new PlatformUnavailableException("The objects are deleted but get-storage lists them still: read it in a moment.");
+    }
+
+    public const int PageSize = 1000;
+
+    private async Task<List<StoredObject>> ListAllAsync(string account, string? prefix)
+    {
+        var all = new List<StoredObject>();
+        string? after = null;
+        while (true)
+        {
+            var (read, page) = await storage.TryListObjectsAsync(account, prefix, after, PageSize);
+            if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
+            all.AddRange(page);
+            if (page.Count < PageSize) return all;
+            after = page[^1].Key;
+        }
+    }
+
+    public async Task DeleteAccountStorageAsync(string account, CloudEventRequest request)
+    {
+        foreach (var target in await ListAllAsync(account, null))
+            await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-object-deleted", new JsonObject { ["TenantId"] = account, ["Key"] = target.Key, ["Upload"] = target.Upload });
+        await objects.DeletePrefixAsync(ObjectKeys.AccountPrefix(account));
+        await objects.DeletePrefixAsync(UploadRecord.AccountPrefix(account));
     }
 
     // ── an order's output ──
@@ -285,19 +337,19 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             throw new InvalidPayloadException($"Order: its output is {order.Output}; only an order that started and ended, whose output is pending, takes an upload.", new { field = "Order", state = order.Output });
         if (order.EndedAt is { } ended && DateTime.UtcNow - ended > TimeSpan.FromSeconds(outputSeconds))
             throw new InvalidPayloadException($"Order: the {outputSeconds} seconds the output has after the end are over; market-pm fails it.", new { field = "Order" });
-        var recordKey = UploadRecord.KeyOfOutput(order.Id);
+        var recordKey = UploadRecord.KeyOfOutput(order.AccountId, order.Id);
         if (await UploadRecord.ReadAsync(objects, recordKey) is { MultipartId: { } earlier, CompletedAt: null } open)
             await objects.AbortMultipartAsync(ObjectKeys.OutputKey(order.AccountId, order.Id), earlier);
         var partBytes = PartBytesFor(order.DiskBytes ?? 1024 * OneGiB);
         var multipart = await objects.CreateMultipartAsync(ObjectKeys.OutputKey(order.AccountId, order.Id));
         await objects.PutAsync(recordKey, new UploadRecord(order.AccountId, $"orders/{order.Id}/{ObjectKeys.ArchiveName}", order.DiskBytes ?? 0, multipart, partBytes, UploadRecord.OutputKind, order.Id, DateTime.UtcNow).ToJson());
-        answers.PutPlain(request.Id, new JsonObject { ["upload"] = multipart, ["part_bytes"] = partBytes });
+        answers.PutPlain(request.Id, new JsonObject { ["upload"] = multipart, ["part_bytes"] = partBytes, ["output_seconds"] = outputSeconds });
     }
 
     private async Task CompleteOutputAsync(CloudEventRequest request, JsonObject data)
     {
         var order = await OrderForCallerAsync(data);
-        var recordKey = UploadRecord.KeyOfOutput(order.Id);
+        var recordKey = UploadRecord.KeyOfOutput(order.AccountId, order.Id);
         var record = await UploadRecord.ReadAsync(objects, recordKey);
         var objectKey = ObjectKeys.OutputKey(order.AccountId, order.Id);
         if (order.Output == OutputStates.Stored && record?.CompletedAt is not null) return;
@@ -310,8 +362,8 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         {
             var parts = (data["Parts"] as JsonArray ?? []).OfType<JsonObject>().Select(p => new UploadedPart((int)Whole(p, "Number"), Text(p, "ETag") ?? string.Empty)).ToList();
             if (parts.Count == 0) throw new InvalidPayloadException("Parts: send every part's Number and the ETag its PUT answered.", new { field = "Parts" });
-            await objects.CompleteMultipartAsync(objectKey, record.MultipartId!, parts);
-            size = await objects.SizeAsync(objectKey) ?? throw new InvalidPayloadException("Order: nothing is stored under this order's output yet; PUT the parts first.", new { field = "Parts" });
+            var assembled = await objects.CompleteMultipartAsync(objectKey, record.MultipartId!, parts);
+            size = await objects.SizeAsync(objectKey) ?? throw new InvalidPayloadException(assembled ? "Order: nothing is stored under this order's output yet; PUT the parts first." : "Order: this output upload is no longer open (it was aborted or replaced); begin-job-output opens a new one.", new { field = "Parts" });
             if (order.DiskBytes is { } disk && size > disk)
             {
                 await objects.DeleteAsync(objectKey);
@@ -344,14 +396,15 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
 
     private async Task FailAsync(CloudEventRequest request, Order order, string reason)
     {
-        var recordKey = UploadRecord.KeyOfOutput(order.Id);
+        var recordKey = UploadRecord.KeyOfOutput(order.AccountId, order.Id);
         if (await UploadRecord.ReadAsync(objects, recordKey) is { } record)
         {
             if (record.MultipartId is not null && record.CompletedAt is null) await objects.AbortMultipartAsync(ObjectKeys.OutputKey(order.AccountId, order.Id), record.MultipartId);
             await objects.DeleteAsync(recordKey);
         }
-        await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "fail-job-output", new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Reason"] = reason });
+        await objects.DeleteAsync(ObjectKeys.OutputKey(order.AccountId, order.Id));
         await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-output-failure", new JsonObject { ["TenantId"] = order.AccountId, ["Order"] = order.Id, ["Reason"] = reason });
+        await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "fail-job-output", new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Reason"] = reason });
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Failed }), Within))
             throw new PlatformUnavailableException("The failure is recorded but its order does not say so yet: read get-job-output in a moment.");
     }

@@ -22,22 +22,21 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
     {
         try
         {
-            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(Window)
-                .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.StorageObject)))));
+            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(Math.Clamp(limit, 1, Window))
+                .Query(q => q.Bool(b =>
+                {
+                    b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.StorageObject));
+                    if (prefix is not null) b.Filter(f => f.Prefix(p => p.Field("name.keyword").Value(prefix)));
+                    if (after is not null) b.Filter(f => f.Range(r => r.Term(t => t.Field("name.keyword").Gt(after))));
+                }))
+                .Sort(so => so.Field("name.keyword", f => f.Order(SortOrder.Asc))));
             if (!response.IsValidResponse)
             {
                 if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
                 logger.LogError("The objects search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
                 return (false, []);
             }
-            var objects = response.Hits.Select(h => h.Source).OfType<PlatformDocument>()
-                .Where(d => d.Name is { Length: > 0 })
-                .Select(d => new StoredObject(d.Name!, d.ObjectBytes ?? 0, DateTime.SpecifyKind(d.StoredAt ?? default, DateTimeKind.Utc)))
-                .Where(o => (prefix is null || o.Key.StartsWith(prefix, StringComparison.Ordinal)) && (after is null || string.CompareOrdinal(o.Key, after) > 0))
-                .OrderBy(o => o.Key, StringComparer.Ordinal)
-                .Take(limit)
-                .ToList();
-            return (true, objects);
+            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Where(d => d.Name is { Length: > 0 }).Select(ToObject).ToList());
         }
         catch (Exception ex)
         {
@@ -45,6 +44,8 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
             return (false, []);
         }
     }
+
+    private static StoredObject ToObject(PlatformDocument d) => new(d.Name!, d.ObjectBytes ?? 0, DateTime.SpecifyKind(d.StoredAt ?? default, DateTimeKind.Utc), d.ObjectUpload ?? string.Empty);
 
     public async Task<(bool Success, StoredObject? Object)> TryGetObjectAsync(string tenantId, string key)
     {
@@ -59,7 +60,7 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
                 return (false, null);
             }
             var doc = response.Hits.Select(h => h.Source).OfType<PlatformDocument>().FirstOrDefault();
-            return (true, doc is null ? null : new StoredObject(doc.Name ?? key, doc.ObjectBytes ?? 0, DateTime.SpecifyKind(doc.StoredAt ?? default, DateTimeKind.Utc)));
+            return (true, doc is null ? null : ToObject(doc));
         }
         catch (Exception ex)
         {
