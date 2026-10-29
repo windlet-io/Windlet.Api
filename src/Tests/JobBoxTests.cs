@@ -46,7 +46,19 @@ public class JobBoxTests
         Assert.That(schema, Does.Contain(LocalRun), "the agent can try the image as the node will run it, for nothing");
         Assert.That(schema, Does.Contain("get-stacks"), "and is pointed at the stacks when it would fetch a model at start");
         Assert.That(schema, Does.Contain("pulling is not billed"));
+        Assert.That(schema, Does.Contain("progress_pct").And.Contain("can take an hour"), "a first pull takes as long as the node's link needs, and is followed by its progress");
         Assert.That(schema, Does.Not.Contain("fetched by the job"), "a job has no network to fetch anything with");
+    }
+
+    [TestCase("io.windlet.workflows.run-a-job")]
+    [TestCase("io.windlet.workflows.push-and-run-an-image")]
+    [TestCase("io.windlet.workflows.run-a-model")]
+    public async Task The_run_workflows_say_a_first_pull_takes_what_the_nodes_link_needs_and_how_to_follow_it(string workflow)
+    {
+        var recipe = await Read($"workflows/{workflow}");
+
+        Assert.That(recipe, Does.Contain("an hour").And.Contain("progress_pct").And.Contain("stops moving"));
+        Assert.That(recipe, Does.Not.Contain("for minutes"), "a model image's first pull is no matter of minutes on a slow link");
     }
 
     [TestCase("io.windlet.workflows.run-a-job")]
