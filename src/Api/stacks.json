@@ -1,3 +1,11 @@
 {
-  "stacks": []
+  "stacks": [],
+  "runtimes": [
+    {
+      "name": "llama.cpp-server-cuda",
+      "description": "llama.cpp built with CUDA, for GGUF models on an NVIDIA card: /app/llama-server serves a model over HTTP on the container's own loopback, where the job's own program asks it. Ubuntu with CUDA's runtime libraries; add python3 or anything else with apt at build time.",
+      "from": "ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:ae676f2ecfdeb66db48b7c32f1f013c62cdbc3e380b1f6e8b425c981dd34ac99",
+      "image": "registry.windlet.io/stacks/llama.cpp-server-cuda@sha256:ae676f2ecfdeb66db48b7c32f1f013c62cdbc3e380b1f6e8b425c981dd34ac99"
+    }
+  ]
 }

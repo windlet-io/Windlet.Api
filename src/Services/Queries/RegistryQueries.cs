@@ -8,7 +8,8 @@ namespace Windlet.Services.Queries;
 /// <summary>
 /// The account's image registry (spec#144): how to push to it, what it may keep there, and what is cleaned up; and the pull
 /// the node an order is placed on is given of that order's image, for that one repository alone: the account's own, or the
-/// stack the order names when the catalogue lists it (spec#154); and the layer a node downloads to measure its link (spec#165).
+/// stack the order names when the catalogue lists it (spec#154), or a runtime every node keeps (spec#161); and the layer a node
+/// downloads to measure its link (spec#165).
 /// </summary>
 public static class RegistryQueries
 {
@@ -36,10 +37,10 @@ public static class RegistryQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-registry",
             Version: "1.0",
-            Description: $"The account's own image registry, {registry.Host}: an OCI registry (Docker, Podman, containerd and BuildKit push to it) where the account keeps the images its jobs run, private to it. Its repositories are under the account's id, {registry.Host}/<account id>/<repository>:<tag>; nothing outside it is pushed or pulled. Log in with the account id as the username and the account key (the key this connection holds) as the password, read from where it is saved through --password-stdin, never on a command line or in a message. The answer says the login, the account's quota there and when the images no tag points at are deleted. Takes no parameters.",
+            Description: $"The account's own image registry, {registry.Host}: an OCI registry (Docker, Podman, containerd and BuildKit push to it) where the account keeps the images its jobs run, private to it. Its repositories are under the account's id, {registry.Host}/<account id>/<repository>:<tag>; nothing outside it is pushed or pulled. Build the image on a runtime get-runtimes lists and layer it as get-runtimes says, so a node pulls it in minutes. Log in with the account id as the username and the account key (the key this connection holds) as the password, read from where it is saved through --password-stdin, never on a command line or in a message. The answer says the login, the account's quota there and when the images no tag points at are deleted. Takes no parameters.",
             ParametersSchema: """
                 {
-                  "description": "The account's image registry. Takes no parameters.",
+                  "description": "The account's image registry. Build on a runtime get-runtimes lists, so a node pulls the image in minutes. Takes no parameters.",
                   "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
                   "response": {
                     "type": "object",
@@ -88,14 +89,17 @@ public static class RegistryQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-pull-credential",
             Version: "1.0",
-            Description: $"For a node: a credential to pull the image of an order placed on it from {registry.Host}, the platform's registry, where an account keeps the images it orders and the platform its stacks. It pulls that order's repository alone, never pushes, and works for expires_in seconds; ask again for a later pull. Answered only while the order is live on this node. An image on any other registry is pulled without one (NOT_ON_REGISTRY). Pass it to the registry as a bearer token; never write it to a log.",
+            Description: $"For a node: a credential to pull from {registry.Host}, the platform's registry, where an account keeps the images it orders and the platform its stacks and the runtimes every node keeps. order = an order placed on it: that order's repository, answered only while the order is live on this node; an image on any other registry is pulled without one (NOT_ON_REGISTRY). runtime = the name of a runtime get-runtimes lists: that runtime's repository, to pull its image when the node starts and keep it (RUNTIME_NOT_LISTED for any other name). Exactly one of the two. It pulls that one repository alone, never pushes, and works for expires_in seconds; ask again for a later pull. Pass it to the registry as a bearer token; never write it to a log.",
             ParametersSchema: """
                 {
-                  "description": "The pull credential of an order placed on this node.",
+                  "description": "The pull credential of an order placed on this node, or of a runtime the nodes keep.",
                   "parameters": {
                     "type": "object",
-                    "required": ["order"],
-                    "properties": { "order": { "type": "string", "maxLength": 64, "description": "The order's id, as its JobPlaced names it" } },
+                    "properties": {
+                      "order": { "type": "string", "maxLength": 64, "description": "The order's id, as its JobPlaced names it" },
+                      "runtime": { "type": "string", "maxLength": 128, "description": "A runtime's name, as get-runtimes lists it" }
+                    },
+                    "oneOf": [{ "required": ["order"] }, { "required": ["runtime"] }],
                     "additionalProperties": false
                   },
                   "response": {
@@ -103,7 +107,7 @@ public static class RegistryQueries
                     "required": ["registry", "token", "expires_in"],
                     "properties": {
                       "registry": { "type": "string", "description": "The registry the token is for" },
-                      "token": { "type": "string", "description": "A bearer token pulling the order's repository alone" },
+                      "token": { "type": "string", "description": "A bearer token pulling the order's, or the runtime's, repository alone" },
                       "expires_in": { "type": "integer", "description": "Seconds the token works" }
                     }
                   }
@@ -113,6 +117,15 @@ public static class RegistryQueries
             {
                 var node = parameters.GetValueOrDefault(QueryEndpoint.NodeParameter);
                 var id = parameters.GetValueOrDefault("order");
+                var runtimeName = parameters.GetValueOrDefault("runtime");
+                if (node is not null && runtimeName is not null)
+                {
+                    var runtime = stacks.FindRuntime(runtimeName);
+                    if (runtime is null || !ImageRegistry.IsOn(runtime.Image, registry.Host))
+                        return QueryResult.Missing("RUNTIME_NOT_LISTED", "No runtime of that name is one get-runtimes lists: read get-runtimes again and keep what it names.");
+                    var (kept, keptExpiresIn, _) = tokens.Issue($"node:{tenant}/{node}", [new RegistryAccess(ImageRegistry.Repository(runtime.Image), ["pull"])], DateTimeOffset.UtcNow);
+                    return QueryResult.Credential(new { registry = registry.Host, token = kept, expires_in = keptExpiresIn });
+                }
                 if (node is null || id is null) return QueryResult.Missing("ORDER_NOT_FOUND", "No order of that id is placed on this node.");
                 (bool Read, Order? Order) found = (false, null);
                 await Settle.UntilAsync(async () => (found = await market.TryGetOrderAsync(id)) is (true, { IsLive: true } placed) && placed.Node == node && placed.NodeTenantId == tenant, Placed);

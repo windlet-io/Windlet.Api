@@ -10,6 +10,13 @@ namespace Windlet.Services.Queries;
 /// </summary>
 public static class StackQueries
 {
+    /// <summary>How many layers a node downloads at once: Docker's max-concurrent-downloads, which the node's installer sets.</summary>
+    public const int LayersAtOnce = 8;
+
+    /// <summary>How an image is layered so a node pulls it fast (spec#161): a pull takes as long as its largest layer on one connection.</summary>
+    public static readonly string Layering =
+        $"Keep every layer of the image at most 1 GB: a node downloads {LayersAtOnce} layers at once, each on one connection, so a pull takes as long as its largest layer. Split a large model file and copy each part in by its own COPY, one layer each: a GGUF with llama.cpp's llama-gguf-split --split --split-max-size 1G <model.gguf> <prefix> (llama.cpp loads the rest from the first part, <prefix>-00001-of-0000N.gguf), safetensors as the model's own shards. Put what changes least first and the weights last.";
+
     public static void RegisterWith(QueryEndpoint endpoint, StackCatalogue stacks, Menu menu, AppSettings settings)
     {
         if (!settings.Registry.Enabled) return;
@@ -78,5 +85,44 @@ public static class StackQueries
                 }).ToArray()
             })),
             Scope: QueryLanes.Tenant));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-runtimes",
+            Version: "1.0",
+            Description: $"The runtimes every node keeps, and how to build an image that pulls fast. A node downloads an order's image before it runs, as long as its link needs; the layers it already holds it does not download again. Every node holds these runtimes, so an image built FROM one of them (its from, exactly as given, pinned by its digest) downloads only the layers built on it: for a model image, little more than its weights. Pick the runtime that fits the job's engine; none that fits, build on what the job needs, and it pulls whole. {Layering} The platform's own stacks are built the same way. Takes no parameters.",
+            ParametersSchema: $$"""
+                {
+                  "description": "The runtimes every node keeps: build an image FROM one and a node downloads only the layers built on it. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["runtimes", "layers_at_once", "layering"],
+                    "properties": {
+                      "runtimes": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": ["name", "description", "from", "image"],
+                          "properties": {
+                            "name": { "type": "string" },
+                            "description": { "type": "string", "description": "What it runs and what it holds" },
+                            "from": { "type": "string", "description": "The reference to build FROM, exactly as given: public, pinned by its digest" },
+                            "image": { "type": "string", "description": "The platform's copy of it on {{settings.Registry.Host}}, the same image by the same digest: what the nodes keep" }
+                          }
+                        }
+                      },
+                      "layers_at_once": { "type": "integer", "description": "How many layers a node downloads at once" },
+                      "layering": { "type": "string", "description": "How to layer the image so it pulls fast" }
+                    }
+                  }
+                }
+                """,
+            Execute: (_, _) => Task.FromResult(QueryResult.Ok(new
+            {
+                runtimes = stacks.Runtimes.Select(r => new { name = r.Name, description = r.Description, from = r.From, image = r.Image }).ToArray(),
+                layers_at_once = LayersAtOnce,
+                layering = Layering
+            })),
+            Scope: QueryLanes.Public));
     }
 }

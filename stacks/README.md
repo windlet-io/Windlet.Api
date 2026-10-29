@@ -8,7 +8,7 @@ endpoint.
 | Folder | What it is |
 |---|---|
 | `runner/run.py` | The runner every llama.cpp stack shares, Python's standard library alone. It starts `llama-server` on the container's own loopback and answers each prompt in turn (`Args`, or `--file` of lines). It prints one JSON line per answer, then a summary line, and exits 0 when every prompt was answered. `--help` says the options. |
-| `<stack>/Dockerfile` | One stack. The runtime is pinned by digest and the weights by URL at a fixed revision with `ADD --checksum`, so the build fails rather than bake in weights that are not the ones reviewed. The weights are the last layers, split by `llama-gguf-split` into shards of at most 1 GB, one layer each: a node downloads a stack's layers side by side, one connection each, so a shard is what a slow connection holds up, never the whole file (spec#161). `STACK_MODEL` names the first shard, from which llama.cpp loads the rest. Stacks share the runtime's layers on the registry and on the nodes. |
+| `<stack>/Dockerfile` | One stack. The runtime is pinned by digest and the weights by URL at a fixed revision with `ADD --checksum`, so the build fails rather than bake in weights that are not the ones reviewed. The weights are the last layers, split by `llama-gguf-split` into shards of at most 1 GB, one layer each: a node downloads a stack's layers side by side, one connection each, so a shard is what a slow connection holds up, never the whole file (spec#161). `STACK_MODEL` names the first shard, from which llama.cpp loads the rest. |
 
 ## The rules a stack keeps
 
@@ -20,6 +20,11 @@ endpoint.
   `docker run --rm --network none --read-only --tmpfs /tmp --user 65534:65534 --gpus all <image> "a prompt"`.
 - **Machine-readable output.** Standard output is JSON lines alone; the server's own log goes to `/tmp` and is shown only
   when the model fails to load.
+- **Built on a runtime the nodes keep.** Its last stage is `FROM` a runtime `src/Api/stacks.json` lists, exactly that
+  runtime's `from`. Every node pulls that runtime when it starts and keeps it, so a node downloads only the stack's own
+  layers, and an account's image built the same way pulls as fast (`get-runtimes` says so to anyone). A new runtime is
+  copied to `registry.windlet.io/stacks/<name>` by the same digest (`crane copy`, with an administrator's push) and listed
+  there first. A test holds every stack's Dockerfile to it.
 - **The runtime fits the cards.** It is built for CUDA 12.8 or newer, so Blackwell cards (sm_120) run it as older ones do.
 
 ## Building, proving and listing one

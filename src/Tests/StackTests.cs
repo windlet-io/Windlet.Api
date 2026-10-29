@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Windlet.Services.Platform;
+using Windlet.Services.Queries;
 
 namespace Windlet.Tests;
 
@@ -21,6 +22,9 @@ public class StackTests
     private const string TokenPath = "/api/best/auth/registry-token";
     private const string Digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
     private static readonly string Image = $"{WindletServerFactory.RegistryHost}/stacks/qwen2.5-coder-7b@{Digest}";
+    private const string RuntimeDigest = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+    private static readonly string RuntimeFrom = $"ghcr.io/ggml-org/llama.cpp:server-cuda@{RuntimeDigest}";
+    private static readonly string RuntimeImage = $"{WindletServerFactory.RegistryHost}/stacks/llama.cpp-server-cuda@{RuntimeDigest}";
     private WindletServerFactory _factory = null!;
     private HttpClient _http = null!;
     private string _stacksFile = null!;
@@ -43,6 +47,10 @@ public class StackTests
                     usage = new { args = "One prompt per argument.", output = "One JSON line per answer.", example_args = new[] { "Write a test." } },
                     measured = "Loads in 9 s; 120 tokens per second on small."
                 }
+            },
+            runtimes = new[]
+            {
+                new { name = "llama.cpp-server-cuda", description = "llama.cpp built with CUDA, for GGUF models.", from = RuntimeFrom, image = RuntimeImage }
             }
         }));
         _factory = new WindletServerFactory();
@@ -232,6 +240,54 @@ public class StackTests
     public void An_administrator_is_granted_nothing_outside_the_stacks_namespace_nor_beyond_pull_and_push(string scope) =>
         Assert.That(RegistryTokens.GrantStacks([scope]), Is.Empty);
 
+    [Test]
+    public async Task Anyone_reads_the_runtimes_every_node_keeps_with_what_to_build_from_and_how_to_layer_an_image()
+    {
+        var answer = await _http.GetAsync("/api/best/public/queries/get-runtimes");
+        Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK), await answer.Content.ReadAsStringAsync());
+        var body = await Testbed.Json(answer);
+        var runtime = body.GetProperty("runtimes").EnumerateArray().Single();
+        Assert.That((runtime.GetProperty("name").GetString(), runtime.GetProperty("from").GetString(), runtime.GetProperty("image").GetString()),
+            Is.EqualTo(("llama.cpp-server-cuda", RuntimeFrom, RuntimeImage)));
+        Assert.That(body.GetProperty("layers_at_once").GetInt32(), Is.EqualTo(StackQueries.LayersAtOnce));
+        Assert.That(body.GetProperty("layering").GetString(), Does.Contain("at most 1 GB").And.Contain("llama-gguf-split").And.Contain("its own COPY"));
+
+        var schema = await (await _http.GetAsync("/api/best/public/queries/get-runtimes/1.0")).Content.ReadAsStringAsync();
+        Assert.That(schema, Does.Contain("FROM").And.Contain("downloads only the layers built on it"), "the description says why to build on one");
+        Assert.That((await Testbed.Json(await _http.GetAsync("/api/best/public/queries"))).ToString(), Does.Contain("get-runtimes"), "the public catalogue lists it");
+
+        var @operator = Guid.NewGuid().ToString();
+        var (nodeKey, _, _) = await Testbed.NodeKeyFor(_factory, @operator, "lab-a");
+        using var nodeClient = _factory.WithKey(nodeKey);
+        Assert.That((await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-runtimes")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "a node reads what it keeps");
+    }
+
+    [Test]
+    public async Task A_node_pulls_a_listed_runtime_and_that_runtime_alone_and_an_account_is_given_none()
+    {
+        var @operator = Guid.NewGuid().ToString();
+        var (nodeKey, node, _) = await Testbed.NodeKeyFor(_factory, @operator, "lab-a");
+        using var nodeClient = _factory.WithKey(nodeKey);
+
+        var answer = await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-pull-credential?runtime=llama.cpp-server-cuda");
+        Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK), await answer.Content.ReadAsStringAsync());
+        var token = await Verified(answer);
+        Assert.That(Access(token), Is.EquivalentTo(new[] { ("stacks/llama.cpp-server-cuda", new[] { "pull" }) }), "pull, never push, and that one runtime");
+        Assert.That(token.Subject, Is.EqualTo($"node:{@operator}/{node}"));
+
+        var unlisted = await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-pull-credential?runtime=qwen2.5-coder-7b");
+        Assert.That(unlisted.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That(await unlisted.Content.ReadAsStringAsync(), Does.Contain("RUNTIME_NOT_LISTED"), "a stack's name is no runtime: its weights are pulled for an order alone");
+
+        var both = await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-pull-credential?runtime=llama.cpp-server-cuda&order={Guid.NewGuid()}");
+        Assert.That(both.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "one of the two, never both");
+        Assert.That(await both.Content.ReadAsStringAsync(), Does.Contain("INVALID_PARAMETER"));
+
+        var person = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+        Assert.That((await agent.GetAsync($"/api/best/tenants/{person}/queries/get-pull-credential?runtime=llama.cpp-server-cuda")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "an account's key is given none");
+    }
+
     private const string RunAModel = "io.windlet.workflows.run-a-model";
 
     [Test]
@@ -270,6 +326,30 @@ public class StackTests
             Assert.That(stack.Usage.Args, Is.Not.Empty);
             Assert.That(stack.Usage.Output, Is.Not.Empty);
             Assert.That(stack.Usage.ExampleArgs, Is.Not.Empty);
+        }
+    }
+
+    /// <summary>The runtimes the host ships: each the platform's copy, in the stacks namespace, of the public image it is built from, the same digest on both, so a node that keeps it holds the layers of every image built FROM it.</summary>
+    [Test]
+    public void Every_shipped_runtime_is_the_platforms_copy_of_its_public_image_by_the_same_digest()
+    {
+        var catalogue = StackCatalogue.Load(Testbed.StacksPath());
+        Assert.That(catalogue.Runtimes, Is.Not.Empty, "the nodes keep the runtime the stacks are built on");
+        Assert.That(catalogue.Runtimes.Select(r => r.Name), Is.Unique);
+        foreach (var runtime in catalogue.Runtimes)
+        {
+            Assert.That(ImageRegistry.Of(runtime.Image), Is.EqualTo("registry.windlet.io"), runtime.Image);
+            Assert.That(ImageRegistry.Repository(runtime.Image), Is.EqualTo($"stacks/{runtime.Name}"), runtime.Image);
+            Assert.That(ImageRegistry.Of(runtime.From), Is.Not.EqualTo("registry.windlet.io"), "built from a public image an account can pull");
+            var digest = Regex.Match(runtime.Image, "@(sha256:[0-9a-f]{64})$");
+            Assert.That(digest.Success, Is.True, $"{runtime.Image} is pinned by its digest");
+            Assert.That(runtime.From, Does.EndWith("@" + digest.Groups[1].Value), "the copy is the public image itself, by the same digest");
+            Assert.That(catalogue.Stacks.Any(s => s.Name == runtime.Name), Is.False, "no stack is named as a runtime");
+        }
+        foreach (var dockerfile in Directory.GetFiles(Path.Combine(Path.GetDirectoryName(Testbed.StacksPath())!, "..", "..", "stacks"), "Dockerfile", SearchOption.AllDirectories))
+        {
+            var runtimeStage = File.ReadAllLines(dockerfile).Last(l => l.StartsWith("FROM ", StringComparison.Ordinal));
+            Assert.That(catalogue.Runtimes.Any(r => runtimeStage == $"FROM {r.From}"), Is.True, $"{dockerfile}'s last stage is built FROM a runtime the nodes keep");
         }
     }
 }

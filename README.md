@@ -53,8 +53,10 @@ Administrator (Hanko session, admin project)  ·  the administrator's agent (adm
 ## The spaces
 
 **The public space** (no credential): the root manifest at `/.well-known/best`, the public surface at
-`/api/best/public` with `get-menu` (the sizes, their floors and prices, from `src/Api/menu.json`) and
-`get-onboarding-info`, and sign-in: a person signs in with Hanko on the site; an agent registers by the device flow
+`/api/best/public` with `get-menu` (the sizes, their floors and prices, from `src/Api/menu.json`),
+`get-onboarding-info` and, on a host with a registry signing key, `get-runtimes` (spec#161: the runtimes every node keeps,
+each its public `from` to build on and the platform's copy every node pulls, and how to layer an image so a node pulls
+it fast: every layer at most 1 GB, a node downloading 8 at once), and sign-in: a person signs in with Hanko on the site; an agent registers by the device flow
 (`POST /api/best/auth/device`, the person approves on the site, the key from `POST /api/best/auth/token`).
 
 **The registry's tokens** (spec#144): `registry.windlet.io` (CNCF Distribution) sends a client to
@@ -84,6 +86,11 @@ and never downloaded by anyone. Only an administrator pushes there: `docker logi
 --password-stdin`, their agent's admin key piped in, is granted pull and push on `stacks/<repository>` and nothing else,
 an account's namespace included. The stacks' Dockerfiles and their runner are `stacks/` (its README says how one is built,
 proved and listed); the recipe `run-a-model` leads an agent from the stacks to the answers in the job's logs.
+`stacks.json` also lists the runtimes every node keeps (spec#161): each the platform's copy, under `stacks/`, of the
+public image the stacks are built on, by the same digest (an administrator copies it, `crane copy <from>
+<Registry:Host>/stacks/<name>:<tag>`, tagged so the clean-up keeps it), so a node that pulled it when it started downloads
+only a stack's own layers, and so does an account's image built `FROM` that public reference. `get-runtimes` tells anyone
+which, and `push-and-run-an-image` leads an account's agent to build on one.
 
 **The authenticated space** (`/api/best/tenants/{account}`; the account is the person's tenant, the Hanko user id):
 
@@ -95,7 +102,7 @@ proved and listed); the recipe `run-a-model` leads an agent from the stacks to t
 | query | `get-job-logs` (`order=`, `after=` a seq, `from=end` for a tail, `limit=`, `wait_seconds=` up to 25 to follow), `get-job-stats` (`order=`, `points=`: run and billed seconds, the cost, the device's readings in the job's window, summarised and as a series), an order of another account answering `ORDER_NOT_FOUND` | the account's key, the person's session |
 | command | `run-job`, `stop-job`, `revoke-api-key` | the account's key, the person's session |
 | command | `approve-registration`, `deny-registration`, `generate-api-key`, `register-node`, `revoke-node-key` | the person's session only (`x-sender: person`) |
-| query | `get-pull-credential` (`order=`, spec#144): a token pulling a live order's repository on `Registry:Host` (the account's own, or the stack the catalogue lists), for the node it is placed on alone, served no-store; `NOT_ON_REGISTRY` for an image elsewhere, `STACK_NOT_LISTED` for a stack the catalogue no longer lists; `get-speed-test` (spec#165): the layer a node downloads when it starts to measure its link, `Registry:SpeedTest` on `Registry:Host` (`stacks/speed-test:1`, put there by `testbed/speed_test_layer.py`), as a url with a token pulling that repository alone and the bounds of the read (10 s, 256 MiB), served no-store; `NOTHING_TO_MEASURE` when no layer is named | a node's key only |
+| query | `get-pull-credential` (`order=`, spec#144): a token pulling a live order's repository on `Registry:Host` (the account's own, or the stack the catalogue lists), for the node it is placed on alone, served no-store; `NOT_ON_REGISTRY` for an image elsewhere, `STACK_NOT_LISTED` for a stack the catalogue no longer lists; with `runtime=` instead (spec#161), a token pulling that runtime's repository alone, `RUNTIME_NOT_LISTED` for a name `get-runtimes` does not list; `get-speed-test` (spec#165): the layer a node downloads when it starts to measure its link, `Registry:SpeedTest` on `Registry:Host` (`stacks/speed-test:1`, put there by `testbed/speed_test_layer.py`), as a url with a token pulling that repository alone and the bounds of the read (10 s, 256 MiB), served no-store; `NOTHING_TO_MEASURE` when no layer is named | a node's key only |
 | command | `report-readings` (with the node's build, the commit it was built from, which `get-nodes`, `get-node`, `get-fleet`, `get-fleet-node` and `get-market-board` serve as `build`, and the smallest size it sells, `SmallestSize`, a name on the menu or refused, which `get-nodes` and `get-node` serve as `smallest_size` and `get-market-board` and the readings exchange as `smallest_memory_bytes` and `smallestMemoryBytes`, its floor, and its link, `DownloadBytesPerSecond`, `DownloadMeasuredAt` and `LinkMbps`, which `get-fleet` and `get-fleet-node` alone serve as `download_bytes_per_second`, `download_measured_at` and `link_mbps`: the administrators', never an account's), `report-logs` (to the telemetry, never the market's queue; logs only for an order placed on that node, live or ended within 5 minutes), `report-facts` | a node's key only (`x-scope: node`) |
 | command | `place-job`, `fail-job`, `stop-overdue-job`, `end-unconfirmed-stop`, `mark-node-up`, `mark-node-lost` | the platform's credential only (`x-scope: platform`): the market's process manager |
 | query | `get-market-board` (every account's live orders with their floors, the host memory one included, every node with its state, latest readings, the build it runs and the host memory its jobs share, the telemetry's pulse), on the platform's tenant | the platform's credential only |

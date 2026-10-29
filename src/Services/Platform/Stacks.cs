@@ -22,13 +22,22 @@ public sealed record Stack(
     StackUsage Usage,
     string? Measured = null);
 
-/// <summary>The platform's stacks, read from <c>stacks.json</c> beside the host.</summary>
+/// <summary>
+/// A runtime every node keeps (spec#161): an image a stack, or an account's own image, is built <c>FROM</c>, so a node that holds
+/// it downloads only the layers built on it. <c>From</c> is its public reference, the one to build from, and <c>Image</c> the
+/// platform's copy of it on its registry, the same manifest by the same digest, which the nodes pull.
+/// </summary>
+public sealed record Runtime(string Name, string Description, string From, string Image);
+
+/// <summary>The platform's stacks and the runtimes the nodes keep, read from <c>stacks.json</c> beside the host.</summary>
 public sealed class StackCatalogue
 {
     /// <summary>The registry namespace the stacks live in: no account's (an account's is its id), and pushed by administrators alone.</summary>
     public const string Namespace = "stacks";
 
     public List<Stack> Stacks { get; init; } = [];
+
+    public List<Runtime> Runtimes { get; init; } = [];
 
     public static StackCatalogue Load(string path)
     {
@@ -39,6 +48,9 @@ public sealed class StackCatalogue
     /// <summary>The stack whose image is exactly <paramref name="reference"/>, the registry's host compared as Docker does.</summary>
     public Stack? Find(string reference) =>
         Stacks.FirstOrDefault(s => string.Equals(Normalised(s.Image), Normalised(reference), StringComparison.Ordinal));
+
+    /// <summary>The runtime of that name.</summary>
+    public Runtime? FindRuntime(string name) => Runtimes.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.Ordinal));
 
     /// <summary>Whether a reference's repository is in the stacks namespace, <c>stacks/&lt;repository&gt;</c>.</summary>
     public static bool IsStackRepository(string reference) => InNamespace(ImageRegistry.Repository(reference));
