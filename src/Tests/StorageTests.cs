@@ -283,6 +283,13 @@ public class StorageTests
         Assert.That((await Refused(Send(_agent, _account, "delete-objects", new { TenantId = _account, Key = "a", Prefix = "b/" }))).Message, Does.StartWith("Key:"));
     }
 
+    private async Task SetSetting(string name, long value)
+    {
+        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
+        var r = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = name, Value = value }));
+        Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.Created), await r.Content.ReadAsStringAsync());
+    }
+
     private async Task SetQuota(long bytes)
     {
         using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
@@ -703,5 +710,67 @@ public class StorageTests
         await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order }));
         var sweeper = new UploadSweeper(Store, _factory.Accounting, new Windlet.Contracts.Model.AppSettings { Storage = { Endpoint = "x", Bucket = "b" } }, new FakeClock(DateTime.UtcNow.AddHours(1)), Microsoft.Extensions.Logging.Abstractions.NullLogger<UploadSweeper>.Instance);
         Assert.That(await sweeper.SweepAsync(), Is.Zero, "the window is 7200 s from its begin");
+    }
+
+    [Test]
+    public async Task A_failure_after_the_output_was_completed_never_deletes_the_archive()
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        _factory.Market.Applies = false;
+        var begun = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order }))).GetProperty("answer");
+        Store.PutPart(begun.GetProperty("upload").GetString()!, 1, 10);
+        var late = await Send(_node, _host, "complete-job-output", new { TenantId = _host, Order = order, Parts = new[] { new { Number = 1, ETag = "e" } }, Files = Array.Empty<object>(), FilesTruncated = false, Seconds = 1 });
+        Assert.That(late.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), "the market has not recorded it yet");
+        await _platform.PostAsync($"{Surface(_account)}/commands", Testbed.Envelope("fail-job-output", "FailJobOutput", new { TenantId = _account, Order = order, Reason = "its output was not uploaded within storage.output_seconds" }));
+        Assert.That(Store.Has($"{_account}/orders/{order}/output.tar.gz"), Is.True);
+    }
+
+    [Test]
+    public async Task The_sweep_deletes_a_stage_object_nothing_holds_open_and_keeps_one_an_open_upload_waits_for()
+    {
+        var open = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "o.bin", Bytes = 10 }))).GetProperty("answer");
+        Store.PutSize(Stage(open), 10);
+        Store.PutSize("_uploads/stage/ffffffffffffffffffffffffffffffff", 10);
+        var sweeper = new UploadSweeper(Store, _factory.Accounting, new Windlet.Contracts.Model.AppSettings { Storage = { Endpoint = "x", Bucket = "b" } }, new FakeClock(DateTime.UtcNow.AddHours(1)), Microsoft.Extensions.Logging.Abstractions.NullLogger<UploadSweeper>.Instance);
+        await sweeper.SweepAsync();
+        Assert.That(Store.Has(Stage(open)), Is.True);
+        Assert.That(Store.Has("_uploads/stage/ffffffffffffffffffffffffffffffff"), Is.False);
+    }
+
+    [Test]
+    public async Task A_completion_retried_after_the_copy_succeeds_without_the_stage()
+    {
+        var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "x.bin", Bytes = 10 }))).GetProperty("answer");
+        Store.PutSize($"{_account}/x.bin", 10);
+        await Ok(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = answer.GetProperty("upload").GetString() }));
+        Assert.That(_factory.Accounting.ObjectsOf(_account).Single().Bytes, Is.EqualTo(10));
+    }
+
+    [Test]
+    public async Task A_completion_refused_for_quota_closes_its_record_and_the_open_cap_is_named()
+    {
+        await SetQuota(GiB);
+        var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "a.bin", Bytes = 600L * 1024 * 1024 }))).GetProperty("answer");
+        Store.PutSize(Stage(answer), 600L * 1024 * 1024);
+        _factory.Accounting.Seed(_account, "other.bin", 500L * 1024 * 1024);
+        Assert.That((await Refused(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = answer.GetProperty("upload").GetString() }))).Code, Is.EqualTo("QUOTA_EXCEEDED"));
+        Assert.That(Store.Keys, Is.Empty, "no record keeps reserving the quota");
+
+        await SetSetting("storage.max_open_uploads", 1);
+        await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "b.bin", Bytes = 1 }));
+        var capped = await Refused(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "c.bin", Bytes = 1 }));
+        Assert.That(capped.Message, Does.Contain("storage.max_open_uploads").And.Contain("abort-upload"));
+    }
+
+    [Test]
+    public async Task A_completed_upload_counts_until_its_fact_is_listed()
+    {
+        await SetQuota(GiB);
+        var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "a.bin", Bytes = 600L * 1024 * 1024 }))).GetProperty("answer");
+        Store.PutSize(Stage(answer), 600L * 1024 * 1024);
+        _factory.Accounting.Applies = false;
+        var r = await Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = answer.GetProperty("upload").GetString() });
+        Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        Assert.That((await Refused(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "b.bin", Bytes = 600L * 1024 * 1024 }))).Message, Does.Contain("quota"));
     }
 }

@@ -22,6 +22,8 @@ public sealed class UploadSweeper(IObjectStore objects, IAccountStore accounts, 
         }
     }
 
+    public static readonly TimeSpan StageMargin = TimeSpan.FromMinutes(5);
+
     public async Task<int> SweepAsync(CancellationToken ct = default)
     {
         var now = clock.GetUtcNow().UtcDateTime;
@@ -30,7 +32,19 @@ public sealed class UploadSweeper(IObjectStore objects, IAccountStore accounts, 
         if (!read) return 0;
         var outputWindow = TimeSpan.FromSeconds(Windlet.Services.Platform.PlatformSettings.Value(set, Windlet.Services.Platform.PlatformSettings.StorageOutputSeconds));
         var swept = 0;
-        foreach (var item in await objects.ListAsync(UploadRecord.Prefix, ct))
+        var urlWindow = TimeSpan.FromSeconds(Windlet.Services.Platform.PlatformSettings.Value(set, Windlet.Services.Platform.PlatformSettings.StorageUrlSeconds)) + StageMargin;
+        var records = await objects.ListAsync(UploadRecord.Prefix, ct);
+        var open = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in records)
+            if (await UploadRecord.ReadAsync(objects, item.Key, ct) is { Kind: UploadRecord.ObjectKind, CompletedAt: null })
+                open.Add(item.Key[(item.Key.LastIndexOf('/') + 1)..]);
+        foreach (var staged in await objects.ListAsync(UploadRecord.StagePrefix, ct))
+            if (staged.LastModified < now - urlWindow && !open.Contains(staged.Key[(staged.Key.LastIndexOf('/') + 1)..]))
+            {
+                await objects.DeleteAsync(staged.Key, ct);
+                swept++;
+            }
+        foreach (var item in records)
         {
             var record = await UploadRecord.ReadAsync(objects, item.Key, ct);
             var due = record is { Kind: UploadRecord.OutputKind } ? record.CreatedAt + outputWindow < now : item.LastModified <= cutoff;

@@ -68,16 +68,33 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         return (PlatformSettings.Value(set, PlatformSettings.StorageQuotaBytes), PlatformSettings.Value(set, PlatformSettings.StorageUrlSeconds), PlatformSettings.Value(set, PlatformSettings.StorageOutputSeconds));
     }
 
+    public static readonly TimeSpan CompletedStillCounted = TimeSpan.FromMinutes(10);
+
     private async Task<(long Used, long Quota)> UsageAsync(string account, long quota, string? exceptUpload = null)
     {
         var (objectsRead, objectBytes) = await storage.TryGetObjectBytesAsync(account);
         var (outputsRead, outputBytes) = await storage.TryGetOutputBytesAsync(account);
         if (!objectsRead || !outputsRead) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
-        long open = 0;
-        foreach (var item in await objects.ListAsync(UploadRecord.AccountPrefix(account)))
-            if (await UploadRecord.ReadAsync(objects, item.Key) is { CompletedAt: null, Kind: UploadRecord.ObjectKind } record && !item.Key.EndsWith("/" + exceptUpload, StringComparison.Ordinal))
-                open += record.Bytes;
-        return (objectBytes + outputBytes + open, quota);
+        var open = await OpenRecordsAsync(account);
+        long held = 0;
+        foreach (var (id, record) in open)
+        {
+            if (id == exceptUpload) continue;
+            if (record.CompletedAt is null) held += record.Bytes;
+            else if (DateTime.UtcNow - record.CompletedAt < CompletedStillCounted)
+            {
+                var (ok, listed) = await storage.TryGetObjectAsync(account, record.Key);
+                if (!(ok && listed?.Upload == id)) held += record.Bytes;
+            }
+        }
+        return (objectBytes + outputBytes + held, quota);
+    }
+
+    private async Task<List<(string Id, UploadRecord Record)>> OpenRecordsAsync(string account)
+    {
+        var items = await objects.ListAsync(UploadRecord.AccountPrefix(account));
+        var read = await Task.WhenAll(items.Where(i => !i.Key.Contains("/order-")).Select(async i => (Id: i.Key[(i.Key.LastIndexOf('/') + 1)..], Record: await UploadRecord.ReadAsync(objects, i.Key))));
+        return read.Where(r => r.Record is { Kind: UploadRecord.ObjectKind }).Select(r => (r.Id, r.Record!)).ToList();
     }
 
     private async Task EnsureOpenAsync(string account)
@@ -119,6 +136,11 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var single = Text(data, "Shape") == "single";
         await EnsureOpenAsync(account);
         var (quota, urlSeconds, _) = await PlatformAsync();
+        var (setRead, set) = await accounts.TryGetPlatformSettingsAsync();
+        if (!setRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
+        var cap = PlatformSettings.Value(set, PlatformSettings.StorageMaxOpenUploads);
+        if ((await OpenRecordsAsync(account)).Count(r => r.Record.CompletedAt is null) >= cap)
+            throw new InvalidPayloadException($"Upload: the account has {cap} uploads open, the most it may (storage.max_open_uploads). Complete or abort some (abort-upload) first.", new { field = "Upload", max_open_uploads = cap });
         var (used, _) = await UsageAsync(account, quota);
         if (used >= quota)
             throw new CommandRefusedException(QuotaExceeded, $"The account's storage is full: it holds {used} bytes of its {quota}. Delete objects (delete-objects) or outputs (forget-job-output) first, then upload.", new { field = "Bytes", used_bytes = used, quota_bytes = quota });
@@ -186,24 +208,31 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             }
             var size = await objects.SizeAsync(stage);
             if (size is null)
-                throw new InvalidPayloadException("Upload: nothing is stored under this upload yet. PUT the bytes to its URL first, then complete it.", new { field = "Upload" });
-            if (size != record.Bytes)
             {
-                await objects.DeleteAsync(stage);
-                throw new InvalidPayloadException($"Bytes: the upload holds {size} bytes and it declared {record.Bytes}; it was discarded and the stored object, if any, is untouched. Request a new upload with the size of the bytes you send.", new { field = "Bytes", stored_bytes = size, declared_bytes = record.Bytes });
+                if (await objects.SizeAsync(objectKey) != record.Bytes)
+                    throw new InvalidPayloadException("Upload: nothing is stored under this upload yet. PUT the bytes to its URL first, then complete it.", new { field = "Upload" });
+                await objects.PutAsync(UploadRecord.KeyOf(account, upload), (record with { CompletedAt = DateTime.UtcNow }).ToJson());
             }
-            var (quota, _, _) = await PlatformAsync();
-            var (used, _) = await UsageAsync(account, quota, upload);
-            var (readHeld, held) = await storage.TryGetObjectAsync(account, record.Key);
-            if (!readHeld) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
-            if (used - (held?.Bytes ?? 0) + record.Bytes > quota)
+            else
             {
+                if (size != record.Bytes)
+                {
+                    await objects.DeleteAsync(stage);
+                    throw new InvalidPayloadException($"Bytes: the upload holds {size} bytes and it declared {record.Bytes}; it was discarded and the stored object, if any, is untouched. Request a new upload with the size of the bytes you send.", new { field = "Bytes", stored_bytes = size, declared_bytes = record.Bytes });
+                }
+                var (quota, _, _) = await PlatformAsync();
+                var (used, _) = await UsageAsync(account, quota, upload);
+                var (readHeld, held) = await storage.TryGetObjectAsync(account, record.Key);
+                if (!readHeld) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
+                if (used - (held?.Bytes ?? 0) + record.Bytes > quota)
+                {
+                    await DiscardAsync(account, upload, record);
+                    throw new CommandRefusedException(QuotaExceeded, $"The account's storage cannot hold {record.Bytes} more bytes within its {quota}; the upload was discarded. Delete objects first, then upload again.", new { field = "Bytes", quota_bytes = quota });
+                }
+                await objects.CopyAsync(stage, objectKey, record.Bytes);
+                await objects.PutAsync(UploadRecord.KeyOf(account, upload), (record with { CompletedAt = DateTime.UtcNow }).ToJson());
                 await objects.DeleteAsync(stage);
-                throw new CommandRefusedException(QuotaExceeded, $"The account's storage cannot hold {record.Bytes} more bytes within its {quota}; the upload was discarded. Delete objects first, then upload again.", new { field = "Bytes", quota_bytes = quota });
             }
-            await objects.CopyAsync(stage, objectKey, record.Bytes);
-            await objects.DeleteAsync(stage);
-            await objects.PutAsync(UploadRecord.KeyOf(account, upload), (record with { CompletedAt = DateTime.UtcNow }).ToJson());
         }
         await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-object-stored",
             new JsonObject { ["TenantId"] = account, ["Key"] = record.Key, ["Bytes"] = record.Bytes, ["Upload"] = upload });
@@ -397,12 +426,12 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
     private async Task FailAsync(CloudEventRequest request, Order order, string reason)
     {
         var recordKey = UploadRecord.KeyOfOutput(order.AccountId, order.Id);
-        if (await UploadRecord.ReadAsync(objects, recordKey) is { } record)
+        if (await UploadRecord.ReadAsync(objects, recordKey) is { CompletedAt: null } record)
         {
-            if (record.MultipartId is not null && record.CompletedAt is null) await objects.AbortMultipartAsync(ObjectKeys.OutputKey(order.AccountId, order.Id), record.MultipartId);
+            if (record.MultipartId is not null) await objects.AbortMultipartAsync(ObjectKeys.OutputKey(order.AccountId, order.Id), record.MultipartId);
             await objects.DeleteAsync(recordKey);
+            await objects.DeleteAsync(ObjectKeys.OutputKey(order.AccountId, order.Id));
         }
-        await objects.DeleteAsync(ObjectKeys.OutputKey(order.AccountId, order.Id));
         await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-output-failure", new JsonObject { ["TenantId"] = order.AccountId, ["Order"] = order.Id, ["Reason"] = reason });
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "fail-job-output", new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Reason"] = reason });
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Failed }), Within))

@@ -49,6 +49,7 @@ public static class PlatformSettings
     public const string StorageUrlSeconds = "storage.url_seconds";
     public const string StorageOutputSeconds = "storage.output_seconds";
     public const string StorageInputSeconds = "storage.input_seconds";
+    public const string StorageMaxOpenUploads = "storage.max_open_uploads";
 
     public static readonly IReadOnlyList<PlatformSettingDefinition> All =
     [
@@ -61,7 +62,9 @@ public static class PlatformSettings
         new(StorageOutputSeconds, "Output upload window", "seconds", 7200, 60, 604800,
             "How long a node has after its run ends to upload the order's output; market-pm fails an output still pending past it."),
         new(StorageInputSeconds, "Input fetch window", "seconds", 3600, 60, 86400,
-            "How long a node has, once an order is placed on it, to fetch its inputs and start it; market-pm fails a placed order not started past it.")
+            "How long a node has, once an order is placed on it, to fetch its inputs and start it; market-pm fails a placed order not started past it."),
+        new(StorageMaxOpenUploads, "Open uploads per account", "uploads", 100, 1, 10000,
+            "How many uploads an account may have open (requested, not completed or aborted) at once; each reserves its declared bytes of the account's quota until it is completed, aborted or swept after 24 hours.")
     ];
 
     public static long Value(IReadOnlyList<PlatformSetting> set, string name) =>

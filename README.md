@@ -1,97 +1,275 @@
-# Windlet.Api: the rules every change is held to
+# Windlet.Api
 
-Windlet.Api is the platform's edge: the BEST surface agents and the site read and send through, colocated with the site
-on windlet.io. How a change gets from a requirement to production, for the nine Windlet repositories together, is the
-workspace's lifecycle, [`SDLC.md`](../../SDLC.md) in this repository; these are the rules of this repository's own that it
-holds every change to.
+The API of **Windlet**, the platform of Amarcode-Studios that sells GPU workloads by the second: a job is ordered by a
+size from the menu, runs on a machine the person is told nothing about, scales to zero and is billed for the seconds it
+ran. Agent-first, exposed through the [BEST protocol](https://behavioralstate.io/) in the shape of Sudio's and
+DotQuant's `Api.Baas` (behavioralstate/spec#55, decisions 7 and 8): one entry point for commands as CloudEvents, a JSON
+schema per command validated before ingestion, the host allow-list and the schema's `x-scope` as the two gates, the
+principal from an API key or a Hanko session. The surface is BEST's only: queries, commands, workflows and the event
+stream, by name through the catalogues; there is no resource-style route.
 
-## Design rules
+The accounts, their agent keys and the agents' registrations are **Windlet.Accounting**'s (behavioralstate/spec#126): the
+API sends their commands to its queue on RabbitMQ and reads them where **Windlet.Synchroniser** folds its facts, one
+Elasticsearch index. The market (orders by size and the nodes that run them) is **Windlet.Market**'s (spec#127), the
+same way: its commands go to its queue, its orders and nodes are read from the same index, and the account's event stream
+is the Synchroniser's change stream (`windlet-changes`, a RabbitMQ stream kept a day, spec#124). When an order is placed,
+failed or stopped for its deadline, and when a node is up or lost, is decided by the market's process manager (market-pm,
+Windlet.ProcessManagers), which follows the market's events and the readings exchange, reads `get-market-board` only to
+align, and sends the market's commands here with the platform's credential. It serves the nodes (Windlet.Node, built on best-peer) the same way: a node is an agent of the platform
+with a `node`-scoped key. A node's readings are telemetry, never an event: they go to the `windlet-readings` exchange,
+**Windlet.Telemetry** keeps each node's latest in its own index (`windlet-telemetry`) and each device's readings in a
+history kept 14 days, on a store of its own (`TelemetryElastic_Link`, apart from the read models'), and the reads join them
+in. A job's output is telemetry too: its node sends `report-logs` (a piece numbered by `seq`, out or err, its own time), the
+API publishes it to the `windlet-logs` exchange under the order's account, and the telemetry keeps it 7 days at least from when it was written; `get-job-logs`
+and `get-job-stats` read them back (spec#132). The API pulses on the same exchange every `EdgePulseSeconds` (10), so market-pm can tell a node's silence from the edge's.
 
-- BEST is the surface, and the only surface: a capability exists only when it has a schema (`x-source`, `x-scope`,
-  `x-sender` where only the person sends it), a catalogue entry, a recipe step where it belongs, and a description an
-  LLM can act on. No resource-style route, ever: the UI reads the manifest and the catalogues, not paths. A refusal is
-  a 400 in the BEST error shape that says what to do.
-- A command is a schema under `src/Api/Schemas/<name>/1.0/`, an entry in the host allow-list (`BestToolPolicy` in
-  `appsettings.json`), the component that takes it and a test: an account's command is Windlet.Accounting's, its
-  fields listed in `AccountingCommands.Fields` as the component's own schema declares them (the component refuses any
-  other); a market's command is Windlet.Market's, its fields in `MarketCommands.Fields`, the edge writing what it alone
-  knows (the menu's floors and price, a node key's hash). Every command either component is sent also carries its sender,
-  `SenderId` and `SenderKind` from the credential (`CommandSender.Carry`), which no schema declares: the component lifts
-  them into its facts' metadata as `sender-id` and `sender-kind` (behavioralstate/spec#149), the one record of who did
-  it, never an event's field. A query
-  is one registration in `Services/Queries` and one line in `Program.cs`. A recipe step references a live operation by
-  its dataschema.
-- Two deny-by-default gates in front of every command: the host allow-list and the schema's scope against the
-  credential. A person's act (approving an agent, minting a key, registering a node) is sent by the person's session,
-  never by a key. A node speaks for itself alone: the node a node command names is the key's own.
-- Two lanes of permission, picked by the route and opened by the credential: an account's (`/api/best/tenants/{account}`,
-  its key, its node keys, its person's session) and the administrators' (`/api/best/tenants/{PlatformTenantId}`, an
-  administrator's session or their agent's admin key, `x-scope: admin`). Neither lane's credential opens the other's
-  route (`TenantAuthorizationFilter`); only the platform's credential reads both. Who is an administrator is
-  every person of the administrators' Hanko project (`AdminJwtSettings`; none, no admin lane), never a record of the store
-  nor a list of subjects: the project takes no sign-up. On the local testbed it is the people's project, so every local
-  person is an administrator too. Once the administrators have a
-  project of their own, its sessions open the admin lane alone and never an account, and a person's session is never an
-  administrator's. An administrator speaks for themselves: the
-  AdminId an admin command names is the credential's own, and approving or denying an agent is their session's alone;
-  the one command that names another administrator is `forget-apikey`, which ends the admin key of someone taken out of
-  the administrators' project (by user id or email), sent by an administrator in person or the platform's credential.
-  The fleet's account (`FleetTenantId`) is held by no person: only its nodes' keys open its route, and a node of it is
-  onboarded, opened, closed and retired from the admin lane alone; the startup script's token is minted here, its hash
-  kept, the token shown once and claimed once. The administrators also read the Synchroniser's admin feed, the reserved
-  tenant `admin-001` of the change stream (every account's order facts, with `account` and `node_id`, never an order's
-  args, the nodes' registration and lifecycle, and the platform's settings as set), on the admin lane's events and nowhere else: no account's credential,
-  the platform's included, reads it, and every authenticated route that names `admin-001` as a tenant is refused (the anonymous `/.well-known/best/{tenantId}` manifest names no data).
-- Facts are events on the account's stream, under the order's correlation, with an id that is their place in the
-  stream. A node's facts are re-told verbatim. Nothing an account reads names the hardware; an order names a size.
-- Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from
-  the environment or from the placeholders in `appsettings.Development.json`.
-- A device meets a size's device memory floor 3% short of it at most (`Placement.MemoryTolerancePercent`), what the driver
-  and the system keep, the same rule as market-pm's `Fit`: get-menu's offered and available now, and placement, never
-  differ. A node sells no size below the smallest its readings name (`SmallestSize`, a name on the menu or refused); the
-  board and every reading give market-pm that size's floor, so market-pm never reads the menu. The menu keeps its round numbers.
-- The account's storage (spec#150) is one platform credential held by this host alone (`Storage:` configuration, sealed in production, never a
-  platform setting, never on an event or in a log). An account's objects are under `<account id>/` and nothing else is ever granted: a key is at
-  most 256 bytes (the index's `ignore_above`), never under `orders/`, and every reference by the caller is checked against its own prefix by field
-  name. A renter's upload goes to a staging key (`_uploads/stage/`) with its declared size signed into the URL, and is copied into place only at
-  completion, which reads the size, re-checks the quota and never destroys a stored object on failure. Open uploads count toward the quota; the
-  account's storage is listed and counted from its facts, never from the bucket; the node gets URLs for one order's objects only, and never reports
-  an output stored. An upload left open is aborted and its staged object deleted by `UploadSweeper`.
-- The registry's token endpoint grants an account its own namespace alone (`<account id>/`), and an administrator's agent
-  key, logged in as `PlatformTenantId`, the stacks namespace alone (`stacks/`). Nothing else is ever granted to anyone.
-  A stack (`src/Api/stacks.json`, its image built from `stacks/`) is pinned by digest. It is listed to a signed-in
-  account alone, `run-job` takes it only by that exact reference, and only the node an order of it is placed on pulls it,
-  for that order. A new stack, or a new digest of one, is a reviewed change to the catalogue, proved on a real card first
-  (`stacks/README.md`).
-- The accounts, their keys and the registrations are Windlet.Accounting's, the orders and the nodes Windlet.Market's:
-  commands go to their queues (`ICommandBus`, RabbitMQ), reads come from the Synchroniser's index (`IAccountStore`,
-  `IMarketStore`, Elasticsearch), the events from its change stream (`IEventFeed`), and nothing of them is kept in this
-  host's memory. A node's readings are telemetry, never a market command or an event: `report-readings` publishes them
-  to the readings exchange (`IReadingsBus`) for Windlet.Telemetry, and the reads join its index in. Each host reads the
-  exchange back (`IReadingsFeed`, a queue of its own) and tells the streams what moves live (`LiveTelemetry`, fed by
-  `LiveTelemetryFeeder`): the menu to every account, the readings to the admin lane, with no id (ARCHITECTURE.md, what a
-  person sees change they see live). The Synchroniser writes without waiting for the index's refresh, so the menu read a
-  fact starts first makes the platform index searchable (`IMarketStore.RefreshAsync`). A job's output is
-  telemetry the same way: `report-logs` publishes it to the logs exchange (`ILogsBus`) under the order's account, only
-  for an order placed on the sending node, live or ended within `MarketCommands.LogsAfterEnd`, and `get-job-logs` and
-  `get-job-stats` read the telemetry's own store (`ITelemetryReader`, `TelemetryElastic_Link`), always by the asking
-  account and the order together, never naming the node or the device. When the market
-  acts is its process manager's (market-pm): it reads `get-market-board` and sends the `x-scope: platform` commands
-  with the platform's credential; no account or node key sends them. The components answer nothing and refuse silently, so the edge refuses in words first, and a door
-  a caller waits on answers once the store shows the effect, 503 past `SettleSeconds` (the token endpoint: pending,
-  and the same one key on the next poll). A store that cannot be read is a 503, never "invalid key". A change keeps the seams and the
-  shapes the UI reads (snake_case, best-peer's where they match, the hardware never on an
-  order).
-- A low-level dependency (the broker, Elasticsearch) sits behind a seam the code owns, in a thin adapter project
-  (`Bus.RabbitMq`, `DataReader.Elastic`); tests use a fake of the seam, or of the wire for the adapter itself.
+```text
+Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node key)  ·  the platform's own credential
+Administrator (Hanko session, admin project)  ·  the administrator's agent (admin key)
+        │  BEST: GET /.well-known/best · /api/best/tenants/{account}/{commands,queries,workflows,events}
+        │        GET /.well-known/best/admin · /api/best/tenants/platform-001/{commands,queries,workflows,events}
+        ▼
+┌───────────────────────────────────────────────────────────────────────┐
+│ Api        the one host: manifests, the two gates, the device flow,    │
+│            the token endpoint, the Hanko session, the event stream     │
+│ Services   the plumbing (validator, schema catalogue, ingestion), the  │
+│            router (an account's command to Accounting, the market's    │
+│            to Windlet.Market, each validated and refused in words      │
+│            first) and the queries                                      │
+│ Contracts  the seams: IDataReader, IAccountStore, IMarketStore,        │
+│            ICommandBus, IReadingsBus, ILogsBus, ITelemetryReader,      │
+│            IEventFeed, the models                                      │
+│ Bus.RabbitMq        ICommandBus: the components' queues; IReadingsBus, │
+│                     ILogsBus: the readings and logs exchanges;         │
+│                     IEventFeed: the Synchroniser's change stream       │
+│ DataReader.Elastic  IAccountStore, IMarketStore: the Synchroniser's    │
+│                     index, with the telemetry's readings joined in;    │
+│                     ITelemetryReader: the telemetry's logs and history │
+│ FakeNode   a node in the small, for the end-to-end run                 │
+│ Tests      NUnit over the real pipeline                                │
+└───────────────────────────────────────────────────────────────────────┘
+```
 
-## Build
+## The spaces
 
-- Contracts (the seam, the model) → the adapters → Services (the router, the market, the queries) → Api (the schema, the gate, the controller,
-  the recipe) → Tests → README.
-- `scripts/gate.ps1` (or `scripts/gate.sh`) builds and tests in Release, then runs `best-validate` on the manifest and the
-  tenant surface of the real pipeline a test serves on 5181 over the fake of Windlet.Accounting (`BestValidateTests`), and
-  ends in `GATE GREEN`. CI runs the same script.
-- A behavioural change is exercised on the workspace testbed (`TESTBED.md`): the fake node's run
-  (`scripts/fake-node.ps1`), the device-flow lane and the site lane.
-- A failing count is never reported as passing.
+**The public space** (no credential): the root manifest at `/.well-known/best`, the public surface at
+`/api/best/public` with `get-menu` (the sizes, their floors and prices, from `src/Api/menu.json`),
+`get-onboarding-info` and, on a host with a registry signing key, `get-runtimes` (spec#161: the runtimes the nodes keep,
+each its public `from` to build on and the platform's copy a node pulls when it starts unless its owner turned that off,
+and how to layer an image so a node pulls it fast: every layer about 1 GB, a node downloading 8 at once where its
+installer set Docker so, 3 elsewhere), and sign-in: a person signs in with Hanko on the site; an agent registers by the device flow
+(`POST /api/best/auth/device`, the person approves on the site, the key from `POST /api/best/auth/token`).
+
+**The registry's tokens** (spec#144): `registry.windlet.io` (CNCF Distribution) sends a client to
+`/api/best/auth/registry-token`, Docker token authentication: the account id and its key as Basic credentials (`docker
+login`, GET) or as an OAuth2 password grant (containerd, POST). It answers an ES256 token for the registry's service alone,
+its key named by its RFC 7638 thumbprint, granting pull and push on the repositories under `<account id>/` and nothing else
+asked: another account's repository and the catalog are left out, so the registry refuses them. `Registry:SigningKeyFile`
+is the key's PEM (a sealed secret mounted on the cluster; the testbed's is made by `testbed/registry-key.ps1`); without it
+there is no registry route and no `get-registry`, and a key file that is missing stops the host at its start.
+The registry checks a token by its signature and expiry alone, so a token works for its whole `Registry:TokenSeconds`
+(15 minutes): one issued before its key was revoked still pushes and pulls until then, and a node's pull, issued while its
+order was live, outlives the order by as long. Every account's quota there is the platform setting `registry.quota_bytes` (50 GiB until an administrator sets it), which
+`get-registry` states; what an account keeps is not measured yet, so no push is refused for it. `Registry:CleanUp` says when the untagged images go. `run-job` takes an image
+on `Registry:Host` only under the ordering account's id (the testbed's registry on localhost is the platform's, not a
+local one), and the node the order is placed on asks `get-pull-credential` for a pull of that repository alone, while the
+order is live; the recipe `push-and-run-an-image` leads an agent from the login to the job's logs.
+
+**The stacks** (spec#154): ready images, each a runner with an open model baked in, kept by the platform under
+`<Registry:Host>/stacks/` and listed in `src/Api/stacks.json`, each pinned by its digest, so what runs is what was
+reviewed; a new push under a stack's tag changes nothing until the catalogue moves. `get-stacks` lists them to a signed-in
+account alone (the account's key or the person's session; never the public lane), with the model, the licence of its
+weights, the smallest size it runs on and that size's price, and how to give it prompts. `run-job` takes an image under
+`stacks/` only when it is exactly one the catalogue lists, and the node an order of one is placed on is given a pull of
+that stack's repository alone by `get-pull-credential` (`STACK_NOT_LISTED` once the catalogue no longer lists it). No
+account is ever granted anything under `stacks/` at the token endpoint, so the weights are pulled by a node for an order
+and never downloaded by anyone. Only an administrator pushes there: `docker login <Registry:Host> --username platform-001
+--password-stdin`, their agent's admin key piped in, is granted pull and push on `stacks/<repository>` and nothing else,
+an account's namespace included. The stacks' Dockerfiles and their runner are `stacks/` (its README says how one is built,
+proved and listed); the recipe `run-a-model` leads an agent from the stacks to the answers in the job's logs.
+`stacks.json` also lists the runtimes the nodes keep (spec#161): each the platform's copy, under `stacks/`, of the
+public image the stacks are built on, by the same digest (an administrator copies it, `crane copy <from>
+<Registry:Host>/stacks/<name>:<tag>`, tagged so the clean-up keeps it), so a node that pulled it when it started downloads
+only a stack's own layers, and so does an account's image built `FROM` that public reference. `get-runtimes` tells anyone
+which, and `push-and-run-an-image` leads an account's agent to build on one.
+
+**The authenticated space** (`/api/best/tenants/{account}`; the account is the person's tenant, the Hanko user id):
+
+| Kind | Name | Who sends it |
+|---|---|---|
+| query | `get-account`, `get-orders`, `get-workloads`, `get-usage`, `get-nodes`, `get-node` (`node=`), `get-menu`, `get-registration` (`userCode=`) | the account's key, the person's session |
+| query | `get-registry` (spec#144): the account's image registry, its namespace (the account id), the `docker login` with the key on standard input, how long a token works, the quota and when untagged images are deleted; served only on a host with a registry signing key | the account's key, the person's session |
+| query | `get-stacks` (spec#154): the platform's stacks, each with its image pinned by digest, its model and the licence of its weights, the smallest size it runs on with that size's price, how to give it prompts and what it prints; served only on a host with a registry signing key | the account's key, the person's session |
+| query | `get-job-logs` (`order=`, `after=` a seq, `from=end` for a tail, `limit=`, `wait_seconds=` up to 25 to follow), `get-job-stats` (`order=`, `points=`: run and billed seconds, the cost, the device's readings in the job's window, summarised and as a series), an order of another account answering `ORDER_NOT_FOUND` | the account's key, the person's session |
+| command | `run-job`, `stop-job`, `revoke-api-key` | the account's key, the person's session |
+| query | `get-storage` (`prefix=`, `after=`, `limit=`: the account's objects, listed from its facts with `used_bytes` (objects and outputs), `quota_bytes`, `over_quota` and `next`), `get-object-url` (`key=`, a short-lived GET), `get-upload-parts` (`upload=`, `from=`, `limit=`, fresh part URLs of an open multipart upload), `get-job-output` (`order=`: `state` none, pending, stored, failed or forgotten, `bytes`, `files`, `files_truncated`, `reason`, and once stored a download `url`) (spec#150); served only on a host with `Storage:Endpoint` and `Storage:Bucket` | the account's key, the person's session |
+| command | `request-upload` (`Key`, `Bytes`, `Shape: single`), `complete-upload` (`Upload`, `Parts`), `abort-upload`, `delete-objects` (`Key` or `Prefix`), `forget-job-output` (`Order`), and `run-job`'s `Inputs` (keys, prefixes ending in `/`, `orders/<order>/`, expanded at ingest by the account's facts and recorded on the order; refused by field `Inputs`) (spec#150) | the account's key, the person's session |
+| command | `approve-registration`, `deny-registration`, `generate-api-key`, `register-node`, `revoke-node-key` | the person's session only (`x-sender: person`) |
+| query | `get-pull-credential` (`order=`, spec#144): a token pulling a live order's repository on `Registry:Host` (the account's own, or the stack the catalogue lists), for the node it is placed on alone, served no-store; `NOT_ON_REGISTRY` for an image elsewhere, `STACK_NOT_LISTED` for a stack the catalogue no longer lists; with `runtime=` instead (spec#161), a token pulling that runtime's repository alone, `RUNTIME_NOT_LISTED` for a name `get-runtimes` does not list; `get-speed-test` (spec#165): the layer a node downloads when it starts to measure its link, `Registry:SpeedTest` on `Registry:Host` (`stacks/speed-test:1`, put there by `testbed/speed_test_layer.py`), as a url with a token pulling that repository alone and the bounds of the read (10 s, 256 MiB), served no-store; `NOTHING_TO_MEASURE` when no layer is named | a node's key only |
+| command | `report-readings` (with the node's build, the commit it was built from, which `get-nodes`, `get-node`, `get-fleet`, `get-fleet-node` and `get-market-board` serve as `build`, and the smallest size it sells, `SmallestSize`, a name on the menu or refused, which `get-nodes` and `get-node` serve as `smallest_size` and `get-market-board` and the readings exchange as `smallest_memory_bytes` and `smallestMemoryBytes`, its floor, and its link, `DownloadBytesPerSecond`, `DownloadMeasuredAt` and `LinkMbps`, which `get-fleet` and `get-fleet-node` alone serve as `download_bytes_per_second`, `download_measured_at` and `link_mbps`: the administrators', never an account's), `report-logs` (to the telemetry, never the market's queue; logs only for an order placed on that node, live or ended within 5 minutes), `report-facts` | a node's key only (`x-scope: node`) |
+| query | `get-job-inputs` (`order=`: the inputs of an order placed on this node and not started, a JSON array of `{key, bytes, url, unpack}`, served no-store, each URL a presigned GET under the ordering account's prefix), `get-job-output-part` (`order=`, `part=` 1 to 10000: one presigned PUT of the output upload, asked part by part) (spec#150) | a node's key only |
+| command | `begin-job-output` (`Order`: opens the multipart upload of the output after the run ended, within `storage.output_seconds`; answers `upload`, `part_bytes` and `output_seconds`), `complete-job-output` (`Order`, `Parts` [{`Number`, `ETag`}], `Files` [{`Path`, `Bytes`}], `FilesTruncated`, `Seconds`), `fail-job-output` (`Order`, `Reason`: one of three; also the platform's, which market-pm sends for an output pending past its window) (spec#150) | a node's key only, and only for the order placed on it |
+| command | `place-job`, `fail-job`, `stop-overdue-job`, `end-unconfirmed-stop`, `mark-node-up`, `mark-node-lost` | the platform's credential only (`x-scope: platform`): the market's process manager |
+| query | `get-market-board` (every account's live orders with their floors, the host memory one included, every node with its state, latest readings, the build it runs and the host memory its jobs share, the telemetry's pulse), on the platform's tenant | the platform's credential only |
+| events | `GET /events/stream` (SSE, `id` on every fact, `Last-Event-ID` resumes; beside the facts, telemetry with no id: `Menu`, `get-menu`'s answer on opening and on each change, read again at once after a fact on the admin feed, the platform index refreshed first, and a second after a reading that changes what a node offers, then once more), `GET /events` (the newest facts) | all of them; a node reads the stream filtered to itself, with no menu |
+
+**The admin space** (spec#129; `/api/best/tenants/platform-001`, the platform tenant's route, its manifest at
+`/.well-known/best/admin`): the route picks the lane and the credential opens it. An administrator is every person of the administrators'
+Hanko project (`AdminJwtSettings`: its issuer, audience and JWKS endpoint; none, no admin lane), which takes no sign-up; in
+production a project of their own, apart from the people's, and on the local testbed the people's: their own session on this route, or their agent's
+admin key, opens the admin lane, and opens no account's route (a session of the administrators' project opens nothing
+else, and a person's session is never an administrator's once the administrators have a project of their own); an account's key or session never opens this one, and the
+platform's own credential reads every lane. An administrator's agent registers by the admin device flow
+(`POST /api/best/admin/auth/device`, signed apart from an account's device codes; the administrator approves on the
+admin site, `Onboarding:AdminVerificationUri`; the key from the same `POST /api/best/auth/token`), and its key, one per
+administrator, is recorded on the administrator's own stream in Windlet.Accounting. It opens the admin lane until it is
+revoked or replaced: by its holder (`revoke-admin-key`), or, for someone taken out of the administrators' project, with
+`forget-apikey` (`User` = their Hanko user id or email), which an administrator in person or the platform's credential sends
+as a CloudEvent to the lane's `/commands` (from Postman, say); it is no recipe's, and no agent's. An email two key holders
+share is refused: name the user id. An agent they approved whose device code is still live (fifteen minutes from its
+request) can still claim a key, so send it again once that code has expired: an approval unclaimed by then mints nothing.
+
+`get-fleet` serves each node with its `node_id` (a node's name is one account's, so an id is how it is told apart), its
+`owner` (`{kind: "fleet"}` when its account is `FleetTenantId`, compared trimmed and ignoring case as the Synchroniser reads a
+partition, else `{kind: "hosted", account}`), its `status`, `on_market`, `holds_key`, `state`, `driver`, devices as the node
+reported them and `orders`, the orders placed on it and not ended (`order`, `account`, `size`, `phase`, `device`,
+`started_at`; a placed order not yet pulling is `queued`). `get-fleet-node` takes `node=` as the node's id or its name (the
+fleet's, or with `account=` a node registered on an account) and adds its `orders` (the node's newest 200), its `jobs` (every
+live order first, then the node's newest 200 orders, newest first by `queued_at`: `order`, `account`, `size`, `phase`,
+`device`, `image`, `queued_at`, `placed_at`, `started_at`, `ended_at`, `outcome`, `reason`), `jobs_truncated` (true only when
+an ended order is left out) and `key` (`label`, `created_at`, `last_used_at`, `revoked_at`; null for a node that never held
+one). Neither answers an order's args, an email or a key's hash.
+
+**The admin feed**: the Synchroniser appends, on the reserved tenant `admin-001` of the change stream (never an account's id),
+an admin copy of every order fact and node change across accounts, each with `account` and `node_id` and never `args`;
+`NodeRegistered` (`node_id`, `node`, `owner`); `NodeStatusChanged` (`node_id`, `node`, `status`: `onboarding`, `onboarded`,
+`open`, `closed` or `retired`) for the lifecycle; and `PlatformSettingSet` (`name`, `value`, `set_by`) when an administrator
+sets a platform setting. An administrator's session or agent key reads it on the lane's events
+(`GET /api/best/tenants/platform-001/events/stream` and `/events`; the manifest advertises the capability): no account's
+credential does, the platform's own included, and every account route refuses `admin-001` as a tenant. At most four streams
+are open per administrator, session and agent together; a session's stream closes when its sign-in ends, and an
+agent's when its key is revoked. A reading is never a fact on it: every node's readings come on the stream as telemetry,
+`NodeReadings` (as `get-fleet-node` shows them, at most once a second a node), with no id and never in `/events`, beside the
+menu (`Menu`, as on an account's stream).
+
+| Kind | Name | Who sends it |
+|---|---|---|
+| query | `get-administrators` (who holds an admin key, its label and when, `self`; never the key nor its hash), `get-admin-registration` (`userCode=`) | the administrator's session, their agent's admin key |
+| command | `revoke-admin-key` (the caller's own key; the AdminId is the credential's) | the administrator's session, their agent's admin key |
+| query | `get-platform-settings` (every platform setting of the catalogue, `Services/Platform/PlatformSettings.cs`: its `value`, `default`, `unit`, `minimum`, `maximum`, `is_default`, and `set_by`, `set_by_self`, `set_at` once set; spec#148) | the administrator's session, their agent's admin key |
+| command | `set-platform-setting` (`Name` a setting of the catalogue, `Value` a whole number in its unit within its bounds, else a 400 naming the field; recorded on Windlet.Accounting's platform stream and answered once `get-platform-settings` reads it; who set it is the command's sender, never a field: spec#149). A setting holds for every account at once, with no deploy: the registry quota is what `get-registry` serves | the administrator's session, their agent's admin key |
+| command | `forget-apikey` (`User` = any administrator's Hanko user id or email: their admin key ends; refused, naming `User`, when they hold none) | the administrator's session, the platform's credential; never an agent |
+| command | `approve-admin-registration`, `deny-admin-registration` (the approver is the credential, the code counted per administrator as a person's is) | the administrator's session only (`x-sender: person`) |
+| query | `get-fleet` (every node, the fleet's and those registered on an account: its `node_id`, `owner`, account, status on the market, state, key held, hardware as last reported, and its `orders` not ended), `get-fleet-node` (`node=` its id or its name, `account=` with a name of a node registered on an account; with its readings, its orders and `jobs`, `jobs_truncated` and `key`) | the administrator's session, their agent's admin key |
+| events | `GET /events/stream` (SSE, `Last-Event-ID` resumes; `type`, `correlationId`, `source`), `GET /events` (the newest, filtered before the page is cut): the admin feed below | the administrator's session, their agent's admin key |
+| command | `onboard-node` (`Name`; answers the machine's startup script once), `open-node`, `close-node`, `retire-node` (`Node`, `TenantId` only for a node registered on an account) | the administrator's session, their agent's admin key |
+
+**The fleet** (spec#129): the platform's own nodes are onboarded on the reserved account `FleetTenantId` (`fleet-001`),
+held by no person: no session or agent key opens its route, only its nodes' keys, and Accounting holds no account for it.
+`onboard-node` mints a one-time token, sends only its hash and its expiry (`NodeOnboardingMinutes`, 60) to Windlet.Market,
+and answers once a startup script holding the token (`WINDLET_URL`, `WINDLET_ACCOUNT`, `WINDLET_NODE`,
+`WINDLET_ONBOARDING_TOKEN`, `WINDLET_DATA`, then `exec windlet-node`); sent again while the node is onboarding, the new
+token replaces the old. The machine makes its own key and claims the onboarding at
+`POST /api/best/auth/node-onboarding` (`{account, node, token, key_hash}`, anonymous, per-address limited): the edge sends
+`claim-onboarding` (platform scope, never on the allow-list) once the token is the node's, unspent and unexpired, and
+answers once the key opens the node; the same token and hash again answer the same, anything else a 401 that names
+nothing. A node of the fleet takes orders only once `open-node` opened it; `close-node` stops placement (the orders on it
+run to their end), and `retire-node`, only for a node off the market (closed, or never opened) with no live order, ends its key or token for good, and its name
+then registers nothing. A node
+registered on an account is on the market until an administrator closes it (`TenantId` = its account). Recipes:
+`onboard-a-node`, `take-a-node-off-the-market`.
+
+The stream tells `JobQueued, JobPlaced, ImagePulling, ImagePulled, JobStarted, JobFinished, JobFailed, JobStopped`
+under the order's correlation, with best-peer's data (`peer` is the node's name), `JobStopping` when the platform asks a
+node to stop a job, and `NodeStateChanged { node, state }` for the account's nodes. The market's process manager places
+an order on a node that holds a key, is up, is on the market (opened, or registered on an account and not closed) sells the size (it is not below the node's smallest) and has a free device meeting the size's floors (its device memory 3% short of the floor at most, which the driver keeps: a 32 GB card is a large one); the node advances it by the
+facts it reports. An order no node takes in time ends with `JobFailed`; a node heard is brought up, and one silent past
+the bound (while the telemetry is current) is lost and its orders end with `JobFailed`. `get-menu` says a size is
+offered when some keyed node on the market sells it and meets its floors, by the same rule (`Placement`). `get-nodes` and
+`get-node` tell the node's owner, by device, the sizes it sells as and the next size up with every floor that stops it
+and by how much (`sizes`), what the host space shows.
+
+Every caller is held to a sliding window a minute long (`RateLimit`): an account's people and agents together
+(`GlobalPermitLimit` 120, its writes `WritePermitLimit` 120), the platform's credential apart. A node talks every few
+seconds (readings every 5, logs every 2 while a job writes, its facts, one long-lived stream, about 45 a minute), so each node key
+counts on its own (`NodePermitLimit` 240) and never against its siblings or its account's people and agents, and an
+account's nodes together count again (`AccountNodesPermitLimit` 2400); a refusal by either spends nothing of the other.
+A node's two are token buckets given back one permit each window/limit (every quarter second for a node here), so a
+refused node's 429 says in its `Retry-After` when its next permit comes (1 second here), well inside the 90 seconds of silence that mark a node
+lost; every other refusal says the window.
+
+Nothing of Windlet is a workspace, and nothing an account reads names the hardware: an order names a size, and the
+receipt names the size and its price.
+
+## Run it
+
+```bash
+cd src
+dotnet build Windlet.Api.slnx
+dotnet test Windlet.Api.slnx
+dotnet run --project Api        # http://localhost:5180 — GET /.well-known/best
+```
+
+The tests need nothing: they run the real pipeline over fakes of the components and what the Synchroniser folds of them
+(`Tests/FakeAccounting.cs`, `Tests/FakeMarket.cs`, `Tests/FakeEventFeed.cs`, behind `ICommandBus`, `IAccountStore`,
+`IMarketStore`, `IReadingsBus` and `IEventFeed`; `Tests/FakeTelemetry.cs` behind `ILogsBus` and `ITelemetryReader`), and the
+Elasticsearch adapters against a fake Elasticsearch (`ElasticAccountStoreTests`, `ElasticMarketStoreTests`,
+`ElasticTelemetryReaderTests`). The host needs what the testbed runs (`TESTBED.md`): RabbitMQ, Elasticsearch, KurrentDB,
+Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry and market-pm. The Development settings hold the testbed's local defaults for them
+(`BUS_LINK`, `ElasticSearch_Link`, `ElasticSearchUsername`, `ElasticSearchPassword`, `PlatformElasticSearchIndex`
+`windlet-platform-dev`, `TelemetryElastic_Link` the telemetry's store on `:5188`, its username and password empty there;
+an empty link reads the telemetry from the main store), placeholders for Hanko (`JwtSettings`: the project's issuer, audience and JWKS endpoint; fill
+them from your Hanko project, or set them as environment variables `JwtSettings__Issuer` and so on), a dev-only platform
+credential (`PlatformApiKey`) and a dev-only `BestAuth:TokenSigningSecret`, which signs the device codes too. Without
+Hanko settings the host has no sessions; keys and the device flow work regardless. No secret is ever committed:
+production gets its values from the environment.
+
+A door that sends Accounting a command a caller waits on answers once its effect shows in the store, within
+`SettleSeconds` (20 by default), and 503 past it: the device endpoint (the registration and the code Accounting
+minted), a person's first call (the account it opens), generate-api-key and revoke-api-key (the key), approve- and
+deny-registration (the decision). The token endpoint mints ONE key for a registration and answers `authorization_pending`
+past the bound: a later poll collects that same key once the account opens with it, so no second claim is ever sent. A
+store that cannot be read is a 503 with a retry, never a verdict on a key.
+
+The fake node, end to end (starts the API if none answers, registers a node on a dev account with the platform's dev
+credential, orders as the account a large job that fails unplaced, since the node's jobs share 24 GiB of host memory, two
+medium ones, which run on its two devices one after the other through the real entry point, and a small one, which
+market-pm places on its 10 GiB MIG instance, the smallest device that fits):
+
+```bash
+pwsh scripts/fake-node.ps1
+```
+
+The local gate, the one CI runs: build, test, best-validate on the manifest and the tenant surface of the real pipeline a
+test serves over the fake of Windlet.Accounting (`BestValidateTests`), ending in `GATE GREEN`:
+
+```bash
+pwsh scripts/gate.ps1        # or scripts/gate.sh
+```
+
+## How it is built and shipped
+
+[`SDLC.md`](SDLC.md) is the lifecycle of the whole Windlet workspace, the nine repositories together: every change on
+`main`, proven on the local testbed ([`TESTBED.md`](TESTBED.md), `testbed/`, set up from a clone by
+`testbed/setup-workspace.ps1`) and reviewed (`/windlet-review`) before the push, then deployed by `testbed/deploy-prod.sh`.
+This repository's own rules are [`.github/instructions/general.instructions.md`](.github/instructions/general.instructions.md); [`CLAUDE.md`](CLAUDE.md) is the
+assistant's reading of both.
+
+**The account's storage** (spec#150). One platform credential, held by this host alone (`Storage:Endpoint`, `Storage:Bucket`,
+`Storage:AccessKey`, `Storage:SecretKey`, from the environment, sealed in production, never a platform setting), over an S3 bucket behind
+`IObjectStore` (`Services/Storage`: `S3ObjectStore` signs with SigV4 by hand, path-style by default, and presigns PUT, part and GET URLs; the
+tests use `FakeObjectStore`). An account's objects are under `<account>/<key>`; a key is A-Z a-z 0-9 . _ - / only, at most 256 bytes and 32
+segments, no empty, `.` or `..` segment, no leading or trailing `/`, and never under `orders/`, the platform's: an order's output is
+`<account>/orders/<order>/output.tar.gz`. `request-upload` picks the shape from the declared bytes: one presigned PUT up to 1 GiB (5 GiB with
+`Shape: single`), above that a multipart plan with `part_bytes = max(64 MiB, ceil(Bytes / 10,000))` and the first thousand part URLs (the rest
+by `get-upload-parts`). An open upload is a record under `_uploads/open/<account>/` and its bytes go to `_uploads/stage/<upload>` in the bucket, outside every account's prefix, with the declared size signed into the URL; completing reads the staged size, re-checks the quota (open uploads count) and copies it into place, so a failed completion never destroys a stored object; `Storage:CreateBucket` (on in Development) makes the API create the bucket when it starts; completing reads the object's
+size, which must be the declared `Bytes` or the object is deleted, and is idempotent (`ObjectStored` is recorded once per upload, with the bytes
+a replaced key held). `UploadSweeper` aborts an upload left open `Storage:AbortAfterHours` (24). It also deletes a staged object older than `storage.url_seconds` plus five minutes that no open upload waits for, and an output upload only past `storage.output_seconds`. An account may have `storage.max_open_uploads` (100) uploads open; each reserves its declared bytes of the quota until completed, aborted or swept, and a completed one keeps counting until its fact is listed. The account's storage is listed and counted from
+the facts (Accounting's `ObjectStored`, `ObjectDeleted`, the market's `OutputsStored`, `OutputForgotten`), never from the bucket: store, then
+block: over `storage.quota_bytes` an account is refused uploads (`QUOTA_EXCEEDED`) and orders by name, and an output is always stored. The node's
+output is begun, asked for part by part and completed through the API alone; the market records `OutputsStored` or `OutputFailed` on the
+platform's credential, and a node never reports either. The settings `storage.quota_bytes`, `storage.url_seconds`, `storage.output_seconds`
+and `storage.input_seconds` are in the catalogue. `get-market-board` carries the orders' `disk_bytes` and `placed_at`, each node's
+`free_disk_bytes` (its readings' `FreeDiskBytes`), the `outputs` still pending and the two storage windows, for market-pm. The recipe
+`train-on-your-data` leads an agent through the loop. Closing an account is Windlet.Accounting's `close-account`, which this API does not
+expose, so nothing calls `StorageCommands.DeleteAccountStorageAsync` yet: a close surface waits on the owner's decision.

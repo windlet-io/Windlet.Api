@@ -29,7 +29,7 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
                     if (prefix is not null) b.Filter(f => f.Prefix(p => p.Field("name.keyword").Value(prefix)));
                     if (after is not null) b.Filter(f => f.Range(r => r.Term(t => t.Field("name.keyword").Gt(after))));
                 }))
-                .Sort(so => so.Field("name.keyword", f => f.Order(SortOrder.Asc))));
+                .Sort(so => so.Field("name.keyword", f => f.Order(SortOrder.Asc).UnmappedType(global::Elastic.Clients.Elasticsearch.Mapping.FieldType.Keyword))));
             if (!response.IsValidResponse)
             {
                 if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
