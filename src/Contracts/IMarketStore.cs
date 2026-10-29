@@ -24,6 +24,10 @@ public interface IMarketStore
     /// <summary>The orders placed on a node and not ended, every node: what get-menu's available_now leaves free.</summary>
     Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLivePlacedOrdersAsync();
 
+    /// <summary>Makes what the Synchroniser last wrote searchable: it writes without waiting for the index's refresh (about a
+    /// second), so a search right after a fact it told would miss it. Whether the store answered.</summary>
+    Task<bool> RefreshAsync();
+
     /// <summary>The account's nodes; with <paramref name="withReadings"/>, their latest readings joined in (and the read fails when the telemetry does not answer).</summary>
     Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetNodesAsync(string tenantId, bool withReadings = false);
 

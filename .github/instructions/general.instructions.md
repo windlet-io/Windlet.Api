@@ -63,7 +63,8 @@ holds every change to.
   to the readings exchange (`IReadingsBus`) for Windlet.Telemetry, and the reads join its index in. Each host reads the
   exchange back (`IReadingsFeed`, a queue of its own) and tells the streams what moves live (`LiveTelemetry`, fed by
   `LiveTelemetryFeeder`): the menu to every account, the readings to the admin lane, with no id (ARCHITECTURE.md, what a
-  person sees change they see live). A job's output is
+  person sees change they see live). The Synchroniser writes without waiting for the index's refresh, so the menu read a
+  fact starts first makes the platform index searchable (`IMarketStore.RefreshAsync`). A job's output is
   telemetry the same way: `report-logs` publishes it to the logs exchange (`ILogsBus`) under the order's account, only
   for an order placed on the sending node, live or ended within `MarketCommands.LogsAfterEnd`, and `get-job-logs` and
   `get-job-stats` read the telemetry's own store (`ITelemetryReader`, `TelemetryElastic_Link`), always by the asking

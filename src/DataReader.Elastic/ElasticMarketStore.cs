@@ -116,6 +116,22 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         return read ? await WithReadingsAsync(docs) : (false, []);
     }
 
+    public async Task<bool> RefreshAsync()
+    {
+        try
+        {
+            var response = await Client.Indices.RefreshAsync(Index);
+            if (response.IsValidResponse || response.ApiCallDetails?.HttpStatusCode == 404) return true;
+            logger.LogError("The platform index's refresh failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The platform index's refresh failed");
+            return false;
+        }
+    }
+
     public async Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLiveOrdersAsync()
     {
         var (read, docs) = await SearchAsync("live orders", Window, "queuedAt", [Term("docType.keyword", DocTypes.Order)], Term("phase.keyword", "ended"));

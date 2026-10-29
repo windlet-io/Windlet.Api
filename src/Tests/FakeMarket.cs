@@ -356,6 +356,16 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
     public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetOrdersOnNodeAsync(string nodeId, int limit) =>
         Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.NodeId == nodeId).Reverse().Take(limit).Select(o => Copy(o)!).ToList(), []);
 
+    private int _refreshes;
+    /// <summary>How many times the index was made searchable (RefreshAsync).</summary>
+    public int Refreshes => Volatile.Read(ref _refreshes);
+
+    public Task<bool> RefreshAsync()
+    {
+        Interlocked.Increment(ref _refreshes);
+        return Task.FromResult(Readable);
+    }
+
     public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLivePlacedOrdersAsync() =>
         Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.NodeId is not null && o.IsLive).Select(o => Copy(o)!).ToList(), []);
 

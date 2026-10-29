@@ -42,7 +42,7 @@ public class LiveStreamTests
         Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, Driver = "580.95", Devices = new[] { device ?? Rtx } }));
 
     /// <summary>An account watching its stream, a node of another account up with its card free, and the menu told so.</summary>
-    private async Task<(Task<List<Testbed.SseEvent>> Watching, HttpClient Node, string Host)> UpAsync(string name, TimeSpan watch)
+    private async Task<(Task<List<Testbed.SseEvent>> Watching, HttpClient Node, string Host, HttpClient Agent, string Account)> UpAsync(string name, TimeSpan watch)
     {
         var account = Guid.NewGuid().ToString();
         var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
@@ -55,13 +55,47 @@ public class LiveStreamTests
         _factory.Market.Up(host, name);
         _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = name, ["state"] = "up" }, name);
         await Task.Delay(500);
-        return (watching, node, host);
+        return (watching, node, host, agent, account);
+    }
+
+    [Test]
+    public async Task A_fact_moves_the_menu_within_a_second_with_the_index_refreshed_first_however_long_a_reading_waits()
+    {
+        var (_, node, host, agent, account) = await UpAsync("lab-f", TimeSpan.FromSeconds(1));
+        var id = Guid.NewGuid().ToString();
+        var ordered = await agent.PostAsync($"/api/best/tenants/{account}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "small", Image = "ghcr.io/example/x:1" }));
+        Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
+        // Past the second read the node's reading asked for, so nothing but the fact moves the menu.
+        await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream",
+            e => e.Count(x => x.Type() == LiveTelemetry.MenuType) >= 2, TimeSpan.FromSeconds(6), telemetry: true);
+        await Task.Delay(300);
+        var settle = LiveTelemetryFeeder.Settle;
+        LiveTelemetryFeeder.Settle = TimeSpan.FromSeconds(4);
+        try
+        {
+            var refreshes = _factory.Market.Refreshes;
+            var told = System.Diagnostics.Stopwatch.StartNew();
+            _factory.Market.Place(id, host, "lab-f");
+            _factory.Events.Tell(AdminFeed.Tenant, "JobPlaced", new JsonObject { ["order"] = id, ["account"] = account }, id);
+            var menus = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(Small).ToList();
+            told.Stop();
+            Assert.That(menus, Is.EqualTo(new[] { (true, true), (true, false) }), "the menu as the stream opens, then small taken by the order");
+            Assert.That(told.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)), "a fact is read at once, not after a reading's settle");
+            Assert.That(_factory.Market.Refreshes, Is.GreaterThan(refreshes), "the index is made searchable before the read");
+        }
+        finally
+        {
+            LiveTelemetryFeeder.Settle = settle;
+            node.Dispose();
+        }
     }
 
     [Test]
     public async Task A_menu_the_store_could_not_answer_is_never_told_and_is_read_again_until_it_answers()
     {
-        var (watching, node, host) = await UpAsync("lab-d", TimeSpan.FromSeconds(4));
+        var (watching, node, host, _, _) = await UpAsync("lab-d", TimeSpan.FromSeconds(4));
         _factory.Market.Readable = false;
         // As the readings exchange carries them while the store cannot answer (the edge's own check of the node's key reads it too).
         await _factory.Market.PublishAsync(new NodeReadings(host, FakeMarket.NodeIdOf(host, "lab-d"), "lab-d", "580.95",
@@ -78,7 +112,7 @@ public class LiveStreamTests
     [Test]
     public async Task A_reading_that_moves_the_menu_is_read_again_once_the_index_shows_it()
     {
-        var (watching, node, host) = await UpAsync("lab-e", TimeSpan.FromSeconds(4));
+        var (watching, node, host, _, _) = await UpAsync("lab-e", TimeSpan.FromSeconds(4));
         _factory.Market.IndexLag = TimeSpan.FromMilliseconds(400);
         Assert.That((await Readings(node, host, "lab-e", BusyRtx)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
 
