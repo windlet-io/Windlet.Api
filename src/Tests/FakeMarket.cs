@@ -66,6 +66,9 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         return Task.CompletedTask;
     }
 
+    /// <summary>How long a reading takes to show in a read, as the telemetry index shows a write only after its refresh: none by default.</summary>
+    public TimeSpan IndexLag { get; set; } = TimeSpan.Zero;
+
     /// <summary>A node's readings as the telemetry keeps them: its latest driver and devices, and when the edge took them.</summary>
     public Task PublishAsync(NodeReadings readings)
     {
@@ -73,6 +76,16 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         {
             _published.Add(readings);
             foreach (var reader in _readers) reader.Writer.TryWrite(readings);
+        }
+        if (IndexLag > TimeSpan.Zero) _ = Task.Delay(IndexLag).ContinueWith(_ => Keep(readings), TaskScheduler.Default);
+        else Keep(readings);
+        return Task.CompletedTask;
+    }
+
+    private void Keep(NodeReadings readings)
+    {
+        lock (_gate)
+        {
             if (_nodes.TryGetValue(readings.NodeId, out var node))
             {
                 node.Driver = readings.Driver;
@@ -83,7 +96,6 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 node.SmallestSize = readings.SmallestSize;
             }
         }
-        return Task.CompletedTask;
     }
 
     public IReadOnlyList<CloudEventRequest> Sent { get { lock (_gate) return _sent.ToList(); } }

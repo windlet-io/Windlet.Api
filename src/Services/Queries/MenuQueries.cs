@@ -27,12 +27,16 @@ public static class MenuQueries
         """;
 
     /// <summary>get-menu's answer: what the streams push as the menu too (<see cref="LiveTelemetry"/>).</summary>
-    public static async Task<object> ReadAsync(Menu menu, IMarketStore market)
+    public static async Task<object> ReadAsync(Menu menu, IMarketStore market) => (await TryReadAsync(menu, market)).Answer;
+
+    /// <summary>The menu, and whether the store answered. A store that cannot answer leaves the menu readable for a query (nothing
+    /// is said to be offered or free that was not seen), but it is not the market's state, so the streams never tell it.</summary>
+    public static async Task<(bool Read, object Answer)> TryReadAsync(Menu menu, IMarketStore market)
     {
-        // A store that cannot answer leaves the menu readable: nothing is said to be offered or free that was not seen.
         var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
         var (ordersRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
-        return Views.MenuView(menu, size => nodesRead && ordersRead ? Placement.Room(size, menu, nodes, placed) : (false, false));
+        var read = nodesRead && ordersRead;
+        return (read, Views.MenuView(menu, size => read ? Placement.Room(size, menu, nodes, placed) : (false, false)));
     }
 
     public static void RegisterWith(QueryEndpoint endpoint, Menu menu, IMarketStore market, AppSettings settings)

@@ -29,8 +29,13 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
     public const string PlatformKey = "test-platform-key";
     public const string TokenSecret = "test-best-token-signing-secret";
 
-    // The fakes fold a change at once: the streams' menu need not wait for an index to take it.
-    static WindletServerFactory() => Windlet.Services.LiveTelemetryFeeder.Settle = TimeSpan.FromMilliseconds(100);
+    // The fakes fold a change at once (unless a test lags the market's index): the streams' menu need not wait for an index to take it.
+    static WindletServerFactory()
+    {
+        Windlet.Services.LiveTelemetryFeeder.Settle = TimeSpan.FromMilliseconds(100);
+        Windlet.Services.LiveTelemetryFeeder.Confirm = TimeSpan.FromMilliseconds(800);
+        Windlet.Services.LiveTelemetryFeeder.Reopen = TimeSpan.FromMilliseconds(400);
+    }
     public static readonly RsaSecurityKey Key = new(RSA.Create(2048)) { KeyId = "hanko-test" };
     public const string RegistryHost = "registry.windlet.test";
     /// <summary>The key the registry's tokens are signed with, and the file the host reads it from.</summary>

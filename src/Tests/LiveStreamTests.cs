@@ -31,8 +31,62 @@ public class LiveStreamTests
     [TearDown]
     public void TearDown() => _factory.Dispose();
 
-    private static Task<HttpResponseMessage> Readings(HttpClient node, string account, string name) => node.PostAsync($"/api/best/tenants/{account}/commands",
-        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, Driver = "580.95", Devices = new[] { Rtx } }));
+    private static readonly object BusyRtx = new
+    {
+        id = "gpu-0", vendor = "nvidia", name = "NVIDIA GeForce RTX 5090",
+        memory = new { total_bytes = 32L * 1024 * 1024 * 1024, free_bytes = 32L * 1024 * 1024 * 1024 },
+        compute = new[] { new { api = "cuda", version = "13.0" } }, utilisation_pct = 90, availability = new { state = "busy" }
+    };
+
+    private static Task<HttpResponseMessage> Readings(HttpClient node, string account, string name, object? device = null) => node.PostAsync($"/api/best/tenants/{account}/commands",
+        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, Driver = "580.95", Devices = new[] { device ?? Rtx } }));
+
+    /// <summary>An account watching its stream, a node of another account up with its card free, and the menu told so.</summary>
+    private async Task<(Task<List<Testbed.SseEvent>> Watching, HttpClient Node, string Host)> UpAsync(string name, TimeSpan watch)
+    {
+        var account = Guid.NewGuid().ToString();
+        var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, watch, telemetry: true);
+        await Task.Delay(300);
+        var host = Guid.NewGuid().ToString();
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, name);
+        var node = _factory.WithKey(key);
+        Assert.That((await Readings(node, host, name)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Up(host, name);
+        _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = name, ["state"] = "up" }, name);
+        await Task.Delay(500);
+        return (watching, node, host);
+    }
+
+    [Test]
+    public async Task A_menu_the_store_could_not_answer_is_never_told_and_is_read_again_until_it_answers()
+    {
+        var (watching, node, host) = await UpAsync("lab-d", TimeSpan.FromSeconds(4));
+        _factory.Market.Readable = false;
+        // As the readings exchange carries them while the store cannot answer (the edge's own check of the node's key reads it too).
+        await _factory.Market.PublishAsync(new NodeReadings(host, FakeMarket.NodeIdOf(host, "lab-d"), "lab-d", "580.95",
+            (JsonArray)JsonSerializer.SerializeToNode(new[] { BusyRtx })!, DateTime.UtcNow));
+        await Task.Delay(1500);
+        _factory.Market.Readable = true;
+
+        var menus = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(Small).ToList();
+        node.Dispose();
+        Assert.That(menus, Is.EqualTo(new[] { (false, false), (true, true), (true, false) }),
+            "a read that failed tells nobody that nothing is offered; the card its owner took is told once the store answers, with no other change");
+    }
+
+    [Test]
+    public async Task A_reading_that_moves_the_menu_is_read_again_once_the_index_shows_it()
+    {
+        var (watching, node, host) = await UpAsync("lab-e", TimeSpan.FromSeconds(4));
+        _factory.Market.IndexLag = TimeSpan.FromMilliseconds(400);
+        Assert.That((await Readings(node, host, "lab-e", BusyRtx)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var menus = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(Small).ToList();
+        node.Dispose();
+        Assert.That(menus, Is.EqualTo(new[] { (false, false), (true, true), (true, false) }),
+            "the read a moment after the reading saw the index before it; the second read tells the card taken by its owner");
+    }
 
     private static (bool Offered, bool Now) Small(Testbed.SseEvent menu)
     {
