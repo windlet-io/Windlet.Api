@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CompleteUpload",
+  "description": "Completes an upload after its bytes were PUT: the platform assembles a multipart upload from Parts, reads the object's size (it must be the Bytes request-upload declared, else the object is deleted and this is refused naming Bytes) and records it as stored. Answered once get-storage lists it. Sending it again for a completed upload answers success. Parts is [{Number, ETag}] for a multipart upload, each ETag the header its part's PUT answered, and left out for a single one.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Upload": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$(?!\\n)",
+      "description": "The upload request-upload answered."
+    },
+    "Parts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "properties": {
+          "Number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "ETag": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "Number",
+          "ETag"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "TenantId",
+    "Upload"
+  ],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant"
+}

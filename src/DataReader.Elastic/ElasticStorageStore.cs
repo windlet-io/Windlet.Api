@@ -1,0 +1,102 @@
+using Elastic.Clients.Elasticsearch;
+using Elastic.Clients.Elasticsearch.QueryDsl;
+using Microsoft.Extensions.Logging;
+using Windlet.Contracts;
+using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
+
+namespace Windlet.DataReader.Elastic;
+
+public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticStorageStore> logger) : IStorageStore
+{
+    public const int Window = ElasticMarketStore.Window;
+
+    private ElasticsearchClient? _client;
+    private ElasticsearchClient Client => _client ??= ElasticAccountStore.Create(settings);
+
+    private string Index => settings.PlatformElasticSearchIndex;
+
+    private static Action<QueryDescriptor<PlatformDocument>> Term(string field, string value) => f => f.Term(t => t.Field(field).Value(value));
+
+    public async Task<(bool Success, IReadOnlyList<StoredObject> Objects)> TryListObjectsAsync(string tenantId, string? prefix, string? after, int limit)
+    {
+        try
+        {
+            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(Window)
+                .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.StorageObject)))));
+            if (!response.IsValidResponse)
+            {
+                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
+                logger.LogError("The objects search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+                return (false, []);
+            }
+            var objects = response.Hits.Select(h => h.Source).OfType<PlatformDocument>()
+                .Where(d => d.Name is { Length: > 0 })
+                .Select(d => new StoredObject(d.Name!, d.ObjectBytes ?? 0, DateTime.SpecifyKind(d.StoredAt ?? default, DateTimeKind.Utc)))
+                .Where(o => (prefix is null || o.Key.StartsWith(prefix, StringComparison.Ordinal)) && (after is null || string.CompareOrdinal(o.Key, after) > 0))
+                .OrderBy(o => o.Key, StringComparer.Ordinal)
+                .Take(limit)
+                .ToList();
+            return (true, objects);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The objects search failed");
+            return (false, []);
+        }
+    }
+
+    public async Task<(bool Success, StoredObject? Object)> TryGetObjectAsync(string tenantId, string key)
+    {
+        try
+        {
+            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(2)
+                .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.StorageObject), Term("name.keyword", key)))));
+            if (!response.IsValidResponse)
+            {
+                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, null);
+                logger.LogError("The object search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+                return (false, null);
+            }
+            var doc = response.Hits.Select(h => h.Source).OfType<PlatformDocument>().FirstOrDefault();
+            return (true, doc is null ? null : new StoredObject(doc.Name ?? key, doc.ObjectBytes ?? 0, DateTime.SpecifyKind(doc.StoredAt ?? default, DateTimeKind.Utc)));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The object search failed");
+            return (false, null);
+        }
+    }
+
+    public Task<(bool Success, long ObjectBytes)> TryGetObjectBytesAsync(string tenantId) =>
+        SumAsync(tenantId, DocTypes.StorageObject, null, "objectBytes");
+
+    public Task<(bool Success, long OutputBytes)> TryGetOutputBytesAsync(string tenantId) =>
+        SumAsync(tenantId, DocTypes.Order, OutputStates.Stored, "outputBytes");
+
+    private async Task<(bool Success, long Bytes)> SumAsync(string tenantId, string docType, string? outputState, string field)
+    {
+        try
+        {
+            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(0)
+                .Query(q => q.Bool(b =>
+                {
+                    b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", docType));
+                    if (outputState is not null) b.Filter(Term("outputState.keyword", outputState));
+                }))
+                .Aggregations(a => a.Add("bytes", agg => agg.Sum(sum => sum.Field(field)))));
+            if (!response.IsValidResponse)
+            {
+                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, 0);
+                logger.LogError("The storage usage search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+                return (false, 0);
+            }
+            return (true, (long)(response.Aggregations?.GetSum("bytes")?.Value ?? 0));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The storage usage search failed");
+            return (false, 0);
+        }
+    }
+}

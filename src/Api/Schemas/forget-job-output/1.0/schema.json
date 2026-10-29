@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ForgetJobOutput",
+  "description": "Deletes an order's stored output archive, which counts toward the account's storage until it is deleted or the account closes. Only for an order whose output is stored (get-job-output says). An order that names the output as an input fails at its fetch afterwards.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Order": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The order's id."
+    }
+  },
+  "required": [
+    "TenantId",
+    "Order"
+  ],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant",
+  "impact": {
+    "categories": [
+      "destructive"
+    ],
+    "confirmation": "recommended",
+    "warning": "The output is deleted for good."
+  }
+}

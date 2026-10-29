@@ -35,8 +35,9 @@ public static class MenuQueries
     {
         var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
         var (ordersRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
-        var read = nodesRead && ordersRead;
-        return (read, Views.MenuView(menu, size => read ? Placement.Room(size, menu, nodes, placed) : (false, false)));
+        var (outputsRead, outputs) = ordersRead ? await market.TryGetPendingOutputOrdersAsync() : (false, []);
+        var read = nodesRead && ordersRead && outputsRead;
+        return (read, Views.MenuView(menu, size => read ? Placement.Room(size, menu, nodes, placed, outputs) : (false, false)));
     }
 
     public static void RegisterWith(QueryEndpoint endpoint, Menu menu, IMarketStore market, AppSettings settings)

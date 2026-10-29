@@ -17,6 +17,19 @@ public static class OrderOutcomes
     public const string Lost = "lost";
 }
 
+public sealed record InputObject(string Key, long Bytes);
+
+public sealed record OutputFile(string Path, long Bytes);
+
+public static class OutputStates
+{
+    public const string None = "none";
+    public const string Pending = "pending";
+    public const string Stored = "stored";
+    public const string Failed = "failed";
+    public const string Forgotten = "forgotten";
+}
+
 /// <summary>
 /// An order by size (behavioralstate/spec#64): what an account asked for, where it went, and what it is being billed.
 /// The hardware never appears on it; the receipt names the size and its price.
@@ -39,6 +52,16 @@ public sealed class Order
     public string ComputeApi { get; init; } = string.Empty;
     public string? ComputeVersion { get; init; }
     public long? HostMemoryBytes { get; init; }
+    public long? DiskBytes { get; init; }
+    public IReadOnlyList<string> Inputs { get; init; } = [];
+    public IReadOnlyList<InputObject> ResolvedInputs { get; init; } = [];
+    public string? OutputState { get; set; }
+    public long? OutputBytes { get; set; }
+    public int? OutputFileCount { get; set; }
+    public IReadOnlyList<OutputFile> OutputFiles { get; set; } = [];
+    public bool OutputFilesTruncated { get; set; }
+    public int? OutputSeconds { get; set; }
+    public string? OutputReason { get; set; }
 
     public string Phase { get; set; } = OrderPhases.Queued;
     public int Attempt { get; set; } = 1;
@@ -62,4 +85,6 @@ public sealed class Order
     public DateTime? StoppingSince { get; set; }
 
     public bool IsLive => Phase != OrderPhases.Ended;
+
+    public string Output => OutputState ?? OutputStates.None;
 }

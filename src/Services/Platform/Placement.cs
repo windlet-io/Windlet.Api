@@ -12,11 +12,11 @@ namespace Windlet.Services.Platform;
 /// </summary>
 public static class Placement
 {
-    public static (bool Offered, bool AvailableNow) Room(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced)
+    public static (bool Offered, bool AvailableNow) Room(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
     {
         var giving = keyedNodes.Where(n => n.OnMarket && Sells(n, size, menu) && Gives(n, size)).ToList();
         var offered = giving.Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
-        var available = giving.Where(n => n.State == NodeStates.Up && Holds(n, size, livePlaced)).Any(n => n.Devices.OfType<JsonObject>().Any(d =>
+        var available = giving.Where(n => n.State == NodeStates.Up && Holds(n, size, livePlaced) && HasDisk(n, size, livePlaced, pendingOutputs ?? [])).Any(n => n.Devices.OfType<JsonObject>().Any(d =>
             Fits(d, size)
             && !(d["availability"] is JsonObject a && BestEvents.Text(a, "state") == "busy")
             && BestEvents.Text(d, "id") is { } id
@@ -97,6 +97,16 @@ public static class Placement
         size.HostMemoryBytes is not > 0
         || node.HostMemoryBytes is null
         || node.HostMemoryBytes - livePlaced.Where(o => o.NodeId == node.Id).Sum(o => o.HostMemoryBytes ?? 0) >= size.HostMemoryBytes;
+
+    /// <summary>
+    /// Whether the free disk a node's latest readings said, less the disks of the orders placed on it (those running and those whose
+    /// output is not yet stored or failed: the device is freed at the end while the upload still holds the disk), still holds the
+    /// size's disk. A node that said none, or a size with none, is not checked. The same as market-pm's Fit.
+    /// </summary>
+    public static bool HasDisk(NodeRecord node, Size size, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order> pendingOutputs) =>
+        size.DiskBytes is not > 0
+        || node.FreeDiskBytes is not { } free
+        || free - livePlaced.Where(o => o.NodeId == node.Id).Sum(o => o.DiskBytes ?? 0) - pendingOutputs.Where(o => o.NodeId == node.Id).Sum(o => o.DiskBytes ?? 0) >= size.DiskBytes;
 
     /// <summary>
     /// How far short of a size's device memory floor a device may report and still meet it, in percent: what the driver and the

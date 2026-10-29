@@ -53,6 +53,11 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
     public FakeAccounting Accounting { get; } = new();
     /// <summary>Windlet.Market, its index and the clock that places and ends orders: the test's.</summary>
     public FakeMarket Market { get; } = new();
+    public FakeStorage Storage { get; }
+    public FakeObjectStore Objects { get; } = new();
+
+    public WindletServerFactory() { Storage = new FakeStorage(Accounting, Market); }
+
     /// <summary>Windlet.Telemetry's logs and readings history.</summary>
     public FakeTelemetry Telemetry { get; } = new();
     /// <summary>The change stream the market's facts are told on.</summary>
@@ -83,6 +88,8 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
         builder.UseSetting("RateLimit:PublicReadPermitLimit", "5000");
         builder.UseSetting("SettleSeconds", "2");
         builder.UseSetting("Registry:Host", RegistryHost);
+        builder.UseSetting("Storage:Endpoint", "https://store.test");
+        builder.UseSetting("Storage:Bucket", "windlet-test");
         builder.UseSetting("Registry:SigningKeyFile", RegistryKeyFile.Value);
         foreach (var (k, v) in Settings) builder.UseSetting(k, v);
         builder.ConfigureServices(services =>
@@ -104,6 +111,9 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
             services.AddSingleton<ILogsBus>(Telemetry);
             services.AddSingleton<ITelemetryReader>(Telemetry);
             services.AddSingleton<IEventFeed>(Market.Feed);
+            foreach (var d in services.Where(d => d.ServiceType == typeof(IStorageStore) || d.ServiceType == typeof(IObjectStore) || d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService) && d.ImplementationType == typeof(Windlet.Services.Storage.UploadSweeper)).ToList()) services.Remove(d);
+            services.AddSingleton<IStorageStore>(Storage);
+            services.AddSingleton<IObjectStore>(Objects);
         });
     }
 

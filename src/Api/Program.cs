@@ -18,7 +18,7 @@ namespace Windlet.Api;
 public class Program
 {
     /// <summary>The values appsettings.Development.json ships: a dev host's own, refused as credentials anywhere else.</summary>
-    public static readonly HashSet<string> DevelopmentPlaceholders = new(["dev-only-platform-key-windlet", "dev-only-best-token-signing-secret"], StringComparer.Ordinal);
+    public static readonly HashSet<string> DevelopmentPlaceholders = new(["dev-only-platform-key-windlet", "dev-only-best-token-signing-secret", "dev-only-storage-access-key", "dev-only-storage-secret-key"], StringComparer.Ordinal);
 
     public static void Main(string[] args)
     {
@@ -39,6 +39,8 @@ public class Program
         {
             if (DevelopmentPlaceholders.Contains(settings.PlatformApiKey)) settings.PlatformApiKey = string.Empty;
             if (DevelopmentPlaceholders.Contains(settings.BestAuth.TokenSigningSecret)) settings.BestAuth.TokenSigningSecret = string.Empty;
+            if (DevelopmentPlaceholders.Contains(settings.Storage.AccessKey)) settings.Storage.AccessKey = string.Empty;
+            if (DevelopmentPlaceholders.Contains(settings.Storage.SecretKey)) settings.Storage.SecretKey = string.Empty;
         }
         builder.Services.AddSingleton(settings);
         builder.Services.AddSingleton(settings.RateLimit);
@@ -72,6 +74,10 @@ public class Program
         builder.Services.AddSingleton(_ => StackCatalogue.Load(Path.IsPathRooted(settings.StacksPath) ? settings.StacksPath : Path.Combine(AppContext.BaseDirectory, settings.StacksPath)));
         builder.Services.AddSingleton<IDataReader, PlatformReader>();
         builder.Services.AddSingleton<CommandAnswers>();
+        builder.Services.AddSingleton<IStorageStore, Windlet.DataReader.Elastic.ElasticStorageStore>();
+        builder.Services.AddSingleton<IObjectStore>(sp => new Windlet.Services.Storage.S3ObjectStore(settings.Storage, new HttpClient { Timeout = TimeSpan.FromSeconds(60) }, TimeProvider.System));
+        builder.Services.AddSingleton<Windlet.Services.Storage.StorageCommands>();
+        builder.Services.AddHostedService<Windlet.Services.Storage.UploadSweeper>();
         builder.Services.AddSingleton<AccountingCommands>();
         builder.Services.AddSingleton<MarketCommands>();
         builder.Services.AddSingleton<IMessageSenderFactory, PlatformRouter>();
@@ -87,10 +93,11 @@ public class Program
             RegistrationQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>(), settings);
             AdminQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>());
             SettingsQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>());
-            MarketBoardQueries.RegisterWith(endpoint, market, menu);
+            MarketBoardQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>());
             FleetQueries.RegisterWith(endpoint, market, settings);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
             RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>(), sp.GetRequiredService<StackCatalogue>());
+            StorageQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IStorageStore>(), sp.GetRequiredService<IObjectStore>(), sp.GetRequiredService<IDataReader>());
             StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), menu, settings);
             return endpoint;
         });

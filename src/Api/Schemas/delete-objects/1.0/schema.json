@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeleteObjects",
+  "description": "USE THIS WHEN THE ACCOUNT WANTS TO FREE STORAGE: deletes one stored object by Key, or every object under a Prefix that ends in /. Never under orders/: an order's output is deleted with forget-job-output. An order already queued that names a deleted key fails at its fetch. Name Key or Prefix, not both.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "Prefix": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
+  "required": [
+    "TenantId"
+  ],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant",
+  "impact": {
+    "categories": [
+      "destructive"
+    ],
+    "confirmation": "recommended",
+    "warning": "The objects are deleted for good."
+  }
+}

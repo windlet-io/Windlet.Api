@@ -66,6 +66,7 @@ public sealed class NodeRecord
     public DateTime? DownloadMeasuredAt { get; set; }
     /// <summary>The nominal speed of the node's network interface, in megabits a second, as its latest readings said. Null: they said none. The administrators' alone.</summary>
     public long? LinkMbps { get; set; }
+    public long? FreeDiskBytes { get; set; }
     /// <summary>Where a node of the fleet is on the market (<see cref="NodeStatuses"/>); null for a node registered on an account until it is closed or retired.</summary>
     public string? Status { get; set; }
     /// <summary>The onboarding token's SHA-256 hex, while the node is onboarding. NEVER served.</summary>

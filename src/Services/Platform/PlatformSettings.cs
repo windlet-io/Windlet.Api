@@ -45,12 +45,27 @@ public static class PlatformSettings
     private const long GiB = 1024L * 1024 * 1024;
 
     public const string RegistryQuotaBytes = "registry.quota_bytes";
+    public const string StorageQuotaBytes = "storage.quota_bytes";
+    public const string StorageUrlSeconds = "storage.url_seconds";
+    public const string StorageOutputSeconds = "storage.output_seconds";
+    public const string StorageInputSeconds = "storage.input_seconds";
 
     public static readonly IReadOnlyList<PlatformSettingDefinition> All =
     [
         new(RegistryQuotaBytes, "Registry quota per account", "bytes", 50 * GiB, GiB, 10 * 1024 * GiB,
-            "What each account may keep in the platform's image registry, its images' layers counted once each; get-registry states it to the account. Not enforced yet: what an account keeps is not measured, so no push is refused for it.")
+            "What each account may keep in the platform's image registry, its images' layers counted once each; get-registry states it to the account. Not enforced yet: what an account keeps is not measured, so no push is refused for it."),
+        new(StorageQuotaBytes, "Storage quota per account", "bytes", 50 * GiB, GiB, 10 * 1024 * GiB,
+            "What each account may keep in the platform's object storage: the objects it uploaded and the outputs of its orders, counted from their facts. An output is always stored, so a run's result is never lost; over the quota the account is refused new uploads and new orders by name until it deletes enough. get-storage states it to the account."),
+        new(StorageUrlSeconds, "Storage URL lifetime", "seconds", 900, 60, 86400,
+            "How long every presigned URL the platform gives works: an upload's, a download's and a node's."),
+        new(StorageOutputSeconds, "Output upload window", "seconds", 7200, 60, 604800,
+            "How long a node has after its run ends to upload the order's output; market-pm fails an output still pending past it."),
+        new(StorageInputSeconds, "Input fetch window", "seconds", 3600, 60, 86400,
+            "How long a node has, once an order is placed on it, to fetch its inputs and start it; market-pm fails a placed order not started past it.")
     ];
+
+    public static long Value(IReadOnlyList<PlatformSetting> set, string name) =>
+        Find(name)!.ValueOf(set.FirstOrDefault(s => s.Name == name));
 
     public static PlatformSettingDefinition? Find(string? name) => All.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));
 

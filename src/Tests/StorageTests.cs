@@ -1,0 +1,595 @@
+using System.Net;
+using System.Text.Json;
+using Windlet.Contracts;
+using Windlet.Contracts.Model.Platform;
+using Windlet.Services.Storage;
+
+namespace Windlet.Tests;
+
+[TestFixture]
+public class StorageTests
+{
+    private const long GiB = 1024L * 1024 * 1024;
+    private WindletServerFactory _factory = null!;
+    private string _account = null!;
+    private string _other = null!;
+    private string _host = null!;
+    private HttpClient _agent = null!;
+    private HttpClient _otherAgent = null!;
+    private HttpClient _node = null!;
+    private HttpClient _platform = null!;
+
+    private FakeObjectStore Store => _factory.Objects;
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _factory = new WindletServerFactory();
+        _account = Guid.NewGuid().ToString();
+        _other = Guid.NewGuid().ToString();
+        _host = Guid.NewGuid().ToString();
+        _agent = _factory.WithKey(await Testbed.KeyFor(_factory, _account));
+        _otherAgent = _factory.WithKey(await Testbed.KeyFor(_factory, _other));
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, _host, "lab-a");
+        _node = _factory.WithKey(key);
+        _platform = _factory.AsPlatform();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _agent.Dispose();
+        _otherAgent.Dispose();
+        _node.Dispose();
+        _platform.Dispose();
+        _factory.Dispose();
+    }
+
+    private static string Surface(string account) => $"/api/best/tenants/{account}";
+
+    private Task<HttpResponseMessage> Send(HttpClient client, string account, string schema, object data) =>
+        client.PostAsync($"{Surface(account)}/commands", Testbed.Envelope(schema, schema, data));
+
+    private async Task<JsonElement> Ok(Task<HttpResponseMessage> response)
+    {
+        var r = await response;
+        Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.Created), await r.Content.ReadAsStringAsync());
+        return await Testbed.Json(r);
+    }
+
+    private async Task<(HttpStatusCode Status, string Code, string Message)> Refused(Task<HttpResponseMessage> response)
+    {
+        var r = await response;
+        var body = await Testbed.Json(r);
+        var error = body.GetProperty("error");
+        return (r.StatusCode, error.GetProperty("code").GetString()!, error.GetProperty("message").GetString()!);
+    }
+
+    private async Task<JsonElement> Query(HttpClient client, string account, string path)
+    {
+        var r = await client.GetAsync($"{Surface(account)}/queries/{path}");
+        Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.OK), await r.Content.ReadAsStringAsync());
+        return await Testbed.Json(r);
+    }
+
+    private async Task Store1(string account, HttpClient client, string key, long bytes, bool put = true)
+    {
+        var answer = (await Ok(Send(client, account, "request-upload", new { TenantId = account, Key = key, Bytes = bytes }))).GetProperty("answer");
+        if (put) Store.PutSize($"{account}/{key}", bytes);
+        await Ok(Send(client, account, "complete-upload", new { TenantId = account, Upload = answer.GetProperty("upload").GetString() }));
+    }
+
+    private async Task<string> Order(HttpClient client, string account, object? inputs = null, string size = "small")
+    {
+        var id = Guid.NewGuid().ToString();
+        var data = new Dictionary<string, object?>
+        {
+            ["CorrelationId"] = id, ["TenantId"] = account, ["Size"] = size, ["Image"] = "ghcr.io/example/train:1.2", ["DeadlineSeconds"] = 600
+        };
+        if (inputs is not null) data["Inputs"] = inputs;
+        await Ok(Send(client, account, "run-job", data));
+        return id;
+    }
+
+    private async Task<string> RunToEnd(string order, string end = "JobFinished")
+    {
+        _factory.Market.Up(_host, "lab-a");
+        _factory.Market.Place(order, _host, "lab-a");
+        await Ok(Send(_node, _host, "report-facts", new { TenantId = _host, Node = "lab-a", Facts = new[] { Fact("JobStarted", order), Fact(end, order) } }));
+        return order;
+    }
+
+    private static object Fact(string type, string order, object? data = null) => new
+    {
+        specversion = "1.0", id = Guid.NewGuid().ToString(), source = "best-peer/lab-a", type, time = DateTime.UtcNow.ToString("O"), datacontenttype = "application/json",
+        correlationid = order, data = data ?? new { job = order }
+    };
+
+    [TestCase("data/train.csv", true)]
+    [TestCase("a.b_c-d/E.txt", true)]
+    [TestCase("", false)]
+    [TestCase("/abs", false)]
+    [TestCase("dir/", false)]
+    [TestCase("a//b", false)]
+    [TestCase("a/./b", false)]
+    [TestCase("a/../b", false)]
+    [TestCase("sp ace", false)]
+    [TestCase("ünï", false)]
+    [TestCase("orders/x", false)]
+    public void A_key_is_held_to_the_rules(string key, bool ok) =>
+        Assert.That(ObjectKeys.Refusal(key, "Key") is null, Is.EqualTo(ok), key);
+
+    [Test]
+    public void A_key_is_bounded_in_bytes_and_segments()
+    {
+        Assert.That(ObjectKeys.Refusal(new string('a', 512), "Key"), Is.Null);
+        Assert.That(ObjectKeys.Refusal(new string('a', 513), "Key"), Does.Contain("512"));
+        Assert.That(ObjectKeys.Refusal(string.Join('/', Enumerable.Repeat("a", 32)), "Key"), Is.Null);
+        Assert.That(ObjectKeys.Refusal(string.Join('/', Enumerable.Repeat("a", 33)), "Key"), Does.Contain("segments"));
+    }
+
+    [Test]
+    public async Task A_refused_key_is_a_400_naming_its_field()
+    {
+        var (status, code, message) = await Refused(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "../x", Bytes = 10 }));
+        Assert.That((status, code), Is.EqualTo((HttpStatusCode.BadRequest, "INVALID_PAYLOAD")));
+        Assert.That(message, Does.StartWith("Key:"));
+        Assert.That((await Refused(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "orders/x", Bytes = 10 }))).Message, Does.Contain("platform's"));
+    }
+
+    [Test]
+    public async Task A_small_object_is_one_put_and_stored_once_completed_and_listed_from_the_facts()
+    {
+        var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "data/train.csv", Bytes = 1000 }))).GetProperty("answer");
+        var upload = answer.GetProperty("upload").GetString()!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(answer.GetProperty("single").GetProperty("url").GetString(), Does.StartWith($"https://store.test/{_account}/data/train.csv").And.Contain("X-Amz-Expires=900"));
+            Assert.That(answer.TryGetProperty("multipart", out _), Is.False);
+            Assert.That(answer.GetProperty("expires_at").GetDateTime(), Is.GreaterThan(DateTime.UtcNow));
+        });
+
+        Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("objects").GetArrayLength(), Is.Zero, "not stored until completed");
+        Store.PutBytes($"{_account}/data/train.csv", new byte[1000]);
+        await Ok(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = upload }));
+        await Ok(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = upload }));
+
+        var storage = await Query(_agent, _account, "get-storage");
+        Assert.Multiple(() =>
+        {
+            Assert.That(storage.GetProperty("objects").EnumerateArray().Select(o => (o.GetProperty("key").GetString(), o.GetProperty("bytes").GetInt64())), Is.EqualTo(new[] { ("data/train.csv", 1000L) }));
+            Assert.That(storage.GetProperty("used_bytes").GetInt64(), Is.EqualTo(1000));
+            Assert.That(storage.GetProperty("quota_bytes").GetInt64(), Is.EqualTo(50 * GiB));
+            Assert.That(storage.GetProperty("over_quota").GetBoolean(), Is.False);
+            Assert.That(_factory.Accounting.Sent.Count(r => r.DataSchema!.ToString().StartsWith("record-object-stored")), Is.EqualTo(2), "sent again, recorded once by its upload");
+            Assert.That(_factory.Accounting.ObjectsOf(_account), Has.Count.EqualTo(1));
+        });
+        var url = await Query(_agent, _account, "get-object-url?key=data/train.csv");
+        Assert.That(url.GetProperty("url").GetString(), Does.StartWith($"https://store.test/{_account}/data/train.csv"));
+    }
+
+    [Test]
+    public async Task An_upload_whose_bytes_differ_from_the_declared_size_is_deleted_and_refused_by_field_Bytes()
+    {
+        var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "d.bin", Bytes = 1000 }))).GetProperty("answer");
+        Store.PutBytes($"{_account}/d.bin", new byte[999]);
+        var (status, _, message) = await Refused(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = answer.GetProperty("upload").GetString() }));
+        Assert.That((status, message), Is.EqualTo((HttpStatusCode.BadRequest, message)));
+        Assert.That(message, Does.StartWith("Bytes:"));
+        Assert.That(Store.Has($"{_account}/d.bin"), Is.False);
+        Assert.That(_factory.Accounting.ObjectsOf(_account), Is.Empty);
+    }
+
+    [Test]
+    public async Task A_large_object_is_a_multipart_plan_with_a_part_size_that_grows_and_fresh_urls_on_request()
+    {
+        await SetQuota(10 * 1024 * GiB);
+        var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "big.bin", Bytes = 2 * GiB }))).GetProperty("answer");
+        var multipart = answer.GetProperty("multipart");
+        Assert.Multiple(() =>
+        {
+            Assert.That(multipart.GetProperty("part_bytes").GetInt64(), Is.EqualTo(64L * 1024 * 1024));
+            Assert.That(multipart.GetProperty("parts_total").GetInt32(), Is.EqualTo(32));
+            Assert.That(multipart.GetProperty("parts").GetArrayLength(), Is.EqualTo(32));
+            Assert.That(multipart.GetProperty("parts")[0].GetProperty("url").GetString(), Does.Contain("partNumber=1"));
+            Assert.That(answer.TryGetProperty("single", out _), Is.False);
+        });
+        var upload = answer.GetProperty("upload").GetString()!;
+        var more = await Query(_agent, _account, $"get-upload-parts?upload={upload}&from=31&limit=10");
+        Assert.That(more.GetProperty("parts").EnumerateArray().Select(p => p.GetProperty("number").GetInt32()), Is.EqualTo(new[] { 31, 32 }));
+        Assert.That(more.GetProperty("next").ValueKind, Is.EqualTo(JsonValueKind.Null));
+
+        var huge = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "huge.bin", Bytes = 5L * 1024 * GiB }))).GetProperty("answer");
+        Assert.That(huge.GetProperty("multipart").GetProperty("part_bytes").GetInt64(), Is.EqualTo((5L * 1024 * GiB + 9999) / 10000), "past 640 GB the part size grows so 10,000 parts hold it");
+        Assert.That(huge.GetProperty("multipart").GetProperty("parts").GetArrayLength(), Is.EqualTo(1000), "the answer carries the first thousand; get-upload-parts the rest");
+    }
+
+    [Test]
+    public async Task A_shape_single_upload_takes_up_to_five_GiB_in_one_put_and_a_multipart_one_completes_from_its_parts()
+    {
+        var single = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "five.bin", Bytes = 3 * GiB, Shape = "single" }))).GetProperty("answer");
+        Assert.That(single.TryGetProperty("single", out _), Is.True);
+
+        var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "multi.bin", Bytes = GiB + 1 }))).GetProperty("answer");
+        var id = answer.GetProperty("upload").GetString()!;
+        var open = Store.Keys.Count;
+        var uploadId = answer.GetProperty("multipart").GetProperty("parts")[0].GetProperty("url").GetString()!.Split("uploadId=")[1].Split('&')[0];
+        var total = answer.GetProperty("multipart").GetProperty("parts_total").GetInt32();
+        var partBytes = answer.GetProperty("multipart").GetProperty("part_bytes").GetInt64();
+        for (var n = 1; n <= total; n++) Store.PutPart(uploadId, n, n < total ? partBytes : GiB + 1 - partBytes * (total - 1));
+        var parts = Enumerable.Range(1, total).Select(n => new { Number = n, ETag = $"\"e{n}\"" }).ToArray();
+        await Ok(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = id, Parts = parts }));
+        Assert.That(_factory.Accounting.ObjectsOf(_account).Single(o => o.Key == "multi.bin").Bytes, Is.EqualTo(GiB + 1));
+        Assert.That(open, Is.GreaterThan(0));
+        Assert.That((await Refused(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = single.GetProperty("upload").GetString() }))).Message, Does.StartWith("Upload:"), "nothing PUT yet");
+    }
+
+    [Test]
+    public async Task Another_account_reads_none_of_it_and_cannot_complete_or_abort_its_upload()
+    {
+        var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "mine.bin", Bytes = 10 }))).GetProperty("answer");
+        Store.PutSize($"{_account}/mine.bin", 10);
+        var upload = answer.GetProperty("upload").GetString();
+        Assert.That((await Refused(Send(_otherAgent, _other, "complete-upload", new { TenantId = _other, Upload = upload }))).Message, Does.StartWith("Upload:"));
+        Assert.That((await Refused(Send(_otherAgent, _other, "abort-upload", new { TenantId = _other, Upload = upload }))).Message, Does.StartWith("Upload:"));
+        await Ok(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = upload }));
+
+        Assert.That((await Query(_otherAgent, _other, "get-storage")).GetProperty("objects").GetArrayLength(), Is.Zero);
+        var url = await _otherAgent.GetAsync($"{Surface(_other)}/queries/get-object-url?key=mine.bin");
+        Assert.That(url.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That((await Testbed.Json(url)).GetProperty("error").GetProperty("code").GetString(), Is.EqualTo("OBJECT_NOT_FOUND"));
+        var tenantMismatch = await Send(_otherAgent, _account, "request-upload", new { TenantId = _account, Key = "x", Bytes = 1 });
+        Assert.That(tenantMismatch.StatusCode, Is.AnyOf(HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized), "the route's account is the caller's");
+    }
+
+    [Test]
+    public async Task An_open_upload_is_aborted_by_the_renter_and_by_the_sweep_after_24_hours()
+    {
+        var multipart = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "big.bin", Bytes = 2 * GiB }))).GetProperty("answer");
+        var single = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "later.bin", Bytes = 10 }))).GetProperty("answer");
+        await Ok(Send(_agent, _account, "abort-upload", new { TenantId = _account, Upload = multipart.GetProperty("upload").GetString() }));
+        Assert.That(Store.Aborted, Has.Count.EqualTo(1));
+        Assert.That(Store.Keys, Is.EquivalentTo(new[] { $"_uploads/{single.GetProperty("upload").GetString()}" }));
+
+        var open = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "again.bin", Bytes = 2 * GiB }))).GetProperty("answer");
+        var clock = new FakeClock(DateTime.UtcNow.AddHours(25));
+        var sweeper = new UploadSweeper(Store, new Windlet.Contracts.Model.AppSettings { Storage = { Endpoint = "x", Bucket = "b" } }, clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<UploadSweeper>.Instance);
+        Assert.That(await sweeper.SweepAsync(), Is.EqualTo(2));
+        Assert.That(Store.Aborted, Has.Count.EqualTo(2));
+        Assert.That(Store.Keys, Is.Empty);
+        Assert.That(open.GetProperty("upload").GetString(), Is.Not.Null);
+    }
+
+    private sealed class FakeClock(DateTime now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(now, TimeSpan.Zero);
+    }
+
+    [Test]
+    public async Task Objects_are_deleted_by_key_and_by_prefix_from_the_store_and_the_facts()
+    {
+        await Store1(_account, _agent, "data/a.csv", 10);
+        await Store1(_account, _agent, "data/b.csv", 20);
+        await Store1(_account, _agent, "keep.txt", 5);
+        await Ok(Send(_agent, _account, "delete-objects", new { TenantId = _account, Key = "keep.txt" }));
+        Assert.That(Store.Has($"{_account}/keep.txt"), Is.False);
+        await Ok(Send(_agent, _account, "delete-objects", new { TenantId = _account, Prefix = "data/" }));
+        Assert.That(_factory.Accounting.ObjectsOf(_account), Is.Empty);
+        Assert.That(Store.Keys.Where(k => k.StartsWith(_account)), Is.Empty);
+        Assert.That((await Refused(Send(_agent, _account, "delete-objects", new { TenantId = _account, Prefix = "orders/" }))).Message, Does.StartWith("Prefix:"));
+        Assert.That((await Refused(Send(_agent, _account, "delete-objects", new { TenantId = _account, Prefix = "nothing/" }))).Message, Does.Contain("nothing is stored"));
+        Assert.That((await Refused(Send(_agent, _account, "delete-objects", new { TenantId = _account, Key = "a", Prefix = "b/" }))).Message, Does.StartWith("Key:"));
+    }
+
+    private async Task SetQuota(long bytes)
+    {
+        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
+        var r = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "storage.quota_bytes", Value = bytes }));
+        Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.Created), await r.Content.ReadAsStringAsync());
+    }
+
+    [Test]
+    public async Task Over_its_quota_an_account_is_refused_an_upload_and_an_order_by_name_and_under_it_an_upload_past_what_is_left()
+    {
+        await SetQuota(GiB);
+        _factory.Accounting.Seed(_account, "held.bin", GiB / 2);
+        var (status, code, message) = await Refused(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "x.bin", Bytes = GiB }));
+        Assert.That((status, code), Is.EqualTo((HttpStatusCode.BadRequest, "INVALID_PAYLOAD")));
+        Assert.That(message, Does.StartWith("Bytes:").And.Contain("quota"));
+
+        _factory.Accounting.Seed(_account, "held2.bin", GiB / 2);
+        var full = await Refused(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "x.bin", Bytes = 1 }));
+        Assert.That((full.Status, full.Code), Is.EqualTo((HttpStatusCode.BadRequest, "QUOTA_EXCEEDED")));
+        var order = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2" }));
+        Assert.That(order.Code, Is.EqualTo("QUOTA_EXCEEDED"));
+        Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("over_quota").GetBoolean(), Is.True);
+    }
+
+    [Test]
+    public async Task A_replaced_key_is_counted_once_and_a_run_already_ordered_stores_its_output_over_the_quota()
+    {
+        await Store1(_account, _agent, "d.bin", 100);
+        await Store1(_account, _agent, "d.bin", 40);
+        Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("used_bytes").GetInt64(), Is.EqualTo(40));
+
+        var order = await Order(_agent, _account);
+        await SetQuota(GiB);
+        _factory.Accounting.Seed(_account, "fill.bin", 2 * GiB);
+        await RunToEnd(order);
+        await BeginAndComplete(order, 4096);
+        Assert.That((await Query(_agent, _account, $"get-job-output?order={order}")).GetProperty("state").GetString(), Is.EqualTo("stored"));
+    }
+
+    [Test]
+    public async Task An_order_names_its_inputs_by_key_and_prefix_and_the_expansion_is_fixed_on_the_order()
+    {
+        await Store1(_account, _agent, "data/a.csv", 10);
+        await Store1(_account, _agent, "data/b.csv", 20);
+        await Store1(_account, _agent, "model.pt", 30);
+        var id = await Order(_agent, _account, new[] { "data/", "model.pt", "data/a.csv" });
+        await Store1(_account, _agent, "data/c.csv", 99);
+
+        var order = _factory.Market.Order(id)!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(order.Inputs, Is.EqualTo(new[] { "data/", "model.pt", "data/a.csv" }));
+            Assert.That(order.ResolvedInputs.Select(i => (i.Key, i.Bytes)), Is.EqualTo(new[] { ("data/a.csv", 10L), ("data/b.csv", 20L), ("model.pt", 30L) }));
+            Assert.That(order.DiskBytes, Is.EqualTo(21474836480L));
+        });
+    }
+
+    [Test]
+    public async Task An_input_that_does_not_read_is_refused_by_field_Inputs()
+    {
+        await Store1(_account, _agent, "data/a.csv", 10);
+        await Store1(_other, _otherAgent, "theirs.csv", 10);
+        var otherOrder = await Order(_otherAgent, _other);
+        foreach (var bad in new[] { "missing.csv", "empty/", "theirs.csv", "../x", "orders/", "orders/nope/", $"orders/{otherOrder}/", $"orders/{Guid.NewGuid()}/" })
+        {
+            var r = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", Inputs = new[] { bad } }));
+            Assert.That((r.Status, r.Code, r.Message), Is.EqualTo((HttpStatusCode.BadRequest, "INVALID_PAYLOAD", r.Message)), bad);
+            Assert.That(r.Message, Does.StartWith("Inputs:"), bad);
+        }
+        var tooMany = await Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", Inputs = Enumerable.Range(0, 101).Select(i => $"k{i}").ToArray() });
+        Assert.That(tooMany.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
+    [Test]
+    public async Task Inputs_past_the_disk_or_a_thousand_objects_are_refused()
+    {
+        _factory.Accounting.Seed(_account, "huge.bin", 30 * GiB);
+        var r = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", Inputs = new[] { "huge.bin" } }));
+        Assert.That(r.Message, Does.StartWith("Inputs:").And.Contain("disk"));
+
+        _factory.Accounting.Seed(_account, "x.bin", 1);
+        await SetQuota(10 * GiB * 1024);
+        for (var i = 0; i < 1001; i++) _factory.Accounting.Seed(_account, $"many/{i:D4}", 1);
+        var many = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", Inputs = new[] { "many/" } }));
+        Assert.That(many.Message, Does.StartWith("Inputs:").And.Contain("1000"));
+    }
+
+    [Test]
+    public async Task A_node_reads_the_inputs_of_the_order_placed_on_it_before_it_starts_and_no_other_node_or_account_does()
+    {
+        await Store1(_account, _agent, "data/a.csv", 10);
+        var id = await Order(_agent, _account, new[] { "data/a.csv" });
+        _factory.Market.Up(_host, "lab-a");
+        _factory.Market.Place(id, _host, "lab-a");
+
+        var response = await _node.GetAsync($"{Surface(_host)}/queries/get-job-inputs?order={id}");
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(response.Headers.CacheControl?.NoStore, Is.True);
+        var inputs = (await Testbed.Json(response)).EnumerateArray().ToList();
+        Assert.That(inputs, Has.Count.EqualTo(1));
+        Assert.Multiple(() =>
+        {
+            Assert.That(inputs[0].GetProperty("key").GetString(), Is.EqualTo("data/a.csv"));
+            Assert.That(inputs[0].GetProperty("bytes").GetInt64(), Is.EqualTo(10));
+            Assert.That(inputs[0].GetProperty("unpack").GetBoolean(), Is.False);
+            Assert.That(inputs[0].GetProperty("url").GetString(), Does.StartWith($"https://store.test/{_account}/data/a.csv"), "the ordering account's prefix, never the host's");
+        });
+
+        var (otherKey, _, _) = await Testbed.NodeKeyFor(_factory, _other, "lab-b");
+        using var otherNode = _factory.WithKey(otherKey);
+        Assert.That((await otherNode.GetAsync($"{Surface(_other)}/queries/get-job-inputs?order={id}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That((await _agent.GetAsync($"{Surface(_account)}/queries/get-job-inputs?order={id}")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK), "no renter reads the node's surface");
+
+        await Ok(Send(_node, _host, "report-facts", new { TenantId = _host, Node = "lab-a", Facts = new[] { Fact("InputsFetched", id, new { job = id, objects = 1, bytes = 10, seconds = 2 }), Fact("JobStarted", id) } }));
+        Assert.That((await _node.GetAsync($"{Surface(_host)}/queries/get-job-inputs?order={id}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "once started, nothing more to fetch");
+        var late = await Send(_node, _host, "report-facts", new { TenantId = _host, Node = "lab-a", Facts = new[] { Fact("InputsFetched", id) } });
+        Assert.That(late.StatusCode, Is.EqualTo(HttpStatusCode.Created), "accepted at the edge; the market records nothing once started");
+    }
+
+    private async Task<string> BeginAndComplete(string order, long bytes, string path = "checkpoint.pt")
+    {
+        var begun = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order }))).GetProperty("answer");
+        var accountOfOrder = _factory.Market.Order(order)!.AccountId;
+        var upload = begun.GetProperty("upload").GetString()!;
+        Store.PutPart(upload, 1, bytes);
+        var part = await Query(_node, _host, $"get-job-output-part?order={order}&part=1");
+        Assert.That(part.GetProperty("url").GetString(), Does.StartWith($"https://store.test/{accountOfOrder}/orders/{order}/output.tar.gz").And.Contain("partNumber=1"));
+        await Ok(Send(_node, _host, "complete-job-output", new
+        {
+            TenantId = _host, Order = order, Parts = new[] { new { Number = 1, ETag = "\"e1\"" } }, Files = new[] { new { Path = path, Bytes = bytes } }, FilesTruncated = false, Seconds = 3
+        }));
+        return upload;
+    }
+
+    [Test]
+    public async Task A_finished_run_leaves_a_pending_output_the_node_uploads_in_parts_and_the_renter_downloads()
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        Assert.That((await Query(_agent, _account, $"get-job-output?order={order}")).GetProperty("state").GetString(), Is.EqualTo("pending"));
+        Assert.That(_factory.Market.Order(order)!.Output, Is.EqualTo("pending"));
+
+        var begun = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order }))).GetProperty("answer");
+        Assert.That(begun.GetProperty("part_bytes").GetInt64(), Is.EqualTo(64L * 1024 * 1024));
+        await BeginAndComplete(order, 4096);
+
+        var output = await Query(_agent, _account, $"get-job-output?order={order}");
+        Assert.Multiple(() =>
+        {
+            Assert.That(output.GetProperty("state").GetString(), Is.EqualTo("stored"));
+            Assert.That(output.GetProperty("bytes").GetInt64(), Is.EqualTo(4096));
+            Assert.That(output.GetProperty("files").EnumerateArray().Select(f => (f.GetProperty("path").GetString(), f.GetProperty("bytes").GetInt64())), Is.EqualTo(new[] { ("checkpoint.pt", 4096L) }));
+            Assert.That(output.GetProperty("files_truncated").GetBoolean(), Is.False);
+            Assert.That(output.GetProperty("url").GetString(), Does.StartWith($"https://store.test/{_account}/orders/{order}/output.tar.gz"));
+            Assert.That(output.TryGetProperty("url_expires_at", out _), Is.True);
+        });
+        var orders = await Query(_agent, _account, "get-orders");
+        Assert.That(orders.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order).GetProperty("output_state").GetString(), Is.EqualTo("stored"));
+        Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("used_bytes").GetInt64(), Is.EqualTo(4096), "an output counts toward the account's storage");
+        Assert.That((await _otherAgent.GetAsync($"{Surface(_other)}/queries/get-job-output?order={order}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
+    [Test]
+    public async Task Completing_an_output_again_answers_success_and_stores_it_once()
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        await BeginAndComplete(order, 10);
+        await Ok(Send(_node, _host, "complete-job-output", new { TenantId = _host, Order = order, Parts = new[] { new { Number = 1, ETag = "\"e1\"" } }, Files = Array.Empty<object>(), FilesTruncated = false, Seconds = 1 }));
+        Assert.That(_factory.Market.SentOf("store-job-output"), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task An_output_past_its_disk_fails_with_its_reason_and_the_run_stands()
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        await BeginAndComplete(order, 21474836481L);
+        var output = await Query(_agent, _account, $"get-job-output?order={order}");
+        Assert.That((output.GetProperty("state").GetString(), output.GetProperty("reason").GetString()), Is.EqualTo(("failed", "its output was larger than its disk")));
+        Assert.That(Store.Has($"{_account}/orders/{order}/output.tar.gz"), Is.False);
+        Assert.That(_factory.Market.Order(order)!.Outcome, Is.EqualTo("finished"));
+        Assert.That(_factory.Accounting.OutputFailures.Single(), Is.EqualTo((_account, order, "its output was larger than its disk")));
+    }
+
+    [Test]
+    public async Task A_stopped_run_stores_its_output_and_a_run_that_failed_or_never_started_has_none()
+    {
+        var stopped = await RunToEnd(await Order(_agent, _account), "JobStopped");
+        Assert.That(_factory.Market.Order(stopped)!.Output, Is.EqualTo("pending"));
+
+        var failed = await Order(_agent, _account);
+        _factory.Market.Place(failed, _host, "lab-a");
+        await Ok(Send(_node, _host, "report-facts", new { TenantId = _host, Node = "lab-a", Facts = new[] { Fact("JobStarted", failed), Fact("JobFailed", failed) } }));
+        Assert.That(_factory.Market.Order(failed)!.Output, Is.EqualTo("none"));
+        var refused = await Refused(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = failed }));
+        Assert.That(refused.Message, Does.StartWith("Order:"));
+
+        var never = await Order(_agent, _account);
+        await Ok(Send(_agent, _account, "stop-job", new { CorrelationId = never, TenantId = _account }));
+        Assert.That((await Query(_agent, _account, $"get-job-output?order={never}")).GetProperty("state").GetString(), Is.EqualTo("none"));
+    }
+
+    [Test]
+    public async Task Only_the_node_the_order_is_placed_on_begins_its_output_and_within_the_window()
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        var (otherKey, _, _) = await Testbed.NodeKeyFor(_factory, _other, "lab-b");
+        using var otherNode = _factory.WithKey(otherKey);
+        Assert.That((await Refused(Send(otherNode, _other, "begin-job-output", new { TenantId = _other, Order = order }))).Message, Does.StartWith("Order:"));
+        Assert.That((await otherNode.GetAsync($"{Surface(_other)}/queries/get-job-output-part?order={order}&part=1")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That((await Refused(Send(_agent, _account, "begin-job-output", new { TenantId = _account, Order = order }))).Code, Is.EqualTo("UNKNOWN_COMMAND"));
+
+        await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order }));
+        await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order }));
+        Assert.That(Store.Aborted, Has.Count.EqualTo(1), "a second begin aborts the earlier upload");
+    }
+
+    [Test]
+    public async Task The_process_manager_fails_a_pending_output_and_the_upload_is_aborted()
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        var begun = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order }))).GetProperty("answer");
+        var r = await _platform.PostAsync($"{Surface(_account)}/commands", Testbed.Envelope("fail-job-output", "FailJobOutput", new { TenantId = _account, Order = order, Reason = "its output was not uploaded within storage.output_seconds" }));
+        Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.Created), await r.Content.ReadAsStringAsync());
+        Assert.That(Store.Aborted, Does.Contain(begun.GetProperty("upload").GetString()));
+        var output = await Query(_agent, _account, $"get-job-output?order={order}");
+        Assert.That(output.GetProperty("reason").GetString(), Is.EqualTo("its output was not uploaded within storage.output_seconds"));
+        Assert.That((await Send(_node, _host, "complete-job-output", new { TenantId = _host, Order = order, Parts = new[] { new { Number = 1, ETag = "e" } }, Files = Array.Empty<object>(), FilesTruncated = false, Seconds = 1 })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        var invalid = await Send(_node, _host, "fail-job-output", new { TenantId = _host, Order = order, Reason = "because" });
+        Assert.That(invalid.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the reasons are three");
+    }
+
+    [Test]
+    public async Task A_stored_output_is_forgotten_deleted_from_the_store_and_chained_as_the_next_orders_input()
+    {
+        var first = await RunToEnd(await Order(_agent, _account));
+        await BeginAndComplete(first, 4096);
+
+        var second = await Order(_agent, _account, new[] { $"orders/{first}/" });
+        Assert.That(_factory.Market.Order(second)!.ResolvedInputs.Single(), Is.EqualTo(new InputObject($"orders/{first}/output.tar.gz", 4096)));
+        _factory.Market.Place(second, _host, "lab-a");
+        var inputs = (await Testbed.Json(await _node.GetAsync($"{Surface(_host)}/queries/get-job-inputs?order={second}"))).EnumerateArray().Single();
+        Assert.That((inputs.GetProperty("unpack").GetBoolean(), inputs.GetProperty("url").GetString()), Is.EqualTo((true, inputs.GetProperty("url").GetString())));
+        Assert.That(inputs.GetProperty("url").GetString(), Does.StartWith($"https://store.test/{_account}/orders/{first}/output.tar.gz"));
+
+        await Ok(Send(_agent, _account, "forget-job-output", new { TenantId = _account, Order = first }));
+        Assert.That(Store.Has($"{_account}/orders/{first}/output.tar.gz"), Is.False);
+        Assert.That((await Query(_agent, _account, $"get-job-output?order={first}")).GetProperty("state").GetString(), Is.EqualTo("forgotten"));
+        Assert.That((await Refused(Send(_agent, _account, "forget-job-output", new { TenantId = _account, Order = first }))).Message, Does.StartWith("Order:"));
+        Assert.That((await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", Inputs = new[] { $"orders/{first}/" } }))).Message, Does.StartWith("Inputs:"));
+        Assert.That((await Refused(Send(_otherAgent, _other, "forget-job-output", new { TenantId = _other, Order = first }))).Message, Does.StartWith("Order:"));
+    }
+
+    [Test]
+    public async Task The_object_store_being_down_is_a_503_and_never_a_verdict()
+    {
+        Store.Down = true;
+        var r = await Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "x", Bytes = 1 });
+        Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+    }
+
+    [Test]
+    public async Task The_market_board_carries_the_disk_the_outputs_pending_and_the_storage_windows()
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        await _node.PostAsync($"{Surface(_host)}/commands", Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _host, Node = "lab-a", Devices = Array.Empty<object>(), FreeDiskBytes = 500 * GiB }));
+        var board = await Query(_platform, "platform-001", "get-market-board");
+        Assert.Multiple(() =>
+        {
+            Assert.That(board.GetProperty("settings").GetProperty("storage_input_seconds").GetInt32(), Is.EqualTo(3600));
+            Assert.That(board.GetProperty("settings").GetProperty("storage_output_seconds").GetInt32(), Is.EqualTo(7200));
+            var pending = board.GetProperty("outputs").EnumerateArray().Single();
+            Assert.That((pending.GetProperty("order").GetString(), pending.GetProperty("tenant_id").GetString(), pending.GetProperty("disk_bytes").GetInt64()), Is.EqualTo((order, _account, 21474836480L)));
+            Assert.That(board.GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == "lab-a").GetProperty("free_disk_bytes").GetInt64(), Is.EqualTo(500 * GiB));
+        });
+    }
+
+    [Test]
+    public async Task A_sizes_disk_is_offered_only_where_the_nodes_free_disk_less_what_it_keeps_holds_it()
+    {
+        var menu = _factory.Services.GetService(typeof(Windlet.Services.Platform.Menu)) as Windlet.Services.Platform.Menu;
+        var small = menu!.Find("small")!;
+        var node = new NodeRecord { Id = "n", Name = "n", AccountId = "a", FreeDiskBytes = 30 * GiB };
+        var kept = new Order { Id = "o", AccountId = "a", Size = "small", DiskBytes = 15 * GiB, NodeId = "n" };
+        Assert.That(Windlet.Services.Platform.Placement.HasDisk(node, small, [], []), Is.True);
+        Assert.That(Windlet.Services.Platform.Placement.HasDisk(node, small, [kept], []), Is.False);
+        Assert.That(Windlet.Services.Platform.Placement.HasDisk(node, small, [], [kept]), Is.False, "a pending output keeps its disk");
+        Assert.That(Windlet.Services.Platform.Placement.HasDisk(new NodeRecord { Id = "n", Name = "n", AccountId = "a" }, small, [kept], []), Is.True, "a node that says none is not checked");
+        await Task.CompletedTask;
+    }
+
+    [Test]
+    public void The_storage_settings_are_in_the_catalogue_with_the_defaults_the_contract_names()
+    {
+        var all = Windlet.Services.Platform.PlatformSettings.All.ToDictionary(d => d.Name, d => d.Default);
+        Assert.That((all["storage.quota_bytes"], all["storage.url_seconds"], all["storage.output_seconds"], all["storage.input_seconds"]), Is.EqualTo((50 * GiB, 900L, 7200L, 3600L)));
+    }
+
+    [Test]
+    public async Task The_recipe_leads_an_agent_through_the_whole_loop_and_is_hidden_where_there_is_no_storage()
+    {
+        var recipe = await Testbed.Json(await _agent.GetAsync($"{Surface(_account)}/workflows/io.windlet.workflows.train-on-your-data"));
+        var steps = recipe.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("dataschema").GetString()!.Split('/')[^2]).ToList();
+        Assert.That(steps, Is.EqualTo(new[] { "request-upload", "complete-upload", "get-storage", "run-job", "get-orders", "get-job-output", "run-job", "forget-job-output" }));
+        Assert.That(recipe.GetProperty("description").GetString(), Does.Contain("node registered on an account"));
+
+        using var bare = new WindletServerFactory { Settings = { ["Storage:Endpoint"] = "", ["Storage:Bucket"] = "" } };
+        var account = Guid.NewGuid().ToString();
+        using var agent = bare.WithKey(await Testbed.KeyFor(bare, account));
+        var ids = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{account}/workflows"))).GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()).ToList();
+        Assert.That(ids, Does.Not.Contain("io.windlet.workflows.train-on-your-data"));
+        Assert.That((await Send(agent, account, "request-upload", new { TenantId = account, Key = "x", Bytes = 1 })).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+    }
+}

@@ -34,7 +34,10 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         ["revoke-admin-key"] = ["CorrelationId", "AdminId"],
         ["forget-apikey"] = ["User"],
         // The platform's settings (spec#148): on the platform's own stream, the administrator who set one its sender (spec#149).
-        ["set-platform-setting"] = ["CorrelationId", "Name", "Value"]
+        ["set-platform-setting"] = ["CorrelationId", "Name", "Value"],
+        ["record-object-stored"] = ["TenantId", "Key", "Bytes", "Upload"],
+        ["record-object-deleted"] = ["TenantId", "Key"],
+        ["record-output-failure"] = ["TenantId", "Order", "Reason"]
     };
 
     public const string Source = "accounting";
@@ -209,11 +212,12 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
 /// Windlet.Market, and those only for an account Accounting holds open; the market's process manager's decisions whatever the
 /// account's state, so an order of an account closed since still ends.
 /// </summary>
-public sealed class PlatformRouter(AccountingCommands accounting, MarketCommands market, IAccountStore store) : IMessageSenderFactory
+public sealed class PlatformRouter(AccountingCommands accounting, MarketCommands market, Windlet.Services.Storage.StorageCommands storage, IAccountStore store) : IMessageSenderFactory
 {
     public IMessageSender Build(CloudEventRequest request)
     {
         var schema = BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString()).Item1;
+        if (Windlet.Services.Storage.StorageCommands.Takes(schema)) return storage;
         if (AccountingCommands.Takes(schema)) return accounting;
         // The market's process manager's decisions and the administrator's on a node go whatever the node's account's state.
         return schema is not null && (MarketCommands.PlatformDecisions.Contains(schema) || MarketCommands.AdminNodeCommands.Contains(schema) || schema == "claim-onboarding")

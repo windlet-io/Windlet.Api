@@ -24,6 +24,9 @@ public interface IMarketStore
     /// <summary>The orders placed on a node and not ended, every node: what get-menu's available_now leaves free.</summary>
     Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLivePlacedOrdersAsync();
 
+    /// <summary>Every account's orders whose output is still pending: the disk their nodes keep for them until the output is stored or failed.</summary>
+    Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetPendingOutputOrdersAsync();
+
     /// <summary>Makes what the Synchroniser last wrote searchable: it writes without waiting for the index's refresh (about a
     /// second), so a search right after a fact it told would miss it. Whether the store answered.</summary>
     Task<bool> RefreshAsync();

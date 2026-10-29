@@ -13,6 +13,7 @@
     "DownloadBytesPerSecond": { "type": ["integer", "null"], "minimum": 0, "maximum": 1099511627776, "description": "How fast the node downloaded get-speed-test's layer from the platform's registry, in bytes a second: the bytes read over the seconds reading them, 1 TiB/s at most. Left out or null, the node has not measured it (its speed test is off, failed, or found nothing to download)." },
     "DownloadMeasuredAt": { "type": ["string", "null"], "format": "date-time", "maxLength": 40, "description": "When the speed test DownloadBytesPerSecond comes from ended, UTC. Left out or null with it." },
     "LinkMbps": { "type": ["integer", "null"], "minimum": 0, "maximum": 10000000, "description": "The nominal speed of the network interface the node reaches the platform through, in megabits a second, as its system says (Linux /sys/class/net/<interface>/speed): the ceiling, not what the path gives. Left out or null, the system does not say." },
+    "FreeDiskBytes": { "type": ["integer", "null"], "minimum": 0, "maximum": 1125899906842624, "description": "The free disk under the node's data directory (WINDLET_DATA), in bytes, read from its filesystem at every report, never computed: a size's disk_bytes is placed only where that, less the disks of the orders the node keeps for (those running and those whose output is not yet stored or failed), still holds it. Left out or null, the disk is not checked." },
     "Devices": {
       "type": "array",
       "maxItems": 64,

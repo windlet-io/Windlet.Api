@@ -23,6 +23,7 @@ public static class Views
         outcome = o.Outcome,
         reason = o.Reason,
         deadline_seconds = o.DeadlineSeconds,
+        output_state = o.Output,
         receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency }
     };
 

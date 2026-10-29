@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CompleteJobOutput",
+  "description": "For a node: completes the output upload from the parts it PUT, with the archive's listing. The platform reads the object's size and the market records the output stored; an archive past the order's disk is deleted and the output fails 'its output was larger than its disk'. Files is the node's own word, at most 1,000 entries; Seconds is how long the pack and upload took. Sending it again after it completed answers success.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Node": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "Order": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Parts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "properties": {
+          "Number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "ETag": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "Number",
+          "ETag"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "Files": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "properties": {
+          "Path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "Bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "Path",
+          "Bytes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "FilesTruncated": {
+      "type": "boolean"
+    },
+    "Seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    }
+  },
+  "required": [
+    "TenantId",
+    "Order",
+    "Parts",
+    "Files",
+    "FilesTruncated",
+    "Seconds"
+  ],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "node"
+}

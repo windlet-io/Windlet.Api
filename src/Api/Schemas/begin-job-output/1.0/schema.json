@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BeginJobOutput",
+  "description": "For a node, after its run ended (JobFinished or JobStopped, the order having told JobStarted) and within storage.output_seconds: opens the multipart upload of the order's output archive, replacing any earlier one the node opened. The answer (in the 201) has upload and part_bytes: ask get-job-output-part for each part's PUT as the archive streams, then complete-job-output or fail-job-output.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Node": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "Order": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The order's id."
+    }
+  },
+  "required": [
+    "TenantId",
+    "Order"
+  ],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "node"
+}

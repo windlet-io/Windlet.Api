@@ -60,6 +60,12 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         return (read, docs.Select(ToOrder).ToList());
     }
 
+    public async Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetPendingOutputOrdersAsync()
+    {
+        var (read, docs) = await SearchAsync("pending outputs", Window, "queuedAt", [Term("docType.keyword", DocTypes.Order), Term("outputState.keyword", OutputStates.Pending)]);
+        return (read, docs.Select(ToOrder).ToList());
+    }
+
     public async Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetNodesAsync(string tenantId, bool withReadings = false)
     {
         var (read, docs) = await SearchAsync("nodes", Window, "registeredAt", [Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Node)]);
@@ -204,6 +210,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         node.DownloadBytesPerSecond = readings.DownloadBytesPerSecond;
         node.DownloadMeasuredAt = readings.DownloadMeasuredAt is { } measured ? DateTime.SpecifyKind(measured, DateTimeKind.Utc) : null;
         node.LinkMbps = readings.LinkMbps;
+        node.FreeDiskBytes = readings.FreeDiskBytes;
     }
 
     private static Action<QueryDescriptor<PlatformDocument>> Term(string field, string value) => f => f.Term(t => t.Field(field).Value(value));
@@ -254,6 +261,16 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         ComputeApi = d.ComputeApi ?? string.Empty,
         ComputeVersion = d.ComputeVersion,
         HostMemoryBytes = d.HostMemoryBytes,
+        DiskBytes = d.DiskBytes,
+        Inputs = Parse<List<string>>(d.InputsJson) ?? [],
+        ResolvedInputs = Parse<List<InputObject>>(d.ResolvedInputsJson) ?? [],
+        OutputState = d.OutputState,
+        OutputBytes = d.OutputBytes,
+        OutputFileCount = d.OutputFileCount,
+        OutputFiles = Parse<List<OutputFile>>(d.OutputFilesJson) ?? [],
+        OutputFilesTruncated = d.OutputFilesTruncated == true,
+        OutputSeconds = d.OutputSeconds,
+        OutputReason = d.OutputReason,
         Phase = d.Phase ?? OrderPhases.Queued,
         Attempt = d.Attempt ?? 1,
         QueuedAt = d.QueuedAt ?? d.CreatedAt ?? default,
@@ -269,6 +286,15 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         Device = d.Device,
         StoppingSince = d.StoppingSince
     };
+
+    private static readonly System.Text.Json.JsonSerializerOptions Lenient = new() { PropertyNameCaseInsensitive = true };
+
+    private static T? Parse<T>(string? json) where T : class
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return System.Text.Json.JsonSerializer.Deserialize<T>(json, Lenient); }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
 
     internal static NodeRecord ToNode(PlatformDocument d) => new()
     {

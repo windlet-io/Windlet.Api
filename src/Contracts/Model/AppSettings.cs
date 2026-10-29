@@ -92,6 +92,7 @@ public class AppSettings
     public BestAuthSettings BestAuth { get; set; } = new();
     public OnboardingSettings Onboarding { get; set; } = new();
     public RegistrySettings Registry { get; set; } = new();
+    public StorageSettings Storage { get; set; } = new();
 }
 
 public class SchemaSettings
@@ -132,6 +133,24 @@ public class RegistrySettings
     public string SpeedTest { get; set; } = "stacks/speed-test@sha256:5c79b3b55ffbc9f9f0e58928824f43517061d6dac0b462f45f4141bcdd163fc1";
 
     public bool Enabled => !string.IsNullOrWhiteSpace(SigningKeyFile);
+}
+
+/// <summary>
+/// The account's object storage (spec#150): an S3 bucket the API alone holds the credential of. The endpoint, the bucket and the
+/// credential are this host's configuration, sealed in production, never a platform setting. Inert while the endpoint is empty.
+/// </summary>
+public class StorageSettings
+{
+    public string Endpoint { get; set; } = string.Empty;
+    public string Bucket { get; set; } = string.Empty;
+    public string Region { get; set; } = "us-east-1";
+    public string AccessKey { get; set; } = string.Empty;
+    public string SecretKey { get; set; } = string.Empty;
+    public bool PathStyle { get; set; } = true;
+    public int AbortAfterHours { get; set; } = 24;
+    public int SweepMinutes { get; set; } = 30;
+
+    public bool Enabled => !string.IsNullOrWhiteSpace(Endpoint) && !string.IsNullOrWhiteSpace(Bucket);
 }
 
 /// <summary>Agent registration (RFC 8628): the page the person approves on, how long a code lives, how fast an agent may poll.</summary>

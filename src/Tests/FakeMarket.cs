@@ -97,6 +97,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 node.DownloadBytesPerSecond = readings.DownloadBytesPerSecond;
                 node.DownloadMeasuredAt = readings.DownloadMeasuredAt;
                 node.LinkMbps = readings.LinkMbps;
+                node.FreeDiskBytes = readings.FreeDiskBytes;
             }
         }
     }
@@ -143,7 +144,9 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                     Id = id, AccountId = tenant, Size = Text(data, "Size")!, Image = Text(data, "Image")!, DeadlineSeconds = data["DeadlineSeconds"]?.GetValue<int>(),
                     PricePerSecond = data["PricePerSecond"]!.GetValue<double>(), Currency = Text(data, "Currency")!, QueuedAt = now,
                     MemoryBytes = data["MemoryBytes"]!.GetValue<long>(), ComputeApi = Text(data, "ComputeApi")!, ComputeVersion = Text(data, "ComputeVersion"),
-                    HostMemoryBytes = data["HostMemoryBytes"]?.GetValue<long>()
+                    HostMemoryBytes = data["HostMemoryBytes"]?.GetValue<long>(), DiskBytes = data["DiskBytes"]?.GetValue<long>(),
+                    Inputs = (data["Inputs"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList(),
+                    ResolvedInputs = (data["ResolvedInputs"] as JsonArray ?? []).OfType<JsonObject>().Select(i => new InputObject(Text(i, "Key")!, i["Bytes"]!.GetValue<long>())).ToList()
                 };
                 _orders[id] = order;
                 _runs[id] = data;
@@ -182,6 +185,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var toFail) && toFail.AccountId == tenant)
                 {
                     if (Text(data, "Why") == "node-lost" && toFail.NodeId is not null) EndOrder(toFail, OrderOutcomes.Lost, "the node that ran it was lost", now);
+                    if (Text(data, "Why") == "inputs-not-fetched" && toFail.NodeId is not null && toFail.StartedAt is null) EndOrder(toFail, OrderOutcomes.Failed, "its inputs were not fetched within storage.input_seconds", now);
                     if (Text(data, "Why") == "no-node-in-time" && toFail.NodeId is null) EndOrder(toFail, OrderOutcomes.Failed, "no node could take it before its deadline", now);
                 }
                 break;
@@ -201,6 +205,30 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 break;
             case "mark-node-lost":
                 if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var silent) && silent.State == NodeStates.Up) SetState(silent, NodeStates.Lost, now);
+                break;
+            case "store-job-output":
+                if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var toStore) && toStore.AccountId == tenant && toStore.OutputState == OutputStates.Pending)
+                {
+                    var files = (data["Files"] as JsonArray ?? []).OfType<JsonObject>().Select(f => new OutputFile(Text(f, "Path")!, f["Bytes"]!.GetValue<long>())).ToList();
+                    toStore.OutputState = OutputStates.Stored; toStore.OutputBytes = data["Bytes"]!.GetValue<long>(); toStore.OutputFileCount = files.Count;
+                    toStore.OutputFiles = files; toStore.OutputFilesTruncated = data["FilesTruncated"]!.GetValue<bool>(); toStore.OutputSeconds = data["Seconds"]!.GetValue<int>();
+                    Feed.Tell(tenant, "OutputsStored", new JsonObject { ["order"] = toStore.Id, ["bytes"] = toStore.OutputBytes, ["files"] = new JsonArray(files.Take(100).Select(f => (JsonNode)new JsonObject { ["path"] = f.Path, ["bytes"] = f.Bytes }).ToArray()),
+                        ["files_truncated"] = toStore.OutputFilesTruncated, ["seconds"] = toStore.OutputSeconds }, toStore.Id, now);
+                }
+                break;
+            case "fail-job-output":
+                if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var outputFailed) && outputFailed.AccountId == tenant && outputFailed.OutputState == OutputStates.Pending)
+                {
+                    outputFailed.OutputState = OutputStates.Failed; outputFailed.OutputReason = Text(data, "Reason");
+                    Feed.Tell(tenant, "OutputFailed", new JsonObject { ["order"] = outputFailed.Id, ["reason"] = outputFailed.OutputReason }, outputFailed.Id, now);
+                }
+                break;
+            case "forget-job-output":
+                if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var forgotten) && forgotten.AccountId == tenant && forgotten.OutputState == OutputStates.Stored)
+                {
+                    forgotten.OutputState = OutputStates.Forgotten;
+                    Feed.Tell(tenant, "OutputForgotten", new JsonObject { ["order"] = forgotten.Id }, forgotten.Id, now);
+                }
                 break;
             case "report-facts":
                 foreach (var fact in data["Facts"]!.AsArray().OfType<JsonObject>()) Record(fact, now);
@@ -249,6 +277,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         if (orderId is null || !_orders.TryGetValue(orderId, out var order) || !order.IsLive || !_factIds.Add(BestEvents.Text(fact, "id")!)) return;
         switch (BestEvents.Text(fact, "type"))
         {
+            case "InputsFetched" when order.StartedAt is not null: return;
             case "ImagePulling" when order.Phase == OrderPhases.Queued: order.Phase = OrderPhases.Pulling; break;
             case "JobStarted": order.Phase = OrderPhases.Running; order.StartedAt ??= now; order.Job = d is null ? order.Id : BestEvents.Text(d, "job") ?? order.Id; break;
             case "JobFinished": Close(order, OrderOutcomes.Finished, null, now); break;
@@ -280,7 +309,8 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         TellNode(order, "JobPlaced", new JsonObject
         {
             ["job"] = order.Id, ["order"] = order.Id, ["peer"] = node.Name, ["device"] = device, ["image"] = order.Image, ["args"] = _runs[order.Id]["Args"]?.DeepClone(),
-            ["memory_bytes"] = _runs[order.Id]["MemoryBytes"]?.DeepClone(), ["size"] = order.Size, ["deadline_seconds"] = order.DeadlineSeconds, ["receipt"] = Receipt(order)
+            ["memory_bytes"] = _runs[order.Id]["MemoryBytes"]?.DeepClone(), ["size"] = order.Size, ["deadline_seconds"] = order.DeadlineSeconds, ["receipt"] = Receipt(order),
+            ["disk_bytes"] = order.DiskBytes
         }, DateTime.UtcNow);
     }
 
@@ -314,7 +344,14 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
 
     private static void Close(Order order, string outcome, string? reason, DateTime now)
     {
+        var wasLive = order.IsLive;
         order.Phase = OrderPhases.Ended; order.Outcome = outcome; order.Reason = reason; order.EndedAt = now;
+        ExpectOutput(order, wasLive);
+    }
+
+    private static void ExpectOutput(Order order, bool wasLive)
+    {
+        if (wasLive && !order.IsLive && order.StartedAt is not null && order.Outcome is OrderOutcomes.Finished or OrderOutcomes.Stopped) order.OutputState = OutputStates.Pending;
     }
 
     private void SetState(NodeRecord node, string state, DateTime now)
@@ -385,6 +422,9 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         return Task.FromResult(true);
     }
 
+    public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetPendingOutputOrdersAsync() =>
+        Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.OutputState == OutputStates.Pending).Select(o => Copy(o)!).ToList(), []);
+
     public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLivePlacedOrdersAsync() =>
         Read<IReadOnlyList<Order>>(() => _searchablePlaced ?? LivePlaced(), []);
 
@@ -412,6 +452,8 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
     {
         Id = o.Id, AccountId = o.AccountId, Size = o.Size, Image = o.Image, DeadlineSeconds = o.DeadlineSeconds, PricePerSecond = o.PricePerSecond, Currency = o.Currency,
         MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion, HostMemoryBytes = o.HostMemoryBytes,
+        DiskBytes = o.DiskBytes, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount,
+        OutputFiles = o.OutputFiles, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason,
         Phase = o.Phase, Attempt = o.Attempt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, Outcome = o.Outcome,
         Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince
     };
@@ -422,7 +464,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         Id = n.Id, Name = n.Name, AccountId = n.AccountId, KeyHash = n.KeyHash, KeyCreatedAt = n.KeyCreatedAt, KeyRevokedAt = n.KeyRevokedAt, KeyLabel = n.KeyLabel, RegisteredAt = n.RegisteredAt, State = n.State,
         Driver = withReadings ? n.Driver : null, ObservedAt = withReadings ? n.ObservedAt : null, Devices = withReadings ? (JsonArray)n.Devices.DeepClone() : [],
         HostMemoryBytes = withReadings ? n.HostMemoryBytes : null, Build = withReadings ? n.Build : null, SmallestSize = withReadings ? n.SmallestSize : null,
-        DownloadBytesPerSecond = withReadings ? n.DownloadBytesPerSecond : null, DownloadMeasuredAt = withReadings ? n.DownloadMeasuredAt : null, LinkMbps = withReadings ? n.LinkMbps : null, Status = n.Status, TokenHash = n.TokenHash, ExpiresAt = n.ExpiresAt, OnboardedAt = n.OnboardedAt,
+        DownloadBytesPerSecond = withReadings ? n.DownloadBytesPerSecond : null, DownloadMeasuredAt = withReadings ? n.DownloadMeasuredAt : null, LinkMbps = withReadings ? n.LinkMbps : null, FreeDiskBytes = withReadings ? n.FreeDiskBytes : null, Status = n.Status, TokenHash = n.TokenHash, ExpiresAt = n.ExpiresAt, OnboardedAt = n.OnboardedAt,
         RetiredAt = n.RetiredAt
     };
 

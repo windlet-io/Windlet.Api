@@ -13,5 +13,11 @@ public sealed class CommandAnswers
 
     public void Put(string envelopeId, JsonObject answer) => _answers[envelopeId] = answer;
 
+    private readonly ConcurrentDictionary<string, JsonObject> _plain = new(StringComparer.Ordinal);
+
+    public void PutPlain(string envelopeId, JsonObject answer) => _plain[envelopeId] = answer;
+
+    public JsonObject? TakePlain(string envelopeId) => _plain.TryRemove(envelopeId, out var answer) ? answer : null;
+
     public JsonObject? Take(string envelopeId) => _answers.TryRemove(envelopeId, out var answer) ? answer : null;
 }

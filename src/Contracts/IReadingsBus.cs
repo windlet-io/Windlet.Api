@@ -26,7 +26,7 @@ public interface IReadingsBus
 /// last speed test and when, and its network interface's nominal speed (each null when it said none).
 /// </summary>
 public sealed record NodeReadings(string TenantId, string NodeId, string Node, string? Driver, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, string? Build = null,
-    string? SmallestSize = null, long? SmallestMemoryBytes = null, long? DownloadBytesPerSecond = null, DateTime? DownloadMeasuredAt = null, long? LinkMbps = null);
+    string? SmallestSize = null, long? SmallestMemoryBytes = null, long? DownloadBytesPerSecond = null, DateTime? DownloadMeasuredAt = null, long? LinkMbps = null, long? FreeDiskBytes = null);
 
 /// <summary>
 /// Whether Windlet.Telemetry is keeping up: when it last said so, and whether it had read every reading the exchange held

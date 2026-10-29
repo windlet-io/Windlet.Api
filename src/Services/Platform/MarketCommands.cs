@@ -19,12 +19,12 @@ namespace Windlet.Services.Platform;
 /// A node's readings and its jobs' logs are not the market's: they are telemetry, published to the readings exchange
 /// (<see cref="IReadingsBus"/>) and the logs exchange (<see cref="ILogsBus"/>).
 /// </summary>
-public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogsBus logs, IMarketStore market, Menu menu, StackCatalogue stacks, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
+public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogsBus logs, IMarketStore market, IStorageStore storage, IAccountStore accounts, Menu menu, StackCatalogue stacks, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
 {
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "PricePerSecond", "Currency"],
+        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
         ["stop-job"] = ["CorrelationId", "TenantId"],
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
@@ -39,7 +39,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["claim-onboarding"] = ["TenantId", "Node", "TokenHash", "KeyHash"],
         ["open-node"] = ["TenantId", "Node"],
         ["close-node"] = ["TenantId", "Node"],
-        ["retire-node"] = ["TenantId", "Node"]
+        ["retire-node"] = ["TenantId", "Node"],
+        ["store-job-output"] = ["CorrelationId", "TenantId", "Bytes", "Files", "FilesTruncated", "Seconds"],
+        ["fail-job-output"] = ["CorrelationId", "TenantId", "Reason"],
+        ["forget-job-output"] = ["CorrelationId", "TenantId"]
     };
 
     /// <summary>The administrator's commands on a node (x-scope admin): a node of the fleet unless TenantId names another account's.</summary>
@@ -52,7 +55,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes"];
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";
@@ -151,12 +154,86 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         payload["ComputeApi"] = size.Compute.Api;
         if (size.Compute.Version is { Length: > 0 } version) payload["ComputeVersion"] = version;
         if (size.HostMemoryBytes is { } hostMemory) payload["HostMemoryBytes"] = hostMemory;
+        if (size.DiskBytes is { } disk) payload["DiskBytes"] = disk;
+        await ResolveStorageAsync(tenantId, size, payload);
         payload["PricePerSecond"] = size.PricePerSecond;
         payload["Currency"] = menu.Currency;
         await ForwardAsync(request, "run-job", payload);
         var tenant = Text(payload, "TenantId");
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } order) && order.AccountId == tenant, Within))
             throw new PlatformUnavailableException("The order is not confirmed yet: read get-orders in a moment before you order it again (with the same CorrelationId, it is never taken twice).");
+    }
+
+    public const int MaxInputObjects = 1000;
+
+    /// <summary>
+    /// The order's inputs, expanded at ingest against the account's own facts: each key must be stored, each prefix must hold
+    /// something, each orders/&lt;order&gt;/ must be an earlier order of this account whose output is stored. The expansion is recorded on the
+    /// order, so what the job reads is fixed. An account over its storage quota is refused by name.
+    /// </summary>
+    private async Task ResolveStorageAsync(string tenantId, Size size, JsonObject payload)
+    {
+        var entries = (payload["Inputs"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList();
+        if (!settings.Storage.Enabled)
+        {
+            if (entries.Count > 0) throw new PlatformUnavailableException("The platform's object storage is not configured on this host, so an order takes no inputs here.");
+            return;
+        }
+        var (setRead, set) = await accounts.TryGetPlatformSettingsAsync();
+        var (objectsRead, objectBytes) = await storage.TryGetObjectBytesAsync(tenantId);
+        var (outputsRead, outputBytes) = await storage.TryGetOutputBytesAsync(tenantId);
+        if (!setRead || !objectsRead || !outputsRead) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
+        var quota = PlatformSettings.Value(set, PlatformSettings.StorageQuotaBytes);
+        if (objectBytes + outputBytes >= quota)
+            throw new CommandRefusedException(Storage.StorageCommands.QuotaExceeded, $"The account's storage is full: it holds {objectBytes + outputBytes} bytes of its {quota}. Delete objects (delete-objects) or outputs (forget-job-output) first, then order.", new { field = "TenantId", used_bytes = objectBytes + outputBytes, quota_bytes = quota });
+        if (entries.Count == 0)
+        {
+            payload.Remove("Inputs");
+            return;
+        }
+        var resolved = new List<InputObject>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string key, long bytes)
+        {
+            if (seen.Add(key)) resolved.Add(new InputObject(key, bytes));
+            if (resolved.Count > MaxInputObjects)
+                throw new InvalidPayloadException($"Inputs: they expand past {MaxInputObjects} objects. Name fewer, or pack the files into an archive and name that.", new { field = "Inputs" });
+        }
+        foreach (var entry in entries)
+        {
+            if (entry.StartsWith(Storage.ObjectKeys.OrdersPrefix, StringComparison.Ordinal))
+            {
+                var earlier = Storage.ObjectKeys.OrderOfPrefix(entry)
+                    ?? throw new InvalidPayloadException($"Inputs: '{entry}' is not an earlier order's output; name it orders/<order id>/ with the trailing /.", new { field = "Inputs", entry });
+                var (read, order) = await market.TryGetOrderAsync(earlier);
+                if (!read) throw new PlatformUnavailableException("The orders could not be read; try again in a moment.");
+                if (order is null || !string.Equals(order.AccountId, tenantId, StringComparison.Ordinal))
+                    throw new InvalidPayloadException($"Inputs: no order {earlier} on this account, so '{entry}' reads nothing. get-orders lists the account's orders.", new { field = "Inputs", entry });
+                if (order.Output != OutputStates.Stored)
+                    throw new InvalidPayloadException($"Inputs: order {earlier}'s output is {order.Output}, not stored; get-job-output says when it is.", new { field = "Inputs", entry });
+                Add($"{Storage.ObjectKeys.OrdersPrefix}{order.Id}/{Storage.ObjectKeys.ArchiveName}", order.OutputBytes ?? 0);
+            }
+            else if (entry.EndsWith('/'))
+            {
+                if (Storage.ObjectKeys.PrefixRefusal(entry, "Inputs") is { } refused) throw new InvalidPayloadException(refused, new { field = "Inputs", entry });
+                var (read, listed) = await storage.TryListObjectsAsync(tenantId, entry, null, MaxInputObjects + 1);
+                if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
+                if (listed.Count == 0) throw new InvalidPayloadException($"Inputs: the prefix '{entry}' holds nothing. get-storage lists what the account stored.", new { field = "Inputs", entry });
+                foreach (var item in listed) Add(item.Key, item.Bytes);
+            }
+            else
+            {
+                if (Storage.ObjectKeys.Refusal(entry, "Inputs") is { } refused) throw new InvalidPayloadException(refused, new { field = "Inputs", entry });
+                var (read, held) = await storage.TryGetObjectAsync(tenantId, entry);
+                if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
+                if (held is null) throw new InvalidPayloadException($"Inputs: '{entry}' is not stored. Upload it with request-upload and complete-upload, then check get-storage.", new { field = "Inputs", entry });
+                Add(held.Key, held.Bytes);
+            }
+        }
+        var total = resolved.Sum(r => r.Bytes);
+        if (size.DiskBytes is { } limit && total > limit)
+            throw new InvalidPayloadException($"Inputs: they take {total} bytes and size {size.Name} gives a disk of {limit}. Order a larger size, or name less.", new { field = "Inputs", bytes = total, disk_bytes = limit });
+        payload["ResolvedInputs"] = new JsonArray(resolved.Select(r => (JsonNode)new JsonObject { ["Key"] = r.Key, ["Bytes"] = r.Bytes }).ToArray());
     }
 
     /// <summary>
@@ -337,7 +414,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         {
             await readings.PublishAsync(new NodeReadings(tenant, node.Id, node.Name, Text(payload, "Driver"), payload["Devices"] as JsonArray ?? [], DateTime.UtcNow,
                 Number(payload, "HostMemoryBytes"), Text(payload, "Build"), smallest, floor?.MemoryBytes,
-                Number(payload, "DownloadBytesPerSecond"), Instant(payload, "DownloadMeasuredAt"), Number(payload, "LinkMbps")));
+                Number(payload, "DownloadBytesPerSecond"), Instant(payload, "DownloadMeasuredAt"), Number(payload, "LinkMbps"), Number(payload, "FreeDiskBytes")));
         }
         catch (Exception ex)
         {

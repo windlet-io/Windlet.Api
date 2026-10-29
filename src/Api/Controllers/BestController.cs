@@ -187,7 +187,8 @@ public class BestController(
         var correlationId = CloudEventTenant.ExtractString((object?)ce.Data, "CorrelationId", "correlationId") ?? result;
         var body = new JsonObject { ["id"] = correlationId, ["correlationId"] = correlationId };
         // What the command answers once (a key minted here): taken into this 201 and gone.
-        if (answers.Take(ce.Id) is { } answer) body["answer"] = NodeOnboarding.IsPending(answer) ? NodeOnboarding.Answer(answer, Origin) : Completed(answer, tenantId);
+        if (answers.TakePlain(ce.Id) is { } plain) body["answer"] = plain;
+        else if (answers.Take(ce.Id) is { } answer) body["answer"] = NodeOnboarding.IsPending(answer) ? NodeOnboarding.Answer(answer, Origin) : Completed(answer, tenantId);
         return StatusCode(StatusCodes.Status201Created, body);
     }
 

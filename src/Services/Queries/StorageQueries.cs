@@ -1,0 +1,283 @@
+using Windlet.Contracts;
+using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
+using Windlet.Services.Platform;
+using Windlet.Services.Storage;
+
+namespace Windlet.Services.Queries;
+
+public static class StorageQueries
+{
+    private static QueryResult Unreadable(string what) => QueryResult.Unavailable("UNAVAILABLE", $"The {what} could not be read; try again in a moment.");
+
+    private static QueryResult NoOrder(string order) => QueryResult.Missing("ORDER_NOT_FOUND", $"No order {order} on this account. get-orders lists them.");
+
+    public static void RegisterWith(QueryEndpoint endpoint, AppSettings settings, IMarketStore market, IStorageStore storage, IObjectStore objects, IDataReader reader)
+    {
+        if (!settings.Storage.Enabled) return;
+
+        async Task<(bool Read, long Quota, long UrlSeconds)> PlatformAsync()
+        {
+            var (read, set) = await reader.TryGetPlatformSettingsAsync();
+            return read ? (true, PlatformSettings.Value(set, PlatformSettings.StorageQuotaBytes), PlatformSettings.Value(set, PlatformSettings.StorageUrlSeconds)) : (false, 0, 0);
+        }
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-storage",
+            Version: "1.0",
+            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at), in key order, with used_bytes (its objects and the outputs of its orders), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). An order's output is not listed here: get-job-output serves it.",
+            ParametersSchema: """
+                {
+                  "description": "The account's objects, a page at a time.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "prefix": { "type": "string", "maxLength": 512 },
+                      "after": { "type": "string", "maxLength": 512 },
+                      "limit": { "type": "integer", "minimum": 1, "maximum": 1000 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "response": {
+                    "type": "object",
+                    "required": ["objects", "used_bytes", "quota_bytes", "over_quota", "next"],
+                    "properties": {
+                      "objects": { "type": "array", "items": { "type": "object", "properties": { "key": { "type": "string" }, "bytes": { "type": "integer" }, "stored_at": { "type": "string", "format": "date-time" } } } },
+                      "used_bytes": { "type": "integer" },
+                      "quota_bytes": { "type": "integer" },
+                      "over_quota": { "type": "boolean" },
+                      "next": { "type": ["string", "null"], "description": "Send as after for the keys that follow; null at the end" }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, p) =>
+            {
+                var limit = QueryParameters.GetInt(p, "limit", 100);
+                var (platformRead, quota, _) = await PlatformAsync();
+                var (listed, objectsFound) = await storage.TryListObjectsAsync(tenant, QueryParameters.Get(p, "prefix"), QueryParameters.Get(p, "after"), limit + 1);
+                var (objectsRead, objectBytes) = await storage.TryGetObjectBytesAsync(tenant);
+                var (outputsRead, outputBytes) = await storage.TryGetOutputBytesAsync(tenant);
+                if (!platformRead || !listed || !objectsRead || !outputsRead) return Unreadable("storage");
+                var page = objectsFound.Take(limit).ToList();
+                var used = objectBytes + outputBytes;
+                return QueryResult.Ok(new
+                {
+                    objects = page.Select(o => new { key = o.Key, bytes = o.Bytes, stored_at = o.StoredAt }).ToArray(),
+                    used_bytes = used,
+                    quota_bytes = quota,
+                    over_quota = used >= quota,
+                    next = objectsFound.Count > limit ? page[^1].Key : null
+                });
+            }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-object-url",
+            Version: "1.0",
+            Description: "A short-lived URL to download one of the account's objects: GET it with curl, no credential. key is the object's key as get-storage lists it. The URL works for expires_at - now (the platform's storage.url_seconds); ask again for a later download. OBJECT_NOT_FOUND when the account holds no such object.",
+            ParametersSchema: """
+                {
+                  "description": "The download of one object.",
+                  "parameters": { "type": "object", "required": ["key"], "properties": { "key": { "type": "string", "maxLength": 512 } }, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["key", "bytes", "url", "expires_at"],
+                    "properties": { "key": { "type": "string" }, "bytes": { "type": "integer" }, "url": { "type": "string" }, "expires_at": { "type": "string", "format": "date-time" } }
+                  }
+                }
+                """,
+            Execute: async (tenant, p) =>
+            {
+                var key = QueryParameters.Get(p, "key");
+                if (key is null) return QueryResult.Error("INVALID_PARAMETER", "key is required: an object's key as get-storage lists it.");
+                if (ObjectKeys.Refusal(key, "key") is { } refused) return QueryResult.Error("INVALID_PARAMETER", refused);
+                var (platformRead, _, urlSeconds) = await PlatformAsync();
+                var (read, held) = await storage.TryGetObjectAsync(tenant, key);
+                if (!platformRead || !read) return Unreadable("object");
+                if (held is null) return QueryResult.Missing("OBJECT_NOT_FOUND", $"The account holds no object {key}. get-storage lists them.");
+                var expires = TimeSpan.FromSeconds(urlSeconds);
+                return QueryResult.Credential(new { key, bytes = held.Bytes, url = objects.PresignGet(ObjectKeys.Stored(tenant, key), expires), expires_at = DateTime.UtcNow + expires });
+            }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-upload-parts",
+            Version: "1.0",
+            Description: "Fresh part URLs for an open multipart upload whose URLs expired or were not all sent: PUT each part to its URL and keep the ETag header each answers, for complete-upload. Parameters: upload (request-upload's), from (the first part's number, default 1), limit (at most 1000, default 100). expires_at is when the URLs stop working; next is the number to send as from for the parts after, null at the last. UPLOAD_NOT_FOUND for an upload that is not the account's, is single, or is closed.",
+            ParametersSchema: """
+                {
+                  "description": "Part URLs of an open multipart upload.",
+                  "parameters": {
+                    "type": "object",
+                    "required": ["upload"],
+                    "properties": {
+                      "upload": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+                      "from": { "type": "integer", "minimum": 1, "maximum": 10000 },
+                      "limit": { "type": "integer", "minimum": 1, "maximum": 1000 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "response": {
+                    "type": "object",
+                    "required": ["upload", "parts", "expires_at", "next"],
+                    "properties": {
+                      "upload": { "type": "string" },
+                      "parts": { "type": "array", "items": { "type": "object", "properties": { "number": { "type": "integer" }, "url": { "type": "string" } } } },
+                      "expires_at": { "type": "string", "format": "date-time" },
+                      "next": { "type": ["integer", "null"] }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, p) =>
+            {
+                var upload = QueryParameters.Get(p, "upload")!;
+                var from = QueryParameters.GetInt(p, "from", 1);
+                var limit = QueryParameters.GetInt(p, "limit", 100);
+                var (platformRead, _, urlSeconds) = await PlatformAsync();
+                if (!platformRead) return Unreadable("settings");
+                UploadRecord? record;
+                try { record = await UploadRecord.ReadAsync(objects, UploadRecord.KeyOf(upload)); }
+                catch (ObjectStoreException) { return Unreadable("upload"); }
+                if (record is null || record.Account != tenant || record.Kind != UploadRecord.ObjectKind || record.MultipartId is null || record.CompletedAt is not null)
+                    return QueryResult.Missing("UPLOAD_NOT_FOUND", "No open multipart upload of this account with this id. request-upload opens one.");
+                var total = (int)((record.Bytes + record.PartBytes - 1) / record.PartBytes);
+                var expires = TimeSpan.FromSeconds(urlSeconds);
+                var key = ObjectKeys.Stored(tenant, record.Key);
+                var numbers = Enumerable.Range(from, Math.Max(0, Math.Min(limit, total - from + 1))).ToList();
+                return QueryResult.Credential(new
+                {
+                    upload,
+                    parts = numbers.Select(n => new { number = n, url = objects.PresignPart(key, record.MultipartId, n, expires) }).ToArray(),
+                    expires_at = DateTime.UtcNow + expires,
+                    next = from + numbers.Count <= total ? (int?)(from + numbers.Count) : null
+                });
+            }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-job-output",
+            Version: "1.0",
+            Description: "What an order's job left in its /output: state (none: it never started or ended failed; pending: stored once its node has uploaded it; stored; failed, with reason; forgotten: deleted by forget-job-output), the archive's bytes, its files (path, bytes; files_truncated when the list was cut) and, once stored, a short-lived download url (GET it with curl, no credential; the archive is one output.tar.gz) and url_expires_at. The listing is the node's own word. Parameter: order (its id). ORDER_NOT_FOUND for an order that is not the account's.",
+            ParametersSchema: """
+                {
+                  "description": "An order's output.",
+                  "parameters": { "type": "object", "required": ["order"], "properties": { "order": { "type": "string", "maxLength": 64 } }, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["order", "state", "bytes", "files", "files_truncated", "reason"],
+                    "properties": {
+                      "order": { "type": "string" },
+                      "state": { "type": "string", "enum": ["none", "pending", "stored", "failed", "forgotten"] },
+                      "bytes": { "type": ["integer", "null"] },
+                      "files": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string" }, "bytes": { "type": "integer" } } } },
+                      "files_truncated": { "type": "boolean" },
+                      "reason": { "type": ["string", "null"] },
+                      "url": { "type": "string" },
+                      "url_expires_at": { "type": "string", "format": "date-time" }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, p) =>
+            {
+                var id = QueryParameters.Get(p, "order")!;
+                var (read, order) = await market.TryGetOrderAsync(id);
+                if (!read) return Unreadable("order");
+                if (order is null || !string.Equals(order.AccountId, tenant, StringComparison.Ordinal)) return NoOrder(id);
+                var stored = order.Output == OutputStates.Stored;
+                var (platformRead, _, urlSeconds) = await PlatformAsync();
+                if (stored && !platformRead) return Unreadable("settings");
+                var expires = TimeSpan.FromSeconds(urlSeconds);
+                var answer = new Dictionary<string, object?>
+                {
+                    ["order"] = order.Id,
+                    ["state"] = order.Output,
+                    ["bytes"] = order.Output is OutputStates.Stored or OutputStates.Forgotten ? order.OutputBytes : null,
+                    ["files"] = stored ? order.OutputFiles.Select(f => new { path = f.Path, bytes = f.Bytes }).ToArray() : [],
+                    ["files_truncated"] = stored && (order.OutputFilesTruncated || order.OutputFiles.Count < order.OutputFileCount),
+                    ["reason"] = order.OutputState == OutputStates.Failed ? order.OutputReason : null
+                };
+                if (!stored) return QueryResult.Ok(answer);
+                answer["url"] = objects.PresignGet(ObjectKeys.OutputKey(order.AccountId, order.Id), expires);
+                answer["url_expires_at"] = DateTime.UtcNow + expires;
+                return QueryResult.Credential(answer);
+            }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-job-inputs",
+            Version: "1.0",
+            Description: "For a node: the inputs of an order placed on it and not started, each as a list entry with its key (the path under /input), its bytes (as the order recorded them), a url to GET it (it works for storage.url_seconds, from this answer) and unpack, true for an earlier order's archive, which is unpacked into /input/orders/<order>/ as it downloads. Served no-store, never written to a log. Ask again for later fetches. ORDER_NOT_FOUND for an order not placed on this node or already started.",
+            ParametersSchema: """
+                {
+                  "description": "The inputs of an order placed on this node.",
+                  "parameters": { "type": "object", "required": ["order"], "properties": { "order": { "type": "string", "maxLength": 64 } }, "additionalProperties": false },
+                  "response": { "type": "array", "items": { "type": "object", "properties": {
+                    "key": { "type": "string" }, "bytes": { "type": "integer" }, "url": { "type": "string" }, "unpack": { "type": "boolean" } } } }
+                }
+                """,
+            Execute: async (tenant, p) =>
+            {
+                var node = p.GetValueOrDefault(QueryEndpoint.NodeParameter);
+                var id = QueryParameters.Get(p, "order");
+                if (node is null || id is null) return QueryResult.Missing("ORDER_NOT_FOUND", "No order of that id is placed on this node.");
+                (bool Read, Order? Order) found = (false, null);
+                await Settle.UntilAsync(async () => (found = await market.TryGetOrderAsync(id)) is (true, { IsLive: true } placed) && placed.Node == node && placed.NodeTenantId == tenant, RegistryQueries.Placed);
+                var (read, order) = found;
+                if (!read) return Unreadable("order");
+                if (order is not { IsLive: true } || order.Node != node || order.NodeTenantId != tenant || order.StartedAt is not null)
+                    return QueryResult.Missing("ORDER_NOT_FOUND", "No live order of that id is placed on this node and not started: read the order's events again.");
+                var (platformRead, _, urlSeconds) = await PlatformAsync();
+                if (!platformRead) return Unreadable("settings");
+                var expires = TimeSpan.FromSeconds(urlSeconds);
+                return QueryResult.Credential(order.ResolvedInputs.Select(i => new
+                {
+                    key = i.Key,
+                    bytes = i.Bytes,
+                    url = objects.PresignGet(ObjectKeys.Stored(order.AccountId, i.Key), expires),
+                    unpack = ObjectKeys.IsOrderKey(i.Key)
+                }).ToArray());
+            },
+            Scope: QueryLanes.Node));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-job-output-part",
+            Version: "1.0",
+            Description: "For a node: the presigned PUT of one part of an order's output upload (begin-job-output opened it). Ask part by part as the archive streams, when the next part is due, never ahead; keep the ETag header each PUT answers for complete-job-output. The URL works for storage.url_seconds and is never refreshed mid-part. Parameters: order, part (1 to 10000). ORDER_NOT_FOUND for an order not placed on this node or with no open upload.",
+            ParametersSchema: """
+                {
+                  "description": "One part of an order's output upload.",
+                  "parameters": {
+                    "type": "object",
+                    "required": ["order", "part"],
+                    "properties": { "order": { "type": "string", "maxLength": 64 }, "part": { "type": "integer", "minimum": 1, "maximum": 10000 } },
+                    "additionalProperties": false
+                  },
+                  "response": {
+                    "type": "object",
+                    "required": ["part", "url", "expires_at"],
+                    "properties": { "part": { "type": "integer" }, "url": { "type": "string" }, "expires_at": { "type": "string", "format": "date-time" } }
+                  }
+                }
+                """,
+            Execute: async (tenant, p) =>
+            {
+                var node = p.GetValueOrDefault(QueryEndpoint.NodeParameter);
+                var id = QueryParameters.Get(p, "order");
+                var part = QueryParameters.GetInt(p, "part", 0);
+                if (node is null || id is null) return QueryResult.Missing("ORDER_NOT_FOUND", "No order of that id is placed on this node.");
+                var (read, order) = await market.TryGetOrderAsync(id);
+                if (!read) return Unreadable("order");
+                if (order is null || order.Node != node || order.NodeTenantId != tenant || order.Output != OutputStates.Pending)
+                    return QueryResult.Missing("ORDER_NOT_FOUND", "No order of that id is placed on this node with its output pending.");
+                var (platformRead, _, urlSeconds) = await PlatformAsync();
+                if (!platformRead) return Unreadable("settings");
+                UploadRecord? record;
+                try { record = await UploadRecord.ReadAsync(objects, UploadRecord.KeyOfOutput(order.Id)); }
+                catch (ObjectStoreException) { return Unreadable("upload"); }
+                if (record is not { MultipartId: { } multipart, CompletedAt: null } || record.Kind != UploadRecord.OutputKind)
+                    return QueryResult.Missing("ORDER_NOT_FOUND", "No output upload is open for this order: begin-job-output opens one.");
+                var expires = TimeSpan.FromSeconds(urlSeconds);
+                return QueryResult.Credential(new { part, url = objects.PresignPart(ObjectKeys.OutputKey(order.AccountId, order.Id), multipart, part, expires), expires_at = DateTime.UtcNow + expires });
+            },
+            Scope: QueryLanes.Node));
+    }
+}

@@ -62,6 +62,22 @@ internal sealed class PlatformDocument
     public string? ComputeApi { get; set; }
     public string? ComputeVersion { get; set; }
     public long? HostMemoryBytes { get; set; }
+    public long? DiskBytes { get; set; }
+    public string? InputsJson { get; set; }
+    public string? ResolvedInputsJson { get; set; }
+    public int? FetchedObjects { get; set; }
+    public long? FetchedBytes { get; set; }
+    public int? FetchedSeconds { get; set; }
+    public string? OutputState { get; set; }
+    public long? OutputBytes { get; set; }
+    public int? OutputFileCount { get; set; }
+    public string? OutputFilesJson { get; set; }
+    public bool? OutputFilesTruncated { get; set; }
+    public int? OutputSeconds { get; set; }
+    public string? OutputReason { get; set; }
+    public DateTime? OutputAt { get; set; }
+    public long? ObjectBytes { get; set; }
+    public DateTime? StoredAt { get; set; }
 
     public string? Name { get; set; }
     public string? State { get; set; }
@@ -92,6 +108,7 @@ internal sealed class TelemetryDocument
     public long? DownloadBytesPerSecond { get; set; }
     public DateTime? DownloadMeasuredAt { get; set; }
     public long? LinkMbps { get; set; }
+    public long? FreeDiskBytes { get; set; }
 
     public DateTime? PulseAt { get; set; }
     public bool? CaughtUp { get; set; }
@@ -106,4 +123,5 @@ internal static class DocTypes
     public const string AdminRegistration = "AdminRegistration";
     public const string Administrator = "Administrator";
     public const string PlatformSetting = "PlatformSetting";
+    public const string StorageObject = "StorageObject";
 }

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FailJobOutput",
+  "description": "Ends an order's pending output as failed: the upload is aborted and the market records OutputFailed with the Reason. Sent by a node that could not pack or upload it, and by the market's process manager for an output still pending past storage.output_seconds. A node names Order and Reason only. Sending it again with the same Reason answers success.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Node": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "Order": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Reason": {
+      "type": "string",
+      "enum": [
+        "its output was larger than its disk",
+        "its output was not uploaded within storage.output_seconds",
+        "the store refused its output"
+      ]
+    }
+  },
+  "required": [
+    "TenantId",
+    "Order",
+    "Reason"
+  ],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "node"
+}

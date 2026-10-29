@@ -18,6 +18,7 @@ public sealed class BestExceptionFilter(ILogger<BestExceptionFilter> logger) : I
         var (status, code, message, details) = context.Exception switch
         {
             InvalidPayloadException ex => (ex.StatusCode, "INVALID_PAYLOAD", ex.Message, ex.Details),
+            CommandRefusedException ex => (StatusCodes.Status400BadRequest, ex.Code, ex.Message, ex.Details),
             PlatformUnavailableException ex => (StatusCodes.Status503ServiceUnavailable, "UNAVAILABLE", ex.Message, (object?)null),
             _ => (StatusCodes.Status500InternalServerError, "INTERNAL_ERROR", "An unexpected error occurred.", (object?)null)
         };

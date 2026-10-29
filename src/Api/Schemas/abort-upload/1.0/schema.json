@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AbortUpload",
+  "description": "Abandons an open upload and frees what its parts hold. An upload left open 24 hours is aborted by the platform.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "Upload": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$(?!\\n)",
+      "description": "The upload request-upload answered."
+    }
+  },
+  "required": [
+    "TenantId",
+    "Upload"
+  ],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant"
+}
