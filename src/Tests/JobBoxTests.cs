@@ -46,7 +46,7 @@ public class JobBoxTests
         Assert.That(schema, Does.Contain(LocalRun), "the agent can try the image as the node will run it, for nothing");
         Assert.That(schema, Does.Contain("get-stacks"), "and is pointed at the stacks when it would fetch a model at start");
         Assert.That(schema, Does.Contain("pulling is not billed"));
-        Assert.That(schema, Does.Contain("progress_pct").And.Contain("can take an hour"), "a first pull takes as long as the node's link needs, and is followed by its progress");
+        Assert.That(schema, Does.Contain("progress_pct").And.Contain("an hour or more").And.Contain("six hours"), "a first pull takes as long as the node's link needs, and is followed by its progress");
         Assert.That(schema, Does.Not.Contain("fetched by the job"), "a job has no network to fetch anything with");
     }
 
@@ -57,7 +57,7 @@ public class JobBoxTests
     {
         var recipe = await Read($"workflows/{workflow}");
 
-        Assert.That(recipe, Does.Contain("an hour").And.Contain("progress_pct").And.Contain("stops moving"));
+        Assert.That(recipe, Does.Contain("an hour or more").And.Contain("progress_pct").And.Contain("while it rises, wait").And.Contain("stops moving").And.Contain("six hours"));
         Assert.That(recipe, Does.Not.Contain("for minutes"), "a model image's first pull is no matter of minutes on a slow link");
     }
 
