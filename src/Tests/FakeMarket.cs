@@ -16,7 +16,7 @@ namespace Windlet.Tests;
 /// them (<see cref="IReadingsBus"/>): its latest, with no change of state. <see cref="Applies"/> off: what is sent waits and
 /// nothing shows; <see cref="Readable"/> off: every read fails. Every envelope is checked as the component's own.
 /// </summary>
-public sealed class FakeMarket : IMarketStore, IReadingsBus
+public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, Order> _orders = new(StringComparer.Ordinal);
@@ -34,6 +34,29 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
     private readonly List<NodeReadings> _published = [];
     public IReadOnlyList<NodeReadings> Published { get { lock (_gate) return _published.ToList(); } }
     private readonly List<DateTime> _pulses = [];
+    private readonly List<System.Threading.Channels.Channel<NodeReadings>> _readers = [];
+
+    /// <summary>The readings exchange read back: every reading published from the read on, as each host reads it.</summary>
+    public bool IsOn { get; set; } = true;
+
+    public Task<IReadingsSubscription> OpenAsync(CancellationToken ct)
+    {
+        var channel = System.Threading.Channels.Channel.CreateUnbounded<NodeReadings>();
+        lock (_gate) _readers.Add(channel);
+        return Task.FromResult<IReadingsSubscription>(new ReadingsRead(this, channel));
+    }
+
+    private sealed class ReadingsRead(FakeMarket market, System.Threading.Channels.Channel<NodeReadings> channel) : IReadingsSubscription
+    {
+        public System.Threading.Channels.ChannelReader<NodeReadings> Readings => channel.Reader;
+
+        public ValueTask DisposeAsync()
+        {
+            lock (market._gate) market._readers.Remove(channel);
+            channel.Writer.TryComplete();
+            return ValueTask.CompletedTask;
+        }
+    }
     /// <summary>The edge's pulses, as the readings exchange got them.</summary>
     public IReadOnlyList<DateTime> Pulses { get { lock (_gate) return _pulses.ToList(); } }
 
@@ -49,6 +72,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus
         lock (_gate)
         {
             _published.Add(readings);
+            foreach (var reader in _readers) reader.Writer.TryWrite(readings);
             if (_nodes.TryGetValue(readings.NodeId, out var node))
             {
                 node.Driver = readings.Driver;

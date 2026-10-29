@@ -28,6 +28,9 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
     public const string AdminAudience = "admin.windlet.test";
     public const string PlatformKey = "test-platform-key";
     public const string TokenSecret = "test-best-token-signing-secret";
+
+    // The fakes fold a change at once: the streams' menu need not wait for an index to take it.
+    static WindletServerFactory() => Windlet.Services.LiveTelemetryFeeder.Settle = TimeSpan.FromMilliseconds(100);
     public static readonly RsaSecurityKey Key = new(RSA.Create(2048)) { KeyId = "hanko-test" };
     public const string RegistryHost = "registry.windlet.test";
     /// <summary>The key the registry's tokens are signed with, and the file the host reads it from.</summary>
@@ -86,12 +89,13 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
             // The components' queues, the index their facts are folded into and the change stream: the fakes, applied at once.
             // No broker, no Elasticsearch.
             foreach (var d in services.Where(d => d.ServiceType == typeof(ICommandBus) || d.ServiceType == typeof(IAccountStore)
-                         || d.ServiceType == typeof(IMarketStore) || d.ServiceType == typeof(IEventFeed) || d.ServiceType == typeof(IReadingsBus)
+                         || d.ServiceType == typeof(IMarketStore) || d.ServiceType == typeof(IEventFeed) || d.ServiceType == typeof(IReadingsBus) || d.ServiceType == typeof(IReadingsFeed)
                          || d.ServiceType == typeof(ILogsBus) || d.ServiceType == typeof(ITelemetryReader)).ToList()) services.Remove(d);
             services.AddSingleton<ICommandBus>(new FakeQueues(Accounting, Market));
             services.AddSingleton<IAccountStore>(Accounting);
             services.AddSingleton<IMarketStore>(Market);
             services.AddSingleton<IReadingsBus>(Market);
+            services.AddSingleton<IReadingsFeed>(Market);
             services.AddSingleton<ILogsBus>(Telemetry);
             services.AddSingleton<ITelemetryReader>(Telemetry);
             services.AddSingleton<IEventFeed>(Market.Feed);
@@ -187,7 +191,8 @@ public static partial class Testbed
     /// <summary>
     /// Reads the account's event stream until <paramref name="until"/> is satisfied or the time runs out: the events read, in order.
     /// </summary>
-    public static async Task<List<SseEvent>> ReadStreamAsync(HttpClient client, string url, Func<List<SseEvent>, bool> until, TimeSpan timeout, string? lastEventId = null)
+    /// <summary>The stream's facts, as they come; with <paramref name="telemetry"/>, the telemetry between them too (the menu, the readings: an event with no id).</summary>
+    public static async Task<List<SseEvent>> ReadStreamAsync(HttpClient client, string url, Func<List<SseEvent>, bool> until, TimeSpan timeout, string? lastEventId = null, bool telemetry = false)
     {
         var events = new List<SseEvent>();
         using var cts = new CancellationTokenSource(timeout);
@@ -210,7 +215,7 @@ public static partial class Testbed
                 else if (line.StartsWith("data: ", StringComparison.Ordinal)) data = line[6..];
                 else if (line.Length == 0)
                 {
-                    if (data is not null)
+                    if (data is not null && (telemetry || id is not null))
                     {
                         events.Add(new SseEvent(id, JsonDocument.Parse(data).RootElement));
                         if (until(events)) break;

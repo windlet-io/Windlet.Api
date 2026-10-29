@@ -61,6 +61,8 @@ public class Program
         builder.Services.AddSingleton<IEventFeed, Windlet.Bus.RabbitMq.StreamEventFeed>();
         // A node's readings are telemetry: published to the readings exchange for Windlet.Telemetry, never to a queue.
         builder.Services.AddSingleton<IReadingsBus, Windlet.Bus.RabbitMq.RabbitMqReadingsBus>();
+        // And read back, every host its own queue, so the streams carry the readings and the menu live (behavioralstate/spec#151, #158).
+        builder.Services.AddSingleton<IReadingsFeed, Windlet.Bus.RabbitMq.RabbitMqReadingsFeed>();
         builder.Services.AddSingleton<ILogsBus, Windlet.Bus.RabbitMq.RabbitMqLogsBus>();
         builder.Services.AddSingleton<ITelemetryReader, Windlet.DataReader.Elastic.ElasticTelemetryReader>();
         // The edge's pulse on the same exchange, so a reader of it tells an edge outage from a node gone silent.
@@ -100,6 +102,8 @@ public class Program
         builder.Services.AddSingleton<RegistryTokens>();
         builder.Services.AddSingleton(_ => new WrongCodes());
         builder.Services.AddSingleton<EventStreams>();
+        builder.Services.AddSingleton<LiveTelemetry>();
+        builder.Services.AddHostedService<LiveTelemetryFeeder>();
         builder.Services.AddHttpClient();
         builder.Services.AddHttpClient(HankoPeople.ClientName, client => client.Timeout = TimeSpan.FromSeconds(5));
         builder.Services.AddSingleton<IHankoPeople, HankoPeople>();

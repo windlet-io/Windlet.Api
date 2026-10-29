@@ -1,0 +1,111 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
+using Windlet.Contracts;
+
+namespace Windlet.Services;
+
+/// <summary>One open stream's share of the telemetry: the envelopes to write, oldest dropped when it falls behind.</summary>
+public interface ILiveListener : IDisposable
+{
+    ChannelReader<JsonObject> Envelopes { get; }
+}
+
+/// <summary>
+/// What an events stream carries besides the facts (behavioralstate/spec#151, #158): telemetry, told live and never kept. The menu
+/// goes on every account's stream (and the admin lane's), first as it stands when the stream opens and then each time it changes;
+/// every node's readings go on the admin lane's, at most once a second a node. Neither is a fact: neither has an id, so a
+/// Last-Event-ID stays the facts' place, and neither is in GET /events.
+/// </summary>
+public sealed class LiveTelemetry
+{
+    public const string MenuType = "Menu";
+    public const string ReadingsType = "NodeReadings";
+    public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time a size's offered or available_now changes)";
+    public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, observed_at; at most once a second a node)";
+    private const int Held = 256;
+
+    /// <summary>The least time between two of one node's readings on the streams: a node may report every second, a page needs no more.</summary>
+    public static TimeSpan ReadingsEvery { get; set; } = TimeSpan.FromSeconds(1);
+
+    private readonly object _gate = new();
+    private readonly List<Listener> _listeners = [];
+    private readonly Dictionary<string, DateTime> _toldAt = new(StringComparer.Ordinal);
+    private JsonObject? _menu;
+    private string? _menuText;
+
+    /// <summary>A stream's share: the menu, and the readings too on the admin lane. The menu as it stands is its first envelope.</summary>
+    public ILiveListener Listen(bool admin)
+    {
+        var listener = new Listener(this, admin);
+        lock (_gate)
+        {
+            if (_menu is not null) listener.Channel.Writer.TryWrite((JsonObject)_menu.DeepClone());
+            _listeners.Add(listener);
+        }
+        return listener;
+    }
+
+    /// <summary>Tells the menu to every stream when it differs from the last told; whether it did.</summary>
+    public bool TellMenu(object answer, DateTime now)
+    {
+        var data = JsonSerializer.SerializeToNode(answer) ?? new JsonObject();
+        var text = data.ToJsonString();
+        lock (_gate)
+        {
+            if (text == _menuText) return false;
+            _menuText = text;
+            _menu = Envelope(MenuType, data, now);
+            foreach (var l in _listeners) l.Channel.Writer.TryWrite((JsonObject)_menu.DeepClone());
+            return true;
+        }
+    }
+
+    /// <summary>Tells a node's readings to the admin lane's streams, unless the node's last were told less than <see cref="ReadingsEvery"/> ago.</summary>
+    public bool TellReadings(NodeReadings r, DateTime now)
+    {
+        lock (_gate)
+        {
+            if (_toldAt.TryGetValue(r.NodeId, out var at) && now - at < ReadingsEvery) return false;
+            _toldAt[r.NodeId] = now;
+            var envelope = Envelope(ReadingsType, new JsonObject
+            {
+                ["node_id"] = r.NodeId,
+                ["node"] = r.Node,
+                ["account"] = r.TenantId,
+                ["driver"] = r.Driver,
+                ["build"] = r.Build,
+                ["host_memory_bytes"] = r.HostMemoryBytes,
+                ["devices"] = r.Devices.DeepClone(),
+                ["observed_at"] = r.ReceivedAt.ToUniversalTime().ToString("O")
+            }, now);
+            foreach (var l in _listeners.Where(l => l.Admin)) l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
+            return true;
+        }
+    }
+
+    private static JsonObject Envelope(string type, JsonNode data, DateTime now) => new()
+    {
+        ["specversion"] = "1.0",
+        ["source"] = BestEvents.Source,
+        ["type"] = type,
+        ["datacontenttype"] = "application/json",
+        ["time"] = now.ToUniversalTime().ToString("O"),
+        ["data"] = data
+    };
+
+    private void Remove(Listener listener)
+    {
+        lock (_gate) _listeners.Remove(listener);
+        listener.Channel.Writer.TryComplete();
+    }
+
+    private sealed class Listener(LiveTelemetry live, bool admin) : ILiveListener
+    {
+        public bool Admin { get; } = admin;
+        public Channel<JsonObject> Channel { get; } = System.Threading.Channels.Channel.CreateBounded<JsonObject>(
+            new BoundedChannelOptions(Held) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
+        public ChannelReader<JsonObject> Envelopes => Channel.Reader;
+        public void Dispose() => live.Remove(this);
+    }
+}

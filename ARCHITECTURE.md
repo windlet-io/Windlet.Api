@@ -100,6 +100,18 @@ there is the nodes' and not the edge's. It keeps none of the components' state i
 serves comes from the read model, and what it holds is its own bookkeeping, lost on a restart: a key shown once until its
 answer is collected, the device codes polled and redeemed, refusals counted, the streams open.
 
+## What a person or an agent sees change, they see live
+
+Anything a person or an agent follows while it changes (an order's facts, the menu's sizes, a node's readings, a job's output,
+how fast a pull goes and how long it has left) reaches them pushed on the BEST events capability's stream
+(`GET /events/stream`, server-sent), never by a page or an agent reading a query again on a timer. A query answers what
+stands when it is read; the stream tells each change after it. Facts go with their place in the stream as their id;
+telemetry goes beside them with no id, never kept in the log, so a reconnect resumes from the facts and gets the telemetry
+again as it comes. The edge reads the telemetry back from the broker (each host its own queue on the exchange) and tells
+each stream what it may see: the menu to every account, every node's readings to the admin lane. A feature that shows a
+number that moves (a rate, a remaining time, a share done) names, before it is built, the telemetry that carries it and the
+stream that tells it. A timer that reads a query again in a page is a sign of the tangle.
+
 ## Events: one aggregate, one stream, only real changes
 
 - An aggregate is one stream. A change to a part of it is one event on that stream about that part.
@@ -116,6 +128,6 @@ costs disk, index memory and CPU on every subscription, until the store is slow.
 
 ## Signs of the tangle
 
-A timer in a processing component. A provider SDK, a poll, or a store or queue written to, in a process manager. A projector that
+A timer in a processing component. A page or an agent reading a query again on a timer. A provider SDK, a poll, or a store or queue written to, in a process manager. A projector that
 sends a command or consumes anything but the store. An event for something that did not change. Stop when you see one:
 the job belongs to another kind of component.

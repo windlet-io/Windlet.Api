@@ -24,7 +24,7 @@ namespace Windlet.Api.Controllers;
 [Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName + "," + BestTokenAuthenticationHandler.SchemeName + "," + SessionAuthentication.SchemeName + "," + PlatformApiKeyAuthenticationHandler.SchemeName + "," + AdminKeyAuthenticationHandler.SchemeName)]
 [Route("api/best/tenants/{tenantId}/events")]
 [ApiController]
-public sealed class EventsController(IEventFeed feed, EventStreams streams, IDataReader reader, AppSettings settings, ILogger<EventsController> logger) : ControllerBase
+public sealed class EventsController(IEventFeed feed, EventStreams streams, LiveTelemetry live, IDataReader reader, AppSettings settings, ILogger<EventsController> logger) : ControllerBase
 {
     /// <summary>How often a quiet stream says it is alive, and the door checks the credential still opens the account.</summary>
     public static TimeSpan KeepAlive { get; set; } = TimeSpan.FromSeconds(15);
@@ -68,16 +68,38 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, IDat
         var correlation = string.IsNullOrWhiteSpace(correlationId) ? null : correlationId.Trim();
         var node = CallerNodeId;
         var events = subscription.Events;
+        // Telemetry beside the facts, never for a node's credential: the menu, and on the admin lane every node's readings. It has
+        // no id, so the place a reconnect resumes from stays the facts'; and no correlation, so a stream filtered to one has none.
+        using var listener = node is null && correlation is null ? live.Listen(OnAdminLane) : null;
+        var telemetry = listener?.Envelopes;
         var last = after?.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var due = DateTime.UtcNow + KeepAlive;
         Task<bool>? waiting = null;
+        Task<bool>? hearing = null;
         try
         {
             while (!ct.IsCancellationRequested)
             {
                 waiting ??= events.WaitToReadAsync(ct).AsTask();
+                if (telemetry is not null) hearing ??= telemetry.WaitToReadAsync(ct).AsTask();
                 var left = due - DateTime.UtcNow;
-                var first = left <= TimeSpan.Zero ? null : await Task.WhenAny(waiting, Task.Delay(left, ct));
+                var first = left <= TimeSpan.Zero ? null : await Task.WhenAny(hearing is null ? [waiting, Task.Delay(left, ct)] : [waiting, hearing, Task.Delay(left, ct)]);
+                if (first is not null && first == hearing)
+                {
+                    hearing = null;
+                    if (!await first.ContinueWith(h => h.IsCompletedSuccessfully && ((Task<bool>)h).Result, TaskScheduler.Default))
+                    {
+                        telemetry = null;
+                        continue;
+                    }
+                    while (DateTime.UtcNow < due && telemetry!.TryRead(out var envelope))
+                    {
+                        if (!BestEvents.Passes(envelope, types, null)) continue;
+                        if (wantedSource is not null && !string.Equals(BestEvents.Text(envelope, "source"), wantedSource, StringComparison.Ordinal)) continue;
+                        await Write($"data: {envelope.ToJsonString()}\n\n", ct);
+                    }
+                    continue;
+                }
                 if (first != waiting)
                 {
                     if (await ClosedAsync(tenantId) is { } reason)

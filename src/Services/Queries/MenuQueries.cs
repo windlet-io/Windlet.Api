@@ -26,6 +26,15 @@ public static class MenuQueries
         }
         """;
 
+    /// <summary>get-menu's answer: what the streams push as the menu too (<see cref="LiveTelemetry"/>).</summary>
+    public static async Task<object> ReadAsync(Menu menu, IMarketStore market)
+    {
+        // A store that cannot answer leaves the menu readable: nothing is said to be offered or free that was not seen.
+        var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
+        var (ordersRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
+        return Views.MenuView(menu, size => nodesRead && ordersRead ? Placement.Room(size, menu, nodes, placed) : (false, false));
+    }
+
     public static void RegisterWith(QueryEndpoint endpoint, Menu menu, IMarketStore market, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
@@ -47,13 +56,7 @@ public static class MenuQueries
                   }
                 }
                 """,
-            Execute: async (_, _) =>
-            {
-                // A store that cannot answer leaves the menu readable: nothing is said to be offered or free that was not seen.
-                var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
-                var (ordersRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
-                return QueryResult.Ok(Views.MenuView(menu, size => nodesRead && ordersRead ? Placement.Room(size, menu, nodes, placed) : (false, false)));
-            },
+            Execute: async (_, _) => QueryResult.Ok(await ReadAsync(menu, market)),
             Scope: QueryLanes.Public));
 
         endpoint.Register(new QueryRegistration(

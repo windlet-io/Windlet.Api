@@ -60,7 +60,10 @@ holds every change to.
   commands go to their queues (`ICommandBus`, RabbitMQ), reads come from the Synchroniser's index (`IAccountStore`,
   `IMarketStore`, Elasticsearch), the events from its change stream (`IEventFeed`), and nothing of them is kept in this
   host's memory. A node's readings are telemetry, never a market command or an event: `report-readings` publishes them
-  to the readings exchange (`IReadingsBus`) for Windlet.Telemetry, and the reads join its index in. A job's output is
+  to the readings exchange (`IReadingsBus`) for Windlet.Telemetry, and the reads join its index in. Each host reads the
+  exchange back (`IReadingsFeed`, a queue of its own) and tells the streams what moves live (`LiveTelemetry`, fed by
+  `LiveTelemetryFeeder`): the menu to every account, the readings to the admin lane, with no id (ARCHITECTURE.md, what a
+  person sees change they see live). A job's output is
   telemetry the same way: `report-logs` publishes it to the logs exchange (`ILogsBus`) under the order's account, only
   for an order placed on the sending node, live or ended within `MarketCommands.LogsAfterEnd`, and `get-job-logs` and
   `get-job-stats` read the telemetry's own store (`ITelemetryReader`, `TelemetryElastic_Link`), always by the asking

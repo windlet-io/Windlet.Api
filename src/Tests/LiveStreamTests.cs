@@ -1,0 +1,145 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Windlet.Contracts;
+using Windlet.Services;
+
+namespace Windlet.Tests;
+
+/// <summary>
+/// The telemetry on the events stream (behavioralstate/spec#151, #158): the menu on every account's stream, as it stands when the
+/// stream opens and each time it changes, so a page never shows a size taken or a node gone; every node's readings on the admin
+/// lane's, at most once a second a node. Neither is a fact: no id, never in the log, never for a node's credential or a stream
+/// filtered to one correlation.
+/// </summary>
+[TestFixture]
+public class LiveStreamTests
+{
+    private const string Lane = "/api/best/tenants/platform-001";
+    private WindletServerFactory _factory = null!;
+
+    private static readonly object Rtx = new
+    {
+        id = "gpu-0", vendor = "nvidia", name = "NVIDIA GeForce RTX 5090",
+        memory = new { total_bytes = 32L * 1024 * 1024 * 1024, free_bytes = 32L * 1024 * 1024 * 1024 },
+        compute = new[] { new { api = "cuda", version = "13.0" } }, utilisation_pct = 0, availability = new { state = "free" }
+    };
+
+    [SetUp]
+    public void SetUp() => _factory = new WindletServerFactory();
+
+    [TearDown]
+    public void TearDown() => _factory.Dispose();
+
+    private static Task<HttpResponseMessage> Readings(HttpClient node, string account, string name) => node.PostAsync($"/api/best/tenants/{account}/commands",
+        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, Driver = "580.95", Devices = new[] { Rtx } }));
+
+    private static (bool Offered, bool Now) Small(Testbed.SseEvent menu)
+    {
+        var small = menu.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small");
+        return (small.GetProperty("offered").GetBoolean(), small.GetProperty("available_now").GetBoolean());
+    }
+
+    [Test]
+    public async Task An_accounts_stream_opens_with_the_menu_and_follows_it_as_a_node_comes_up_and_an_order_takes_its_device()
+    {
+        var account = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream",
+            e => e.Count(x => x.Type() == LiveTelemetry.MenuType) >= 3, TimeSpan.FromSeconds(15), telemetry: true);
+        await Task.Delay(300);
+
+        var host = Guid.NewGuid().ToString();
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-a");
+        using var node = _factory.WithKey(key);
+        Assert.That((await Readings(node, host, "lab-a")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Up(host, "lab-a");
+        // As the Synchroniser tells the admin feed what moved the market.
+        _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-a", ["state"] = "up" }, "lab-a");
+        await Task.Delay(500);
+
+        var id = Guid.NewGuid().ToString();
+        var ordered = await agent.PostAsync($"/api/best/tenants/{account}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "small", Image = "ghcr.io/example/x:1" }));
+        Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
+        _factory.Market.Place(id, host, "lab-a");
+        _factory.Events.Tell(AdminFeed.Tenant, "JobPlaced", new JsonObject { ["order"] = id, ["account"] = account }, id);
+
+        var menus = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).ToList();
+        Assert.That(menus.Select(Small), Is.EqualTo(new[] { (false, false), (true, true), (true, false) }),
+            "nothing offered at first, then small free once the node is up, then taken by the order: each change once, with no read again by the page");
+        Assert.That(menus.All(m => m.Id is null), Is.True, "the menu is telemetry: no id, so a reconnect resumes from the facts' place");
+        Assert.That(menus.All(m => m.Data.GetProperty("source").GetString() == BestEvents.Source), Is.True);
+
+        var log = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{account}/events"));
+        Assert.That(log.GetRawText(), Does.Not.Contain(LiveTelemetry.MenuType), "never in the log");
+    }
+
+    [Test]
+    public async Task The_admin_lane_gets_every_nodes_readings_at_most_once_a_second_and_an_accounts_stream_none()
+    {
+        var host = Guid.NewGuid().ToString();
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-b");
+        var nodeId = FakeMarket.NodeIdOf(host, "lab-b");
+        using var node = _factory.WithKey(key);
+        using var admin = _factory.WithAdminSession(Guid.NewGuid().ToString());
+        using var hosts = _factory.WithKey(await Testbed.KeyFor(_factory, host));
+        var watching = Testbed.ReadStreamAsync(admin, $"{Lane}/events/stream", e => e.Any(x => x.Type() == LiveTelemetry.ReadingsType), TimeSpan.FromSeconds(8), telemetry: true);
+        var theirs = Testbed.ReadStreamAsync(hosts, $"/api/best/tenants/{host}/events/stream", _ => false, TimeSpan.FromSeconds(3), telemetry: true);
+        await Task.Delay(300);
+
+        Assert.That((await Readings(node, host, "lab-b")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That((await Readings(node, host, "lab-b")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var seen = await watching;
+        var readings = seen.Single(e => e.Type() == LiveTelemetry.ReadingsType);
+        Assert.That(readings.Id, Is.Null, "telemetry, no id");
+        var data = readings.Data.GetProperty("data");
+        Assert.That(data.GetProperty("node_id").GetString(), Is.EqualTo(nodeId));
+        Assert.That(data.GetProperty("node").GetString(), Is.EqualTo("lab-b"));
+        Assert.That(data.GetProperty("driver").GetString(), Is.EqualTo("580.95"));
+        Assert.That(data.GetProperty("devices")[0].GetProperty("name").GetString(), Is.EqualTo("NVIDIA GeForce RTX 5090"));
+        Assert.That(data.TryGetProperty("observed_at", out _), Is.True);
+        Assert.That((await theirs).Select(e => e.Type()), Has.None.EqualTo(LiveTelemetry.ReadingsType), "the readings are the admin lane's");
+    }
+
+    [Test]
+    public async Task A_nodes_credential_and_a_stream_filtered_to_one_correlation_get_no_menu_and_a_type_filter_names_it()
+    {
+        var account = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, account, "lab-c");
+        using var node = _factory.WithKey(key);
+
+        var menuOnly = await Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream?type=Menu", e => e.Count >= 1, TimeSpan.FromSeconds(5), telemetry: true);
+        Assert.That(menuOnly.Select(e => e.Type()), Is.EqualTo(new[] { LiveTelemetry.MenuType }));
+        var correlated = await Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream?correlationId={Guid.NewGuid()}", _ => false, TimeSpan.FromSeconds(2), telemetry: true);
+        Assert.That(correlated, Is.Empty, "a stream about one order carries nothing else");
+        var nodes = await Testbed.ReadStreamAsync(node, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(2), telemetry: true);
+        Assert.That(nodes, Is.Empty, "a node reads what concerns it, never the menu");
+
+        var refused = await agent.GetAsync($"/api/best/tenants/{account}/events/stream?type={LiveTelemetry.ReadingsType}");
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the readings are the admin lane's alone");
+    }
+
+    [Test]
+    public void The_menu_is_told_only_when_it_changes_and_a_nodes_readings_at_most_once_per_interval()
+    {
+        var live = new LiveTelemetry();
+        using var listener = live.Listen(admin: true);
+        var at = DateTime.UtcNow;
+        Assert.That(live.TellMenu(new { sizes = new[] { new { name = "small", available_now = true } } }, at), Is.True);
+        Assert.That(live.TellMenu(new { sizes = new[] { new { name = "small", available_now = true } } }, at.AddSeconds(1)), Is.False, "the same menu is not told again");
+        Assert.That(live.TellMenu(new { sizes = new[] { new { name = "small", available_now = false } } }, at.AddSeconds(2)), Is.True);
+
+        var readings = new NodeReadings("acct", "n-1", "lab-a", "580", [], at);
+        Assert.That(live.TellReadings(readings, at), Is.True);
+        Assert.That(live.TellReadings(readings, at + LiveTelemetry.ReadingsEvery / 2), Is.False);
+        Assert.That(live.TellReadings(readings, at + LiveTelemetry.ReadingsEvery), Is.True);
+
+        using var late = live.Listen(admin: false);
+        Assert.That(late.Envelopes.TryRead(out var first), Is.True, "a stream opened later gets the menu as it stands");
+        Assert.That(first!["data"]!.ToJsonString(), Does.Contain("false"));
+        Assert.That(late.Envelopes.TryRead(out _), Is.False, "and no readings: they are the admin lane's");
+    }
+}

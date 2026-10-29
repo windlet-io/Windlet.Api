@@ -99,7 +99,7 @@ proved and listed); the recipe `run-a-model` leads an agent from the stacks to t
 | command | `report-readings` (with the node's build, the commit it was built from, which `get-nodes`, `get-node`, `get-fleet`, `get-fleet-node` and `get-market-board` serve as `build`, and the smallest size it sells, `SmallestSize`, a name on the menu or refused, which `get-nodes` and `get-node` serve as `smallest_size` and `get-market-board` and the readings exchange as `smallest_memory_bytes` and `smallestMemoryBytes`, its floor), `report-logs` (to the telemetry, never the market's queue; logs only for an order placed on that node, live or ended within 5 minutes), `report-facts` | a node's key only (`x-scope: node`) |
 | command | `place-job`, `fail-job`, `stop-overdue-job`, `end-unconfirmed-stop`, `mark-node-up`, `mark-node-lost` | the platform's credential only (`x-scope: platform`): the market's process manager |
 | query | `get-market-board` (every account's live orders with their floors, the host memory one included, every node with its state, latest readings, the build it runs and the host memory its jobs share, the telemetry's pulse), on the platform's tenant | the platform's credential only |
-| events | `GET /events/stream` (SSE, `id` on every event, `Last-Event-ID` resumes), `GET /events` (the newest) | all of them; a node reads the stream filtered to itself |
+| events | `GET /events/stream` (SSE, `id` on every fact, `Last-Event-ID` resumes; beside the facts, telemetry with no id: `Menu`, `get-menu`'s answer on opening and on each change, read again after a fact on the admin feed or a reading that changes what a node offers), `GET /events` (the newest facts) | all of them; a node reads the stream filtered to itself, with no menu |
 
 **The admin space** (spec#129; `/api/best/tenants/platform-001`, the platform tenant's route, its manifest at
 `/.well-known/best/admin`): the route picks the lane and the credential opens it. An administrator is every person of the administrators'
@@ -136,8 +136,9 @@ sets a platform setting. An administrator's session or agent key reads it on the
 (`GET /api/best/tenants/platform-001/events/stream` and `/events`; the manifest advertises the capability): no account's
 credential does, the platform's own included, and every account route refuses `admin-001` as a tenant. At most four streams
 are open per administrator, session and agent together; a session's stream closes when its sign-in ends, and an
-agent's when its key is revoked. A reading is never on it (telemetry
-is never an event).
+agent's when its key is revoked. A reading is never a fact on it: every node's readings come on the stream as telemetry,
+`NodeReadings` (as `get-fleet-node` shows them, at most once a second a node), with no id and never in `/events`, beside the
+menu (`Menu`, as on an account's stream).
 
 | Kind | Name | Who sends it |
 |---|---|---|
