@@ -60,7 +60,7 @@ def _token(registry, platform, key):
     base = f"{scheme(registry)}://{registry}"
     status, headers, _ = _send("GET", f"{base}/v2/")
     challenge = headers.get("WWW-Authenticate") or headers.get("Www-Authenticate") or ""
-    params = dict(part.split("=", 1) for part in challenge.removeprefix("Bearer ").split(","))
+    params = dict(part.split("=", 1) for part in challenge.removeprefix("Bearer ").split(",") if "=" in part) if challenge.startswith("Bearer ") else {}
     params = {k.strip(): v.strip().strip('"') for k, v in params.items()}
     if status != 401 or "realm" not in params:
         raise RuntimeError(f"{registry} answered /v2/ with {status} and no token challenge")
