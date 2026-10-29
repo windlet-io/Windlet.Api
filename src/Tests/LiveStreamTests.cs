@@ -278,8 +278,13 @@ public class LiveStreamTests
         Assert.That(live.TellMenu(new { sizes = new[] { new { name = "small", available_now = true } } }, at.AddSeconds(1)), Is.False, "the same menu is not told again");
         Assert.That(live.TellMenu(new { sizes = new[] { new { name = "small", available_now = false } } }, at.AddSeconds(2)), Is.True);
 
-        var readings = new NodeReadings("acct", "n-1", "lab-a", "580", [], at);
+        var readings = new NodeReadings("acct", "n-1", "lab-a", "580", [], at, DownloadBytesPerSecond: 12_500_000, DownloadMeasuredAt: at.AddMinutes(-1), LinkMbps: 1000);
         Assert.That(live.TellReadings(readings, at), Is.True);
+        System.Text.Json.Nodes.JsonObject? told;
+        while (listener.Envelopes.TryRead(out told) && told["type"]!.GetValue<string>() != LiveTelemetry.ReadingsType) { }
+        Assert.That((told!["data"]!["download_bytes_per_second"]!.GetValue<long>(), told["data"]!["link_mbps"]!.GetValue<long>()), Is.EqualTo((12_500_000L, 1000L)),
+            "the node's link, to the admin lane as get-fleet-node shows it");
+        Assert.That(LiveTelemetry.ReadingsDescribed, Does.Contain("download_bytes_per_second").And.Contain("link_mbps"));
         Assert.That(live.TellReadings(readings, at + LiveTelemetry.ReadingsEvery / 2), Is.False);
         Assert.That(live.TellReadings(readings, at + LiveTelemetry.ReadingsEvery), Is.True);
 

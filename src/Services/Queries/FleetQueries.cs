@@ -33,6 +33,9 @@ public static class FleetQueries
             "retired_at": { "type": ["string", "null"], "format": "date-time" }, "observed_at": { "type": ["string", "null"], "format": "date-time" },
             "driver": { "type": ["string", "null"] }, "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha: which build of the node the readings came from. Null: the node did not say (one built before it did)." },
             "host_memory_bytes": { "type": ["integer", "null"] }, "devices": { "type": "array" },
+            "download_bytes_per_second": { "type": ["integer", "null"], "description": "How fast the node downloaded from the platform's registry at its last speed test (when it started), in bytes a second. Null: it has not said (its speed test is off or failed, or it was built before it did)." },
+            "download_measured_at": { "type": ["string", "null"], "format": "date-time", "description": "When that speed test ended" },
+            "link_mbps": { "type": ["integer", "null"], "description": "The nominal speed of the node's network interface, in megabits a second: the ceiling, not what the path gives. Null: the node's system does not say." },
             "orders": { "type": "array", "items": {{OrderSchema}}, "description": "the orders placed on it and not ended" } } }
         """;
 
@@ -43,7 +46,7 @@ public static class FleetQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-fleet",
             Version: "1.0",
-            Description: "Every node: the fleet's (onboarded by an administrator) and those registered on an account, each with its id, its owner (kind fleet, or hosted with the host's account), its account, its status on the market (onboarding, onboarded, open, closed, retired; none for a node registered on an account, which is on the market until closed), whether it is heard (state up or lost), whether it holds a key, its build (the commit it was built from, as its readings said; null when they did not), its hardware as it last reported it (a MIG card as its instances) and the orders on it that are not ended, with the account that ordered each, its size, its phase (queued once placed, then pulling and running) and the device it holds. Takes no parameters.",
+            Description: "Every node: the fleet's (onboarded by an administrator) and those registered on an account, each with its id, its owner (kind fleet, or hosted with the host's account), its account, its status on the market (onboarding, onboarded, open, closed, retired; none for a node registered on an account, which is on the market until closed), whether it is heard (state up or lost), whether it holds a key, its build (the commit it was built from, as its readings said; null when they did not), its link (how fast it downloaded from the platform's registry at its last speed test and when, and its network interface's nominal speed; null when it did not say), its hardware as it last reported it (a MIG card as its instances) and the orders on it that are not ended, with the account that ordered each, its size, its phase (queued once placed, then pulling and running) and the device it holds. Takes no parameters.",
             ParametersSchema: $$"""
                 {
                   "description": "Every node. Takes no parameters.",
@@ -153,6 +156,9 @@ public static class FleetQueries
         build = n.Build,
         host_memory_bytes = n.HostMemoryBytes,
         devices = n.Devices.DeepClone(),
+        download_bytes_per_second = n.DownloadBytesPerSecond,
+        download_measured_at = n.DownloadMeasuredAt,
+        link_mbps = n.LinkMbps,
         orders = orders.OrderBy(o => o.QueuedAt).ThenBy(o => o.Id, StringComparer.Ordinal)
             .Select(o => new { order = o.Id, account = o.AccountId, size = o.Size, phase = o.Phase, device = o.Device, started_at = o.StartedAt }).ToArray()
     };

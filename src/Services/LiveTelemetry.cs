@@ -22,7 +22,7 @@ public sealed class LiveTelemetry
     public const string MenuType = "Menu";
     public const string ReadingsType = "NodeReadings";
     public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time a size's offered or available_now changes)";
-    public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, observed_at; at most once a second a node)";
+    public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, download_bytes_per_second, download_measured_at, link_mbps, observed_at; at most once a second a node)";
     private const int Held = 256;
 
     /// <summary>The least time between two of one node's readings on the streams: a node may report every second, a page needs no more.</summary>
@@ -77,6 +77,9 @@ public sealed class LiveTelemetry
                 ["build"] = r.Build,
                 ["host_memory_bytes"] = r.HostMemoryBytes,
                 ["devices"] = r.Devices.DeepClone(),
+                ["download_bytes_per_second"] = r.DownloadBytesPerSecond,
+                ["download_measured_at"] = r.DownloadMeasuredAt?.ToUniversalTime().ToString("O"),
+                ["link_mbps"] = r.LinkMbps,
                 ["observed_at"] = r.ReceivedAt.ToUniversalTime().ToString("O")
             }, now);
             foreach (var l in _listeners.Where(l => l.Admin)) l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());

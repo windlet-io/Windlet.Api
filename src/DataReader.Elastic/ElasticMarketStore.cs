@@ -201,6 +201,9 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         node.HostMemoryBytes = readings.HostMemoryBytes;
         node.Build = readings.Build;
         node.SmallestSize = readings.SmallestSize;
+        node.DownloadBytesPerSecond = readings.DownloadBytesPerSecond;
+        node.DownloadMeasuredAt = readings.DownloadMeasuredAt is { } measured ? DateTime.SpecifyKind(measured, DateTimeKind.Utc) : null;
+        node.LinkMbps = readings.LinkMbps;
     }
 
     private static Action<QueryDescriptor<PlatformDocument>> Term(string field, string value) => f => f.Term(t => t.Field(field).Value(value));

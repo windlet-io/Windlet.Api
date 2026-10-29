@@ -62,9 +62,11 @@ public sealed class RabbitMqReadingsFeed(AppSettings settings) : IReadingsFeed
             string? Text(string name) => m[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
             long? Number(string name) => m[name] is JsonValue v && v.TryGetValue<long>(out var n) ? n : null;
             if (Text("tenantId") is not { } tenant || Text("nodeId") is not { } nodeId || Text("node") is not { } node) return null;
-            if (!DateTime.TryParse(Text("receivedAt"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var received)) return null;
+            DateTime? Instant(string name) => DateTime.TryParse(Text(name), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null;
+            if (Instant("receivedAt") is not { } received) return null;
             var devices = m["devices"] is JsonArray d ? (JsonArray)d.DeepClone() : [];
-            return new NodeReadings(tenant, nodeId, node, Text("driver"), devices, received, Number("hostMemoryBytes"), Text("build"), Text("smallestSize"), Number("smallestMemoryBytes"));
+            return new NodeReadings(tenant, nodeId, node, Text("driver"), devices, received, Number("hostMemoryBytes"), Text("build"), Text("smallestSize"), Number("smallestMemoryBytes"),
+                Number("downloadBytesPerSecond"), Instant("downloadMeasuredAt"), Number("linkMbps"));
         }
         catch (System.Text.Json.JsonException)
         {

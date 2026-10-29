@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
 using Windlet.Api.Middleware;
+using Windlet.Bus.RabbitMq;
 using Windlet.Contracts.Model.Platform;
 using Windlet.Services.Platform;
 
@@ -216,6 +217,51 @@ public class FleetTests
             Testbed.Envelope("register-node", "RegisterNode", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = account, Name = name }));
         Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a retired name is refused in words, not left to time out");
         Assert.That(await again.Content.ReadAsStringAsync(), Does.Contain("Name: node cam-01 is retired"));
+    }
+
+    [Test]
+    public async Task A_nodes_link_reaches_the_administrators_alone_through_the_exchange_as_the_node_said_it()
+    {
+        var account = Guid.NewGuid().ToString();
+        var (key, name, _) = await Testbed.NodeKeyFor(_factory, account, "cam-01");
+        using var node = _factory.WithKey(key);
+        var measured = new DateTime(2026, 10, 29, 14, 0, 5, DateTimeKind.Utc);
+        Task<HttpResponseMessage> Report(object link) => node.PostAsync($"/api/best/tenants/{account}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new Dictionary<string, object?>
+            {
+                ["TenantId"] = account, ["Node"] = name, ["Devices"] = new[] { A100 }
+            }.Concat(System.Text.Json.JsonSerializer.SerializeToElement(link).EnumerateObject().Select(p => KeyValuePair.Create(p.Name, (object?)p.Value))).ToDictionary()));
+
+        var sent = await Report(new { DownloadBytesPerSecond = 12_500_000L, DownloadMeasuredAt = measured.ToString("O"), LinkMbps = 1000 });
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        var published = _factory.Market.Published.Last();
+        Assert.That((published.DownloadBytesPerSecond, published.DownloadMeasuredAt, published.LinkMbps), Is.EqualTo(((long?)12_500_000L, (DateTime?)measured, (long?)1000L)));
+        var message = RabbitMqReadingsBus.Message(published);
+        var delivered = Bus.RabbitMq.RabbitMqReadingsFeed.Read(new RabbitMQ.Client.Events.BasicDeliverEventArgs("c", 1, false, "", "windlet-readings", message.Properties, message.Body))!;
+        Assert.That((delivered.DownloadBytesPerSecond, delivered.DownloadMeasuredAt, delivered.LinkMbps), Is.EqualTo(((long?)12_500_000L, (DateTime?)measured, (long?)1000L)),
+            "read back off the exchange as written, for the telemetry and the admin lane's stream");
+
+        var fleetNode = (await Testbed.Json(await _admin.GetAsync($"{Lane}/queries/get-fleet-node?node={name}&account={account}"))).GetProperty("node");
+        Assert.That((fleetNode.GetProperty("download_bytes_per_second").GetInt64(), fleetNode.GetProperty("download_measured_at").GetDateTime().ToUniversalTime(), fleetNode.GetProperty("link_mbps").GetInt64()),
+            Is.EqualTo((12_500_000L, measured, 1000L)));
+        var listed = (await Testbed.Json(await _admin.GetAsync($"{Lane}/queries/get-fleet"))).GetProperty("nodes").EnumerateArray().Single();
+        Assert.That(listed.GetProperty("link_mbps").GetInt64(), Is.EqualTo(1000L));
+
+        using var person = _factory.WithSession(account);
+        foreach (var read in new[] { "get-nodes", $"get-node?node={name}" })
+        {
+            var answer = await person.GetStringAsync($"/api/best/tenants/{account}/queries/{read}");
+            Assert.That(answer, Does.Not.Contain("download_").And.Not.Contain("link_mbps"), $"{read}: the link is the administrators' to read");
+        }
+
+        foreach (var bad in new object[] { new { DownloadBytesPerSecond = -1 }, new { LinkMbps = 1e12 }, new { DownloadMeasuredAt = "yesterday" } })
+        {
+            var refused = await Report(bad);
+            Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), System.Text.Json.JsonSerializer.Serialize(bad));
+        }
+        var unsaid = await Report(new { });
+        Assert.That(unsaid.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That((_factory.Market.Published.Last().DownloadBytesPerSecond, _factory.Market.Published.Last().LinkMbps), Is.EqualTo(((long?)null, (long?)null)), "a node that says none has none");
     }
 
     [Test]

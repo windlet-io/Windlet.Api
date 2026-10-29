@@ -60,6 +60,12 @@ public sealed class NodeRecord
     public string? Build { get; set; }
     /// <summary>The smallest size the node sells, by name, as its latest readings said (Windlet.Telemetry's). Null: they said none, every size its devices meet.</summary>
     public string? SmallestSize { get; set; }
+    /// <summary>How fast the node downloaded from the platform's registry at its last speed test, in bytes a second, as its latest readings said (Windlet.Telemetry's). Null: they said none. The administrators' alone.</summary>
+    public long? DownloadBytesPerSecond { get; set; }
+    /// <summary>When that speed test ended. Null with it.</summary>
+    public DateTime? DownloadMeasuredAt { get; set; }
+    /// <summary>The nominal speed of the node's network interface, in megabits a second, as its latest readings said. Null: they said none. The administrators' alone.</summary>
+    public long? LinkMbps { get; set; }
     /// <summary>Where a node of the fleet is on the market (<see cref="NodeStatuses"/>); null for a node registered on an account until it is closed or retired.</summary>
     public string? Status { get; set; }
     /// <summary>The onboarding token's SHA-256 hex, while the node is onboarding. NEVER served.</summary>

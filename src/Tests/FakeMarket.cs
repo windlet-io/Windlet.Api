@@ -94,6 +94,9 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 node.HostMemoryBytes = readings.HostMemoryBytes;
                 node.Build = readings.Build;
                 node.SmallestSize = readings.SmallestSize;
+                node.DownloadBytesPerSecond = readings.DownloadBytesPerSecond;
+                node.DownloadMeasuredAt = readings.DownloadMeasuredAt;
+                node.LinkMbps = readings.LinkMbps;
             }
         }
     }
@@ -418,7 +421,8 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
     {
         Id = n.Id, Name = n.Name, AccountId = n.AccountId, KeyHash = n.KeyHash, KeyCreatedAt = n.KeyCreatedAt, KeyRevokedAt = n.KeyRevokedAt, KeyLabel = n.KeyLabel, RegisteredAt = n.RegisteredAt, State = n.State,
         Driver = withReadings ? n.Driver : null, ObservedAt = withReadings ? n.ObservedAt : null, Devices = withReadings ? (JsonArray)n.Devices.DeepClone() : [],
-        HostMemoryBytes = withReadings ? n.HostMemoryBytes : null, Build = withReadings ? n.Build : null, SmallestSize = withReadings ? n.SmallestSize : null, Status = n.Status, TokenHash = n.TokenHash, ExpiresAt = n.ExpiresAt, OnboardedAt = n.OnboardedAt,
+        HostMemoryBytes = withReadings ? n.HostMemoryBytes : null, Build = withReadings ? n.Build : null, SmallestSize = withReadings ? n.SmallestSize : null,
+        DownloadBytesPerSecond = withReadings ? n.DownloadBytesPerSecond : null, DownloadMeasuredAt = withReadings ? n.DownloadMeasuredAt : null, LinkMbps = withReadings ? n.LinkMbps : null, Status = n.Status, TokenHash = n.TokenHash, ExpiresAt = n.ExpiresAt, OnboardedAt = n.OnboardedAt,
         RetiredAt = n.RetiredAt
     };
 

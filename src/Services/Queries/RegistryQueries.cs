@@ -8,7 +8,7 @@ namespace Windlet.Services.Queries;
 /// <summary>
 /// The account's image registry (spec#144): how to push to it, what it may keep there, and what is cleaned up; and the pull
 /// the node an order is placed on is given of that order's image, for that one repository alone: the account's own, or the
-/// stack the order names when the catalogue lists it (spec#154).
+/// stack the order names when the catalogue lists it (spec#154); and the layer a node downloads to measure its link (spec#165).
 /// </summary>
 public static class RegistryQueries
 {
@@ -20,6 +20,14 @@ public static class RegistryQueries
     /// before the index serves it to a search, by up to a refresh.
     /// </summary>
     public static readonly TimeSpan Placed = TimeSpan.FromSeconds(3);
+
+    /// <summary>How long a node's speed test reads at most, and how much: enough for a steady rate, little on a metered link.</summary>
+    public const int SpeedTestSeconds = 10;
+    public const long SpeedTestBytes = 256L << 20;
+
+    /// <summary>A registry on the machine's own loopback is spoken to over plain http, as Docker does; any other over https.</summary>
+    public static string Scheme(string host) =>
+        host.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) || host.StartsWith("127.", StringComparison.Ordinal) ? "http" : "https";
 
     public static void RegisterWith(QueryEndpoint endpoint, AppSettings settings, IMarketStore market, IDataReader reader, RegistryTokens tokens, StackCatalogue stacks)
     {
@@ -123,6 +131,46 @@ public static class RegistryQueries
                     return QueryResult.Error("NOT_ON_REGISTRY", $"The order's image is not one of {registry.Host}'s accounts': pull it as it is named, without a credential.");
                 var (token, expiresIn, _) = tokens.Issue($"node:{tenant}/{node}", access, DateTimeOffset.UtcNow);
                 return QueryResult.Credential(new { registry = registry.Host, token, expires_in = expiresIn });
+            },
+            Scope: QueryLanes.Node));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-speed-test",
+            Version: "1.0",
+            Description: $"For a node, when it starts: what to download to measure its link to {registry.Host}, the platform's registry, by the path every pull of an order's image takes (the registry answers a layer with a redirect to its storage). GET url with the token as a bearer token, following the redirect without the token; read for seconds at most or max_bytes at most, whichever comes first, and report the bytes read over the seconds reading them as report-readings' DownloadBytesPerSecond, with DownloadMeasuredAt. The token pulls that one repository alone and works for expires_in seconds; never write it to a log. NOTHING_TO_MEASURE when the platform names no layer: report no speed. Takes no parameters.",
+            ParametersSchema: """
+                {
+                  "description": "The download a node measures its link by. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["url", "token", "expires_in", "seconds", "max_bytes"],
+                    "properties": {
+                      "url": { "type": "string", "description": "The layer on the platform's registry: GET it" },
+                      "token": { "type": "string", "description": "A bearer token pulling that layer's repository alone" },
+                      "expires_in": { "type": "integer", "description": "Seconds the token works" },
+                      "seconds": { "type": "integer", "description": "The longest the download is read" },
+                      "max_bytes": { "type": "integer", "description": "The most of it read" }
+                    }
+                  }
+                }
+                """,
+            Execute: (tenant, parameters) =>
+            {
+                var node = parameters.GetValueOrDefault(QueryEndpoint.NodeParameter);
+                var at = registry.SpeedTest.IndexOf('@');
+                if (node is null || at <= 0)
+                    return Task.FromResult(QueryResult.Missing("NOTHING_TO_MEASURE", "The platform names no download to measure a link by: report no speed."));
+                var repository = registry.SpeedTest[..at];
+                var (token, expiresIn, _) = tokens.Issue($"node:{tenant}/{node}", [new RegistryAccess(repository, ["pull"])], DateTimeOffset.UtcNow);
+                return Task.FromResult(QueryResult.Credential(new
+                {
+                    url = $"{Scheme(registry.Host)}://{registry.Host}/v2/{repository}/blobs/{registry.SpeedTest[(at + 1)..]}",
+                    token,
+                    expires_in = expiresIn,
+                    seconds = SpeedTestSeconds,
+                    max_bytes = SpeedTestBytes
+                }));
             },
             Scope: QueryLanes.Node));
     }

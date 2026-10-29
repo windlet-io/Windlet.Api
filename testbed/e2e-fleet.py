@@ -3,7 +3,9 @@ opened, closed and retired from the admin lane, over Windlet.Market, Windlet.Syn
 
 The administrator's commands are sent with the platform's dev credential, the one thing here that stands in for them. The lane
 plays the machine: it claims the onboarding with the startup script's token and the hash of a key it made, as windlet-node
-does, reports one reading with that key (market-pm marks it up), and is refused once the node is retired (market-pm marks it
+does, reports one reading with that key (market-pm marks it up), measures its link by get-speed-test's layer as a node does
+when it starts (spec#165; e2e-admin.py puts the layer on the testbed's registry) and reports the rate, which get-fleet-node
+shows, and is refused once the node is retired (market-pm marks it
 lost at once, since it holds no key). Every answer comes from the stores, never
 the API's memory. Free, seconds.
 
@@ -14,13 +16,16 @@ deleted, and its readings deleted from the telemetry's store once the telemetry'
 documents of the lane's earlier nodes (named `e2e-...` on the fleet) whose stream is tombstoned.
 """
 import atexit
+import datetime
 import hashlib
 import os
 import re
 import secrets
 import sys
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import uuid
 
 from e2e_support import (API, ES, HISTORY_STREAM, INDEX, KURRENT, PLATFORM, PLATFORM_KEY, TELEMETRY_ES, TELEMETRY_INDEX,
@@ -80,7 +85,7 @@ def claim(token, key_hash):
     return http("POST", CLAIM, {"account": FLEET, "node": NAME, "token": token, "key_hash": key_hash})
 
 
-def readings(key, smallest=None):
+def readings(key, smallest=None, link=None):
     device = {"id": "GPU-e2e-0", "vendor": "nvidia", "name": "NVIDIA A100 80GB PCIe",
               "memory": {"total_bytes": 80 << 30, "free_bytes": 80 << 30}, "compute": [{"api": "cuda", "version": "13.0"}],
               "slicing": "none", "isolation": "user-namespace", "availability": {"state": "free"}}
@@ -89,8 +94,33 @@ def readings(key, smallest=None):
                 "data": {"TenantId": FLEET, "Node": NAME, "Driver": "580.95", "Devices": [device], "HostMemoryBytes": 200 << 30}}
     if smallest is not None:
         envelope["data"]["SmallestSize"] = smallest
+    envelope["data"].update(link or {})
     s, _ = http("POST", f"{SURFACE}/commands", envelope, headers={"X-Api-Key": key, "Content-Type": "application/cloudevents+json"})
     return s
+
+
+def speed_test(key):
+    """get-speed-test's layer downloaded as a node does: the token as a bearer token, for its seconds or its bytes at most. Answers
+    the bytes a second, having checked that what was read is the layer the url names."""
+    s, test = http("GET", f"{SURFACE}/queries/get-speed-test", headers={"X-Api-Key": key})
+    if s != 200 or not {"url", "token", "seconds", "max_bytes"} <= set(test):
+        fail(f"get-speed-test answered {s}: {str(test)[:200] if s != 200 else sorted(test)}")
+    request = urllib.request.Request(test["url"], headers={"Authorization": f"Bearer {test['token']}"})
+    started, read, sha = time.monotonic(), 0, hashlib.sha256()
+    try:
+        with urllib.request.urlopen(request, timeout=test["seconds"]) as r:
+            while read < test["max_bytes"] and time.monotonic() - started < test["seconds"]:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                read += len(chunk)
+                sha.update(chunk)
+    except urllib.error.HTTPError as e:
+        fail(f"the registry answered the speed test's layer with {e.code}: run e2e-admin.py, which puts it on the testbed's registry")
+    seconds = max(time.monotonic() - started, 0.001)
+    if read == test["max_bytes"] and not test["url"].endswith(sha.hexdigest()):
+        fail("what the speed test read is not the layer its url names")
+    return int(read / seconds), read, seconds
 
 
 def delete_node(node_id):
@@ -212,6 +242,25 @@ for _ in range(30):
 if floor != 32 << 30:
     fail(f"get-market-board does not give market-pm the floor of the node's smallest size: {floor}")
 print("ok: the node's smallest size, large, reaches market-pm's board as its floor; a size off the menu is refused")
+
+# 3c. Its link (spec#165): the speed test's layer from the registry with get-speed-test's pull, the rate in its readings, on
+# get-fleet-node for the administrators.
+rate, read, seconds = speed_test(key)
+print(f"ok: the speed test read {read >> 20} MiB of the layer get-speed-test names in {seconds:.2f} s, {rate / 1e6:.0f} MB/s")
+measured = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+if readings(key, link={"DownloadBytesPerSecond": rate, "DownloadMeasuredAt": measured, "LinkMbps": 1000}) != 201:
+    fail("readings with the node's link were refused")
+if readings(key, link={"DownloadBytesPerSecond": -1}) != 400:
+    fail("a rate under nothing was taken")
+node = {}
+for _ in range(30):
+    node = fleet_node()
+    if node.get("download_bytes_per_second") == rate:
+        break
+    time.sleep(1)
+if (node.get("download_bytes_per_second"), node.get("link_mbps")) != (rate, 1000) or not node.get("download_measured_at"):
+    fail(f"get-fleet-node does not show the node's link: {[(k, v) for k, v in node.items() if k.startswith(('download', 'link'))]}")
+print("ok: get-fleet-node shows the node's download rate, when it was measured and its link's speed")
 
 # 4. Opened, closed and retired from the admin lane, each answered once the store says so.
 command("open-node", "OpenNode", {"Node": NAME})
