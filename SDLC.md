@@ -45,6 +45,20 @@
 - BEST is the surface: a capability exists only when it has a schema, a catalogue entry, a recipe step where it
   belongs and a description an LLM can act on; the site is a client of the platform like any agent. A refusal is a
   400 that names the field and says what to do.
+- **Every change is thought out from what the user's assistant will do.** Renters', node owners' and administrators'
+  agents use the platform through BEST alone. So what a test, a measurement or a fix teaches becomes part of the surface
+  in the same change:
+  - a query or a command,
+  - a description that says how to do it well,
+  - a workflow step that leads there.
+
+  An assistant reading only the surface should then get the same result we got. Some examples:
+  - how to build an image that pulls fast (`get-runtimes`, `push-and-run-an-image`);
+  - what a node's link allows;
+  - what a slow pull means and what to do about it.
+
+  A fix only the platform's people can apply by hand (a pod, a script, a key used outside the catalogue) is a test, not
+  the change. Anything the surface cannot yet express is filed as a gap, as §6 says.
 - Every component is one kind: a processing component owns the work, a process manager owns when, the projector owns
   the read model, the edge validates and routes ([`ARCHITECTURE.md`](ARCHITECTURE.md), with what an event may record).
 - Facts are events, versioned and never changed; telemetry is never an event; a redelivery is idempotent; nothing is
@@ -139,7 +153,7 @@
   help, the manifest, the catalogues, the schemas and the workflows, and through the tools a description names
   (Docker for the registry), never from what the code says or a script that calls what the catalogue does not name.
   Wherever the surface does not say what to do next, or says it and it fails, that is a gap: filed at once as a bug
-  (`windlet-01`, under #55), whatever the test was for.
+  (`windlet-01`, under #55), whatever the test was for. What the test teaches goes onto the surface (§2).
 - What a page or the node cannot read is a comment on the slice's issue, answered in the repository that serves it. A
   slice's issue moves to In review once live and closes when every "Done when" line on it holds on windlet.io.
 
