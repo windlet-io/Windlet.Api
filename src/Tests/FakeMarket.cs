@@ -360,14 +360,26 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
     /// <summary>How many times the index was made searchable (RefreshAsync).</summary>
     public int Refreshes => Volatile.Read(ref _refreshes);
 
+    private IReadOnlyList<Order>? _searchablePlaced;
+    /// <summary>On: the placed orders are searched as the last <see cref="RefreshAsync"/> left them, as the Synchroniser's writes
+    /// wait for no refresh. Off (the default): every write shows at once.</summary>
+    public bool Unrefreshed
+    {
+        get { lock (_gate) return _searchablePlaced is not null; }
+        set { lock (_gate) _searchablePlaced = value ? LivePlaced() : null; }
+    }
+
+    private List<Order> LivePlaced() => _ordersInOrder.Where(o => o.NodeId is not null && o.IsLive).Select(o => Copy(o)!).ToList();
+
     public Task<bool> RefreshAsync()
     {
         Interlocked.Increment(ref _refreshes);
+        lock (_gate) if (_searchablePlaced is not null) _searchablePlaced = LivePlaced();
         return Task.FromResult(Readable);
     }
 
     public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLivePlacedOrdersAsync() =>
-        Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.NodeId is not null && o.IsLive).Select(o => Copy(o)!).ToList(), []);
+        Read<IReadOnlyList<Order>>(() => _searchablePlaced ?? LivePlaced(), []);
 
     public Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetNodesAsync(string tenantId, bool withReadings = false) =>
         Read<IReadOnlyList<NodeRecord>>(() => _nodes.Values.Where(n => n.AccountId == tenantId).Select(n => Copy(n, withReadings)!).ToList(), []);

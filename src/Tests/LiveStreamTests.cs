@@ -75,18 +75,19 @@ public class LiveStreamTests
         LiveTelemetryFeeder.Settle = TimeSpan.FromSeconds(4);
         try
         {
-            var refreshes = _factory.Market.Refreshes;
+            _factory.Market.Unrefreshed = true;
             var told = System.Diagnostics.Stopwatch.StartNew();
             _factory.Market.Place(id, host, "lab-f");
             _factory.Events.Tell(AdminFeed.Tenant, "JobPlaced", new JsonObject { ["order"] = id, ["account"] = account }, id);
             var menus = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(Small).ToList();
             told.Stop();
-            Assert.That(menus, Is.EqualTo(new[] { (true, true), (true, false) }), "the menu as the stream opens, then small taken by the order");
+            Assert.That(menus, Is.EqualTo(new[] { (true, true), (true, false) }),
+                "the menu as the stream opens, then small taken by the order: seen only because the index was refreshed before the read");
             Assert.That(told.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)), "a fact is read at once, not after a reading's settle");
-            Assert.That(_factory.Market.Refreshes, Is.GreaterThan(refreshes), "the index is made searchable before the read");
         }
         finally
         {
+            _factory.Market.Unrefreshed = false;
             LiveTelemetryFeeder.Settle = settle;
             node.Dispose();
         }
