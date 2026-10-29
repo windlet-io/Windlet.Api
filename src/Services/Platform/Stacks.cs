@@ -49,8 +49,16 @@ public sealed class StackCatalogue
     public Stack? Find(string reference) =>
         Stacks.FirstOrDefault(s => string.Equals(Normalised(s.Image), Normalised(reference), StringComparison.Ordinal));
 
-    /// <summary>The runtime of that name.</summary>
-    public Runtime? FindRuntime(string name) => Runtimes.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.Ordinal));
+    /// <summary>
+    /// The runtimes a node is given a pull of on the registry at <paramref name="registryHost"/>: those whose copy is on it, in
+    /// their own repository. Only these are listed by get-runtimes, so a node keeps what it can pull.
+    /// </summary>
+    public IEnumerable<Runtime> RuntimesOn(string registryHost) =>
+        Runtimes.Where(r => ImageRegistry.IsOn(r.Image, registryHost) && IsOwnRepository(r));
+
+    /// <summary>The runtime of that name of those <see cref="RuntimesOn"/> lists.</summary>
+    public Runtime? FindRuntime(string name, string registryHost) =>
+        RuntimesOn(registryHost).FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.Ordinal));
 
     /// <summary>
     /// Whether a runtime's copy is its own repository, <c>stacks/&lt;its name&gt;</c>, and no stack's: a node's pull of a runtime

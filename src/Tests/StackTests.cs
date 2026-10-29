@@ -308,7 +308,9 @@ public class StackTests
             {
                 new { name = "weights", description = "A stack's weights by another name.", from = RuntimeFrom, image = $"{WindletServerFactory.RegistryHost}/stacks/qwen2.5-coder-7b@{RuntimeDigest}" },
                 new { name = "accounts", description = "An account's repository.", from = RuntimeFrom, image = $"{WindletServerFactory.RegistryHost}/{account}/private@{RuntimeDigest}" },
-                new { name = "renamed", description = "Another runtime's repository.", from = RuntimeFrom, image = RuntimeImage }
+                new { name = "renamed", description = "Another runtime's repository.", from = RuntimeFrom, image = RuntimeImage },
+                new { name = "qwen2.5-coder-7b", description = "A stack's own repository, by its own name.", from = RuntimeFrom, image = $"{WindletServerFactory.RegistryHost}/stacks/qwen2.5-coder-7b@{RuntimeDigest}" },
+                new { name = "elsewhere", description = "On another registry.", from = RuntimeFrom, image = $"registry.example.com/stacks/elsewhere@{RuntimeDigest}" }
             }
         }));
         try
@@ -318,7 +320,10 @@ public class StackTests
             var @operator = Guid.NewGuid().ToString();
             var (nodeKey, _, _) = await Testbed.NodeKeyFor(factory, @operator, "lab-r");
             using var nodeClient = factory.WithKey(nodeKey);
-            foreach (var name in new[] { "weights", "accounts", "renamed" })
+            using var anyone = factory.CreateClient();
+            var listed = await Testbed.Json(await anyone.GetAsync("/api/best/public/queries/get-runtimes"));
+            Assert.That(listed.GetProperty("runtimes").GetArrayLength(), Is.Zero, "get-runtimes lists only a runtime a node is given a pull of");
+            foreach (var name in new[] { "weights", "accounts", "renamed", "qwen2.5-coder-7b", "elsewhere" })
             {
                 var answer = await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-pull-credential?runtime={name}");
                 Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), name);

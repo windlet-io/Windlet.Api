@@ -15,7 +15,7 @@ public static class StackQueries
 
     /// <summary>How an image is layered so a node pulls it fast (spec#161): its largest layer, on one connection, bounds when the download ends.</summary>
     public static readonly string Layering =
-        $"Keep every layer of the image to about 1 GB: a node downloads several layers at once, {LayersAtOnce} where its installer set Docker so and 3, Docker's default, where its owner did not, each on one connection, so the largest layer bounds when the download ends; the layers are then unpacked one after the other. Split a large model file and copy each part in by its own COPY, one layer each, all parts into one directory. A GGUF: in a build stage FROM ghcr.io/ggml-org/llama.cpp:full@sha256:846ee6837e29060357252abcc084b1c51e7f8f8f9081acebfd5ba50a461566b9, which has /app/llama-gguf-split, run /app/llama-gguf-split --split --split-max-size 1G <model.gguf> <dir>/<prefix> (a tensor larger than 1 GB stays one part, so a part can be larger), then COPY --from that stage each <prefix>-0000K-of-0000N.gguf; llama.cpp loads the rest from the first part. Safetensors: re-shard to about 1 GB a file first (for example save_pretrained(<dir>, max_shard_size=\"1GB\")). Put what changes least first and the weights last.";
+        $"Keep every layer of the image to about 1 GB: a node downloads several layers at once, {LayersAtOnce} where its installer set Docker so and 3, Docker's default, where its owner did not, each on one connection, so the largest layer bounds when the download ends; the layers are then unpacked one after the other. Split a large model file and copy each part in by its own COPY, one layer each, all parts into one directory. A GGUF: in a build stage FROM ghcr.io/ggml-org/llama.cpp:full@sha256:846ee6837e29060357252abcc084b1c51e7f8f8f9081acebfd5ba50a461566b9, which has /app/llama-gguf-split, run /app/llama-gguf-split --split --split-max-size 1G <model.gguf> <dir>/<prefix> (a tensor larger than 1 GB stays one part, so a part can be larger), then COPY --from that stage each part, named <prefix>-00001-of-00012.gguf and on, both numbers five digits; llama.cpp loads the rest from the first part. Safetensors: re-shard to about 1 GB a file first, the weights in their own dtype (for example AutoModelForCausalLM.from_pretrained(<model>, torch_dtype=\"auto\").save_pretrained(<dir>, max_shard_size=\"1GB\"); without torch_dtype=\"auto\" bf16 weights are saved as fp32, twice the size), and copy the config and tokenizer files beside the shards. Put what changes least first and the weights last.";
 
     public static void RegisterWith(QueryEndpoint endpoint, StackCatalogue stacks, Menu menu, AppSettings settings)
     {
@@ -119,7 +119,7 @@ public static class StackQueries
                 """,
             Execute: (_, _) => Task.FromResult(QueryResult.Ok(new
             {
-                runtimes = stacks.Runtimes.Select(r => new { name = r.Name, description = r.Description, from = r.From, image = r.Image }).ToArray(),
+                runtimes = stacks.RuntimesOn(settings.Registry.Host).Select(r => new { name = r.Name, description = r.Description, from = r.From, image = r.Image }).ToArray(),
                 layers_at_once = LayersAtOnce,
                 layering = Layering
             })),

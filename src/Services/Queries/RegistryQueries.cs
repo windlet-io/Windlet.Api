@@ -120,8 +120,8 @@ public static class RegistryQueries
                 var runtimeName = parameters.GetValueOrDefault("runtime");
                 if (node is not null && runtimeName is not null)
                 {
-                    var runtime = stacks.FindRuntime(runtimeName);
-                    if (runtime is null || !ImageRegistry.IsOn(runtime.Image, registry.Host) || !stacks.IsOwnRepository(runtime))
+                    var runtime = stacks.FindRuntime(runtimeName, registry.Host);
+                    if (runtime is null)
                         return QueryResult.Missing("RUNTIME_NOT_LISTED", "No runtime of that name is one get-runtimes lists: read get-runtimes again and keep what it names.");
                     var (kept, keptExpiresIn, _) = tokens.Issue($"node:{tenant}/{node}", [new RegistryAccess(ImageRegistry.Repository(runtime.Image), ["pull"])], DateTimeOffset.UtcNow);
                     return QueryResult.Credential(new { registry = registry.Host, token = kept, expires_in = keptExpiresIn });
