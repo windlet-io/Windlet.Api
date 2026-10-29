@@ -266,4 +266,30 @@ if s == 200:
     fail("the account's own key was given a node's pull credential")
 print("ok: only a node asks for it")
 
-print("E2E GREEN: an account pushes and pulls its own namespace with its key; another account can do neither; no account reaches the stacks; the node its order is placed on pulls that image alone")
+# The runtimes the nodes keep (spec#161): anyone reads them; a node is given a pull of a listed runtime on this registry, of
+# stacks/<its name> alone, and of nothing else by that name: a stack's name or one on another registry is RUNTIME_NOT_LISTED.
+s, runtimes = http("GET", f"{API}/api/best/public/queries/get-runtimes")
+if s != 200 or not isinstance((runtimes or {}).get("runtimes"), list) or not runtimes.get("layering")         or any("@sha256:" not in r["from"] or "@sha256:" not in r["image"] for r in runtimes["runtimes"]):
+    fail(f"get-runtimes did not answer anyone the runtimes, each pinned by digest, and how to layer: {s} {str(runtimes)[:300]}")
+print(f"ok: anyone reads get-runtimes: {len(runtimes['runtimes'])} runtime(s), pinned by digest, and how to layer an image")
+runtime_credential = f"{API}/api/best/tenants/{stranger}/queries/get-pull-credential?runtime="
+for runtime in runtimes["runtimes"]:
+    s, r = http("GET", runtime_credential + urllib.parse.quote(runtime["name"]), headers={"X-Api-Key": node_key})
+    if runtime["image"].startswith(REGISTRY + "/"):
+        if s != 200 or manifest(f"stacks/{runtime['name']}", r["token"], runtime["image"].rsplit("@", 1)[1]) == 401                 or manifest(f"{owner}/lane", r["token"]) == 200:
+            fail(f"the runtime {runtime['name']}'s pull did not reach stacks/{runtime['name']} alone: {s}")
+        print(f"ok: a node pulls the runtime {runtime['name']} and nothing else with its pull")
+    else:
+        if s != 404 or "RUNTIME_NOT_LISTED" not in json.dumps(r):
+            fail(f"a runtime on another registry was given a pull here: {s} {r}")
+        print(f"ok: the runtime {runtime['name']} is on another registry: no pull of it here")
+for name in ("qwen2.5-coder-7b", "no-such-runtime"):
+    s, r = http("GET", runtime_credential + name, headers={"X-Api-Key": node_key})
+    if s != 404 or "RUNTIME_NOT_LISTED" not in json.dumps(r):
+        fail(f"a node was given a pull of {name}, no runtime: {s} {r}")
+s, _ = http("GET", f"{API}/api/best/tenants/{owner}/queries/get-pull-credential?runtime=llama.cpp-server-cuda", headers={"X-Api-Key": owner_key})
+if s == 200:
+    fail("the account's own key was given a runtime's pull")
+print("ok: a stack's name or an unlisted one is RUNTIME_NOT_LISTED, and an account's key is given none")
+
+print("E2E GREEN: an account pushes and pulls its own namespace with its key; another account can do neither; no account reaches the stacks; the node its order is placed on pulls that image alone; anyone reads the runtimes, and a node is given a listed runtime's pull alone")

@@ -52,6 +52,17 @@ public sealed class StackCatalogue
     /// <summary>The runtime of that name.</summary>
     public Runtime? FindRuntime(string name) => Runtimes.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.Ordinal));
 
+    /// <summary>
+    /// Whether a runtime's copy is its own repository, <c>stacks/&lt;its name&gt;</c>, and no stack's: a node's pull of a runtime
+    /// never opens a stack's weights, which are pulled for an order of it alone, nor anything outside the stacks namespace.
+    /// </summary>
+    public bool IsOwnRepository(Runtime runtime)
+    {
+        var repository = ImageRegistry.Repository(runtime.Image);
+        return repository == $"{Namespace}/{runtime.Name}"
+            && !Stacks.Any(s => string.Equals(ImageRegistry.Repository(s.Image), repository, StringComparison.Ordinal));
+    }
+
     /// <summary>Whether a reference's repository is in the stacks namespace, <c>stacks/&lt;repository&gt;</c>.</summary>
     public static bool IsStackRepository(string reference) => InNamespace(ImageRegistry.Repository(reference));
 

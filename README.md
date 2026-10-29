@@ -54,9 +54,10 @@ Administrator (Hanko session, admin project)  ·  the administrator's agent (adm
 
 **The public space** (no credential): the root manifest at `/.well-known/best`, the public surface at
 `/api/best/public` with `get-menu` (the sizes, their floors and prices, from `src/Api/menu.json`),
-`get-onboarding-info` and, on a host with a registry signing key, `get-runtimes` (spec#161: the runtimes every node keeps,
-each its public `from` to build on and the platform's copy every node pulls, and how to layer an image so a node pulls
-it fast: every layer at most 1 GB, a node downloading 8 at once), and sign-in: a person signs in with Hanko on the site; an agent registers by the device flow
+`get-onboarding-info` and, on a host with a registry signing key, `get-runtimes` (spec#161: the runtimes the nodes keep,
+each its public `from` to build on and the platform's copy a node pulls when it starts unless its owner turned that off,
+and how to layer an image so a node pulls it fast: every layer about 1 GB, a node downloading 8 at once where its
+installer set Docker so, 3 elsewhere), and sign-in: a person signs in with Hanko on the site; an agent registers by the device flow
 (`POST /api/best/auth/device`, the person approves on the site, the key from `POST /api/best/auth/token`).
 
 **The registry's tokens** (spec#144): `registry.windlet.io` (CNCF Distribution) sends a client to
@@ -86,7 +87,7 @@ and never downloaded by anyone. Only an administrator pushes there: `docker logi
 --password-stdin`, their agent's admin key piped in, is granted pull and push on `stacks/<repository>` and nothing else,
 an account's namespace included. The stacks' Dockerfiles and their runner are `stacks/` (its README says how one is built,
 proved and listed); the recipe `run-a-model` leads an agent from the stacks to the answers in the job's logs.
-`stacks.json` also lists the runtimes every node keeps (spec#161): each the platform's copy, under `stacks/`, of the
+`stacks.json` also lists the runtimes the nodes keep (spec#161): each the platform's copy, under `stacks/`, of the
 public image the stacks are built on, by the same digest (an administrator copies it, `crane copy <from>
 <Registry:Host>/stacks/<name>:<tag>`, tagged so the clean-up keeps it), so a node that pulled it when it started downloads
 only a stack's own layers, and so does an account's image built `FROM` that public reference. `get-runtimes` tells anyone

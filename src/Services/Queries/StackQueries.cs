@@ -10,12 +10,12 @@ namespace Windlet.Services.Queries;
 /// </summary>
 public static class StackQueries
 {
-    /// <summary>How many layers a node downloads at once: Docker's max-concurrent-downloads, which the node's installer sets.</summary>
+    /// <summary>How many layers a node downloads at once where its installer set Docker's max-concurrent-downloads; Docker's own default is 3.</summary>
     public const int LayersAtOnce = 8;
 
-    /// <summary>How an image is layered so a node pulls it fast (spec#161): a pull takes as long as its largest layer on one connection.</summary>
+    /// <summary>How an image is layered so a node pulls it fast (spec#161): its largest layer, on one connection, bounds when the download ends.</summary>
     public static readonly string Layering =
-        $"Keep every layer of the image at most 1 GB: a node downloads {LayersAtOnce} layers at once, each on one connection, so a pull takes as long as its largest layer. Split a large model file and copy each part in by its own COPY, one layer each: a GGUF with llama.cpp's llama-gguf-split --split --split-max-size 1G <model.gguf> <prefix> (llama.cpp loads the rest from the first part, <prefix>-00001-of-0000N.gguf), safetensors as the model's own shards. Put what changes least first and the weights last.";
+        $"Keep every layer of the image to about 1 GB: a node downloads several layers at once, {LayersAtOnce} where its installer set Docker so and 3, Docker's default, where its owner did not, each on one connection, so the largest layer bounds when the download ends; the layers are then unpacked one after the other. Split a large model file and copy each part in by its own COPY, one layer each, all parts into one directory. A GGUF: in a build stage FROM ghcr.io/ggml-org/llama.cpp:full@sha256:846ee6837e29060357252abcc084b1c51e7f8f8f9081acebfd5ba50a461566b9, which has /app/llama-gguf-split, run /app/llama-gguf-split --split --split-max-size 1G <model.gguf> <dir>/<prefix> (a tensor larger than 1 GB stays one part, so a part can be larger), then COPY --from that stage each <prefix>-0000K-of-0000N.gguf; llama.cpp loads the rest from the first part. Safetensors: re-shard to about 1 GB a file first (for example save_pretrained(<dir>, max_shard_size=\"1GB\")). Put what changes least first and the weights last.";
 
     public static void RegisterWith(QueryEndpoint endpoint, StackCatalogue stacks, Menu menu, AppSettings settings)
     {
@@ -89,10 +89,10 @@ public static class StackQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-runtimes",
             Version: "1.0",
-            Description: $"The runtimes every node keeps, and how to build an image that pulls fast. A node downloads an order's image before it runs, as long as its link needs; the layers it already holds it does not download again. Every node holds these runtimes, so an image built FROM one of them (its from, exactly as given, pinned by its digest) downloads only the layers built on it: for a model image, little more than its weights. Pick the runtime that fits the job's engine; none that fits, build on what the job needs, and it pulls whole. {Layering} The platform's own stacks are built the same way. Takes no parameters.",
+            Description: $"The runtimes the nodes keep, and how to build an image that pulls fast. A node downloads an order's image before it runs, as long as its link needs; the layers it already holds it does not download again. A node pulls these runtimes when it starts and keeps them, unless its owner turned that off, so an image built FROM one of them (its from, exactly as given, pinned by its digest) downloads only the layers built on it: for a model image, little more than its weights. Pick the runtime that fits the job's engine, and set the image's own ENTRYPOINT when the job is its own program; none that fits, build on what the job needs, and it pulls whole. {Layering} The platform's own stacks are built the same way. Takes no parameters.",
             ParametersSchema: $$"""
                 {
-                  "description": "The runtimes every node keeps: build an image FROM one and a node downloads only the layers built on it. Takes no parameters.",
+                  "description": "The runtimes the nodes keep: build an image FROM one and a node downloads only the layers built on it. Takes no parameters.",
                   "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
                   "response": {
                     "type": "object",
@@ -111,7 +111,7 @@ public static class StackQueries
                           }
                         }
                       },
-                      "layers_at_once": { "type": "integer", "description": "How many layers a node downloads at once" },
+                      "layers_at_once": { "type": "integer", "description": "How many layers a node downloads at once where its installer set Docker so; 3, Docker's default, elsewhere" },
                       "layering": { "type": "string", "description": "How to layer the image so it pulls fast" }
                     }
                   }

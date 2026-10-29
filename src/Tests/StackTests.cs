@@ -241,7 +241,7 @@ public class StackTests
         Assert.That(RegistryTokens.GrantStacks([scope]), Is.Empty);
 
     [Test]
-    public async Task Anyone_reads_the_runtimes_every_node_keeps_with_what_to_build_from_and_how_to_layer_an_image()
+    public async Task Anyone_reads_the_runtimes_the_nodes_keep_with_what_to_build_from_and_how_to_layer_an_image()
     {
         var answer = await _http.GetAsync("/api/best/public/queries/get-runtimes");
         Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK), await answer.Content.ReadAsStringAsync());
@@ -250,7 +250,7 @@ public class StackTests
         Assert.That((runtime.GetProperty("name").GetString(), runtime.GetProperty("from").GetString(), runtime.GetProperty("image").GetString()),
             Is.EqualTo(("llama.cpp-server-cuda", RuntimeFrom, RuntimeImage)));
         Assert.That(body.GetProperty("layers_at_once").GetInt32(), Is.EqualTo(StackQueries.LayersAtOnce));
-        Assert.That(body.GetProperty("layering").GetString(), Does.Contain("at most 1 GB").And.Contain("llama-gguf-split").And.Contain("its own COPY"));
+        Assert.That(body.GetProperty("layering").GetString(), Does.Contain("about 1 GB").And.Contain("llama-gguf-split").And.Contain("its own COPY").And.Contain("COPY --from"));
 
         var schema = await (await _http.GetAsync("/api/best/public/queries/get-runtimes/1.0")).Content.ReadAsStringAsync();
         Assert.That(schema, Does.Contain("FROM").And.Contain("downloads only the layers built on it"), "the description says why to build on one");
@@ -286,6 +286,49 @@ public class StackTests
         var person = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
         Assert.That((await agent.GetAsync($"/api/best/tenants/{person}/queries/get-pull-credential?runtime=llama.cpp-server-cuda")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "an account's key is given none");
+    }
+
+    [Test]
+    public async Task A_runtime_listed_on_a_stacks_repository_or_outside_its_own_is_given_no_pull()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"windlet-stacks-{Guid.NewGuid():N}.json");
+        var account = Guid.NewGuid().ToString();
+        File.WriteAllText(file, JsonSerializer.Serialize(new
+        {
+            stacks = new[]
+            {
+                new
+                {
+                    name = "qwen2.5-coder-7b", description = "Writes code.", image = Image,
+                    model = new { name = "Qwen", licence = "Apache-2.0", source = "https://huggingface.co/Qwen", quantisation = "Q4_K_M" },
+                    size = "small", usage = new { args = "Prompts.", output = "JSON lines.", example_args = new[] { "Hi." } }
+                }
+            },
+            runtimes = new[]
+            {
+                new { name = "weights", description = "A stack's weights by another name.", from = RuntimeFrom, image = $"{WindletServerFactory.RegistryHost}/stacks/qwen2.5-coder-7b@{RuntimeDigest}" },
+                new { name = "accounts", description = "An account's repository.", from = RuntimeFrom, image = $"{WindletServerFactory.RegistryHost}/{account}/private@{RuntimeDigest}" },
+                new { name = "renamed", description = "Another runtime's repository.", from = RuntimeFrom, image = RuntimeImage }
+            }
+        }));
+        try
+        {
+            using var factory = new WindletServerFactory();
+            factory.Settings["StacksPath"] = file;
+            var @operator = Guid.NewGuid().ToString();
+            var (nodeKey, _, _) = await Testbed.NodeKeyFor(factory, @operator, "lab-r");
+            using var nodeClient = factory.WithKey(nodeKey);
+            foreach (var name in new[] { "weights", "accounts", "renamed" })
+            {
+                var answer = await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-pull-credential?runtime={name}");
+                Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), name);
+                Assert.That(await answer.Content.ReadAsStringAsync(), Does.Contain("RUNTIME_NOT_LISTED"), $"{name}: a runtime pulls stacks/<its name> alone");
+            }
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 
     private const string RunAModel = "io.windlet.workflows.run-a-model";

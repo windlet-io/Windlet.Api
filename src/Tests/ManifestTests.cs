@@ -81,14 +81,14 @@ public class ManifestTests
     }
 
     [Test]
-    public async Task The_public_surface_answers_the_menu_and_the_onboarding_facts_without_a_credential()
+    public async Task The_public_surface_answers_the_menu_the_onboarding_facts_and_the_runtimes_without_a_credential()
     {
         var index = await Testbed.Json(await _http.GetAsync("/api/best/public"));
         Assert.That(index.GetProperty("service").GetString(), Is.EqualTo("io.windlet.public"));
 
         var catalogue = await Testbed.Json(await _http.GetAsync("/api/best/public/queries"));
         var names = catalogue.GetProperty("queries").EnumerateArray().Select(q => q.GetProperty("schema").GetString()).ToList();
-        Assert.That(names, Is.EquivalentTo(new[] { "get-menu", "get-onboarding-info" }), "nothing of an account is served here");
+        Assert.That(names, Is.EquivalentTo(new[] { "get-menu", "get-onboarding-info", "get-runtimes" }), "nothing of an account is served here");
 
         var schema = await _http.GetAsync("/api/best/public/queries/get-menu/1.0");
         Assert.That(schema.Content.Headers.ContentType!.MediaType, Is.EqualTo("application/schema+json"));
