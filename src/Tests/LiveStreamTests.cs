@@ -58,37 +58,68 @@ public class LiveStreamTests
         return (watching, node, host, agent, account);
     }
 
-    [Test]
-    public async Task A_fact_moves_the_menu_within_a_second_with_the_index_refreshed_first_however_long_a_reading_waits()
+    /// <summary>A node up with its card free, an order of the watching account queued for it, and the account's stream opened
+    /// once the reading's own reads are past, so nothing but a fact moves the menu.</summary>
+    private async Task<(Task<List<Testbed.SseEvent>> Watching, HttpClient Node, string Host, string Account, string Order)> OrderedAsync(string name)
     {
-        var (_, node, host, agent, account) = await UpAsync("lab-f", TimeSpan.FromSeconds(1));
+        var (_, node, host, agent, account) = await UpAsync(name, TimeSpan.FromSeconds(1));
         var id = Guid.NewGuid().ToString();
         var ordered = await agent.PostAsync($"/api/best/tenants/{account}/commands",
             Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "small", Image = "ghcr.io/example/x:1" }));
         Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
-        // Past the second read the node's reading asked for, so nothing but the fact moves the menu.
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
         var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream",
             e => e.Count(x => x.Type() == LiveTelemetry.MenuType) >= 2, TimeSpan.FromSeconds(6), telemetry: true);
         await Task.Delay(300);
-        var settle = LiveTelemetryFeeder.Settle;
-        LiveTelemetryFeeder.Settle = TimeSpan.FromSeconds(4);
+        _factory.Market.Unrefreshed = true;
+        return (watching, node, host, account, id);
+    }
+
+    private void Placed(string id, string host, string name, string account)
+    {
+        _factory.Market.Place(id, host, name);
+        _factory.Events.Tell(AdminFeed.Tenant, "JobPlaced", new JsonObject { ["order"] = id, ["account"] = account }, id);
+    }
+
+    [Test]
+    public async Task A_fact_moves_the_menu_within_a_second_with_the_index_refreshed_before_the_read()
+    {
+        var (watching, node, host, account, id) = await OrderedAsync("lab-f");
         try
         {
-            _factory.Market.Unrefreshed = true;
             var told = System.Diagnostics.Stopwatch.StartNew();
-            _factory.Market.Place(id, host, "lab-f");
-            _factory.Events.Tell(AdminFeed.Tenant, "JobPlaced", new JsonObject { ["order"] = id, ["account"] = account }, id);
+            Placed(id, host, "lab-f", account);
             var menus = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(Small).ToList();
             told.Stop();
             Assert.That(menus, Is.EqualTo(new[] { (true, true), (true, false) }),
                 "the menu as the stream opens, then small taken by the order: seen only because the index was refreshed before the read");
-            Assert.That(told.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)), "a fact is read at once, not after a reading's settle");
+            Assert.That(told.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)), "a fact is read at once");
         }
         finally
         {
             _factory.Market.Unrefreshed = false;
-            LiveTelemetryFeeder.Settle = settle;
+            node.Dispose();
+        }
+    }
+
+    [Test]
+    public async Task A_refresh_that_failed_is_asked_for_again_so_the_fact_still_moves_the_menu()
+    {
+        var (watching, node, host, account, id) = await OrderedAsync("lab-g");
+        try
+        {
+            _factory.Market.Refreshable = false;
+            Placed(id, host, "lab-g", account);
+            await Task.Delay(LiveTelemetryFeeder.Gather + TimeSpan.FromMilliseconds(300));
+            _factory.Market.Refreshable = true;
+            var menus = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(Small).ToList();
+            Assert.That(menus, Is.EqualTo(new[] { (true, true), (true, false) }),
+                "the read after the failed refresh missed the order; the retry refreshes and tells it, with no other change");
+        }
+        finally
+        {
+            _factory.Market.Refreshable = true;
+            _factory.Market.Unrefreshed = false;
             node.Dispose();
         }
     }

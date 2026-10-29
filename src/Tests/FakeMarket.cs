@@ -371,11 +371,15 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
 
     private List<Order> LivePlaced() => _ordersInOrder.Where(o => o.NodeId is not null && o.IsLive).Select(o => Copy(o)!).ToList();
 
+    /// <summary>Off: a refresh fails, and what is searchable stays as it was.</summary>
+    public bool Refreshable { get; set; } = true;
+
     public Task<bool> RefreshAsync()
     {
         Interlocked.Increment(ref _refreshes);
+        if (!Readable || !Refreshable) return Task.FromResult(false);
         lock (_gate) if (_searchablePlaced is not null) _searchablePlaced = LivePlaced();
-        return Task.FromResult(Readable);
+        return Task.FromResult(true);
     }
 
     public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLivePlacedOrdersAsync() =>

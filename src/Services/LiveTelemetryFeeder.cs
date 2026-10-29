@@ -49,19 +49,16 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 var refresh = Interlocked.Exchange(ref _refresh, 0) == 1;
                 try
                 {
-                    if (refresh) await market.RefreshAsync();
+                    // A refresh that failed is asked for again, with a read: this one may miss the fact.
+                    if (refresh && !await market.RefreshAsync()) Retry(refresh: true, ct);
                     var (read, answer) = await MenuQueries.TryReadAsync(menu, market);
                     if (read) live.TellMenu(answer, clock.GetUtcNow().UtcDateTime);
-                    else
-                    {
-                        logger.LogWarning("The menu could not be read for the streams: read again in {Seconds} s", Reopen.TotalSeconds);
-                        Again(Reopen, ct);
-                    }
+                    else Retry(refresh, ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    logger.LogWarning(ex, "The menu could not be read for the streams: read again in {Seconds} s", Reopen.TotalSeconds);
-                    Again(Reopen, ct);
+                    logger.LogWarning(ex, "The menu could not be read for the streams");
+                    Retry(refresh, ct);
                 }
             }
         }
@@ -103,6 +100,14 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     {
         if (fact) Volatile.Write(ref _refresh, 1);
         _moved.Writer.TryWrite(true);
+    }
+
+    /// <summary>Reads the menu again after <see cref="Reopen"/>, refreshing first when this read was to.</summary>
+    private void Retry(bool refresh, CancellationToken ct)
+    {
+        logger.LogWarning("The menu could not be read for the streams: read again in {Seconds} s", Reopen.TotalSeconds);
+        if (refresh) Volatile.Write(ref _refresh, 1);
+        Again(Reopen, ct);
     }
 
     /// <summary>Marks the menu moved once more after a while.</summary>
