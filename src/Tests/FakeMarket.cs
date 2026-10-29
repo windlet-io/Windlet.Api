@@ -326,6 +326,11 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         lock (_gate) EndOrder(_orders[orderId], outcome, reason, DateTime.UtcNow);
     }
 
+    public void Fail(string orderId, string reason)
+    {
+        lock (_gate) { var o = _orders[orderId]; o.OutputState = OutputStates.Failed; o.OutputReason = reason; }
+    }
+
     /// <summary>A node silent past the market's bound.</summary>
     public void Lose(string tenant, string name)
     {

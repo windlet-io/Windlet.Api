@@ -68,8 +68,6 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         return (PlatformSettings.Value(set, PlatformSettings.StorageQuotaBytes), PlatformSettings.Value(set, PlatformSettings.StorageUrlSeconds), PlatformSettings.Value(set, PlatformSettings.StorageOutputSeconds));
     }
 
-    public static readonly TimeSpan CompletedStillCounted = TimeSpan.FromMinutes(10);
-
     private async Task<(long Used, long Quota)> UsageAsync(string account, long quota, string? exceptUpload = null)
     {
         var (objectsRead, objectBytes) = await storage.TryGetObjectBytesAsync(account);
@@ -81,11 +79,6 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         {
             if (id == exceptUpload) continue;
             if (record.CompletedAt is null) held += record.Bytes;
-            else if (DateTime.UtcNow - record.CompletedAt < CompletedStillCounted)
-            {
-                var (ok, listed) = await storage.TryGetObjectAsync(account, record.Key);
-                if (!(ok && listed?.Upload == id)) held += record.Bytes;
-            }
         }
         return (objectBytes + outputBytes + held, quota);
     }
@@ -208,12 +201,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             }
             var size = await objects.SizeAsync(stage);
             if (size is null)
-            {
-                if (await objects.SizeAsync(objectKey) != record.Bytes)
-                    throw new InvalidPayloadException("Upload: nothing is stored under this upload yet. PUT the bytes to its URL first, then complete it.", new { field = "Upload" });
-                await objects.PutAsync(UploadRecord.KeyOf(account, upload), (record with { CompletedAt = DateTime.UtcNow }).ToJson());
-            }
-            else
+                throw new InvalidPayloadException("Upload: nothing is stored under this upload yet. PUT the bytes to its URL first, then complete it.", new { field = "Upload" });
             {
                 if (size != record.Bytes)
                 {
@@ -386,6 +374,9 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             throw new InvalidPayloadException("Order: no output upload is open for this order. begin-job-output opens one.", new { field = "Order" });
         if (order.Output != OutputStates.Pending && record.CompletedAt is null)
             throw new InvalidPayloadException($"Order: its output is {order.Output}; it takes no completion.", new { field = "Order", state = order.Output });
+        var files = new JsonArray((data["Files"] as JsonArray ?? []).OfType<JsonObject>().Select(f => (JsonNode)new JsonObject { ["Path"] = Text(f, "Path"), ["Bytes"] = Whole(f, "Bytes") }).ToArray());
+        var truncated = data["FilesTruncated"] is JsonValue t && t.TryGetValue<bool>(out var cut) && cut;
+        var seconds = (int)Whole(data, "Seconds");
         long size;
         if (record.CompletedAt is null)
         {
@@ -400,14 +391,12 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                 await FailAsync(request, order, "its output was larger than its disk");
                 return;
             }
-            await objects.PutAsync(recordKey, (record with { CompletedAt = DateTime.UtcNow, Bytes = size }).ToJson());
+            await objects.PutAsync(recordKey, (record with { CompletedAt = DateTime.UtcNow, Bytes = size, FilesJson = files.ToJsonString(), FilesTruncated = truncated, Seconds = seconds }).ToJson());
         }
         else size = record.Bytes;
-        var files = new JsonArray((data["Files"] as JsonArray ?? []).OfType<JsonObject>().Select(f => (JsonNode)new JsonObject { ["Path"] = Text(f, "Path"), ["Bytes"] = Whole(f, "Bytes") }).ToArray());
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "store-job-output", new JsonObject
         {
-            ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Bytes"] = size, ["Files"] = files,
-            ["FilesTruncated"] = data["FilesTruncated"] is JsonValue t && t.TryGetValue<bool>(out var truncated) && truncated, ["Seconds"] = (int)Whole(data, "Seconds")
+            ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Bytes"] = size, ["Files"] = files, ["FilesTruncated"] = truncated, ["Seconds"] = seconds
         });
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Stored }), Within))
             throw new PlatformUnavailableException("The output is stored but its order does not say so yet: read get-job-output in a moment; completing again is safe.");
@@ -417,6 +406,26 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
     {
         var order = await OrderForCallerAsync(data);
         var reason = Text(data, "Reason")!;
+        var recordKey = UploadRecord.KeyOfOutput(order.AccountId, order.Id);
+        var archive = ObjectKeys.OutputKey(order.AccountId, order.Id);
+        if (await UploadRecord.ReadAsync(objects, recordKey) is { Kind: UploadRecord.OutputKind, CompletedAt: not null } completed)
+        {
+            if (order.Output == OutputStates.Stored) return;
+            if (order.Output == OutputStates.Pending)
+            {
+                await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "store-job-output", new JsonObject
+                {
+                    ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Bytes"] = completed.Bytes,
+                    ["Files"] = JsonNode.Parse(completed.FilesJson ?? "[]"), ["FilesTruncated"] = completed.FilesTruncated, ["Seconds"] = completed.Seconds
+                });
+                await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { } o) && o.Output != OutputStates.Pending, Within);
+                if ((await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Stored })) return;
+                if ((await market.TryGetOrderAsync(order.Id)) is not (true, { OutputState: OutputStates.Failed }))
+                    throw new PlatformUnavailableException("The output exists and is being recorded as stored: read get-job-output in a moment.");
+            }
+            await objects.DeleteAsync(archive);
+            return;
+        }
         if (order.Output == OutputStates.Failed && order.OutputReason == reason) return;
         if (order.Output != OutputStates.Pending)
             throw new InvalidPayloadException($"Order: its output is {order.Output}; only a pending output fails.", new { field = "Order", state = order.Output });

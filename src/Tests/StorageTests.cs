@@ -738,15 +738,6 @@ public class StorageTests
     }
 
     [Test]
-    public async Task A_completion_retried_after_the_copy_succeeds_without_the_stage()
-    {
-        var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "x.bin", Bytes = 10 }))).GetProperty("answer");
-        Store.PutSize($"{_account}/x.bin", 10);
-        await Ok(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = answer.GetProperty("upload").GetString() }));
-        Assert.That(_factory.Accounting.ObjectsOf(_account).Single().Bytes, Is.EqualTo(10));
-    }
-
-    [Test]
     public async Task A_completion_refused_for_quota_closes_its_record_and_the_open_cap_is_named()
     {
         await SetQuota(GiB);
@@ -762,15 +753,42 @@ public class StorageTests
         Assert.That(capped.Message, Does.Contain("storage.max_open_uploads").And.Contain("abort-upload"));
     }
 
+
     [Test]
-    public async Task A_completed_upload_counts_until_its_fact_is_listed()
+    public async Task A_completion_before_any_put_reports_nothing_stored_and_a_repeat_of_a_completed_one_is_idempotent()
     {
-        await SetQuota(GiB);
-        var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "a.bin", Bytes = 600L * 1024 * 1024 }))).GetProperty("answer");
-        Store.PutSize(Stage(answer), 600L * 1024 * 1024);
-        _factory.Accounting.Applies = false;
-        var r = await Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = answer.GetProperty("upload").GetString() });
-        Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
-        Assert.That((await Refused(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "b.bin", Bytes = 600L * 1024 * 1024 }))).Message, Does.Contain("quota"));
+        await Store1(_account, _agent, "k.bin", 1000);
+        var again = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "k.bin", Bytes = 1000 }))).GetProperty("answer");
+        var refused = await Refused(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = again.GetProperty("upload").GetString() }));
+        Assert.That(refused.Message, Does.StartWith("Upload:").And.Contain("nothing is stored"));
+        Assert.That(_factory.Accounting.ObjectsOf(_account).Single().Bytes, Is.EqualTo(1000));
+        Assert.That(_factory.Accounting.Sent.Count(r => r.DataSchema!.ToString().StartsWith("record-object-stored")), Is.EqualTo(1), "the replacement was never sent");
+    }
+
+    [Test]
+    public async Task A_failure_over_a_completed_output_stores_it_and_records_no_failure_and_deletes_it_only_when_the_market_already_failed_it()
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        _factory.Market.Applies = false;
+        var begun = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order }))).GetProperty("answer");
+        Store.PutPart(begun.GetProperty("upload").GetString()!, 1, 10);
+        await Send(_node, _host, "complete-job-output", new { TenantId = _host, Order = order, Parts = new[] { new { Number = 1, ETag = "e" } }, Files = new[] { new { Path = "a", Bytes = 10 } }, FilesTruncated = false, Seconds = 1 });
+        _factory.Market.Applies = true;
+        var r = await _platform.PostAsync($"{Surface(_account)}/commands", Testbed.Envelope("fail-job-output", "FailJobOutput", new { TenantId = _account, Order = order, Reason = "its output was not uploaded within storage.output_seconds" }));
+        Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.Created), await r.Content.ReadAsStringAsync());
+        var output = await Query(_agent, _account, $"get-job-output?order={order}");
+        Assert.That((output.GetProperty("state").GetString(), output.GetProperty("files")[0].GetProperty("path").GetString()), Is.EqualTo(("stored", "a")));
+        Assert.That(_factory.Accounting.OutputFailures, Is.Empty);
+        Assert.That(Store.Has($"{_account}/orders/{order}/output.tar.gz"), Is.True);
+
+        var second = await RunToEnd(await Order(_agent, _account));
+        var begunTwo = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = second }))).GetProperty("answer");
+        Store.PutPart(begunTwo.GetProperty("upload").GetString()!, 1, 10);
+        _factory.Market.Applies = false;
+        await Send(_node, _host, "complete-job-output", new { TenantId = _host, Order = second, Parts = new[] { new { Number = 1, ETag = "e" } }, Files = Array.Empty<object>(), FilesTruncated = false, Seconds = 1 });
+        _factory.Market.Applies = true;
+        _factory.Market.Fail(second, "its output was not uploaded within storage.output_seconds");
+        await _platform.PostAsync($"{Surface(_account)}/commands", Testbed.Envelope("fail-job-output", "FailJobOutput", new { TenantId = _account, Order = second, Reason = "the store refused its output" }));
+        Assert.That(Store.Has($"{_account}/orders/{second}/output.tar.gz"), Is.False);
     }
 }
