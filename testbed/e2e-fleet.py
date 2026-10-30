@@ -188,8 +188,8 @@ atexit.register(cleanup)
 answer = command("onboard-node", "OnboardNode", {"Name": NAME})
 script = ((answer or {}).get("answer") or {}).get("startup_script", "") if isinstance(answer, dict) else ""
 match = re.search(r"^WINDLET_ONBOARDING_TOKEN=(\S+)$", script, re.M)
-if not match or f"WINDLET_ACCOUNT={FLEET}" not in script or f"WINDLET_NODE={NAME}" not in script or "exec windlet-node" not in script:
-    fail("onboard-node did not answer a startup script with the token, the fleet's account and the node")
+if not match or f"WINDLET_ACCOUNT={FLEET}" not in script or f"WINDLET_NODE={NAME}" not in script         or "/etc/windlet-node/env" not in script or not re.search(r"^curl -fsSL https://\S+/install\.sh \| sh$", script, re.M):
+    fail("onboard-node did not answer a startup script with the token, the fleet's account and the node, that installs the node")
 token = match.group(1)
 nodes.update(node_id for node_id, _ in node_documents({"term": {"name.keyword": NAME}}) or [])
 node = fleet_node()

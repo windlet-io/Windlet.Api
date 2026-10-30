@@ -86,7 +86,9 @@ public class FleetTests
         Assert.Multiple(() =>
         {
             Assert.That(answer.GetProperty("node").GetString(), Is.EqualTo("verda-a100-1"));
-            Assert.That(script, Does.Contain("WINDLET_ACCOUNT=fleet-001").And.Contain("WINDLET_NODE=verda-a100-1").And.Contain("WINDLET_URL=http://localhost").And.Contain("exec windlet-node"));
+            Assert.That(script, Does.Contain("WINDLET_ACCOUNT=fleet-001").And.Contain("WINDLET_NODE=verda-a100-1").And.Contain("WINDLET_URL=http://localhost").And.Contain("/etc/windlet-node/env").And.Contain("WINDLET_DATA=/var/lib/windlet-node").And.Contain($"curl -fsSL {NodeOnboarding.Installer} | sh"));
+            Assert.That(answer.GetProperty("note").GetString(), Does.Contain(NodeOnboarding.Installer).And.Contain("NVIDIA"), "the note says what the machine needs and where the node comes from");
+            Assert.That(File.ReadAllText(Path.Combine(Testbed.SrcDir(), "Api", "Schemas", "onboard-node", "1.0", "schema.json")), Does.Contain(NodeOnboarding.Installer), "the schema names the same installer");
             Assert.That(token, Has.Length.EqualTo(22));
             Assert.That(answer.TryGetProperty("access_token", out _), Is.False, "no credential: the machine makes its own key");
             Assert.That(DateTime.Parse(answer.GetProperty("expires_at").GetString()!).ToUniversalTime(), Is.EqualTo(DateTime.UtcNow.AddHours(1)).Within(TimeSpan.FromMinutes(1)));

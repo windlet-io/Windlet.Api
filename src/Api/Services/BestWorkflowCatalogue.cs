@@ -1,3 +1,5 @@
+using Windlet.Services.Platform;
+
 namespace Windlet.Api.Services;
 
 /// <summary>
@@ -85,7 +87,7 @@ public static class BestWorkflowCatalogue
             "Onboard a GPU node",
             "Put a new GPU machine on Windlet's fleet and open it to the market. You name the node and get the startup script the machine joins with; the machine makes its own key and claims its onboarding; you check what it reported and open it once the administrator confirms. Nothing is placed on the node before it is opened.",
             [
-                new("command", "onboard-node", "Name = the node's name, one word of lowercase letters, digits and hyphens (for example verda-a100-1). The 201 answers once: answer.startup_script, answer.expires_at, answer.node. The script is a secret: save it where only the administrator can read it, never put it in a message or any output. The administrator gives it to the machine as its user-data (the machine needs windlet-node installed); it works once, before expires_at. The node is onboarding."),
+                new("command", "onboard-node", "Name = the node's name, one word of lowercase letters, digits and hyphens (for example verda-a100-1). The 201 answers once: answer.startup_script, answer.expires_at, answer.node. The script is a secret: save it where only the administrator can read it, never put it in a message or any output. The administrator gives it to the machine as its user-data, or runs it as root on the machine; it works once, before expires_at. It installs windlet-node and starts it as a service; the machine needs " + NodeOnboarding.Needs + ". The node is onboarding."),
                 new("query", "get-fleet-node", "node = the name. Read until status is onboarded: the machine claimed its onboarding with a key of its own, and once it reports its readings its devices show and state turns up. Still onboarding after expires_at: the machine never joined; send onboard-node again with the same name for a new script."),
                 new("command", "open-node", "Node = the name. Tell the administrator what the node reported and that renters' orders will run on it, and send this once they confirm. The node is open."),
                 new("query", "get-fleet-node", "Confirm status is open and on_market is true; the orders placed on it show under orders.")
