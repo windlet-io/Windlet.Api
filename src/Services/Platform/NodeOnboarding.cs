@@ -16,7 +16,7 @@ public static class NodeOnboarding
     public const string Installer = "https://erske.upcloudobjects.com/windlet-releases/windlet-node/install.sh";
 
     /// <summary>What a machine needs for the startup script to install the node and join.</summary>
-    public const string Needs = "Linux on x86_64, an NVIDIA driver, Docker with the NVIDIA container runtime, and curl";
+    public const string Needs = "Linux on x86_64 with systemd (glibc 2.35 and Linux 5.8 or later, as Ubuntu 22.04 has), an NVIDIA driver, Docker with the NVIDIA container runtime, and curl, openssl and mkfs.ext4 (e2fsprogs)";
     private const string TokenField = "onboarding_token";
 
     /// <summary>What onboard-node answers, held until the door writes it into the 201 with where the node joins.</summary>
@@ -41,7 +41,7 @@ public static class NodeOnboarding
             ["node"] = node,
             ["expires_at"] = expiresAt,
             ["startup_script"] = Script(origin, account, node, (string)pending[TokenField]!, expiresAt),
-            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service; the machine needs {Needs}. get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node."
+            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service; the machine needs {Needs}. It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node."
         };
     }
 
@@ -60,7 +60,10 @@ public static class NodeOnboarding
         WINDLET_DATA=/var/lib/windlet-node
         WINDLET
         chmod 0600 /etc/windlet-node/env
-        curl -fsSL {Installer} | sh
+        installer=$(mktemp)
+        curl -fsSL --retry 5 --retry-connrefused {Installer} -o "$installer"
+        sh "$installer"
+        rm -f "$installer"
 
         """;
 }

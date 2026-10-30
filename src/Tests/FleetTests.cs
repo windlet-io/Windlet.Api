@@ -86,7 +86,7 @@ public class FleetTests
         Assert.Multiple(() =>
         {
             Assert.That(answer.GetProperty("node").GetString(), Is.EqualTo("verda-a100-1"));
-            Assert.That(script, Does.Contain("WINDLET_ACCOUNT=fleet-001").And.Contain("WINDLET_NODE=verda-a100-1").And.Contain("WINDLET_URL=http://localhost").And.Contain("/etc/windlet-node/env").And.Contain("WINDLET_DATA=/var/lib/windlet-node").And.Contain($"curl -fsSL {NodeOnboarding.Installer} | sh"));
+            Assert.That(script, Does.Contain("WINDLET_ACCOUNT=fleet-001").And.Contain("WINDLET_NODE=verda-a100-1").And.Contain("WINDLET_URL=http://localhost").And.Contain("/etc/windlet-node/env").And.Contain("WINDLET_DATA=/var/lib/windlet-node").And.Contain($"{NodeOnboarding.Installer} -o \"$installer\"").And.Contain("sh \"$installer\""), "a download that fails ends the script, never an empty install");
             Assert.That(answer.GetProperty("note").GetString(), Does.Contain(NodeOnboarding.Installer).And.Contain("NVIDIA"), "the note says what the machine needs and where the node comes from");
             Assert.That(File.ReadAllText(Path.Combine(Testbed.SrcDir(), "Api", "Schemas", "onboard-node", "1.0", "schema.json")), Does.Contain(NodeOnboarding.Installer), "the schema names the same installer");
             Assert.That(token, Has.Length.EqualTo(22));

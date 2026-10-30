@@ -167,8 +167,10 @@ menu (`Menu`, as on an account's stream).
 **The fleet** (spec#129): the platform's own nodes are onboarded on the reserved account `FleetTenantId` (`fleet-001`),
 held by no person: no session or agent key opens its route, only its nodes' keys, and Accounting holds no account for it.
 `onboard-node` mints a one-time token, sends only its hash and its expiry (`NodeOnboardingMinutes`, 60) to Windlet.Market,
-and answers once a startup script holding the token (`WINDLET_URL`, `WINDLET_ACCOUNT`, `WINDLET_NODE`,
-`WINDLET_ONBOARDING_TOKEN`, `WINDLET_DATA`, then `exec windlet-node`); sent again while the node is onboarding, the new
+and answers once a startup script holding the token: it writes `/etc/windlet-node/env` (`WINDLET_URL`,
+`WINDLET_ACCOUNT`, `WINDLET_NODE`, `WINDLET_ONBOARDING_TOKEN`, `WINDLET_DATA`), downloads Windlet.Node's signed installer
+and runs it, which starts the node as its service (spec#156); the answer and the `onboard-a-node` workflow say what the
+machine needs. Sent again while the node is onboarding, the new
 token replaces the old. The machine makes its own key and claims the onboarding at
 `POST /api/best/auth/node-onboarding` (`{account, node, token, key_hash}`, anonymous, per-address limited): the edge sends
 `claim-onboarding` (platform scope, never on the allow-list) once the token is the node's, unspent and unexpired, and
