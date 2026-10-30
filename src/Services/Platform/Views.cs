@@ -24,7 +24,7 @@ public static class Views
         reason = o.Reason,
         deadline_seconds = o.DeadlineSeconds,
         output_state = o.Output,
-        receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency }
+        receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes }
     };
 
     /// <summary>An order as the node's operator sees it: with the node, the device and who holds it (self, or an opaque handle).</summary>
@@ -42,7 +42,7 @@ public static class Views
         outcome = o.Outcome,
         reason = o.Reason,
         deadline_seconds = o.DeadlineSeconds,
-        receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency },
+        receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes },
         node = o.Node,
         device = o.Device,
         holder = string.Equals(o.AccountId, viewerAccount, StringComparison.Ordinal) ? "self" : Opaque(o.AccountId)
@@ -194,6 +194,8 @@ public static class Views
     {
         cloud = "windlet",
         currency = menu.Sizes.Count == 0 ? null : menu.Currency,
+        max_disk_bytes = menu.MaxDiskBytes,
+        extra_disk_price_per_gib_second = menu.ExtraDiskPricePerGibSecond,
         sizes = menu.Sizes.Select(s =>
         {
             var (offered, available, devices, free) = room(s);

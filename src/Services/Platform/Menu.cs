@@ -30,8 +30,23 @@ public sealed class Menu
         PropertyNameCaseInsensitive = true
     };
 
+    public const long GiB = 1024L * 1024 * 1024;
+
     public string Currency { get; init; } = "EUR";
     public List<Size> Sizes { get; init; } = [];
+
+    /// <summary>The most disk an order may ask for (run-job's DiskBytes, behavioralstate/spec#190); none sells no disk past a size's own.</summary>
+    public long? MaxDiskBytes { get; init; }
+
+    /// <summary>What each GiB of an order's disk past its size's own adds to its price per second, the fee included.</summary>
+    public double? ExtraDiskPricePerGibSecond { get; init; }
+
+    /// <summary>An order's price per second with a disk of <paramref name="diskBytes"/>: its size's, and each GiB past the size's disk, rounded up, at the extra disk's price.</summary>
+    public double PriceWithDisk(Size size, long diskBytes)
+    {
+        var extra = Math.Max(0, diskBytes - (size.DiskBytes ?? 0));
+        return Math.Round(size.PricePerSecond + (extra + GiB - 1) / GiB * (ExtraDiskPricePerGibSecond ?? 0), 12);
+    }
 
     public Size? Find(string? name) => name is null ? null : Sizes.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));
 

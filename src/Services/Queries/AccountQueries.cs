@@ -25,7 +25,7 @@ public static class AccountQueries
             "outcome": { "type": ["string", "null"], "enum": ["finished", "failed", "stopped", "lost", null] },
             "reason": { "type": ["string", "null"] },
             "deadline_seconds": { "type": ["integer", "null"] },
-            "receipt": { "type": ["object", "null"], "properties": { "size": { "type": "string" }, "price_per_second": { "type": "number" }, "currency": { "type": "string" } } }
+            "receipt": { "type": ["object", "null"], "properties": { "size": { "type": "string" }, "price_per_second": { "type": "number", "description": "The size's price, with the order's disk past the size's at the extra disk's price" }, "currency": { "type": "string" }, "disk_bytes": { "type": ["integer", "null"], "description": "The order's disk: the size's, or what DiskBytes asked for" } } }
           }
         }
         """;

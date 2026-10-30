@@ -19,7 +19,7 @@ public static class MenuQueries
             "host_memory_bytes": { "type": "integer" },
             "share": { "type": "number", "description": "The part of a card's compute the size stands for: 1 for a whole card" },
             "price_per_second": { "type": "number", "description": "What a second costs, in the menu's currency, the fee included" },
-            "disk_bytes": { "type": "integer" },
+            "disk_bytes": { "type": "integer", "description": "The disk the size includes for /input and /output; run-job's DiskBytes asks for more" },
             "offered": { "type": "boolean", "description": "Whether some device of the platform could hold it, on a node whose jobs share at least its host memory (a node that names none takes a floor of 16 GiB at most)" },
             "available_now": { "type": "boolean", "description": "Whether one has the room now: a free device, on a node whose running orders leave its host memory free (on a node that names none, nothing is counted)" },
             "free_share": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "How much of the size's room is free now, 0 to 1: of the devices that serve it (on the nodes that are up and sell it; a card serves every size whose floors it meets, so one booked for small leaves medium and large too), the share that could start it at once. 1 when all are free, 0 when an order would queue; null when it is not offered" },
@@ -57,7 +57,7 @@ public static class MenuQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-menu",
             Version: "1.0",
-            Description: "The menu: the sizes a job is ordered by, each with its name, its floors (device memory, compute API and version, host memory, disk) and its price per second in one currency, the fee included, whether the platform offers it and has room for it now, and free_share, how much of its room is free (1 all, 0 an order queues). Signed in, each size also counts its devices (devices, devices_free); without a credential it never does. Nothing names the hardware: an order names a size (run-job), and the receipt names the size and its price. Takes no parameters; needs no credential.",
+            Description: "The menu: the sizes a job is ordered by, each with its name, its floors (device memory, compute API and version, host memory, disk) and its price per second in one currency, the fee included, the most disk an order may ask for and what each GiB past a size's own costs a second, whether the platform offers it and has room for it now, and free_share, how much of its room is free (1 all, 0 an order queues). Signed in, each size also counts its devices (devices, devices_free); without a credential it never does. Nothing names the hardware: an order names a size (run-job), and the receipt names the size and its price. Takes no parameters; needs no credential.",
             ParametersSchema: $$"""
                 {
                   "description": "The menu. Takes no parameters.",
@@ -68,6 +68,8 @@ public static class MenuQueries
                     "properties": {
                       "cloud": { "type": "string" },
                       "currency": { "type": ["string", "null"], "description": "ISO 4217; null when nothing is published" },
+                      "max_disk_bytes": { "type": ["integer", "null"], "description": "The most disk an order may ask for with run-job's DiskBytes; null when no disk is sold past a size's own" },
+                      "extra_disk_price_per_gib_second": { "type": ["number", "null"], "description": "What each GiB of an order's disk past its size's disk_bytes, rounded up, adds to its price per second, the fee included" },
                       "sizes": { "type": "array", "items": {{SizeSchema}} }
                     }
                   }

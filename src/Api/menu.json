@@ -1,5 +1,7 @@
 {
   "currency": "EUR",
+  "max_disk_bytes": 536870912000,
+  "extra_disk_price_per_gib_second": 0.0000001,
   "sizes": [
     { "name": "small", "description": "Inference of small models, notebooks, short fine-tunes.", "memory_bytes": 8589934592, "compute": { "api": "cuda", "version": "12" }, "host_memory_bytes": 17179869184, "share": 1, "price_per_second": 0.00004, "disk_bytes": 21474836480 },
     { "name": "medium", "description": "Most open models at 4-bit, LoRA training.", "memory_bytes": 25769803776, "compute": { "api": "cuda", "version": "12.8" }, "host_memory_bytes": 25769803776, "share": 1, "price_per_second": 0.00011, "disk_bytes": 53687091200 },

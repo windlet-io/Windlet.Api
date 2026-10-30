@@ -378,6 +378,37 @@ public class StorageTests
     }
 
     [Test]
+    public async Task An_order_asks_for_more_disk_than_its_size_includes_pays_each_GiB_past_it_and_its_inputs_may_fill_it()
+    {
+        var menu = (Windlet.Services.Platform.Menu)_factory.Services.GetService(typeof(Windlet.Services.Platform.Menu))!;
+        var small = menu.Find("small")!;
+        var served = await Testbed.Json(await _factory.CreateClient().GetAsync("/api/best/public/queries/get-menu"));
+        Assert.That((served.GetProperty("max_disk_bytes").GetInt64(), served.GetProperty("extra_disk_price_per_gib_second").GetDouble()),
+            Is.EqualTo((menu.MaxDiskBytes!.Value, menu.ExtraDiskPricePerGibSecond!.Value)));
+
+        _factory.Accounting.Seed(_account, "huge.bin", 30 * GiB);
+        var id = Guid.NewGuid().ToString();
+        await Ok(Send(_agent, _account, "run-job", new { CorrelationId = id, TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", Inputs = new[] { "huge.bin" }, DiskBytes = 30 * GiB + 1 }));
+        var order = _factory.Market.Order(id)!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(order.DiskBytes, Is.EqualTo(30 * GiB + 1));
+            Assert.That(order.PricePerSecond, Is.EqualTo(small.PricePerSecond + 11 * menu.ExtraDiskPricePerGibSecond!.Value).Within(1e-12), "ten GiB and one byte past the size's 20 GiB is eleven GiB");
+        });
+
+        var own = Guid.NewGuid().ToString();
+        await Ok(Send(_agent, _account, "run-job", new { CorrelationId = own, TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", DiskBytes = small.DiskBytes }));
+        Assert.That((_factory.Market.Order(own)!.DiskBytes, _factory.Market.Order(own)!.PricePerSecond), Is.EqualTo((small.DiskBytes, small.PricePerSecond)));
+
+        foreach (var bad in new[] { small.DiskBytes!.Value - 1, menu.MaxDiskBytes!.Value + 1 })
+        {
+            var r = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", DiskBytes = bad }));
+            Assert.That((r.Status, r.Message), Is.EqualTo((HttpStatusCode.BadRequest, r.Message)), $"{bad}");
+            Assert.That(r.Message, Does.StartWith("DiskBytes:"), $"{bad}");
+        }
+    }
+
+    [Test]
     public async Task A_node_reads_the_inputs_of_the_order_placed_on_it_before_it_starts_and_no_other_node_or_account_does()
     {
         await Store1(_account, _agent, "data/a.csv", 10);

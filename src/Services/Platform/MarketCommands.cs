@@ -154,9 +154,11 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         payload["ComputeApi"] = size.Compute.Api;
         if (size.Compute.Version is { Length: > 0 } version) payload["ComputeVersion"] = version;
         if (size.HostMemoryBytes is { } hostMemory) payload["HostMemoryBytes"] = hostMemory;
-        if (size.DiskBytes is { } disk) payload["DiskBytes"] = disk;
-        await ResolveStorageAsync(tenantId, size, payload);
-        payload["PricePerSecond"] = size.PricePerSecond;
+        var disk = OrderDisk(size, payload["DiskBytes"]);
+        if (disk is { } bytes) payload["DiskBytes"] = bytes;
+        else payload.Remove("DiskBytes");
+        await ResolveStorageAsync(tenantId, size, disk, payload);
+        payload["PricePerSecond"] = disk is { } held ? menu.PriceWithDisk(size, held) : size.PricePerSecond;
         payload["Currency"] = menu.Currency;
         await ForwardAsync(request, "run-job", payload);
         var tenant = Text(payload, "TenantId");
@@ -167,11 +169,30 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     public const int MaxInputObjects = 1000;
 
     /// <summary>
+    /// The order's disk: the size's own, or the DiskBytes it asks for, from the size's disk up to the menu's most
+    /// (behavioralstate/spec#190). Anything else is refused by name, never clamped.
+    /// </summary>
+    private long? OrderDisk(Size size, JsonNode? asked)
+    {
+        if (asked is not JsonValue value || !value.TryGetValue<double>(out var raw)) return size.DiskBytes;
+        var bytes = (long)raw;
+        var own = size.DiskBytes ?? 0;
+        if (bytes == own) return bytes;
+        if (menu.MaxDiskBytes is not { } most || menu.ExtraDiskPricePerGibSecond is null)
+            throw new InvalidPayloadException($"DiskBytes: the menu sells no disk past a size's own, so size {size.Name}'s disk is {own} bytes. Leave DiskBytes out.", new { field = "DiskBytes", disk_bytes = own });
+        if (bytes < own)
+            throw new InvalidPayloadException($"DiskBytes: size {size.Name} includes a disk of {own} bytes, and an order's disk is at least that. Leave DiskBytes out for the size's own, or ask for more.", new { field = "DiskBytes", disk_bytes = own });
+        if (bytes > most)
+            throw new InvalidPayloadException($"DiskBytes: an order's disk is at most {most} bytes (get-menu's max_disk_bytes). Ask for less, or keep what the job does not need at once in the account's storage.", new { field = "DiskBytes", max_disk_bytes = most });
+        return bytes;
+    }
+
+    /// <summary>
     /// The order's inputs, expanded at ingest against the account's own facts: each key must be stored, each prefix must hold
     /// something, each orders/&lt;order&gt;/ must be an earlier order of this account whose output is stored. The expansion is recorded on the
     /// order, so what the job reads is fixed. An account over its storage quota is refused by name.
     /// </summary>
-    private async Task ResolveStorageAsync(string tenantId, Size size, JsonObject payload)
+    private async Task ResolveStorageAsync(string tenantId, Size size, long? disk, JsonObject payload)
     {
         var entries = (payload["Inputs"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList();
         if (!settings.Storage.Enabled)
@@ -191,8 +212,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             payload.Remove("Inputs");
             return;
         }
-        if (size.DiskBytes is not > 0)
-            throw new InvalidPayloadException($"Inputs: size {size.Name} has no disk for them. Order a size whose disk holds the inputs (get-menu lists disk_bytes).", new { field = "Inputs" });
+        if (disk is not > 0)
+            throw new InvalidPayloadException($"Inputs: size {size.Name} has no disk for them. Order a size whose disk holds the inputs (get-menu lists disk_bytes), or ask for one with DiskBytes.", new { field = "Inputs" });
         var resolved = new List<InputObject>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         void Add(string key, long bytes)
@@ -235,8 +256,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             }
         }
         var total = resolved.Sum(r => r.Bytes);
-        if (size.DiskBytes is { } limit && total > limit)
-            throw new InvalidPayloadException($"Inputs: they take {total} bytes and size {size.Name} gives a disk of {limit}. Order a larger size, or name less.", new { field = "Inputs", bytes = total, disk_bytes = limit });
+        if (disk is { } limit && total > limit)
+            throw new InvalidPayloadException($"Inputs: they take {total} bytes and the order's disk is {limit}. Ask for more with DiskBytes (get-menu's max_disk_bytes is the most), order a larger size, or name less.", new { field = "Inputs", bytes = total, disk_bytes = limit });
         payload["ResolvedInputs"] = new JsonArray(resolved.Select(r => (JsonNode)new JsonObject { ["Key"] = r.Key, ["Bytes"] = r.Bytes }).ToArray());
     }
 
