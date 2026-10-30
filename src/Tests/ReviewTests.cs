@@ -173,6 +173,41 @@ public class ReviewTests
     }
 
     [Test]
+    public void A_sizes_room_counts_every_device_that_serves_it_so_a_card_booked_for_small_leaves_medium_and_large_too()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var small = new Size("small", null, 8 * GiB, new Compute("cuda", "12"), 16 * GiB, 1, 0.00004, null);
+        var medium = new Size("medium", null, 24 * GiB, new Compute("cuda", "12.8"), 24 * GiB, 1, 0.00011, null);
+        var large = new Size("large", null, 32 * GiB, new Compute("cuda", "12.8"), 28 * GiB, 1, 0.00019, null);
+        var xlarge = new Size("xlarge", null, 80 * GiB, new Compute("cuda", "12"), 128 * GiB, 1, 0.0006, null);
+        var menu = new Menu { Sizes = [small, medium, large, xlarge] };
+        JsonObject Device(string id, long bytes, string state = "free") => new()
+        {
+            ["id"] = id, ["memory"] = new JsonObject { ["total_bytes"] = bytes, ["free_bytes"] = bytes },
+            ["compute"] = new JsonArray(new JsonObject { ["api"] = "cuda", ["version"] = "13.0" }),
+            ["availability"] = new JsonObject { ["state"] = state }
+        };
+        Order Live(string node, string device, long floor) => new() { Id = Guid.NewGuid().ToString(), AccountId = "t-2", Size = "x", NodeId = node, Device = device, HostMemoryBytes = floor };
+        var cam = new NodeRecord { Id = "n-1", Name = "cam-01", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 30 * GiB, Devices = [Device("gpu-0", 34190917632L)] };
+        var lab = new NodeRecord { Id = "n-2", Name = "lab-a", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 40 * GiB, Devices = [Device("gpu-0", 24 * GiB), Device("gpu-1", 24 * GiB)] };
+        (int, int)[] Counts(IReadOnlyList<NodeRecord> nodes, IReadOnlyList<Order> live) => menu.Sizes.Select(s => Placement.Count(s, menu, nodes, live)).ToArray();
+
+        Assert.That(Counts([cam, lab], []), Is.EqualTo(new[] { (3, 3), (3, 2), (1, 1), (0, 0) }),
+            "the 5090 serves small, medium and large; lab-a's two 24 GB cards serve small and medium, but its 40 GiB hold one medium job at a time");
+        Assert.That(Counts([cam, lab], [Live("n-1", "gpu-0", 16 * GiB)]), Is.EqualTo(new[] { (3, 2), (3, 1), (1, 0), (0, 0) }),
+            "the 5090 booked for small is gone from medium and large too");
+        Assert.That(Counts([cam, lab], [Live("n-2", "gpu-0", 24 * GiB)]), Is.EqualTo(new[] { (3, 2), (3, 1), (1, 1), (0, 0) }),
+            "lab-a's 16 GiB left hold one more small job, not medium");
+        Assert.That(Placement.Room(medium, menu, [lab], [Live("n-2", "gpu-0", 24 * GiB)]).AvailableNow, Is.False, "and get-menu's available_now says the same");
+
+        cam.Devices = [Device("gpu-0", 34190917632L, "busy")];
+        Assert.That(Placement.Count(large, menu, [cam], []), Is.EqualTo((1, 0)), "a card its owner is using serves large, and is not free");
+        cam.State = NodeStates.Lost;
+        Assert.That(Placement.Count(large, menu, [cam], []), Is.EqualTo((0, 0)), "a node that is not up serves nothing now");
+        Assert.That(Placement.Room(large, menu, [cam], []), Is.EqualTo((true, false)), "though its size is still offered");
+    }
+
+    [Test]
     public void A_node_sells_no_size_below_its_smallest_and_its_owner_reads_what_each_device_sells_as_and_what_stops_the_next()
     {
         const long GiB = 1024L * 1024 * 1024;

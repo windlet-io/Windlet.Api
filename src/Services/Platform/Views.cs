@@ -182,17 +182,27 @@ public static class Views
     public static string Opaque(string accountId) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("holder:" + accountId)))[..8].ToLowerInvariant();
 
-    /// <summary>The menu as get-menu answers it: each size, whether some device could hold it, whether one has room now.</summary>
-    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow)> room) => new
+    /// <summary>
+    /// The menu as get-menu answers it: each size, whether some device could hold it, whether one has room now, and the share of the
+    /// devices serving it that are free (null when it is not offered). The counts themselves only when <paramref name="counts"/>: the
+    /// public surface never tells how many devices the platform has (behavioralstate/spec#187).
+    /// </summary>
+    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts) => new
     {
         cloud = "windlet",
         currency = menu.Sizes.Count == 0 ? null : menu.Currency,
         sizes = menu.Sizes.Select(s =>
         {
-            var (offered, available) = room(s);
+            var (offered, available, devices, free) = room(s);
             var view = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(s, Menu.Json)) as JsonObject ?? new JsonObject();
             view["offered"] = offered;
             view["available_now"] = available;
+            view["free_share"] = offered ? (devices == 0 ? 0 : Math.Round((double)free / devices, 4)) : null;
+            if (counts)
+            {
+                view["devices"] = devices;
+                view["devices_free"] = free;
+            }
             return view;
         }).ToArray()
     };

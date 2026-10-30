@@ -14,14 +14,44 @@ public static class Placement
 {
     public static (bool Offered, bool AvailableNow) Room(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
     {
-        var giving = keyedNodes.Where(n => n.OnMarket && Sells(n, size, menu) && Gives(n, size)).ToList();
-        var offered = giving.Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
-        var available = giving.Where(n => n.State == NodeStates.Up && Holds(n, size, livePlaced) && HasDisk(n, size, livePlaced, pendingOutputs ?? [])).Any(n => n.Devices.OfType<JsonObject>().Any(d =>
-            Fits(d, size)
-            && !(d["availability"] is JsonObject a && BestEvents.Text(a, "state") == "busy")
-            && BestEvents.Text(d, "id") is { } id
-            && !livePlaced.Any(o => o.NodeId == n.Id && o.Device == id)));
-        return (offered, available);
+        var offered = keyedNodes.Where(n => n.OnMarket && Sells(n, size, menu) && Gives(n, size)).Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
+        return (offered, Count(size, menu, keyedNodes, livePlaced, pendingOutputs).Free > 0);
+    }
+
+    /// <summary>
+    /// How much room a size has now, what get-menu's free_share is made of (behavioralstate/spec#187): the devices that serve it, on
+    /// the nodes on the market that are up and sell it, and of those the ones that could start it at once. A device serves every size
+    /// whose floors it and its node meet, so a card booked for small is gone from medium and large too, as market-pm places. A free
+    /// device is not busy with its owner and runs no live order, and its node's host memory and disk, less what its live orders hold,
+    /// still hold one more of the size: two free cards on a node whose pool holds one more job are one free.
+    /// </summary>
+    public static (int Devices, int Free) Count(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
+    {
+        var (devices, free) = (0, 0);
+        foreach (var node in keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up && Sells(n, size, menu) && Gives(n, size)))
+        {
+            var serving = node.Devices.OfType<JsonObject>().Where(d => Fits(d, size) && BestEvents.Text(d, "id") is not null).ToList();
+            devices += serving.Count;
+            var open = serving.Count(d =>
+                !(d["availability"] is JsonObject a && BestEvents.Text(a, "state") == "busy")
+                && !livePlaced.Any(o => o.NodeId == node.Id && o.Device == BestEvents.Text(d, "id")));
+            free += (int)Math.Min(open, JobsLeft(node, size, livePlaced, pendingOutputs ?? []));
+        }
+        return (devices, free);
+    }
+
+    /// <summary>
+    /// How many more jobs of a size a node's host memory and disk hold after its live orders (<see cref="HasDisk"/>, counted). An order
+    /// queued before the floors holds no host memory here, and a node that names no host memory or disk counts nothing (<see cref="Gives"/>).
+    /// </summary>
+    private static long JobsLeft(NodeRecord node, Size size, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order> pendingOutputs)
+    {
+        var left = long.MaxValue;
+        if (size.HostMemoryBytes is > 0 and var host && node.HostMemoryBytes is { } pool)
+            left = Math.Min(left, Math.Max(0, pool - livePlaced.Where(o => o.NodeId == node.Id).Sum(o => o.HostMemoryBytes ?? 0)) / host);
+        if (size.DiskBytes is > 0 and var disk && node.FreeDiskBytes is { } room)
+            left = Math.Min(left, Math.Max(0, room - livePlaced.Where(o => o.NodeId == node.Id).Sum(o => o.DiskBytes ?? 0) - pendingOutputs.Where(o => o.NodeId == node.Id).Sum(o => o.DiskBytes ?? 0)) / disk);
+        return left;
     }
 
     /// <summary>
@@ -87,16 +117,6 @@ public static class Placement
     /// </summary>
     public static bool Gives(NodeRecord node, Size size) =>
         size.HostMemoryBytes is not > 0 || (node.HostMemoryBytes is { } pool ? pool >= size.HostMemoryBytes : size.HostMemoryBytes <= SilentNodeHostMemoryBytes);
-
-    /// <summary>
-    /// Whether the host memory a node's jobs share, less the floors of the orders it runs now, still holds the size's floor. An
-    /// order queued before the floors holds none here; its node gives it its own fallback. A node that names no host memory counts
-    /// nothing (<see cref="Gives"/>).
-    /// </summary>
-    public static bool Holds(NodeRecord node, Size size, IReadOnlyList<Order> livePlaced) =>
-        size.HostMemoryBytes is not > 0
-        || node.HostMemoryBytes is null
-        || node.HostMemoryBytes - livePlaced.Where(o => o.NodeId == node.Id).Sum(o => o.HostMemoryBytes ?? 0) >= size.HostMemoryBytes;
 
     /// <summary>
     /// Whether the free disk a node's latest readings said, less the disks of the orders placed on it (those running and those whose

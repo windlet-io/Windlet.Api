@@ -21,7 +21,7 @@ public sealed class LiveTelemetry
 {
     public const string MenuType = "Menu";
     public const string ReadingsType = "NodeReadings";
-    public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time a size's offered or available_now changes)";
+    public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time a size's offered, available_now or free_share changes; a stream is signed in, so it carries the counts)";
     public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, download_bytes_per_second, download_measured_at, link_mbps, observed_at; at most once a second a node)";
     private const int Held = 256;
 

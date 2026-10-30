@@ -89,10 +89,12 @@ public class LiveStreamTests
         {
             var told = System.Diagnostics.Stopwatch.StartNew();
             Placed(id, host, "lab-f", account);
-            var menus = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(Small).ToList();
+            var toldMenus = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).ToList();
+            var menus = toldMenus.Select(Small).ToList();
             told.Stop();
             Assert.That(menus, Is.EqualTo(new[] { (true, true), (true, false) }),
                 "the menu as the stream opens, then small taken by the order: seen only because the index was refreshed before the read");
+            Assert.That(toldMenus.Select(Room), Is.EqualTo(new[] { (1.0, 1, 1), (0.0, 1, 0) }), "its room with it: a stream is signed in, so it counts the devices");
             Assert.That(told.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)), "a fact is read at once");
         }
         finally
@@ -178,6 +180,12 @@ public class LiveStreamTests
         node.Dispose();
         Assert.That(menus, Is.EqualTo(new[] { (false, false), (true, true), (true, false) }),
             "the read a moment after the reading saw the index before it; the second read tells the card taken by its owner");
+    }
+
+    private static (double Share, int Devices, int Free) Room(Testbed.SseEvent menu)
+    {
+        var small = menu.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small");
+        return (small.GetProperty("free_share").GetDouble(), small.GetProperty("devices").GetInt32(), small.GetProperty("devices_free").GetInt32());
     }
 
     private static (bool Offered, bool Now) Small(Testbed.SseEvent menu)

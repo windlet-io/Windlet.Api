@@ -56,7 +56,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 try
                 {
                     refreshed = refreshed || await market.RefreshAsync();
-                    var (read, answer) = await MenuQueries.TryReadAsync(menu, market);
+                    var (read, answer) = await MenuQueries.TryReadAsync(menu, market, counts: true);
                     if (read) live.TellMenu(answer, clock.GetUtcNow().UtcDateTime);
                     else
                     {

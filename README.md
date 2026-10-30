@@ -187,7 +187,10 @@ node to stop a job, and `NodeStateChanged { node, state }` for the account's nod
 an order on a node that holds a key, is up, is on the market (opened, or registered on an account and not closed) sells the size (it is not below the node's smallest) and has a free device meeting the size's floors (its device memory 3% short of the floor at most, which the driver keeps: a 32 GB card is a large one); the node advances it by the
 facts it reports. An order no node takes in time ends with `JobFailed`; a node heard is brought up, and one silent past
 the bound (while the telemetry is current) is lost and its orders end with `JobFailed`. `get-menu` says a size is
-offered when some keyed node on the market sells it and meets its floors, by the same rule (`Placement`). `get-nodes` and
+offered when some keyed node on the market sells it and meets its floors, by the same rule (`Placement`), and how much
+of its room is free (`free_share`): of the devices serving it on the nodes that are up, the share that could start it at
+once, a card counted in every size it meets and its node's host memory and disk held to one more job each. Signed in, it
+also counts them (`devices`, `devices_free`); the public surface never does. `get-nodes` and
 `get-node` tell the node's owner, by device, the sizes it sells as and the next size up with every floor that stops it
 and by how much (`sizes`), what the host space shows.
 

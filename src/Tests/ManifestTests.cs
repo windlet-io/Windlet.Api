@@ -149,6 +149,15 @@ public class ManifestTests
         Assert.That(thirty[2].GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(28L * 1024 * 1024 * 1024));
         Assert.That((thirty[2].GetProperty("offered").GetBoolean(), thirty[2].GetProperty("available_now").GetBoolean()), Is.EqualTo((true, true)),
             "a 32 GB host gives its jobs 30 GiB at most, and a 32 GB card with them is large");
+        Assert.That(thirty.Take(3).Select(s => s.GetProperty("free_share").GetDouble()), Is.EqualTo(new[] { 1.0, 1.0, 1.0 }), "its one card serves small, medium and large, and is free");
+        Assert.That(thirty[3].GetProperty("free_share").ValueKind, Is.EqualTo(JsonValueKind.Null), "xlarge is not offered");
+        Assert.That(thirty.Any(s => s.TryGetProperty("devices", out _) || s.TryGetProperty("devices_free", out _)), Is.False, "the public menu never counts the platform's devices");
+        using (var person = _factory.WithSession(operatorAccount))
+        {
+            var signed = (await Testbed.Json(await person.GetAsync($"/api/best/tenants/{operatorAccount}/queries/get-menu"))).GetProperty("sizes").EnumerateArray().ToList();
+            Assert.That((signed[2].GetProperty("devices").GetInt32(), signed[2].GetProperty("devices_free").GetInt32(), signed[2].GetProperty("free_share").GetDouble()), Is.EqualTo((1, 1, 1.0)), "signed in, the counts too");
+            Assert.That((signed[3].GetProperty("devices").GetInt32(), signed[3].GetProperty("devices_free").GetInt32()), Is.EqualTo((0, 0)));
+        }
         _factory.Market.Readable = false;
         var blind = (await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"))).GetProperty("sizes").EnumerateArray().First();
         Assert.That(blind.GetProperty("offered").GetBoolean(), Is.False, "an index that cannot answer offers nothing it did not see, and the menu still reads");

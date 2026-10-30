@@ -21,23 +21,33 @@ public static class MenuQueries
             "price_per_second": { "type": "number", "description": "What a second costs, in the menu's currency, the fee included" },
             "disk_bytes": { "type": "integer" },
             "offered": { "type": "boolean", "description": "Whether some device of the platform could hold it, on a node whose jobs share at least its host memory (a node that names none takes a floor of 16 GiB at most)" },
-            "available_now": { "type": "boolean", "description": "Whether one has the room now: a free device, on a node whose running orders leave its host memory free (on a node that names none, nothing is counted)" }
+            "available_now": { "type": "boolean", "description": "Whether one has the room now: a free device, on a node whose running orders leave its host memory free (on a node that names none, nothing is counted)" },
+            "free_share": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "How much of the size's room is free now, 0 to 1: of the devices that serve it (on the nodes that are up and sell it; a card serves every size whose floors it meets, so one booked for small leaves medium and large too), the share that could start it at once. 1 when all are free, 0 when an order would queue; null when it is not offered" },
+            "devices": { "type": "integer", "description": "Signed in only: how many devices serve the size now, free_share's whole" },
+            "devices_free": { "type": "integer", "description": "Signed in only: how many of them could start it at once" }
           }
         }
         """;
 
     /// <summary>get-menu's answer: what the streams push as the menu too (<see cref="LiveTelemetry"/>).</summary>
-    public static async Task<object> ReadAsync(Menu menu, IMarketStore market) => (await TryReadAsync(menu, market)).Answer;
+    public static async Task<object> ReadAsync(Menu menu, IMarketStore market, bool counts) => (await TryReadAsync(menu, market, counts)).Answer;
 
     /// <summary>The menu, and whether the store answered. A store that cannot answer leaves the menu readable for a query (nothing
-    /// is said to be offered or free that was not seen), but it is not the market's state, so the streams never tell it.</summary>
-    public static async Task<(bool Read, object Answer)> TryReadAsync(Menu menu, IMarketStore market)
+    /// is said to be offered or free that was not seen), but it is not the market's state, so the streams never tell it. The counts
+    /// only for a caller a door authenticated (<see cref="Views.MenuView"/>).</summary>
+    public static async Task<(bool Read, object Answer)> TryReadAsync(Menu menu, IMarketStore market, bool counts)
     {
         var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
         var (ordersRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
         var (outputsRead, outputs) = ordersRead ? await market.TryGetPendingOutputOrdersAsync() : (false, []);
         var read = nodesRead && ordersRead && outputsRead;
-        return (read, Views.MenuView(menu, size => read ? Placement.Room(size, menu, nodes, placed, outputs) : (false, false)));
+        return (read, Views.MenuView(menu, size =>
+        {
+            if (!read) return (false, false, 0, 0);
+            var (offered, available) = Placement.Room(size, menu, nodes, placed, outputs);
+            var (devices, free) = Placement.Count(size, menu, nodes, placed, outputs);
+            return (offered, available, devices, free);
+        }, counts));
     }
 
     public static void RegisterWith(QueryEndpoint endpoint, Menu menu, IMarketStore market, AppSettings settings)
@@ -45,7 +55,7 @@ public static class MenuQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-menu",
             Version: "1.0",
-            Description: "The menu: the sizes a job is ordered by, each with its name, its floors (device memory, compute API and version, host memory, disk) and its price per second in one currency, the fee included, and whether the platform offers it and has room for it now. Nothing names the hardware: an order names a size (run-job), and the receipt names the size and its price. Takes no parameters; needs no credential.",
+            Description: "The menu: the sizes a job is ordered by, each with its name, its floors (device memory, compute API and version, host memory, disk) and its price per second in one currency, the fee included, whether the platform offers it and has room for it now, and free_share, how much of its room is free (1 all, 0 an order queues). Signed in, each size also counts its devices (devices, devices_free); without a credential it never does. Nothing names the hardware: an order names a size (run-job), and the receipt names the size and its price. Takes no parameters; needs no credential.",
             ParametersSchema: $$"""
                 {
                   "description": "The menu. Takes no parameters.",
@@ -61,7 +71,7 @@ public static class MenuQueries
                   }
                 }
                 """,
-            Execute: async (_, _) => QueryResult.Ok(await ReadAsync(menu, market)),
+            Execute: async (tenant, _) => QueryResult.Ok(await ReadAsync(menu, market, counts: tenant.Length > 0)),
             Scope: QueryLanes.Public));
 
         endpoint.Register(new QueryRegistration(
