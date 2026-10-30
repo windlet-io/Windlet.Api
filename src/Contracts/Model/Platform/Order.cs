@@ -21,6 +21,13 @@ public sealed record InputObject(string Key, long Bytes);
 
 public sealed record OutputFile(string Path, long Bytes);
 
+/// <summary>An attempt its node failed before its job started: why, when, and the node (the market's to know, never an account's).</summary>
+public sealed record OrderAttempt(
+    int Attempt,
+    string Reason,
+    [property: System.Text.Json.Serialization.JsonPropertyName("ended_at")] DateTime EndedAt,
+    [property: System.Text.Json.Serialization.JsonPropertyName("node_id")] string? NodeId);
+
 public static class OutputStates
 {
     public const string None = "none";
@@ -65,7 +72,11 @@ public sealed class Order
 
     public string Phase { get; set; } = OrderPhases.Queued;
     public int Attempt { get; set; } = 1;
+    /// <summary>The attempts before this one, which their nodes failed before the job started, oldest first.</summary>
+    public IReadOnlyList<OrderAttempt> Attempts { get; set; } = [];
     public DateTime QueuedAt { get; init; }
+    /// <summary>When it was queued again after its node failed it: its deadline to be placed counts from here.</summary>
+    public DateTime? RequeuedAt { get; set; }
     public DateTime? PlacedAt { get; set; }
     public DateTime? StartedAt { get; set; }
     public DateTime? EndedAt { get; set; }

@@ -17,6 +17,7 @@ public static class Views
         size = o.Size,
         phase = o.Phase,
         attempt = o.Attempt,
+        attempts = Attempts(o),
         queued_at = o.QueuedAt,
         started_at = o.StartedAt,
         ended_at = o.EndedAt,
@@ -26,6 +27,9 @@ public static class Views
         output_state = o.Output,
         receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes }
     };
+
+    /// <summary>The attempts its nodes failed before this one, without the nodes: another account's node is opaque to the orderer.</summary>
+    public static object[] Attempts(Order o) => o.Attempts.Select(a => (object)new { attempt = a.Attempt, reason = a.Reason, ended_at = a.EndedAt }).ToArray();
 
     /// <summary>An order as the node's operator sees it: with the node, the device and who holds it (self, or an opaque handle).</summary>
     public static object Workload(Order o, string viewerAccount) => new

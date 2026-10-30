@@ -147,6 +147,18 @@ public class ElasticMarketStoreTests
     }
 
     [Test]
+    public void An_orders_attempts_its_nodes_failed_are_read_from_its_document()
+    {
+        var order = ElasticMarketStore.ToOrder(new PlatformDocument
+        {
+            Id = "o-1", Partition = "t-1", Attempt = 2, RequeuedAt = new DateTime(2026, 10, 30, 9, 0, 20, DateTimeKind.Utc),
+            AttemptsJson = """[{"attempt":1,"reason":"the node that ran it was lost","ended_at":"2026-10-30T09:00:20Z","node_id":"n-1"}]"""
+        });
+        Assert.That(order.Attempts.Single(), Is.EqualTo(new Contracts.Model.Platform.OrderAttempt(1, "the node that ran it was lost", new DateTime(2026, 10, 30, 9, 0, 20, DateTimeKind.Utc), "n-1")));
+        Assert.That((order.Attempt, order.RequeuedAt), Is.EqualTo((2, (DateTime?)new DateTime(2026, 10, 30, 9, 0, 20, DateTimeKind.Utc))));
+    }
+
+    [Test]
     public async Task A_nodes_readings_are_its_latest_in_the_telemetry_and_a_node_never_heard_has_none()
     {
         _elastic.Hits.Add(Node("n-1"));

@@ -189,7 +189,11 @@ under the order's correlation, with best-peer's data (`peer` is the node's name)
 node to stop a job, and `NodeStateChanged { node, state }` for the account's nodes. The market's process manager places
 an order on a node that holds a key, is up, is on the market (opened, or registered on an account and not closed) sells the size (it is not below the node's smallest) and has a free device meeting the size's floors (its device memory 3% short of the floor at most, which the driver keeps: a 32 GB card is a large one); the node advances it by the
 facts it reports. An order no node takes in time ends with `JobFailed`; a node heard is brought up, and one silent past
-the bound (while the telemetry is current) is lost and its orders end with `JobFailed`. `get-menu` says a size is
+the bound (while the telemetry is current) is lost and its orders end with `JobFailed`. An order its node fails before its
+job starts, for the node's reason (the node lost, stopped or restarted, its engine, device, disk or link), is placed again
+on another node, never the same one, as attempt 2 and then 3: the stream tells `JobQueued` again with the `attempt` and the
+`reason`, `get-orders` lists the earlier `attempts` (why and when, never the node) and `get-market-board` the `tried_nodes`
+and `requeued_at`, from which its deadline counts. `get-menu` says a size is
 offered when some keyed node on the market sells it and meets its floors, by the same rule (`Placement`), and how much
 of its room is free (`free_share`): of the devices serving it on the nodes that are up, the share that could start it at
 once, a card counted in every size it meets and its node's host memory and disk held to one more job each. Signed in, it

@@ -19,7 +19,7 @@ public static class BestEvents
     public static readonly string[] AdminTypes = [.. Types, "NodeRegistered", "NodeStatusChanged", "PlatformSettingSet", LiveTelemetry.ReadingsType];
 
     public const string Described =
-        "JobQueued (an order was taken: its size, image and receipt), JobPlaced (it went to a node: the node, the device, what to run), ImagePulling and ImagePulled, " +
+        "JobQueued (an order was taken: its size, image and receipt; again, with attempt 2 or 3 and the reason, when its node failed it before it started and the market places it on another node), JobPlaced (it went to a node: the node, the device, what to run), ImagePulling and ImagePulled, " +
         "JobStarted (the job runs: its receipt), JobFinished (exit_code), JobFailed (reason), JobStopped (stopped by its client, or past its deadline), " +
         "JobStopping (the platform asks a node to stop a job), NodeStateChanged (a node of the account came up or was lost: node, state), and on the stream " + LiveTelemetry.MenuDescribed;
 

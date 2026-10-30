@@ -44,6 +44,8 @@ internal sealed class PlatformDocument
     public string? Outcome { get; set; }
     public string? Reason { get; set; }
     public int? Attempt { get; set; }
+    public string? AttemptsJson { get; set; }
+    public DateTime? RequeuedAt { get; set; }
     public int? DeadlineSeconds { get; set; }
     public double? PricePerSecond { get; set; }
     public string? Currency { get; set; }

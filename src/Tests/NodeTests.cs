@@ -460,6 +460,35 @@ public class NodeTests
     }
 
     [Test]
+    public async Task An_order_its_node_failed_shows_its_attempts_without_the_node_and_the_board_names_the_node_never_to_place_it_on_again()
+    {
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var orderId = Guid.NewGuid().ToString();
+        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "small", Image = "x" }));
+        _factory.Market.Place(orderId, _account, _nodeName);
+        _factory.Market.Requeue(orderId, "the node that ran it was stopped by its owner");
+
+        var order = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-orders"))).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == orderId);
+        var attempt = order.GetProperty("attempts").EnumerateArray().Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That((order.GetProperty("phase").GetString(), order.GetProperty("attempt").GetInt32()), Is.EqualTo(("queued", 2)));
+            Assert.That((attempt.GetProperty("attempt").GetInt32(), attempt.GetProperty("reason").GetString()), Is.EqualTo((1, "the node that ran it was stopped by its owner")));
+            Assert.That(attempt.TryGetProperty("node_id", out _), Is.False, "the orderer is never told which node");
+        });
+
+        using var pm = _factory.AsPlatform();
+        _factory.Market.Pulse = new Contracts.TelemetryPulse(DateTime.UtcNow, true);
+        var board = await Testbed.Json(await pm.GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
+        var onBoard = board.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == orderId);
+        Assert.Multiple(() =>
+        {
+            Assert.That(onBoard.GetProperty("tried_nodes").EnumerateArray().Select(n => n.GetString()), Is.EqualTo(new[] { FakeMarket.NodeIdOf(_account, _nodeName) }));
+            Assert.That((onBoard.GetProperty("attempt").GetInt32(), onBoard.GetProperty("requeued_at").ValueKind), Is.EqualTo((2, JsonValueKind.String)), "its deadline counts from there");
+        });
+    }
+
+    [Test]
     public async Task The_market_process_managers_decisions_go_through_for_an_account_closed_since()
     {
         Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));

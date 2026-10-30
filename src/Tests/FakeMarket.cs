@@ -314,6 +314,20 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         }, DateTime.UtcNow);
     }
 
+    /// <summary>Its node failed the order before its job started: queued again as its next attempt, off the node, as the market does.</summary>
+    public void Requeue(string orderId, string reason)
+    {
+        lock (_gate)
+        {
+            var order = _orders[orderId];
+            var now = DateTime.UtcNow;
+            order.Attempts = [.. order.Attempts, new OrderAttempt(order.Attempt, reason, now, order.NodeId)];
+            order.Attempt++; order.RequeuedAt = now; order.Phase = OrderPhases.Queued;
+            order.Node = null; order.NodeId = null; order.NodeTenantId = null; order.Device = null; order.PlacedAt = null;
+            Feed.Tell(order.AccountId, "JobQueued", new JsonObject { ["order"] = order.Id, ["attempt"] = order.Attempt, ["reason"] = reason, ["receipt"] = Receipt(order) }, order.Id, now);
+        }
+    }
+
     /// <summary>A node heard: up, as the process manager finds it.</summary>
     public void Up(string tenant, string name)
     {
@@ -459,7 +473,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion, HostMemoryBytes = o.HostMemoryBytes,
         DiskBytes = o.DiskBytes, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount,
         OutputFiles = o.OutputFiles, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason,
-        Phase = o.Phase, Attempt = o.Attempt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, Outcome = o.Outcome,
+        Phase = o.Phase, Attempt = o.Attempt, Attempts = o.Attempts, RequeuedAt = o.RequeuedAt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, Outcome = o.Outcome,
         Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince
     };
 
