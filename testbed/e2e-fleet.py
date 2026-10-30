@@ -13,7 +13,9 @@ the API's memory. Free, seconds.
 
 THE RULE: the run cleans up after itself, whatever happens (atexit): the node's Hosting stream is tombstoned, its document
 deleted, and its readings deleted from the telemetry's store once the telemetry's queues are read. The sweep deletes the
-documents of the lane's earlier nodes (named `e2e-...` on the fleet) whose stream is tombstoned.
+documents of the lane's earlier nodes (named `e2e-...` on the fleet) whose stream is tombstoned, after the sweep every lane runs
+(`e2e_support.sweep`): another lane's account a Synchroniser restart folded back holds orders whose output stays pending, which
+market-pm asks the market to fail on every pass, so it would not mark this lane's node in time.
 """
 import atexit
 import datetime
@@ -30,6 +32,7 @@ import uuid
 
 from e2e_support import (API, ES, HISTORY_STREAM, INDEX, KURRENT, PLATFORM, PLATFORM_KEY, TELEMETRY_ES, TELEMETRY_INDEX,
                          delete_by_query, drain_telemetry, fail, http, require_consumer, tombstoned)
+from e2e_support import sweep as sweep_accounts
 
 FLEET = "fleet-001"
 LANE = f"{API}/api/best/tenants/{PLATFORM}"
@@ -181,6 +184,7 @@ s, _ = http("GET", f"{API}/healthz")
 if s != 200:
     fail(f"the API does not answer on {API} (start the testbed first): {s}")
 require_consumer()
+sweep_accounts()
 sweep()
 atexit.register(cleanup)
 
