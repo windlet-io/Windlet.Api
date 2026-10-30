@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -123,12 +124,17 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     private void Again(TimeSpan after, CancellationToken ct) =>
         _ = Task.Delay(after, clock, ct).ContinueWith(_ => Moved(), ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
 
-    /// <summary>Whether a node's readings change what it offers since its last: what the menu is read from, and nothing a reading moves every time.</summary>
+    /// <summary>
+    /// Whether a node's readings change what it offers since its last: what the menu is read from, and nothing a reading moves every
+    /// time. Its free disk counts by the jobs of each size it holds (<see cref="Placement.Count"/> caps the free devices by them), so
+    /// only a step of a whole size's disk moves it.
+    /// </summary>
     private bool Offers(NodeReadings r)
     {
         var devices = r.Devices.Select(d => d is null ? "" : string.Join(",",
             d["id"]?.ToJsonString(), d["availability"]?.ToJsonString(), d["memory"]?["total_bytes"]?.ToJsonString(), d["compute"]?.ToJsonString(), d["slicing"]?.ToJsonString()));
-        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.SmallestSize ?? "", .. devices]);
+        var disk = menu.Sizes.Where(s => s.DiskBytes is > 0).Select(s => r.FreeDiskBytes is { } free ? (free / s.DiskBytes!.Value).ToString(CultureInfo.InvariantCulture) : "");
+        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.SmallestSize ?? "", .. disk, .. devices]);
         if (_offers.TryGetValue(r.NodeId, out var was) && was == offer) return false;
         _offers[r.NodeId] = offer;
         return true;

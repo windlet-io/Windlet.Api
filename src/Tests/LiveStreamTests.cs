@@ -38,8 +38,8 @@ public class LiveStreamTests
         compute = new[] { new { api = "cuda", version = "13.0" } }, utilisation_pct = 90, availability = new { state = "busy" }
     };
 
-    private static Task<HttpResponseMessage> Readings(HttpClient node, string account, string name, object? device = null) => node.PostAsync($"/api/best/tenants/{account}/commands",
-        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, Driver = "580.95", Devices = new[] { device ?? Rtx } }));
+    private static Task<HttpResponseMessage> Readings(HttpClient node, string account, string name, object? device = null, long? freeDisk = null) => node.PostAsync($"/api/best/tenants/{account}/commands",
+        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, Driver = "580.95", Devices = new[] { device ?? Rtx }, FreeDiskBytes = freeDisk }));
 
     /// <summary>An account watching its stream, a node of another account up with its card free, and the menu told so.</summary>
     private async Task<(Task<List<Testbed.SseEvent>> Watching, HttpClient Node, string Host, HttpClient Agent, string Account)> UpAsync(string name, TimeSpan watch)
@@ -180,6 +180,21 @@ public class LiveStreamTests
         node.Dispose();
         Assert.That(menus, Is.EqualTo(new[] { (false, false), (true, true), (true, false) }),
             "the read a moment after the reading saw the index before it; the second read tells the card taken by its owner");
+    }
+
+    [Test]
+    public async Task A_reading_that_only_lowers_the_free_disk_below_a_sizes_disk_moves_the_menu()
+    {
+        var (watching, node, host, _, _) = await UpAsync("lab-g", TimeSpan.FromSeconds(6));
+        const long GiB = 1024L * 1024 * 1024;
+        // Past the up reading's own second read, so only the next reading can move the menu.
+        await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
+        Assert.That((await Readings(node, host, "lab-g", freeDisk: 10 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var menus = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(Small).ToList();
+        node.Dispose();
+        Assert.That(menus.Last(), Is.EqualTo((true, false)),
+            "the card is free, but 10 GiB no longer holds small's 20 GiB disk: what the menu is read from moved, though no card did");
     }
 
     private static (double Share, int Devices, int Free) Room(Testbed.SseEvent menu)

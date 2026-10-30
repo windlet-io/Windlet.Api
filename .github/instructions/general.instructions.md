@@ -47,8 +47,8 @@ holds every change to.
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from
   the environment or from the placeholders in `appsettings.Development.json`.
 - A device meets a size's device memory floor 3% short of it at most (`Placement.MemoryTolerancePercent`), what the driver
-  and the system keep, the same rule as market-pm's `Fit`: get-menu's offered and available now, and placement, never
-  differ. A node sells no size below the smallest its readings name (`SmallestSize`, a name on the menu or refused); the
+  and the system keep, the same rule as market-pm's `Fit`: get-menu's offered, available now and `free_share` (its devices free, each node's
+  capped by the jobs its host memory and disk still hold), and placement, never differ. A node sells no size below the smallest its readings name (`SmallestSize`, a name on the menu or refused); the
   board and every reading give market-pm that size's floor, so market-pm never reads the menu. The menu keeps its round numbers.
 - The account's storage (spec#150) is one platform credential held by this host alone (`Storage:` configuration, sealed in production, never a
   platform setting, never on an event or in a log). An account's objects are under `<account id>/` and nothing else is ever granted: a key is at
