@@ -297,6 +297,25 @@ if s == 200:
     fail("the renter's key read the node's surface")
 print("ok: a URL for another key opens nothing, and the renter's key reads no node surface")
 
+s, menu = http("GET", f"{API}/api/best/public/queries/get-menu")
+small = next(z for z in menu["sizes"] if z["name"] == "small") if s == 200 else None
+if not small or not menu.get("max_disk_bytes") or not menu.get("extra_disk_price_per_gib_second"):
+    fail(f"get-menu sells no disk past a size's: {s} {menu}")
+bigger, s, r = run_order(owner, owner_key, stranger, node_id, node_name, DiskBytes=small["disk_bytes"] + (5 << 30))
+if s != 201:
+    fail(f"run-job refused more disk than the size's: {s} {r}")
+s, orders = query(owner, "get-orders", owner_key)
+receipt = next((o["receipt"] for o in orders.get("orders", []) if o["order"] == bigger), None) if s == 200 else None
+priced = small["price_per_second"] + 5 * menu["extra_disk_price_per_gib_second"]
+if not receipt or receipt.get("disk_bytes") != small["disk_bytes"] + (5 << 30) or abs(receipt["price_per_second"] - priced) > 1e-12:
+    fail(f"the receipt does not carry the order's disk and its price: {receipt}, priced {priced}")
+s, r = command(owner, "stop-job", "StopJob", {"CorrelationId": bigger, "TenantId": owner}, owner_key)
+for asked in (small["disk_bytes"] - 1, menu["max_disk_bytes"] + 1):
+    _, s, r = run_order(owner, owner_key, stranger, node_id, node_name, DiskBytes=asked)
+    if s != 400 or "DiskBytes" not in json.dumps(r):
+        fail(f"run-job took a disk of {asked} bytes: {s} {r}")
+print(f"ok: an order buys 5 GiB past the size's disk at {priced} a second, and one under the size's or past the most is refused by DiskBytes")
+
 ok(stranger, "report-facts", "ReportFacts", {"TenantId": stranger, "Node": node_name, "Facts": [
     fact("InputsFetched", order, {"job": order, "objects": 1, "bytes": len(data), "seconds": 1}), fact("JobStarted", order), fact("JobFinished", order)]}, node_key)
 eventually("the output pending", lambda: query(owner, f"get-job-output?order={order}", owner_key)[1].get("state") == "pending")
@@ -386,5 +405,5 @@ if s == 200 or longer == again["single"]["url"]:
     fail(f"a URL whose expiry was changed opened the store, or the URL's expiry is not 900 s: {s}")
 print("ok: a URL whose expiry was changed opens nothing: the expiry is signed")
 
-print("E2E GREEN: an account uploads, lists and downloads its own storage; another reads none of it; the node reads one order's inputs and writes its output in parts; "
+print("E2E GREEN: an account uploads, lists and downloads its own storage; another reads none of it; an order buys disk past its size's; the node reads one order's inputs and writes its output in parts; "
       "the output is downloaded, chained and forgotten; the CORS holds windlet.io alone")
