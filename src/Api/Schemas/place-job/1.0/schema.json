@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "PlaceJob",
-  "description": "Places a queued order on a free device of a node that is up, holds a key and meets the order's floors, sent by the market's process manager, which found it so. An order placed already, ended, or of another account: nothing. Produces: JobPlacedV1.",
+  "description": "Places a queued order on a free device of a node that is up, holds a key and meets the order's floors, sent by the market's process manager, which found it so. An order placed already, ended, of another account, or one this node failed before (it is never placed there again): nothing. Produces: JobPlacedV1.",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, the CorrelationId of its run-job." },

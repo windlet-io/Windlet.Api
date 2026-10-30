@@ -486,6 +486,10 @@ public class NodeTests
             Assert.That(onBoard.GetProperty("tried_nodes").EnumerateArray().Select(n => n.GetString()), Is.EqualTo(new[] { FakeMarket.NodeIdOf(_account, _nodeName) }));
             Assert.That((onBoard.GetProperty("attempt").GetInt32(), onBoard.GetProperty("requeued_at").ValueKind), Is.EqualTo((2, JsonValueKind.String)), "its deadline counts from there");
         });
+
+        var decided = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("fail-job", "FailJob", new { CorrelationId = orderId, TenantId = _account, Why = "node-lost", NodeId = FakeMarket.NodeIdOf(_account, _nodeName) }));
+        Assert.That(decided.StatusCode, Is.EqualTo(HttpStatusCode.Created), await decided.Content.ReadAsStringAsync());
+        Assert.That(_factory.Market.SentOf("fail-job").Last()["NodeId"]!.GetValue<string>(), Is.EqualTo(FakeMarket.NodeIdOf(_account, _nodeName)), "the node it was decided about reaches the market, which ignores a stale decision");
     }
 
     [Test]

@@ -30,7 +30,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["revoke-node-key"] = ["TenantId", "Node"],
         ["report-facts"] = ["TenantId", "Node", "Facts"],
         ["place-job"] = ["CorrelationId", "TenantId", "NodeId", "Node", "NodeTenantId", "Device"],
-        ["fail-job"] = ["CorrelationId", "TenantId", "Why"],
+        ["fail-job"] = ["CorrelationId", "TenantId", "Why", "NodeId"],
         ["stop-overdue-job"] = ["CorrelationId", "TenantId"],
         ["end-unconfirmed-stop"] = ["CorrelationId", "TenantId"],
         ["mark-node-up"] = ["TenantId", "Node"],

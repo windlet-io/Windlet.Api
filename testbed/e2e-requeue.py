@@ -141,8 +141,8 @@ def stops(key):
 told = eventually("the node that failed it told JobStopping", lambda: stops(first_key))
 if told[0].get("data", {}).get("reason") != REASON:
     fail(f"the node that failed it was told JobStopping without its reason: {told}")
-if stops(owner_key) != []:
-    fail("the account's own key reads the stop kept to the node")
+if stops(owner_key) != [] or stops(second_key) != []:
+    fail("the account's own key or the other node's reads the stop kept to the node that failed it")
 print(f"ok: {first_name} alone is told JobStopping, '{REASON}'")
 
 command(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": second_name, "Facts": [

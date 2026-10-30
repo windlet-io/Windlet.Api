@@ -1,12 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "FailJob",
-  "description": "Ends a live order as failed, sent by the market's process manager: node-lost when the node it was placed on is lost, no-node-in-time when no node took it before its deadline (or the market's queue bound). An ended order, or a reason that does not fit it (node-lost on an order not placed, no-node-in-time on a placed one): nothing. Produces: JobFailedV1.",
+  "description": "Ends a live order as failed, or queues it again, sent by the market's process manager: node-lost when the node it was placed on is lost, no-node-in-time when no node took it before its deadline (or the market's queue bound), inputs-not-fetched when a placed order's node has not started it within storage.input_seconds. A placed order whose job has not started (node-lost, inputs-not-fetched) is the node's failure: it is queued again as its next attempt, never on that node again, and ended only past its third. An ended order, a reason that does not fit it (node-lost on an order not placed, no-node-in-time on a placed one, inputs-not-fetched on one not placed or already started), or NodeId naming another node than the one it is placed on (a decision about an earlier attempt): nothing. Produces: JobFailedV1 or JobRequeuedV1.",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, the CorrelationId of its run-job." },
     "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The ordering account." },
-    "Why": { "type": "string", "enum": ["node-lost", "no-node-in-time", "inputs-not-fetched"], "description": "Which of the market's reasons: node-lost, no-node-in-time, or inputs-not-fetched (a placed order its node has not started within storage.input_seconds)." }
+    "Why": { "type": "string", "enum": ["node-lost", "no-node-in-time", "inputs-not-fetched"], "description": "Which of the market's reasons: node-lost, no-node-in-time, or inputs-not-fetched (a placed order its node has not started within storage.input_seconds)." },
+    "NodeId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The node it was placed on when this was decided (node-lost, inputs-not-fetched): the order placed on another node since makes it stale, and nothing is done." }
   },
   "required": ["CorrelationId", "TenantId", "Why"],
   "additionalProperties": false,
