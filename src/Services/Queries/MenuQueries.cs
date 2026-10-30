@@ -34,20 +34,22 @@ public static class MenuQueries
 
     /// <summary>The menu, and whether the store answered. A store that cannot answer leaves the menu readable for a query (nothing
     /// is said to be offered or free that was not seen), but it is not the market's state, so the streams never tell it. The counts
-    /// only for a caller a door authenticated (<see cref="Views.MenuView"/>).</summary>
-    public static async Task<(bool Read, object Answer)> TryReadAsync(Menu menu, IMarketStore market, bool counts)
+    /// only for a caller a door authenticated (<see cref="Views.MenuView"/>). With it, the disk each node's orders hold
+    /// (<see cref="Placement.HeldDisk"/>), by node id, which the streams' feeder weighs a node's next free disk by.</summary>
+    public static async Task<(bool Read, object Answer, IReadOnlyDictionary<string, long> HeldDisk)> TryReadAsync(Menu menu, IMarketStore market, bool counts)
     {
         var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
         var (ordersRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
         var (outputsRead, outputs) = ordersRead ? await market.TryGetPendingOutputOrdersAsync() : (false, []);
         var read = nodesRead && ordersRead && outputsRead;
+        var held = read ? nodes.ToDictionary(n => n.Id, n => Placement.HeldDisk(n.Id, placed, outputs), StringComparer.Ordinal) : new Dictionary<string, long>();
         return (read, Views.MenuView(menu, size =>
         {
             if (!read) return (false, false, 0, 0);
             var (offered, available) = Placement.Room(size, menu, nodes, placed, outputs);
             var (devices, free) = Placement.Count(size, menu, nodes, placed, outputs);
             return (offered, available, devices, free);
-        }, counts));
+        }, counts), held);
     }
 
     public static void RegisterWith(QueryEndpoint endpoint, Menu menu, IMarketStore market, AppSettings settings)

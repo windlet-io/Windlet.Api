@@ -50,7 +50,7 @@ public static class Placement
         if (size.HostMemoryBytes is > 0 and var host && node.HostMemoryBytes is { } pool)
             left = Math.Min(left, Math.Max(0, pool - livePlaced.Where(o => o.NodeId == node.Id).Sum(o => o.HostMemoryBytes ?? 0)) / host);
         if (size.DiskBytes is > 0 and var disk && node.FreeDiskBytes is { } room)
-            left = Math.Min(left, Math.Max(0, room - livePlaced.Where(o => o.NodeId == node.Id).Sum(o => o.DiskBytes ?? 0) - pendingOutputs.Where(o => o.NodeId == node.Id).Sum(o => o.DiskBytes ?? 0)) / disk);
+            left = Math.Min(left, Math.Max(0, room - HeldDisk(node.Id, livePlaced, pendingOutputs)) / disk);
         return left;
     }
 
@@ -126,7 +126,11 @@ public static class Placement
     public static bool HasDisk(NodeRecord node, Size size, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order> pendingOutputs) =>
         size.DiskBytes is not > 0
         || node.FreeDiskBytes is not { } free
-        || free - livePlaced.Where(o => o.NodeId == node.Id).Sum(o => o.DiskBytes ?? 0) - pendingOutputs.Where(o => o.NodeId == node.Id).Sum(o => o.DiskBytes ?? 0) >= size.DiskBytes;
+        || free - HeldDisk(node.Id, livePlaced, pendingOutputs) >= size.DiskBytes;
+
+    /// <summary>The disk a node's orders hold of its free disk: those running and those whose output is not yet stored or failed.</summary>
+    public static long HeldDisk(string nodeId, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order> pendingOutputs) =>
+        livePlaced.Where(o => o.NodeId == nodeId).Sum(o => o.DiskBytes ?? 0) + pendingOutputs.Where(o => o.NodeId == nodeId).Sum(o => o.DiskBytes ?? 0);
 
     /// <summary>
     /// How far short of a size's device memory floor a device may report and still meet it, in percent: what the driver and the

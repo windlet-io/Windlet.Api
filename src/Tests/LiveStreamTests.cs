@@ -31,6 +31,13 @@ public class LiveStreamTests
     [TearDown]
     public void TearDown() => _factory.Dispose();
 
+    private static readonly object Rtx1 = new
+    {
+        id = "gpu-1", vendor = "nvidia", name = "NVIDIA GeForce RTX 5090",
+        memory = new { total_bytes = 32L * 1024 * 1024 * 1024, free_bytes = 32L * 1024 * 1024 * 1024 },
+        compute = new[] { new { api = "cuda", version = "13.0" } }, utilisation_pct = 0, availability = new { state = "free" }
+    };
+
     private static readonly object BusyRtx = new
     {
         id = "gpu-0", vendor = "nvidia", name = "NVIDIA GeForce RTX 5090",
@@ -197,16 +204,49 @@ public class LiveStreamTests
             "the card is free, but 10 GiB no longer holds small's 20 GiB disk: what the menu is read from moved, though no card did");
     }
 
+    [Test]
+    public async Task A_reading_moves_the_menu_when_the_free_disk_less_what_the_nodes_orders_hold_crosses_a_sizes_disk()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var account = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var host = Guid.NewGuid().ToString();
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-h");
+        using var node = _factory.WithKey(key);
+        Task<HttpResponseMessage> Report(long freeDisk) => node.PostAsync($"/api/best/tenants/{host}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = host, Node = "lab-h", Driver = "580.95", Devices = new[] { Rtx, Rtx1 }, HostMemoryBytes = 64 * GiB, FreeDiskBytes = freeDisk }));
+        Assert.That((await Report(60 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Up(host, "lab-h");
+        _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-h", ["state"] = "up" }, "lab-h");
+        var id = Guid.NewGuid().ToString();
+        var ordered = await agent.PostAsync($"/api/best/tenants/{account}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "small", Image = "ghcr.io/example/x:1" }));
+        Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
+        Placed(id, host, "lab-h", account);
+        await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
+
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(4), telemetry: true);
+        await Task.Delay(300);
+        Assert.That((await Report(95 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var menus = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(m => Of(m, "medium")).ToList();
+        Assert.That(menus.First(), Is.EqualTo((true, false)), "60 GiB less small's 20 held leaves 40, short of medium's 50");
+        Assert.That(menus.Last(), Is.EqualTo((true, true)),
+            "95 GiB less 20 holds one medium: a step of the free disk less what is held, though 60 and 95 hold one medium's disk each");
+    }
+
     private static (double Share, int Devices, int Free) Room(Testbed.SseEvent menu)
     {
         var small = menu.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small");
         return (small.GetProperty("free_share").GetDouble(), small.GetProperty("devices").GetInt32(), small.GetProperty("devices_free").GetInt32());
     }
 
-    private static (bool Offered, bool Now) Small(Testbed.SseEvent menu)
+    private static (bool Offered, bool Now) Small(Testbed.SseEvent menu) => Of(menu, "small");
+
+    private static (bool Offered, bool Now) Of(Testbed.SseEvent menu, string name)
     {
-        var small = menu.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small");
-        return (small.GetProperty("offered").GetBoolean(), small.GetProperty("available_now").GetBoolean());
+        var size = menu.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == name);
+        return (size.GetProperty("offered").GetBoolean(), size.GetProperty("available_now").GetBoolean());
     }
 
     [Test]

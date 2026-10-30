@@ -36,7 +36,8 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
 
     private readonly Channel<bool> _moved = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private int _refresh;
-    private readonly Dictionary<string, string> _offers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Offer, long? FreeDisk)> _offers = new(StringComparer.Ordinal);
+    private volatile IReadOnlyDictionary<string, long> _held = new Dictionary<string, long>();
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         Task.WhenAll(MenuAsync(stoppingToken), ReadingsAsync(stoppingToken), FactsAsync(stoppingToken));
@@ -57,8 +58,12 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 try
                 {
                     refreshed = refreshed || await market.RefreshAsync();
-                    var (read, answer) = await MenuQueries.TryReadAsync(menu, market, counts: true);
-                    if (read) live.TellMenu(answer, clock.GetUtcNow().UtcDateTime);
+                    var (read, answer, held) = await MenuQueries.TryReadAsync(menu, market, counts: true);
+                    if (read)
+                    {
+                        _held = held;
+                        live.TellMenu(answer, clock.GetUtcNow().UtcDateTime);
+                    }
                     else
                     {
                         logger.LogWarning("The menu could not be read for the streams: read again in {Seconds} s", Reopen.TotalSeconds);
@@ -126,18 +131,21 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
 
     /// <summary>
     /// Whether a node's readings change what it offers since its last: what the menu is read from, and nothing a reading moves every
-    /// time. Its free disk counts by the jobs of each size it holds (<see cref="Placement.Count"/> caps the free devices by them), so
-    /// only a step of a whole size's disk moves it.
+    /// time. Its free disk, the last and this one, counts as <see cref="Placement.Count"/> weighs it: by the jobs of each size it
+    /// holds after the disk the node's orders hold now (as the last read of the menu saw them; a fact that moves them is read
+    /// anyway), and never more jobs than the node has devices, so a disk that hovers where no count moves reads nothing again.
     /// </summary>
     private bool Offers(NodeReadings r)
     {
         var devices = r.Devices.Select(d => d is null ? "" : string.Join(",",
             d["id"]?.ToJsonString(), d["availability"]?.ToJsonString(), d["memory"]?["total_bytes"]?.ToJsonString(), d["compute"]?.ToJsonString(), d["slicing"]?.ToJsonString()));
-        var disk = menu.Sizes.Where(s => s.DiskBytes is > 0).Select(s => r.FreeDiskBytes is { } free ? (free / s.DiskBytes!.Value).ToString(CultureInfo.InvariantCulture) : "");
-        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.SmallestSize ?? "", .. disk, .. devices]);
-        if (_offers.TryGetValue(r.NodeId, out var was) && was == offer) return false;
-        _offers[r.NodeId] = offer;
-        return true;
+        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.SmallestSize ?? "", .. devices]);
+        var held = _held.GetValueOrDefault(r.NodeId);
+        string Jobs(long? freeDisk) => string.Join("|", menu.Sizes.Where(s => s.DiskBytes is > 0).Select(s => freeDisk is { } free
+            ? Math.Min(r.Devices.Count, Math.Max(0, free - held) / s.DiskBytes!.Value).ToString(CultureInfo.InvariantCulture) : ""));
+        var same = _offers.TryGetValue(r.NodeId, out var was) && was.Offer == offer && Jobs(was.FreeDisk) == Jobs(r.FreeDiskBytes);
+        _offers[r.NodeId] = (offer, r.FreeDiskBytes);
+        return !same;
     }
 
     private async Task ReadAsync(string what, CancellationToken ct, Func<Task> read)
