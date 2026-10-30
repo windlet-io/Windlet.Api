@@ -15,7 +15,8 @@ THE RULE: the run cleans up after itself, whatever happens (atexit): the node's 
 deleted, and its readings deleted from the telemetry's store once the telemetry's queues are read. The sweep deletes the
 documents of the lane's earlier nodes (named `e2e-...` on the fleet) whose stream is tombstoned, after the sweep every lane runs
 (`e2e_support.sweep`): another lane's account a Synchroniser restart folded back holds orders whose output stays pending, which
-market-pm asks the market to fail on every pass, so it would not mark this lane's node in time.
+market-pm asks the market to fail on every pass, so it would not mark this lane's node in time. market-pm holds those outputs
+from its last read of the board, so the sweep frees it only when that read comes after (TESTBED.md, rule 7).
 """
 import atexit
 import datetime
