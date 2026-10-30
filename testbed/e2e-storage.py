@@ -2,7 +2,8 @@
 
 Two throwaway accounts are onboarded and keyed through the bus (as e2e-registry.py does), and a node of the second's is
 registered and brought up. The first uploads an object (one presigned PUT, completed, listed from its facts); the second reads
-none of it and cannot complete its upload. The first orders a run with that object as its Input, the second's order naming it is
+none of it and cannot complete its upload, and keeps an object of its own under the same prefix, which the first's listing,
+paging, inputs, usage and deletion never reach. The first orders a run with that object as its Input, the second's order naming it is
 refused by field, the order is placed on the node (with the platform's credential, as market-pm would place it) and the node,
 which this lane plays with its own key, reads the inputs through get-job-inputs and downloads them from the store; a URL for
 another key opens nothing. It tells JobStarted and JobFinished, begins the output (a multipart upload), asks for each part when it is
@@ -262,6 +263,18 @@ order_theirs, s, r = run_order(stranger, stranger_key, stranger, node_id, node_n
 if s != 400 or "Inputs" not in json.dumps(r):
     fail(f"run-job took another account's key as an input: {s} {r}")
 print("ok: another account reads none of it, completes nothing of it and is refused naming it as an input, by field")
+theirs_data = os.urandom(1000)
+theirs_answer = ok(stranger, "request-upload", "RequestUpload", {"TenantId": stranger, "Key": "data/zz.bin", "Bytes": len(theirs_data)}, stranger_key)["answer"]
+s, _, _ = raw("PUT", theirs_answer["single"]["url"], theirs_data)
+if s != 200:
+    fail(f"the store refused the second account's presigned PUT: {s}")
+ok(stranger, "complete-upload", "CompleteUpload", {"TenantId": stranger, "Upload": theirs_answer["upload"]}, stranger_key)
+for path, who, key, expected in (("get-storage?prefix=data/", owner, owner_key, ["data/train.bin"]), ("get-storage?after=data/train.bin", owner, owner_key, []),
+                                 ("get-storage?prefix=data/", stranger, stranger_key, ["data/zz.bin"]), ("get-storage?prefix=data/&after=data/a", stranger, stranger_key, ["data/zz.bin"])):
+    s, listed = query(who, path, key)
+    if s != 200 or [o["key"] for o in listed["objects"]] != expected:
+        fail(f"{path} lists another account's objects: {s} {listed}")
+print("ok: with a second account's object under the same prefix, a listing by prefix or after reads the account's own alone")
 
 order, s, r = run_order(owner, owner_key, stranger, node_id, node_name, Inputs=["data/"])
 if s != 201:
@@ -318,6 +331,10 @@ s, storage = query(owner, "get-storage", owner_key)
 if storage["used_bytes"] != len(data) + output["bytes"]:
     fail(f"the output does not count toward the storage: {storage}")
 print("ok: another account reads none of it, and the output counts toward the storage")
+s, theirs = query(stranger, "get-storage", stranger_key)
+if theirs["used_bytes"] != len(theirs_data):
+    fail(f"another account's stored output counts toward this one's storage: {theirs}")
+print("ok: the output counts toward its own account's storage alone")
 
 second, s, r = run_order(owner, owner_key, stranger, node_id, node_name, Inputs=[f"orders/{order}/"])
 if s != 201:
@@ -341,6 +358,11 @@ s, body, _ = s3("GET", f"/{BUCKET}/", {"list-type": "2", "prefix": f"{owner}/"})
 if b"<Key>" in body:
     fail(f"the store still holds the owner's objects: {body[:300]!r}")
 print("ok: the output is forgotten and the object deleted, from the facts and from the store")
+s, theirs = query(stranger, "get-storage?prefix=data/", stranger_key)
+if [o["key"] for o in theirs["objects"]] != ["data/zz.bin"]:
+    fail(f"deleting a prefix touched another account's objects: {theirs}")
+ok(stranger, "delete-objects", "DeleteObjects", {"TenantId": stranger, "Key": "data/zz.bin"}, stranger_key)
+print("ok: the second account's object under the same prefix is untouched by the first's deletion")
 
 origin_ok, origin_bad = "https://windlet.io", "https://evil.example"
 cors = ("<CORSConfiguration><CORSRule><AllowedOrigin>https://windlet.io</AllowedOrigin><AllowedMethod>PUT</AllowedMethod><AllowedMethod>GET</AllowedMethod>"

@@ -1,0 +1,75 @@
+using System.Text.Json.Nodes;
+using Elastic.Clients.Elasticsearch;
+using Elastic.Transport;
+using Microsoft.Extensions.Logging.Abstractions;
+using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
+using Windlet.DataReader.Elastic;
+
+namespace Windlet.Tests;
+
+[TestFixture]
+public class ElasticStorageStoreTests
+{
+    private ElasticAccountStoreTests.FakeElastic _elastic = null!;
+    private ElasticStorageStore _store = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _elastic = new ElasticAccountStoreTests.FakeElastic();
+        var settings = new AppSettings { PlatformElasticSearchIndex = "windlet-platform-test" };
+        var client = new ElasticsearchClient(new ElasticsearchClientSettings(new SingleNodePool(new Uri("http://es.test:9200")),
+            new HttpRequestInvoker((_, _) => _elastic)).EnableHttpCompression(false));
+        _store = new ElasticStorageStore(settings, NullLogger<ElasticStorageStore>.Instance, client);
+    }
+
+    [TearDown]
+    public void TearDown() => _elastic.Dispose();
+
+    private static List<string> Filters(string body)
+    {
+        var filter = JsonNode.Parse(body)!["query"]!["bool"]!["filter"]!;
+        return filter is JsonArray all ? all.Select(f => f!.ToJsonString()).ToList() : [filter.ToJsonString()];
+    }
+
+    private static string Term(string field, string value) => new JsonObject { ["term"] = new JsonObject { [field] = new JsonObject { ["value"] = value } } }.ToJsonString();
+
+    [TestCase(null, null)]
+    [TestCase("data/", null)]
+    [TestCase(null, "data/a.bin")]
+    [TestCase("data/", "data/a.bin")]
+    public async Task A_listing_is_held_to_the_account_and_its_objects_whatever_prefix_or_after_it_names(string? prefix, string? after)
+    {
+        var (read, _) = await _store.TryListObjectsAsync("t-1", prefix, after, 10);
+        Assert.That(read, Is.True);
+        var filters = Filters(_elastic.Bodies.Single());
+        Assert.Multiple(() =>
+        {
+            Assert.That(filters, Does.Contain(Term("partition.keyword", "t-1")));
+            Assert.That(filters, Does.Contain(Term("docType.keyword", DocTypes.StorageObject)));
+            Assert.That(filters.Any(f => f.Contains("\"prefix\"") && f.Contains("data/")), Is.EqualTo(prefix is not null));
+            Assert.That(filters.Any(f => f.Contains("\"range\"") && f.Contains("data/a.bin")), Is.EqualTo(after is not null));
+            Assert.That(filters, Has.Count.EqualTo(2 + (prefix is null ? 0 : 1) + (after is null ? 0 : 1)));
+        });
+    }
+
+    [Test]
+    public async Task The_outputs_bytes_are_summed_over_the_accounts_own_stored_outputs_alone()
+    {
+        var (read, _) = await _store.TryGetOutputBytesAsync("t-1");
+        Assert.That(read, Is.True);
+        Assert.That(Filters(_elastic.Bodies.Single()), Is.EquivalentTo(new[]
+        {
+            Term("partition.keyword", "t-1"), Term("docType.keyword", DocTypes.Order), Term("outputState.keyword", OutputStates.Stored)
+        }));
+    }
+
+    [Test]
+    public async Task The_objects_bytes_are_summed_over_the_accounts_own_objects_alone()
+    {
+        var (read, _) = await _store.TryGetObjectBytesAsync("t-1");
+        Assert.That(read, Is.True);
+        Assert.That(Filters(_elastic.Bodies.Single()), Is.EquivalentTo(new[] { Term("partition.keyword", "t-1"), Term("docType.keyword", DocTypes.StorageObject) }));
+    }
+}

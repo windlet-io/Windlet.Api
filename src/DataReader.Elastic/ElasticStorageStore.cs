@@ -14,6 +14,8 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
     private ElasticsearchClient? _client;
     private ElasticsearchClient Client => _client ??= ElasticAccountStore.Create(settings);
 
+    internal ElasticStorageStore(AppSettings settings, ILogger<ElasticStorageStore> logger, ElasticsearchClient client) : this(settings, logger) => _client = client;
+
     private string Index => settings.PlatformElasticSearchIndex;
 
     private static Action<QueryDescriptor<PlatformDocument>> Term(string field, string value) => f => f.Term(t => t.Field(field).Value(value));
@@ -25,9 +27,10 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
             var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(Math.Clamp(limit, 1, Window))
                 .Query(q => q.Bool(b =>
                 {
-                    b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.StorageObject));
-                    if (prefix is not null) b.Filter(f => f.Prefix(p => p.Field("name.keyword").Value(prefix)));
-                    if (after is not null) b.Filter(f => f.Range(r => r.Term(t => t.Field("name.keyword").Gt(after))));
+                    var filters = new List<Action<QueryDescriptor<PlatformDocument>>> { Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.StorageObject) };
+                    if (prefix is not null) filters.Add(f => f.Prefix(p => p.Field("name.keyword").Value(prefix)));
+                    if (after is not null) filters.Add(f => f.Range(r => r.Term(t => t.Field("name.keyword").Gt(after))));
+                    b.Filter(filters.ToArray());
                 }))
                 .Sort(so => so.Field("name.keyword", f => f.Order(SortOrder.Asc).UnmappedType(global::Elastic.Clients.Elasticsearch.Mapping.FieldType.Keyword))));
             if (!response.IsValidResponse)
@@ -82,8 +85,9 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
             var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(0)
                 .Query(q => q.Bool(b =>
                 {
-                    b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", docType));
-                    if (outputState is not null) b.Filter(Term("outputState.keyword", outputState));
+                    var filters = new List<Action<QueryDescriptor<PlatformDocument>>> { Term("partition.keyword", tenantId), Term("docType.keyword", docType) };
+                    if (outputState is not null) filters.Add(Term("outputState.keyword", outputState));
+                    b.Filter(filters.ToArray());
                 }))
                 .Aggregations(a => a.Add("bytes", agg => agg.Sum(sum => sum.Field(field)))));
             if (!response.IsValidResponse)
