@@ -65,10 +65,10 @@ public static class Placement
 
     /// <summary>
     /// What a node's owner reads of each device on the host space, and the administrators on the fleet's: the sizes it is sold as now
-    /// (those whose floors it and its node meet, the disk by the node's latest free disk with no order on it, from the node's smallest
-    /// size up; the market places an order on the smallest device that holds it), and the next size up that the node sells, with every
-    /// floor that stops it and by how much: never one below its smallest, which no floor met would sell. A device with no size the
-    /// node sells above the largest it meets has no next.
+    /// (those whose floors it and its node meet, from the node's smallest size up, as get-menu offers them; the market places an order
+    /// on the smallest device that holds it), and the next size up that the node sells, with every floor that stops it and by how much,
+    /// the node's latest free disk among them when it is under the size's disk: never one below its smallest, which no floor met would
+    /// sell. A device with no size the node sells above the largest it meets has no next.
     /// </summary>
     public static IReadOnlyList<DeviceSizes> Sizes(NodeRecord node, Menu menu)
     {
@@ -77,7 +77,7 @@ public static class Placement
         foreach (var device in node.Devices.OfType<JsonObject>())
         {
             if (BestEvents.Text(device, "id") is not { } id) continue;
-            var meets = sizes.Where(s => Fits(device, s) && Gives(node, s) && HasDisk(node, s, [], [])).ToList();
+            var meets = sizes.Where(s => Fits(device, s) && Gives(node, s)).ToList();
             var sold = meets.Where(s => Sells(node, s, menu)).Select(s => s.Name).ToList();
             var largest = meets.Count > 0 ? meets[^1] : null;
             var next = sizes.FirstOrDefault(s => (largest is null || s.MemoryBytes > largest.MemoryBytes) && Sells(node, s, menu));

@@ -235,14 +235,15 @@ public class ReviewTests
         Assert.That(raised.Next.StoppedBy.Select(st => st.Floor), Is.EqualTo(new[] { "device_memory", "host_memory" }));
         Assert.That(raised.Next.StoppedBy[0].NeedsBytes, Is.EqualTo((80 * GiB * 97 + 99) / 100), "the floor less what a driver keeps, rounded up");
 
-        var disked = new Menu { Sizes = [small, medium, large with { DiskBytes = 100 * GiB }, xlarge] };
+        var disked = new Menu { Sizes = [small, medium, large with { DiskBytes = 100 * GiB }, xlarge with { DiskBytes = 200 * GiB }] };
         cam.FreeDiskBytes = 60 * GiB;
         var short_ = Placement.Sizes(cam, disked).Single();
-        Assert.That(short_.SellsAs, Is.EqualTo(new[] { "small", "medium" }), "a free disk under large's never holds a large order");
-        Assert.That(short_.Next!.Size, Is.EqualTo("large"));
-        Assert.That(short_.Next.StoppedBy.Single(), Is.EqualTo(new Stop("disk", NeedsBytes: 100 * GiB, HasBytes: 60 * GiB)));
+        Assert.That(short_.SellsAs, Is.EqualTo(new[] { "small", "medium", "large" }), "sold as get-menu offers it, by the floors that stand: a free disk comes and goes with the jobs");
+        Assert.That(Placement.Room(large with { DiskBytes = 100 * GiB }, disked, [cam], []).Offered, Is.True);
+        Assert.That(short_.Next!.StoppedBy.Select(st => st.Floor), Is.EqualTo(new[] { "device_memory", "host_memory", "disk" }));
+        Assert.That(short_.Next.StoppedBy[2], Is.EqualTo(new Stop("disk", NeedsBytes: 200 * GiB, HasBytes: 60 * GiB)), "the next size's disk against the node's latest free disk");
         cam.FreeDiskBytes = null;
-        Assert.That(Placement.Sizes(cam, disked).Single().SellsAs, Is.EqualTo(new[] { "small", "medium", "large" }), "a node that says no free disk is not held to it");
+        Assert.That(Placement.Sizes(cam, disked).Single().Next!.StoppedBy.Select(st => st.Floor), Is.EqualTo(new[] { "device_memory", "host_memory" }), "a node that says no free disk is not held to it");
 
         cam.SmallestSize = "large";
         Assert.That(Placement.Sizes(cam, menu).Single().SellsAs, Is.EqualTo(new[] { "large" }), "its owner keeps it for large");

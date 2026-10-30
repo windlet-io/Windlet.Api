@@ -49,7 +49,7 @@ public static class AccountQueries
     internal const string SizesSchema = """
         {
           "type": "array",
-          "description": "What each device is sold as, by its id: sells_as, the sizes on the menu it and its node meet (the disk by the node's latest free disk) from the node's smallest size up, smallest first (an order is placed on the smallest device that holds it); next, the next size up and every floor that stops it (null when no size is larger). A device meets a device memory floor 3% short of it, which the driver keeps.",
+          "description": "What each device is sold as, by its id: sells_as, the sizes on the menu it and its node meet from the node's smallest size up, smallest first (an order is placed on the smallest device that holds it); next, the next size up and every floor that stops it, the node's latest free disk among them when it is under the size's disk (null when no size is larger). A device meets a device memory floor 3% short of it, which the driver keeps.",
           "items": {
             "type": "object",
             "required": ["device", "sells_as", "next"],
