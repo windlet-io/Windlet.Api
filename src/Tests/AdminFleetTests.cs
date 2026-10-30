@@ -141,7 +141,7 @@ public class AdminFleetTests
             var stops = next.GetProperty("stopped_by").EnumerateArray().ToDictionary(s => s.GetProperty("floor").GetString()!);
             Assert.That(stops.Keys, Is.EquivalentTo(new[] { "host_memory", "disk" }), "the card meets xlarge; its node's host memory and disk do not");
             Assert.That((stops["host_memory"].GetProperty("needs_bytes").GetInt64(), stops["host_memory"].GetProperty("has_bytes").GetInt64()), Is.EqualTo((128 * GiB, 63_296_102_400L)));
-            Assert.That((stops["disk"].GetProperty("needs_bytes").GetInt64(), stops["disk"].GetProperty("has_bytes").GetInt64()), Is.EqualTo((200 * GiB, 125_000_000_000L)));
+            Assert.That((stops["disk"].GetProperty("needs_bytes").GetInt64(), stops["disk"].GetProperty("has_bytes").GetInt64()), Is.EqualTo((150 * GiB, 125_000_000_000L)));
         }
     }
 
