@@ -132,7 +132,9 @@ request) can still claim a key, so send it again once that code has expired: an 
 `get-fleet` serves each node with its `node_id` (a node's name is one account's, so an id is how it is told apart), its
 `owner` (`{kind: "fleet"}` when its account is `FleetTenantId`, compared trimmed and ignoring case as the Synchroniser reads a
 partition, else `{kind: "hosted", account}`), its `status`, `on_market`, `holds_key`, `state`, `driver`, devices as the node
-reported them and `orders`, the orders placed on it and not ended (`order`, `account`, `size`, `phase`, `device`,
+reported them, `free_disk_bytes` (its latest readings'), `sizes` (what each device is sold as and, for the next size up, every
+floor that stops it: `device_memory`, `compute`, `host_memory` or `disk`, with what it takes and what there is; what the host
+space's `get-node` serves too) and `orders`, the orders placed on it and not ended (`order`, `account`, `size`, `phase`, `device`,
 `started_at`; a placed order not yet pulling is `queued`). `get-fleet-node` takes `node=` as the node's id or its name (the
 fleet's, or with `account=` a node registered on an account) and adds its `orders` (the node's newest 200), its `jobs` (every
 live order first, then the node's newest 200 orders, newest first by `queued_at`: `order`, `account`, `size`, `phase`,
@@ -160,7 +162,7 @@ menu (`Menu`, as on an account's stream).
 | command | `set-platform-setting` (`Name` a setting of the catalogue, `Value` a whole number in its unit within its bounds, else a 400 naming the field; recorded on Windlet.Accounting's platform stream and answered once `get-platform-settings` reads it; who set it is the command's sender, never a field: spec#149). A setting holds for every account at once, with no deploy: the registry quota is what `get-registry` serves | the administrator's session, their agent's admin key |
 | command | `forget-apikey` (`User` = any administrator's Hanko user id or email: their admin key ends; refused, naming `User`, when they hold none) | the administrator's session, the platform's credential; never an agent |
 | command | `approve-admin-registration`, `deny-admin-registration` (the approver is the credential, the code counted per administrator as a person's is) | the administrator's session only (`x-sender: person`) |
-| query | `get-fleet` (every node, the fleet's and those registered on an account: its `node_id`, `owner`, account, status on the market, state, key held, hardware as last reported, and its `orders` not ended), `get-fleet-node` (`node=` its id or its name, `account=` with a name of a node registered on an account; with its readings, its orders and `jobs`, `jobs_truncated` and `key`) | the administrator's session, their agent's admin key |
+| query | `get-fleet` (every node, the fleet's and those registered on an account: its `node_id`, `owner`, account, status on the market, state, key held, hardware as last reported, its free disk, the `sizes` each device is sold as and the floors that stop the next, and its `orders` not ended), `get-fleet-node` (`node=` its id or its name, `account=` with a name of a node registered on an account; with its readings, its orders and `jobs`, `jobs_truncated` and `key`) | the administrator's session, their agent's admin key |
 | events | `GET /events/stream` (SSE, `Last-Event-ID` resumes; `type`, `correlationId`, `source`), `GET /events` (the newest, filtered before the page is cut): the admin feed below | the administrator's session, their agent's admin key |
 | command | `onboard-node` (`Name`; answers the machine's startup script once), `open-node`, `close-node`, `retire-node` (`Node`, `TenantId` only for a node registered on an account) | the administrator's session, their agent's admin key |
 

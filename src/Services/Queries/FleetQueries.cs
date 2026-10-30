@@ -36,17 +36,19 @@ public static class FleetQueries
             "download_bytes_per_second": { "type": ["integer", "null"], "description": "How fast the node downloaded from the platform's registry at its last speed test (when it started), in bytes a second. Null: it has not said (its speed test is off or failed, or it was built before it did)." },
             "download_measured_at": { "type": ["string", "null"], "format": "date-time", "description": "When that speed test ended" },
             "link_mbps": { "type": ["integer", "null"], "description": "The nominal speed of the node's network interface, in megabits a second: the ceiling, not what the path gives. Null: the node's system does not say." },
+            "free_disk_bytes": { "type": ["integer", "null"], "description": "The free disk of the node's container engine, as its latest readings said: what a size's disk_bytes is held to, less what the orders on it hold. Null: the node did not say (one built before it did), and no size's disk is checked on it." },
+            "sizes": {{AccountQueries.SizesSchema}},
             "orders": { "type": "array", "items": {{OrderSchema}}, "description": "the orders placed on it and not ended" } } }
         """;
 
     private static QueryResult Unreadable() => QueryResult.Unavailable("UNAVAILABLE", "The fleet could not be read; try again in a moment.");
 
-    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, AppSettings settings)
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-fleet",
             Version: "1.0",
-            Description: "Every node: the fleet's (onboarded by an administrator) and those registered on an account, each with its id, its owner (kind fleet, or hosted with the host's account), its account, its status on the market (onboarding, onboarded, open, closed, retired; none for a node registered on an account, which is on the market until closed), whether it is heard (state up or lost), whether it holds a key, its build (the commit it was built from, as its readings said; null when they did not), its link (how fast it downloaded from the platform's registry at its last speed test and when, and its network interface's nominal speed; null when it did not say), its hardware as it last reported it (a MIG card as its instances) and the orders on it that are not ended, with the account that ordered each, its size, its phase (queued once placed, then pulling and running) and the device it holds. Takes no parameters.",
+            Description: "Every node: the fleet's (onboarded by an administrator) and those registered on an account, each with its id, its owner (kind fleet, or hosted with the host's account), its account, its status on the market (onboarding, onboarded, open, closed, retired; none for a node registered on an account, which is on the market until closed), whether it is heard (state up or lost), whether it holds a key, its build (the commit it was built from, as its readings said; null when they did not), its link (how fast it downloaded from the platform's registry at its last speed test and when, and its network interface's nominal speed; null when it did not say), its hardware as it last reported it (a MIG card as its instances), its free disk, the sizes each device is sold as and every floor that stops the next size up (device memory, compute, host memory, disk; why a node does not offer a larger size) and the orders on it that are not ended, with the account that ordered each, its size, its phase (queued once placed, then pulling and running) and the device it holds. Takes no parameters.",
             ParametersSchema: $$"""
                 {
                   "description": "Every node. Takes no parameters.",
@@ -63,7 +65,7 @@ public static class FleetQueries
                 return QueryResult.Ok(new
                 {
                     nodes = nodes.OrderBy(n => n.AccountId != settings.FleetTenantId).ThenBy(n => n.Name, StringComparer.Ordinal).ThenBy(n => n.Id, StringComparer.Ordinal)
-                        .Select(n => View(n, settings, byNode.GetValueOrDefault(n.Id) ?? [])).ToArray()
+                        .Select(n => View(n, settings, menu, byNode.GetValueOrDefault(n.Id) ?? [])).ToArray()
                 });
             },
             Scope: QueryLanes.Admin));
@@ -122,7 +124,7 @@ public static class FleetQueries
                     .OrderByDescending(o => o.IsLive).ThenByDescending(o => o.QueuedAt).ThenBy(o => o.Id, StringComparer.Ordinal).ToList();
                 return QueryResult.Ok(new
                 {
-                    node = View(node, settings, onNode),
+                    node = View(node, settings, menu, onNode),
                     orders = recent.Take(RecentJobs).Select(o => new
                     {
                         order = o.Id, account = o.AccountId, size = o.Size, phase = o.Phase, device = o.Device, queued_at = o.QueuedAt, started_at = o.StartedAt,
@@ -136,7 +138,7 @@ public static class FleetQueries
             Scope: QueryLanes.Admin));
     }
 
-    private static object View(NodeRecord n, AppSettings settings, IEnumerable<Order> orders) => new
+    private static object View(NodeRecord n, AppSettings settings, Menu menu, IEnumerable<Order> orders) => new
     {
         node_id = n.Id,
         name = n.Name,
@@ -159,6 +161,8 @@ public static class FleetQueries
         download_bytes_per_second = n.DownloadBytesPerSecond,
         download_measured_at = n.DownloadMeasuredAt,
         link_mbps = n.LinkMbps,
+        free_disk_bytes = n.FreeDiskBytes,
+        sizes = Views.Sizes(n, menu),
         orders = orders.OrderBy(o => o.QueuedAt).ThenBy(o => o.Id, StringComparer.Ordinal)
             .Select(o => new { order = o.Id, account = o.AccountId, size = o.Size, phase = o.Phase, device = o.Device, started_at = o.StartedAt }).ToArray()
     };

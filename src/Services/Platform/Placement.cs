@@ -64,10 +64,11 @@ public static class Placement
     public static bool Sells(NodeRecord node, Size size, Menu menu) => SmallestFloor(node, menu) is not { } floor || size.MemoryBytes >= floor;
 
     /// <summary>
-    /// What a node's owner reads of each device on the host space: the sizes it is sold as now (those whose floors it and its node
-    /// meet, from the node's smallest size up; the market places an order on the smallest device that holds it), and the next size up
-    /// that the node sells, with every floor that stops it and by how much: never one below its smallest, which no floor met would
-    /// sell. A device with no size the node sells above the largest it meets has no next.
+    /// What a node's owner reads of each device on the host space, and the administrators on the fleet's: the sizes it is sold as now
+    /// (those whose floors it and its node meet, the disk by the node's latest free disk with no order on it, from the node's smallest
+    /// size up; the market places an order on the smallest device that holds it), and the next size up that the node sells, with every
+    /// floor that stops it and by how much: never one below its smallest, which no floor met would sell. A device with no size the
+    /// node sells above the largest it meets has no next.
     /// </summary>
     public static IReadOnlyList<DeviceSizes> Sizes(NodeRecord node, Menu menu)
     {
@@ -76,7 +77,7 @@ public static class Placement
         foreach (var device in node.Devices.OfType<JsonObject>())
         {
             if (BestEvents.Text(device, "id") is not { } id) continue;
-            var meets = sizes.Where(s => Fits(device, s) && Gives(node, s)).ToList();
+            var meets = sizes.Where(s => Fits(device, s) && Gives(node, s) && HasDisk(node, s, [], [])).ToList();
             var sold = meets.Where(s => Sells(node, s, menu)).Select(s => s.Name).ToList();
             var largest = meets.Count > 0 ? meets[^1] : null;
             var next = sizes.FirstOrDefault(s => (largest is null || s.MemoryBytes > largest.MemoryBytes) && Sells(node, s, menu));
@@ -100,6 +101,8 @@ public static class Placement
                 HasCompute: offered is null ? null : $"{BestEvents.Text(offered, "api")} {BestEvents.Text(offered, "version")}".Trim()));
         if (!Gives(node, size))
             stops.Add(new Stop("host_memory", NeedsBytes: size.HostMemoryBytes, HasBytes: node.HostMemoryBytes));
+        if (!HasDisk(node, size, [], []))
+            stops.Add(new Stop("disk", NeedsBytes: size.DiskBytes, HasBytes: node.FreeDiskBytes));
         return stops;
     }
 
@@ -144,8 +147,7 @@ public static class Placement
 
     /// <summary>
     /// Whether a reported device meets the size's floors a device is held to: its memory (<see cref="MeetsMemory"/>), and the compute
-    /// API at the size's version or newer. The host memory is the node's (<see cref="Gives"/>); the disk is not in the readings, so
-    /// disk_bytes is not checked.
+    /// API at the size's version or newer. The host memory and the disk are the node's (<see cref="Gives"/>, <see cref="HasDisk"/>).
     /// </summary>
     public static bool Fits(JsonObject device, Size size)
     {
@@ -182,8 +184,8 @@ public sealed record DeviceSizes(string Device, IReadOnlyList<string> SellsAs, N
 public sealed record NextSize(string Size, IReadOnlyList<Stop> StoppedBy);
 
 /// <summary>
-/// A floor a device or its node does not meet: device_memory and host_memory with the bytes it takes (device memory less the
-/// tolerance) and the bytes there are (host memory null when the node did not say), compute with the API and version it takes
-/// and the device's own (null when it offers no such API).
+/// A floor a device or its node does not meet: device_memory, host_memory and disk with the bytes it takes (device memory less the
+/// tolerance) and the bytes there are (host memory null when the node did not say; disk the node's latest free disk), compute with
+/// the API and version it takes and the device's own (null when it offers no such API).
 /// </summary>
 public sealed record Stop(string Floor, long? NeedsBytes = null, long? HasBytes = null, string? NeedsCompute = null, string? HasCompute = null);

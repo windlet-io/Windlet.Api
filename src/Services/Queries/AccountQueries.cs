@@ -45,6 +45,43 @@ public static class AccountQueries
         }
         """;
 
+    /// <summary>What each device of a node is sold as and what stops the next size, on the host space and the fleet's (<see cref="Views.Sizes"/>).</summary>
+    internal const string SizesSchema = """
+        {
+          "type": "array",
+          "description": "What each device is sold as, by its id: sells_as, the sizes on the menu it and its node meet (the disk by the node's latest free disk) from the node's smallest size up, smallest first (an order is placed on the smallest device that holds it); next, the next size up and every floor that stops it (null when no size is larger). A device meets a device memory floor 3% short of it, which the driver keeps.",
+          "items": {
+            "type": "object",
+            "required": ["device", "sells_as", "next"],
+            "properties": {
+              "device": { "type": "string" },
+              "sells_as": { "type": "array", "items": { "type": "string" } },
+              "next": {
+                "type": ["object", "null"],
+                "required": ["size", "stopped_by"],
+                "properties": {
+                  "size": { "type": "string" },
+                  "stopped_by": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["floor"],
+                      "properties": {
+                        "floor": { "type": "string", "enum": ["device_memory", "compute", "host_memory", "disk"] },
+                        "needs_bytes": { "type": ["integer", "null"], "description": "device_memory: what the device must report (the floor less 3%); host_memory and disk: the size's floor." },
+                        "has_bytes": { "type": ["integer", "null"], "description": "What the device reports, the host memory the node's jobs share (null when it did not say), or the node's latest free disk." },
+                        "needs_compute": { "type": ["string", "null"], "description": "compute: the API and version the size takes, such as cuda 12.8." },
+                        "has_compute": { "type": ["string", "null"], "description": "compute: the device's own of that API, null when it offers none." }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        """;
+
     private static string NodeSchema => $$"""
         {
           "type": "object",
@@ -60,39 +97,7 @@ public static class AccountQueries
             "devices": { "type": "array", "items": {{DeviceSchema}} },
             "host_memory_bytes": { "type": ["integer", "null"], "description": "The host memory the node's jobs share, as its latest readings said. Null: they said none, and it takes only sizes whose host memory floor is 16 GiB at most." },
             "smallest_size": { "type": ["string", "null"], "description": "The smallest size the node sells, as its owner set it (WINDLET_SMALLEST_SIZE). Null: every size its devices meet." },
-            "sizes": {
-              "type": "array",
-              "description": "What each device is sold as, by its id: sells_as, the sizes on the menu it and its node meet from the node's smallest size up, smallest first (an order is placed on the smallest device that holds it); next, the next size up and every floor that stops it (null when no size is larger). A device meets a device memory floor 3% short of it, which the driver keeps.",
-              "items": {
-                "type": "object",
-                "required": ["device", "sells_as", "next"],
-                "properties": {
-                  "device": { "type": "string" },
-                  "sells_as": { "type": "array", "items": { "type": "string" } },
-                  "next": {
-                    "type": ["object", "null"],
-                    "required": ["size", "stopped_by"],
-                    "properties": {
-                      "size": { "type": "string" },
-                      "stopped_by": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "required": ["floor"],
-                          "properties": {
-                            "floor": { "type": "string", "enum": ["device_memory", "compute", "host_memory"] },
-                            "needs_bytes": { "type": ["integer", "null"], "description": "device_memory: what the device must report (the floor less 3%); host_memory: the size's floor." },
-                            "has_bytes": { "type": ["integer", "null"], "description": "What the device reports, or the host memory the node's jobs share (null when it did not say)." },
-                            "needs_compute": { "type": ["string", "null"], "description": "compute: the API and version the size takes, such as cuda 12.8." },
-                            "has_compute": { "type": ["string", "null"], "description": "compute: the device's own of that API, null when it offers none." }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
+            "sizes": {{SizesSchema}}
           }
         }
         """;

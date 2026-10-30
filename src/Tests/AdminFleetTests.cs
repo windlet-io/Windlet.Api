@@ -116,6 +116,36 @@ public class AdminFleetTests
     }
 
     [Test]
+    public async Task The_fleet_says_what_each_device_is_sold_as_and_every_floor_that_stops_the_next_size_its_free_disk_among_them()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var a100 = new JsonObject
+        {
+            ["id"] = "GPU-a100", ["vendor"] = "nvidia", ["name"] = "NVIDIA A100-SXM4-80GB",
+            ["memory"] = new JsonObject { ["total_bytes"] = 85_899_345_920L, ["free_bytes"] = 85_000_000_000L },
+            ["compute"] = new JsonArray(new JsonObject { ["api"] = "cuda", ["version"] = "13.0" })
+        };
+        await _factory.Market.PublishAsync(new NodeReadings(Fleet, _fleetNodeId, "fleet-a1", "580.95", new JsonArray(a100), DateTime.UtcNow,
+            HostMemoryBytes: 63_296_102_400L, FreeDiskBytes: 125_000_000_000L));
+
+        var listed = (await Read($"{Lane}/queries/get-fleet")).GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == "fleet-a1");
+        var node = (await Read($"{Lane}/queries/get-fleet-node?node={_fleetNodeId}")).GetProperty("node");
+        foreach (var read in new[] { listed, node })
+        {
+            Assert.That(read.GetProperty("free_disk_bytes").GetInt64(), Is.EqualTo(125_000_000_000L));
+            var device = read.GetProperty("sizes").EnumerateArray().Single();
+            Assert.That(device.GetProperty("device").GetString(), Is.EqualTo("GPU-a100"));
+            Assert.That(device.GetProperty("sells_as").EnumerateArray().Select(s => s.GetString()), Is.EqualTo(new[] { "small", "medium", "large" }), "large's 100 GiB fits a 125 GB disk");
+            var next = device.GetProperty("next");
+            Assert.That(next.GetProperty("size").GetString(), Is.EqualTo("xlarge"));
+            var stops = next.GetProperty("stopped_by").EnumerateArray().ToDictionary(s => s.GetProperty("floor").GetString()!);
+            Assert.That(stops.Keys, Is.EquivalentTo(new[] { "host_memory", "disk" }), "the card meets xlarge; its node's host memory and disk do not");
+            Assert.That((stops["host_memory"].GetProperty("needs_bytes").GetInt64(), stops["host_memory"].GetProperty("has_bytes").GetInt64()), Is.EqualTo((128 * GiB, 63_296_102_400L)));
+            Assert.That((stops["disk"].GetProperty("needs_bytes").GetInt64(), stops["disk"].GetProperty("has_bytes").GetInt64()), Is.EqualTo((200 * GiB, 125_000_000_000L)));
+        }
+    }
+
+    [Test]
     public async Task No_answer_of_the_fleet_names_an_orders_args_an_email_or_a_keys_hash()
     {
         _factory.Market.Place(await Order(), Fleet, "fleet-a1", device: "MIG-0000-test");

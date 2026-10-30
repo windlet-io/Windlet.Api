@@ -60,17 +60,20 @@ public static class Views
         devices = n.Devices.DeepClone(),
         host_memory_bytes = n.HostMemoryBytes,
         smallest_size = n.SmallestSize,
-        sizes = Placement.Sizes(n, menu).Select(d => new
-        {
-            device = d.Device,
-            sells_as = d.SellsAs,
-            next = d.Next is { } next ? new
-            {
-                size = next.Size,
-                stopped_by = next.StoppedBy.Select(s => new { floor = s.Floor, needs_bytes = s.NeedsBytes, has_bytes = s.HasBytes, needs_compute = s.NeedsCompute, has_compute = s.HasCompute }).ToArray()
-            } : null
-        }).ToArray()
+        sizes = Sizes(n, menu)
     };
+
+    /// <summary>What each device of a node is sold as and what stops the next size (<see cref="Placement.Sizes"/>), on the host space and the fleet's.</summary>
+    public static object[] Sizes(NodeRecord n, Menu menu) => Placement.Sizes(n, menu).Select(d => (object)new
+    {
+        device = d.Device,
+        sells_as = d.SellsAs,
+        next = d.Next is { } next ? new
+        {
+            size = next.Size,
+            stopped_by = next.StoppedBy.Select(s => new { floor = s.Floor, needs_bytes = s.NeedsBytes, has_bytes = s.HasBytes, needs_compute = s.NeedsCompute, has_compute = s.HasCompute }).ToArray()
+        } : null
+    }).ToArray();
 
     /// <summary>An order as the administrators read it on its node: who ordered it, what it runs and how it ended; never its arguments.</summary>
     public static object FleetJob(Order o) => new
