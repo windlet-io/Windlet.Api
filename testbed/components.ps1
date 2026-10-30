@@ -37,7 +37,7 @@ $Components = [ordered]@{
                       Cmd = "set JwtSettings__Issuer=$Hanko&& set JwtSettings__Audience=localhost&& set JwtSettings__JwksEndpoint=$Hanko/.well-known/jwks.json&& set AdminJwtSettings__Issuer=$Hanko&& set AdminJwtSettings__Audience=localhost&& set AdminJwtSettings__JwksEndpoint=$Hanko/.well-known/jwks.json&& set Registry__SigningKeyFile=$RegistryDir\signing-key.pem&& dotnet run --project src/Api --launch-profile http" }
     'market-pm'  = @{ Dir = "$WindletRoot\Windlet.ProcessManagers\src\MarketPm"; Port = 0; Ready = 'market-pm: event-driven on'; Match = 'Windlet\.ProcessManagers\\src\\MarketPm\\bin\\Debug\\[^\\]+\\MarketPm\.exe"?\s*$'
                       Cmd = "set ProcessManager__BaasApiKey=$PlatformKey&& dotnet run" }
-    ui           = @{ Dir = $(if ($env:WINDLET_UI_DIR) { $env:WINDLET_UI_DIR } else { "$WindletRoot\Windlet.Ui\frontend" }); Port = 5182; Match = $null
+    ui           = @{ Dir = $(if ($env:WINDLET_UI_DIR) { $env:WINDLET_UI_DIR } else { "$WindletRoot\Windlet.Ui\frontend" }); Port = 5182; Match = 'vite(\.js"?)?\s+dev\s+--port 5182\s'
                       Cmd = "set MOCK_MODE=false&& set WINDLET_API_URL=http://localhost:5180&& set BEST_ENDPOINT=http://localhost:5180&& set SITE_URL=http://localhost:5182&& set VITE_HANKO_API_URL=$Hanko&& set HANKO_API_URL=$Hanko&& npx vite dev --port 5182 --strictPort" }
 }
 
@@ -117,15 +117,17 @@ function Start-Component($name) {
     Write-Host "started $name (wrapper pid $($p.Id)); log $log"
 }
 
-# What a component left running: its cmd wrapper (named by its log file), its apphost (started with no arguments, so
-# never the gate's Release host or fake-node's own), and whatever holds its port.
+# What a component left running: its cmd wrapper (named by its log file) with every process under it, its apphost
+# (started with no arguments, so never the gate's Release host or fake-node's own) or the UI's vite, also one an earlier
+# stop left behind, and whatever holds its port. Vite listens on [::1] alone, which Get-NetTCPConnection does not list,
+# so the UI is found by its command line.
 function Stop-Component($name) {
     $c = $Components[$name]
     $log = [regex]::Escape((Join-Path $TestbedLogs "$name.log"))
     $procs = Get-CimInstance Win32_Process | Where-Object {
         $_.CommandLine -and ($_.CommandLine -match $log -or ($c.Match -and $_.CommandLine -match $c.Match))
     }
-    foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+    foreach ($p in $procs) { taskkill /PID $p.ProcessId /T /F 2>&1 | Out-Null }
     if ($c.Port -gt 0) {
         Get-NetTCPConnection -LocalPort $c.Port -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique |
             ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
