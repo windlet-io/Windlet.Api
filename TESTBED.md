@@ -151,10 +151,9 @@ A lane that makes an account makes a real one, in the store every testbed on the
    `WindletMarket-Hosting-<node id>` stream, deletes its document, and, once the telemetry's queues are read, its readings
    (the latest and the history, by the node's id); the sweep deletes the documents of earlier e2e fleet nodes whose stream
    is tombstoned, after the sweep every lane runs (rule 3). That one also clears another lane's orders a Synchroniser restart
-   folded back with their output pending, which market-pm asks the market to fail on every pass, each ask waiting out the
-   API's settle time, until the lane's node is not marked in time. market-pm keeps those outputs from its last read of the
-   board, so the sweep frees it only before that read: after a Synchroniser restart (`start-testbed.ps1` too), a lane's
-   sweep and then `restart-component.ps1 market-pm` free it.
+   folded back with their output pending. market-pm asks the market to fail them, and each ask waits out the API's settle
+   time; it sends in the background and backs off an ask that keeps failing, up to an hour, so they hold up none of its
+   other decisions and no market-pm restart is needed (spec#189).
 
 ## Deploying what was pushed
 
