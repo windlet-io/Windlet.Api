@@ -117,8 +117,9 @@ Set `PYTHONIOENCODING=utf-8` on Windows.
   restart scripts serve that one on 5182 instead.
 - `scripts/gate.ps1` of the API builds in Release and serves its best-validate host on 5181 from a test, over a fake of
   Accounting, the Market and the stream, so the gate runs while the testbed does and needs none of it.
-  Windlet.Ui's gate on Windows: two `.svelte.test.ts` files cannot load there (vite's module runner), so its check, test
-  and build run in a `node:24` container from `git archive HEAD` and the image step on the host (Windlet.Ui's README).
+  Windlet.Ui's gate on Windows: the `.svelte.test.ts` files cannot load there (vite's module runner), so its
+  `scripts/gate.sh` runs check, test and build in a `node:24` container from `git archive HEAD`, and the image step on
+  the host, by itself: it gates what is committed (Windlet.Ui's README).
 
 ## THE RULE: EVERY RUN CLEANS UP AFTER ITSELF
 
