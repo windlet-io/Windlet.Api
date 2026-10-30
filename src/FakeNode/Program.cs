@@ -13,7 +13,7 @@ namespace Windlet.FakeNode;
 /// devices: two whole 32 GiB cards and, listed after them, one 10 GiB MIG instance; their jobs share <see cref="JobsMemoryBytes"/> of
 /// host memory, as a node on a 48 GiB host does by default), and when
 /// an order is placed on it pulls, starts and finishes the job by reporting the facts a real node would tell. With --order it
-/// also orders, as the account, a large job (whose 32 GiB of host memory this node never has, so it must fail unplaced once its
+/// also orders, as the account, a large job (whose 28 GiB of host memory this node never has, so it must fail unplaced once its
 /// wait is over) and then two medium ones at once (24 GiB each: the pool holds one, so the second waits for the first to end
 /// though a device is free) and waits for both to end, then a small one, which the market places on the MIG instance, the
 /// smallest device that holds it, and not on a whole card listed before it, so one run proves the loop end to end. Before its
@@ -187,7 +187,7 @@ public static class Program
 
         if (placeOrder)
         {
-            // 5. As the account (the platform acting for it), order a large job: its 32 GiB of host memory are more than this node's
+            // 5. As the account (the platform acting for it), order a large job: its 28 GiB of host memory are more than this node's
             // jobs share, so the market never places it here, and it fails once its wait of 10 s is over.
             await Task.Delay(1500);
             var largeId = Guid.NewGuid().ToString();

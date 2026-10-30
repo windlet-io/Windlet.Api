@@ -127,20 +127,28 @@ public class ManifestTests
         Assert.That(sizes[3].GetProperty("offered").GetBoolean(), Is.False, "no node holds 80 GiB");
         Assert.That(sizes[1].GetProperty("offered").GetBoolean(), Is.False, "medium's card is met, but the node did not say its jobs share medium's 24 GiB of host memory");
 
-        using (var peer = _factory.WithKey(key))
+        async Task<List<JsonElement>> Sharing(long hostMemoryBytes)
         {
-            var device = new
+            using (var peer = _factory.WithKey(key))
             {
-                id = "gpu-0", name = "a test device", memory = new { total_bytes = 32L * 1024 * 1024 * 1024, free_bytes = 32L * 1024 * 1024 * 1024 },
-                compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
-            };
-            await peer.PostAsync($"/api/best/tenants/{operatorAccount}/commands",
-                Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = operatorAccount, Node = node, Devices = new[] { device }, HostMemoryBytes = 28L * 1024 * 1024 * 1024 }));
+                var device = new
+                {
+                    id = "gpu-0", name = "a test device", memory = new { total_bytes = 34190917632L, free_bytes = 34190917632L },
+                    compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
+                };
+                await peer.PostAsync($"/api/best/tenants/{operatorAccount}/commands",
+                    Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = operatorAccount, Node = node, Devices = new[] { device }, HostMemoryBytes = hostMemoryBytes }));
+            }
+            return (await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"))).GetProperty("sizes").EnumerateArray().ToList();
         }
-        var giving = (await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"))).GetProperty("sizes").EnumerateArray().ToList();
-        Assert.That((giving[1].GetProperty("offered").GetBoolean(), giving[1].GetProperty("available_now").GetBoolean()), Is.EqualTo((true, true)), "its jobs share 28 GiB: medium's 24 fit");
+        var giving = await Sharing(26L * 1024 * 1024 * 1024);
+        Assert.That((giving[1].GetProperty("offered").GetBoolean(), giving[1].GetProperty("available_now").GetBoolean()), Is.EqualTo((true, true)), "its jobs share 26 GiB: medium's 24 fit");
         Assert.That((giving[0].GetProperty("offered").GetBoolean(), giving[0].GetProperty("available_now").GetBoolean()), Is.EqualTo((true, true)), "and small's 16");
-        Assert.That(giving[2].GetProperty("offered").GetBoolean(), Is.False, "large's 32 GiB are not, though its 32 GiB card is met");
+        Assert.That(giving[2].GetProperty("offered").GetBoolean(), Is.False, "large's 28 GiB are not, though its 32 GB card is met");
+        var thirty = await Sharing(30L * 1024 * 1024 * 1024);
+        Assert.That(thirty[2].GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(28L * 1024 * 1024 * 1024));
+        Assert.That((thirty[2].GetProperty("offered").GetBoolean(), thirty[2].GetProperty("available_now").GetBoolean()), Is.EqualTo((true, true)),
+            "a 32 GB host gives its jobs 30 GiB at most, and a 32 GB card with them is large");
         _factory.Market.Readable = false;
         var blind = (await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"))).GetProperty("sizes").EnumerateArray().First();
         Assert.That(blind.GetProperty("offered").GetBoolean(), Is.False, "an index that cannot answer offers nothing it did not see, and the menu still reads");

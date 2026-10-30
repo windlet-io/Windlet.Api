@@ -449,10 +449,10 @@ public class NodeTests
 
         var large = Guid.NewGuid().ToString();
         await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = large, TenantId = _account, Size = "large", Image = "x" }));
-        Assert.That(_factory.Market.SentOf("run-job").Last()["HostMemoryBytes"]!.GetValue<long>(), Is.EqualTo(32L * 1024 * 1024 * 1024), "the menu's floor, written at the edge");
+        Assert.That(_factory.Market.SentOf("run-job").Last()["HostMemoryBytes"]!.GetValue<long>(), Is.EqualTo(28L * 1024 * 1024 * 1024), "the menu's floor, written at the edge");
         var boardAgain = await Testbed.Json(await pm.GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
         Assert.That(boardAgain.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == large).GetProperty("host_memory_bytes").GetInt64(),
-            Is.EqualTo(32L * 1024 * 1024 * 1024));
+            Is.EqualTo(28L * 1024 * 1024 * 1024));
 
         var failed = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("fail-job", "FailJob", new { CorrelationId = orderId, TenantId = _account, Why = "no-node-in-time" }));
         Assert.That(failed.StatusCode, Is.EqualTo(HttpStatusCode.Created), await failed.Content.ReadAsStringAsync());

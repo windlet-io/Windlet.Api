@@ -178,7 +178,7 @@ public class ReviewTests
         const long GiB = 1024L * 1024 * 1024;
         var small = new Size("small", null, 8 * GiB, new Compute("cuda", "12"), 16 * GiB, 1, 0.00004, null);
         var medium = new Size("medium", null, 24 * GiB, new Compute("cuda", "12.8"), 24 * GiB, 1, 0.00011, null);
-        var large = new Size("large", null, 32 * GiB, new Compute("cuda", "12.8"), 32 * GiB, 1, 0.00019, null);
+        var large = new Size("large", null, 32 * GiB, new Compute("cuda", "12.8"), 28 * GiB, 1, 0.00019, null);
         var xlarge = new Size("xlarge", null, 80 * GiB, new Compute("cuda", "12"), 128 * GiB, 1, 0.0006, null);
         var menu = new Menu { Sizes = [small, medium, large, xlarge] };
         JsonObject Device(string id, long bytes, string version = "13.0") => new()
@@ -193,9 +193,9 @@ public class ReviewTests
         Assert.That(held.Next!.Size, Is.EqualTo("medium"));
         Assert.That(held.Next.StoppedBy.Single(), Is.EqualTo(new Stop("host_memory", NeedsBytes: 24 * GiB, HasBytes: 16 * GiB)), "its card meets medium; its host memory does not");
 
-        cam.HostMemoryBytes = 32 * GiB;
+        cam.HostMemoryBytes = 30 * GiB;
         var raised = Placement.Sizes(cam, menu).Single();
-        Assert.That(raised.SellsAs, Is.EqualTo(new[] { "small", "medium", "large" }), "with 32 GiB it is a large card, 0.5% short of 32 GiB");
+        Assert.That(raised.SellsAs, Is.EqualTo(new[] { "small", "medium", "large" }), "with the 30 GiB a 32 GB host gives, it is a large card, 0.5% short of 32 GiB");
         Assert.That(raised.Next!.Size, Is.EqualTo("xlarge"));
         Assert.That(raised.Next.StoppedBy.Select(st => st.Floor), Is.EqualTo(new[] { "device_memory", "host_memory" }));
         Assert.That(raised.Next.StoppedBy[0].NeedsBytes, Is.EqualTo((80 * GiB * 97 + 99) / 100), "the floor less what a driver keeps, rounded up");
@@ -209,8 +209,8 @@ public class ReviewTests
         var kept = Placement.Sizes(cam, menu).Single();
         Assert.That(kept.SellsAs, Is.Empty);
         Assert.That(kept.Next!.Size, Is.EqualTo("large"), "medium is no next for a node kept for large: raising its host memory to 24 GiB would sell nothing");
-        Assert.That(kept.Next.StoppedBy.Single(), Is.EqualTo(new Stop("host_memory", NeedsBytes: 32 * GiB, HasBytes: 16 * GiB)));
-        cam.HostMemoryBytes = 32 * GiB;
+        Assert.That(kept.Next.StoppedBy.Single(), Is.EqualTo(new Stop("host_memory", NeedsBytes: 28 * GiB, HasBytes: 16 * GiB)));
+        cam.HostMemoryBytes = 30 * GiB;
         cam.SmallestSize = "huge";
         Assert.That(Placement.SmallestFloor(cam, menu), Is.Null, "a size no longer on the menu: every size, as before it said");
 
