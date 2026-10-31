@@ -158,11 +158,11 @@
 - **The board moves in the same step as the live check, never later.** Each "Done when" line the check proved is
   ticked then. When every line holds on windlet.io, the issue closes and goes to Done at once. When its code is live
   and only lines that wait remain, it is In review, with a comment naming each and what it waits on (the owner's
-  acceptance, or a proof not yet possible on windlet.io). A line the live check shows failing sends it back to In
-  progress, the fix its next change. An issue with slices still to build is In progress while one is being built and
-  Ready, unassigned, between them, with a comment naming what is live. At the end of every piece of work the board
-  is swept by the same rules: an issue (not an epic) whose lines all hold closes, and an In progress issue no longer
-  being worked on goes back to Ready, unassigned; an epic moves only as §1 says.
+  acceptance, or a proof not yet possible on windlet.io). A line the live check shows failing is named in a comment.
+  An issue with work still to do, a failing line to fix or a slice still to build, is In progress while that work is
+  under way and Ready, unassigned, until then, with a comment naming what is live. At the end of every piece of work
+  the board is swept by the same rules: an issue (not an epic) whose lines all hold closes, and an In progress issue
+  no longer being worked on goes back to Ready, unassigned; an epic moves only as §1 says.
 
 ## 7. What we do not do
 
