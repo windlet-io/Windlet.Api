@@ -47,6 +47,9 @@ public sealed class FakeAccounting : IAccountStore
     /// <summary>How many times an account's own settings were read.</summary>
     public int SettingsReads;
 
+    /// <summary>Awaited by a read of an account's own settings after it has read them and before it answers: a read held in flight.</summary>
+    public Func<Task>? SettingsAnswered { get; set; }
+
     /// <summary>On: a claim folds onto its registration at once and onto the account only at <see cref="Deliver"/> (two documents, two folds).</summary>
     public bool AccountFoldLags { get; set; }
 
@@ -300,11 +303,14 @@ public sealed class FakeAccounting : IAccountStore
         lock (_gate) return Task.FromResult((true, (IReadOnlyList<PlatformSetting>)_settings.Values.ToList()));
     }
 
-    public Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetTenantSettingsAsync(string tenantId)
+    public async Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetTenantSettingsAsync(string tenantId)
     {
         Interlocked.Increment(ref SettingsReads);
-        if (!Readable || !SettingsReadable) return Task.FromResult((false, (IReadOnlyList<PlatformSetting>)[]));
-        lock (_gate) return Task.FromResult((true, (IReadOnlyList<PlatformSetting>)_tenantSettings.Where(s => s.Key.Tenant == tenantId).Select(s => s.Value).ToList()));
+        if (!Readable || !SettingsReadable) return (false, []);
+        List<PlatformSetting> set;
+        lock (_gate) set = _tenantSettings.Where(s => s.Key.Tenant == tenantId).Select(s => s.Value).ToList();
+        if (SettingsAnswered is { } answered) await answered();
+        return (true, set);
     }
 
     private static Account Copy(Account a) => new()
