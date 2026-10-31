@@ -14,7 +14,7 @@ namespace Windlet.Services.Platform;
 /// Accounting answers nothing and refuses silently (a malformed message it dead-letters), so the edge has refused in words already; a key is minted here and only
 /// its hash leaves. A command a person waits on (a key, a decision) answers once its effect shows in the store.
 /// </summary>
-public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, CommandAnswers answers, AppSettings settings, ILogger<AccountingCommands> logger) : IMessageSender
+public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, NodeUpgradeModes upgrades, CommandAnswers answers, AppSettings settings, ILogger<AccountingCommands> logger) : IMessageSender
 {
     /// <summary>The commands Accounting takes, each with the fields its schema declares.</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -149,6 +149,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         await ForwardAsync(request, "set-setting", payload);
         if (!await Settle.UntilAsync(async () => (await store.TryGetTenantSettingsAsync(tenant)) is (true, var all) && all.Any(s => s.Name == definition.Name && s.Value == value), Within))
             throw new PlatformUnavailableException($"The new value of {definition.Name} is not confirmed yet: read get-settings in a moment, and set it again if it does not show.");
+        upgrades.Forget(tenant);
     }
 
     /// <summary>A person's decision on a registration: answered once the registration has left pending, so the agent's next poll reads it.</summary>

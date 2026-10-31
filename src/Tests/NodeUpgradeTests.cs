@@ -94,6 +94,19 @@ public class NodeUpgradeTests
     }
 
     [Test]
+    public async Task The_accounts_choice_is_read_once_for_many_readings_and_again_once_it_is_set()
+    {
+        var before = _factory.Accounting.SettingsReads;
+        for (var i = 0; i < 5; i++) Assert.That((await Report()).GetProperty("upgrades").GetString(), Is.EqualTo("manual"));
+        Assert.That(_factory.Accounting.SettingsReads - before, Is.EqualTo(1), "never read at the readings' pace");
+
+        using var owner = _factory.WithSession(_host);
+        await owner.PostAsync($"/api/best/tenants/{_host}/commands",
+            Testbed.Envelope("set-setting", "SetSetting", new { TenantId = _host, Name = "node.upgrades", Value = "automatic" }));
+        Assert.That((await Report()).GetProperty("upgrades").GetString(), Is.EqualTo("automatic"), "told at the node's next readings");
+    }
+
+    [Test]
     public async Task A_draining_node_is_read_as_draining_everywhere_and_has_nothing_free_until_it_takes_orders_again()
     {
         await Report();

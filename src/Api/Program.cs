@@ -78,6 +78,7 @@ public class Program
         builder.Services.AddSingleton<IObjectStore>(sp => new Windlet.Services.Storage.S3ObjectStore(settings.Storage, new HttpClient { Timeout = TimeSpan.FromSeconds(60) }, TimeProvider.System));
         builder.Services.AddSingleton<Windlet.Services.Storage.StorageCommands>();
         builder.Services.AddHostedService<Windlet.Services.Storage.UploadSweeper>();
+        builder.Services.AddSingleton<NodeUpgradeModes>();
         builder.Services.AddSingleton<AccountingCommands>();
         builder.Services.AddSingleton<INodeReleases>(sp => new NodeReleases(settings, new HttpClient { Timeout = NodeReleases.Wait }, TimeProvider.System, sp.GetRequiredService<ILogger<NodeReleases>>()));
         builder.Services.AddSingleton<IImageSizes>(sp => new RegistryImageSizes(settings, sp.GetRequiredService<RegistryTokens>(), new HttpClient { Timeout = RegistryImageSizes.Wait }, sp.GetRequiredService<ILogger<RegistryImageSizes>>()));

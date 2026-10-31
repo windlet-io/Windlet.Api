@@ -19,7 +19,7 @@ namespace Windlet.Services.Platform;
 /// A node's readings and its jobs' logs are not the market's: they are telemetry, published to the readings exchange
 /// (<see cref="IReadingsBus"/>) and the logs exchange (<see cref="ILogsBus"/>).
 /// </summary>
-public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogsBus logs, IMarketStore market, IStorageStore storage, IAccountStore accounts, Menu menu, StackCatalogue stacks, IImageSizes images, INodeReleases releases, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
+public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogsBus logs, IMarketStore market, IStorageStore storage, IAccountStore accounts, Menu menu, StackCatalogue stacks, IImageSizes images, INodeReleases releases, NodeUpgradeModes upgrades, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
 {
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -447,7 +447,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// The node's readings, to the readings exchange with the node's id and the time the edge took them: the market never sees
     /// them. A name no node of this account has is refused, as a fact's is; a broker that does not take them is a 503, and the
     /// node's next report says the same. Answered with what the node acts on (spec#134): the build the platform wants it on and
-    /// whether its account lets it upgrade itself, manual whenever the account's settings cannot be read.
+    /// whether its account lets it upgrade itself (<see cref="NodeUpgradeModes"/>), manual whenever the account's settings cannot be read.
     /// </summary>
     private async Task ReportReadingsAsync(CloudEventRequest request, JsonObject payload)
     {
@@ -472,9 +472,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             logger.LogError(ex, "Node {Node}'s readings could not be published", node.Id);
             throw new PlatformUnavailableException("The platform could not take the readings; send the next ones as usual.");
         }
-        var upgrades = TenantSettings.Find(TenantSettings.NodeUpgrades)!;
-        var mode = await accounts.TryGetTenantSettingsAsync(node.AccountId) is (true, var set) ? upgrades.ValueOf(set.FirstOrDefault(s => s.Name == upgrades.Name)) : TenantSettings.Manual;
-        answers.PutPlain(request.Id, new JsonObject { ["wanted_build"] = await releases.TryGetWantedBuildAsync(), ["upgrades"] = mode });
+        answers.PutPlain(request.Id, new JsonObject { ["wanted_build"] = await releases.TryGetWantedBuildAsync(), ["upgrades"] = await upgrades.ModeAsync(node.AccountId) });
     }
 
     /// <summary>
