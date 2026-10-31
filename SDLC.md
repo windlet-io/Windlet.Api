@@ -30,7 +30,7 @@
   so both move together.
 - The board's **Status** says where each issue is: **Backlog** until its first change; **In progress** from the first
   change until its code is pushed and deployed; **In review** once it is live on windlet.io, when all that is left is
-  the owner's acceptance; **Done** when the issue closes, every "Done when" ticked (an issue with nothing for the owner
+  the owner's acceptance or a live proof that waits on something named on the issue; **Done** when the issue closes, every "Done when" ticked (an issue with nothing for the owner
   to accept goes from In progress to Done). An epic is Backlog until any of its issues moves, In progress from then
   until it closes, Done when its last issue does.
 - **In progress** means being worked on now: an issue (not an epic) moved there is assigned to the owner in the same
@@ -155,11 +155,13 @@
   Wherever the surface does not say what to do next, or says it and it fails, that is a gap: filed at once as a bug
   (`windlet-01`, under #55), whatever the test was for. What the test teaches goes onto the surface (§2).
 - What a page or the node cannot read is a comment on the slice's issue, answered in the repository that serves it.
-- **The board is updated in the same step as the live check, never later.** Each "Done when" line the check proved is
-  ticked then. When every line holds on windlet.io, the issue closes and goes to Done at once. Otherwise it goes to
-  In review with a comment naming each line still open and what it waits on: a proof not yet possible, or the owner.
-  At the end of every piece of work, the In progress and In review columns are swept against these rules: an issue
-  whose lines all hold closes, and one no longer being worked on goes back to Ready, unassigned (§1).
+- **The board moves in the same step as the live check, never later.** Each "Done when" line the check proved is
+  ticked then. When every line holds on windlet.io, the issue closes and goes to Done at once. When its code is live
+  and only lines that wait remain, it is In review, with a comment naming each and what it waits on (the owner's
+  acceptance, or a proof not yet possible on windlet.io); while slices of it are still to build, it is In progress
+  as §1 says. At the end of every piece of work the board is swept by the same rules: an issue (not an epic) whose
+  lines all hold closes, and an In progress issue no longer being worked on goes back to Ready, unassigned; an epic
+  moves only as §1 says.
 
 ## 7. What we do not do
 
