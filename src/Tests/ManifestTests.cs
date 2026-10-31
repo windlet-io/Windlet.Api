@@ -193,8 +193,8 @@ public class ManifestTests
         var steps = recipe.GetProperty("steps").EnumerateArray().ToList();
         Assert.That(steps.Select(s => s.GetProperty("dataschema").GetString()!.Split('/')[^2]), Is.EqualTo(new[] { "get-settings", "set-setting", "get-settings", "get-nodes" }));
         Assert.That(steps[^1].GetProperty("guidance").GetString(), Does.Contain("held").And.Contain("draining").And.Contain("failed_build").And.Contain("install command"));
-        Assert.That(steps[^1].GetProperty("guidance").GetString(), Does.Contain("only history"), "a build put back once stays on the node's record after it upgrades past it");
-        Assert.That(steps.Select(s => s.GetProperty("guidance").GetString()).Append(Windlet.Services.Platform.TenantSettings.All.Single().Description),
+        Assert.That(steps[^1].GetProperty("guidance").GetString(), Does.Contain("not that the node is stuck now"), "a build put back once stays on the node's record after it upgrades past it");
+        Assert.That(steps.Select(s => s.GetProperty("guidance").GetString()).Concat(Windlet.Services.Platform.TenantSettings.All.Select(d => d.Description)),
             Has.None.Match(@"\b[0-9a-f]{7,40}\b"), "an agent cannot order builds by their commits: what it tells comes from the fields it reads");
         foreach (var step in steps)
             Assert.That((await client.GetAsync(step.GetProperty("dataschema").GetString()!)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
