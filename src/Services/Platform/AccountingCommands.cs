@@ -147,7 +147,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         var tenant = Text(payload, "TenantId")!;
         payload["Value"] = value;
         await ForwardAsync(request, "set-setting", payload);
-        if (!await Settle.UntilAsync(async () => TenantSettings.Value((await store.TryGetTenantSettingsAsync(tenant)) is (true, var all) ? all : [], definition.Name) == value, Within))
+        if (!await Settle.UntilAsync(async () => (await store.TryGetTenantSettingsAsync(tenant)) is (true, var all) && all.Any(s => s.Name == definition.Name && s.Value == value), Within))
             throw new PlatformUnavailableException($"The new value of {definition.Name} is not confirmed yet: read get-settings in a moment, and set it again if it does not show.");
     }
 

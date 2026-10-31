@@ -80,6 +80,19 @@ public class TenantSettingsTests
     }
 
     [Test]
+    public async Task Setting_the_default_is_answered_only_once_get_settings_reads_it_as_set()
+    {
+        using var agent = await Agent();
+        _factory.Accounting.Applies = false;
+        var held = await Set(agent, "manual");
+        Assert.That(held.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), "the default is not the account's choice until the fact shows");
+
+        _factory.Accounting.Deliver();
+        var upgrades = await Setting(agent);
+        Assert.That((upgrades.GetProperty("value").GetString(), upgrades.GetProperty("is_default").GetBoolean()), Is.EqualTo(("manual", false)));
+    }
+
+    [Test]
     public async Task A_value_the_setting_does_not_take_is_a_400_naming_Value_and_the_values_and_nothing_is_sent()
     {
         using var agent = await Agent();

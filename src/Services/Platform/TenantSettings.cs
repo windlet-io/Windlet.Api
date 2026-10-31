@@ -40,7 +40,4 @@ public static class TenantSettings
     ];
 
     public static TenantSettingDefinition? Find(string? name) => All.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));
-
-    public static string Value(IReadOnlyList<PlatformSetting> set, string name) =>
-        Find(name)!.ValueOf(set.FirstOrDefault(s => s.Name == name));
 }
