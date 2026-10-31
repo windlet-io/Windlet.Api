@@ -279,6 +279,8 @@ print("ok: and its free disk and image bound, kept by the telemetry")
 # 3d. What the readings are answered with and draining to upgrade (spec#134): the build the platform wants (the release store's
 # latest, or none when the API cannot read it) and the account's choice, manual for the fleet's; a draining node is read so on
 # get-fleet-node, through the telemetry, until its readings say it takes orders again.
+if readings(key) != 201:
+    fail("the node's readings were refused")
 if set(ANSWERED) != {"wanted_build", "upgrades"} or ANSWERED["upgrades"] != "manual"         or not (ANSWERED["wanted_build"] is None or re.fullmatch(r"[0-9a-f]{40}", ANSWERED["wanted_build"])):
     fail(f"the readings were not answered with the wanted build and the account's choice: {ANSWERED}")
 for drains in (True, False):
