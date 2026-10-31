@@ -18,14 +18,21 @@ public class RegistryImageSizesTests
     {
         public Dictionary<string, (string Type, string Body)> Manifests { get; } = new(StringComparer.Ordinal);
         public List<HttpRequestMessage> Asked { get; } = [];
+        public bool Drops { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Asked.Add(request);
             if (!Manifests.TryGetValue(request.RequestUri!.AbsolutePath, out var manifest))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(manifest.Body, Encoding.UTF8, manifest.Type) });
+            HttpContent content = Drops ? new StreamContent(new Dropped()) : new StringContent(manifest.Body, Encoding.UTF8, manifest.Type);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         }
+    }
+
+    private sealed class Dropped : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => throw new IOException("the connection dropped mid-body");
     }
 
     private static RegistryImageSizes Sizes(Registry registry)
@@ -69,12 +76,21 @@ public class RegistryImageSizesTests
     [TestCase("not json")]
     [TestCase("{\"layers\":[{\"size\":\"big\"}]}")]
     [TestCase("{\"layers\":[]}")]
+    [TestCase("{\"layers\":[{\"size\":0}]}")]
     [TestCase("{\"manifests\":[{\"digest\":\"sha256:x\",\"platform\":{\"os\":\"windows\",\"architecture\":\"amd64\"}}]}")]
     public async Task A_manifest_that_does_not_tell_a_size_tells_none(string body)
     {
         var registry = new Registry();
         registry.Manifests["/v2/acct/qwen/manifests/1"] = ("application/json", body);
         Assert.That(await Sizes(registry).TryGetBytesAsync(Image), Is.Null);
+    }
+
+    [Test]
+    public async Task A_registry_that_drops_the_connection_mid_manifest_tells_none()
+    {
+        var registry = new Registry { Drops = true };
+        registry.Manifests["/v2/acct/qwen/manifests/1"] = ("application/vnd.oci.image.manifest.v1+json", Manifest(100));
+        Assert.That(await Sizes(registry).TryGetBytesAsync(Image), Is.Null, "the order is taken as before, never a 500");
     }
 
     [Test]

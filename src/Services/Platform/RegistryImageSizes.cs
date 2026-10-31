@@ -45,9 +45,9 @@ public sealed class RegistryImageSizes(AppSettings settings, RegistryTokens toke
                 if (layer?["size"] is not JsonValue size || !size.TryGetValue<long>(out var bytes) || bytes < 0) return null;
                 total += bytes;
             }
-            return total;
+            return total > 0 ? total : null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or JsonException or InvalidOperationException)
         {
             logger.LogWarning("The registry did not tell the size of an image in {Repository}: {Reason}", repository, ex.Message);
             return null;
