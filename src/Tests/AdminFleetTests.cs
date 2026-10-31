@@ -126,7 +126,7 @@ public class AdminFleetTests
             ["compute"] = new JsonArray(new JsonObject { ["api"] = "cuda", ["version"] = "13.0" })
         };
         await _factory.Market.PublishAsync(new NodeReadings(Fleet, _fleetNodeId, "fleet-a1", "580.95", new JsonArray(a100), DateTime.UtcNow,
-            HostMemoryBytes: 63_296_102_400L, FreeDiskBytes: 125_000_000_000L, ImageBoundBytes: 25L << 30));
+            HostMemoryBytes: 40 * GiB, FreeDiskBytes: 125_000_000_000L, ImageBoundBytes: 25L << 30));
 
         var listed = (await Read($"{Lane}/queries/get-fleet")).GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == "fleet-a1");
         var node = (await Read($"{Lane}/queries/get-fleet-node?node={_fleetNodeId}")).GetProperty("node");
@@ -141,9 +141,16 @@ public class AdminFleetTests
             Assert.That(next.GetProperty("size").GetString(), Is.EqualTo("xlarge"));
             var stops = next.GetProperty("stopped_by").EnumerateArray().ToDictionary(s => s.GetProperty("floor").GetString()!);
             Assert.That(stops.Keys, Is.EquivalentTo(new[] { "host_memory", "disk" }), "the card meets xlarge; its node's host memory and disk do not");
-            Assert.That((stops["host_memory"].GetProperty("needs_bytes").GetInt64(), stops["host_memory"].GetProperty("has_bytes").GetInt64()), Is.EqualTo((128 * GiB, 63_296_102_400L)));
+            Assert.That((stops["host_memory"].GetProperty("needs_bytes").GetInt64(), stops["host_memory"].GetProperty("has_bytes").GetInt64()), Is.EqualTo((48 * GiB, 40 * GiB)));
             Assert.That((stops["disk"].GetProperty("needs_bytes").GetInt64(), stops["disk"].GetProperty("has_bytes").GetInt64()), Is.EqualTo((150 * GiB, 125_000_000_000L)));
         }
+
+        await _factory.Market.PublishAsync(new NodeReadings(Fleet, _fleetNodeId, "fleet-a1", "580.95", new JsonArray(a100.DeepClone()), DateTime.UtcNow,
+            HostMemoryBytes: 109 * GiB, FreeDiskBytes: 230_000_000_000L, ImageBoundBytes: 25L << 30));
+        var a100Vm = (await Read($"{Lane}/queries/get-fleet-node?node={_fleetNodeId}")).GetProperty("node").GetProperty("sizes").EnumerateArray().Single();
+        Assert.That(a100Vm.GetProperty("sells_as").EnumerateArray().Select(s => s.GetString()), Is.EqualTo(new[] { "small", "medium", "large", "xlarge" }),
+            "a single-A100 80GB VM of 117 GiB, its jobs sharing all but the startup script's 8 GiB, sells xlarge");
+        Assert.That(a100Vm.GetProperty("next").ValueKind, Is.EqualTo(JsonValueKind.Null));
     }
 
     [Test]

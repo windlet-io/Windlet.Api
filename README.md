@@ -173,7 +173,8 @@ menu (`Menu`, as on an account's stream).
 held by no person: no session or agent key opens its route, only its nodes' keys, and Accounting holds no account for it.
 `onboard-node` mints a one-time token, sends only its hash and its expiry (`NodeOnboardingMinutes`, 60) to Windlet.Market,
 and answers once a startup script holding the token: it writes `/etc/windlet-node/env` (`WINDLET_URL`,
-`WINDLET_ACCOUNT`, `WINDLET_NODE`, `WINDLET_ONBOARDING_TOKEN`, `WINDLET_DATA`), downloads Windlet.Node's signed installer
+`WINDLET_ACCOUNT`, `WINDLET_NODE`, `WINDLET_ONBOARDING_TOKEN`, `WINDLET_DATA`, and `WINDLET_JOB_MEMORY` as the machine's
+`MemTotal` less `NodeOnboarding.ReservedGiB`, 8 GiB, since a fleet machine runs nothing but the node, spec#157), downloads Windlet.Node's signed installer
 and runs it, which starts the node as its service (spec#156); the answer and the `onboard-a-node` workflow say what the
 machine needs. Sent again while the node is onboarding, the new
 token replaces the old. The machine makes its own key and claims the onboarding at
