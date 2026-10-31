@@ -185,6 +185,19 @@ public class ManifestTests
     }
 
     [Test]
+    public async Task The_upgrade_recipe_ends_on_the_nodes_so_an_agent_tells_which_are_held_draining_or_put_back()
+    {
+        var key = await Testbed.KeyFor(_factory, "acc-upgrades");
+        using var client = _factory.WithKey(key);
+        var recipe = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-upgrades/workflows/io.windlet.workflows.choose-how-your-nodes-upgrade"));
+        var steps = recipe.GetProperty("steps").EnumerateArray().ToList();
+        Assert.That(steps.Select(s => s.GetProperty("dataschema").GetString()!.Split('/')[^2]), Is.EqualTo(new[] { "get-settings", "set-setting", "get-settings", "get-nodes" }));
+        Assert.That(steps[^1].GetProperty("guidance").GetString(), Does.Contain("held").And.Contain("draining").And.Contain("failed_build").And.Contain("install command"));
+        foreach (var step in steps)
+            Assert.That((await client.GetAsync(step.GetProperty("dataschema").GetString()!)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    [Test]
     public async Task The_account_surface_answers_for_itself_with_its_paths_and_recipes()
     {
         var key = await Testbed.KeyFor(_factory, "acc-index");

@@ -74,7 +74,8 @@ public static class BestWorkflowCatalogue
             [
                 new("query", "get-settings", "Find node.upgrades: value is what it holds now (manual unless the person set it), and its description says what manual and automatic each do. Tell the person both before changing it."),
                 new("command", "set-setting", "TenantId = this account, Name = node.upgrades, Value = automatic or manual, the one the person chose. Send it only once they confirm."),
-                new("query", "get-settings", "Read it again: value is the new one and set_by is this account.")
+                new("query", "get-settings", "Read it again: value is the new one and set_by is this account."),
+                new("query", "get-nodes", "Tell the person what each node will do. held, when not null, says why nothing is placed on that node and what its owner runs (the install command): such a node upgrades only by hand, whatever the setting. A node installed before Windlet.Node bed475e upgrades itself only once its owner has run the install command again. draining is true while a node upgrades itself (the orders it runs end first), and failed_build names a build that did not come up on that host, which it never installs again.")
             ]),
         new("io.windlet.workflows.revoke-this-agent",
             "Revoke this agent's key",
