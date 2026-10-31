@@ -12,6 +12,7 @@ THE RULE: the run cleans up after itself, whatever happens (atexit, `e2e_support
 registration it opened.
 """
 import atexit
+import json
 import time
 import uuid
 
@@ -93,6 +94,8 @@ command("approve-registration", "ApproveRegistration", {"CorrelationId": registr
 # 5. The token endpoint hands the agent its key once the account opens with it: one key per account, so the page key goes.
 token = poll(device_code, lambda s, a: s == 200, "the agent's key, once")
 second = token["access_token"]
+if json.dumps(token).count(second) != 1 or "<access_token>" not in json.dumps(token["mcp"]):
+    fail("the token answer holds the key outside access_token, or its mcp block does not say where the key goes")
 if token.get("tenant_id") != TENANT or token.get("name") != "e2e-lane":
     fail(f"the credential block names {token.get('tenant_id')} / {token.get('name')}")
 s, view = account_with(second)

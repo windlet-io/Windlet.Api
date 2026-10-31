@@ -194,6 +194,8 @@ command("approve-admin-registration", "ApproveAdminRegistration", {"CorrelationI
 # 4. The token endpoint hands the agent its admin key once the administrator opens with it.
 token = poll(device_code, lambda s, a: s == 200, "the admin key, once")
 key = token["access_token"]
+if json.dumps(token).count(key) != 1 or "<access_token>" not in json.dumps(token["mcp"]):
+    fail("the token answer holds the key outside access_token, or its mcp block does not say where the key goes")
 if token.get("tenant_id") != PLATFORM or token.get("admin_id") != ADMIN or not token.get("manifest", "").endswith("/.well-known/best/admin"):
     fail(f"the admin credential block names {token.get('tenant_id')} / {token.get('admin_id')} / {token.get('manifest')}")
 s, again = http("POST", f"{API}/api/best/auth/token", form={"grant_type": GRANT, "device_code": device_code, "client_id": "e2e-lane"})
