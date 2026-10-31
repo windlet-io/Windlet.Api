@@ -22,6 +22,7 @@ public sealed class FakeAccounting : IAccountStore
     private readonly Dictionary<string, AdminRegistration> _adminRegistrations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Administrator> _administrators = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PlatformSetting> _settings = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Tenant, string Name), PlatformSetting> _tenantSettings = [];
     private readonly List<CloudEventRequest> _sent = [];
     private readonly List<CloudEventRequest> _held = [];
     private readonly Dictionary<(string Account, string Key), StoredObject> _objects = new();
@@ -200,6 +201,11 @@ public sealed class FakeAccounting : IAccountStore
                         adminClaimed.ClaimedAt = now;
                     }
                     break;
+                case "set-setting":
+                    if (Text(data, "TenantId") is { } settingTenant && _accounts.ContainsKey(settingTenant)
+                        && (!_tenantSettings.TryGetValue((settingTenant, Text(data, "Name")!), out var heldSetting) || heldSetting.Value != Text(data, "Value")))
+                        _tenantSettings[(settingTenant, Text(data, "Name")!)] = new PlatformSetting { Name = Text(data, "Name")!, Value = Text(data, "Value")!, SenderId = Text(data, CommandSender.IdField), SenderKind = Text(data, CommandSender.KindField), SetAt = now };
+                    break;
                 case "set-platform-setting":
                     // As the component records it: the platform's stream alone, a value it already holds changing nothing.
                     if (Text(data, "CorrelationId") == "platform-001" && (!_settings.TryGetValue(Text(data, "Name")!, out var held) || held.Value != Text(data, "Value")))
@@ -286,6 +292,12 @@ public sealed class FakeAccounting : IAccountStore
     {
         if (!Readable) return Task.FromResult((false, (IReadOnlyList<PlatformSetting>)[]));
         lock (_gate) return Task.FromResult((true, (IReadOnlyList<PlatformSetting>)_settings.Values.ToList()));
+    }
+
+    public Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetTenantSettingsAsync(string tenantId)
+    {
+        if (!Readable) return Task.FromResult((false, (IReadOnlyList<PlatformSetting>)[]));
+        lock (_gate) return Task.FromResult((true, (IReadOnlyList<PlatformSetting>)_tenantSettings.Where(s => s.Key.Tenant == tenantId).Select(s => s.Value).ToList()));
     }
 
     private static Account Copy(Account a) => new()

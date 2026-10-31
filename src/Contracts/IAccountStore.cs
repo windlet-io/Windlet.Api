@@ -31,6 +31,9 @@ public interface IAccountStore
 
     /// <summary>Every platform setting an administrator has set (spec#148); one never set is not among them.</summary>
     Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetPlatformSettingsAsync();
+
+    /// <summary>Every one of the account's own settings it has set (spec#148 decision 9), in a platform setting's shape; one never set holds its catalogue default.</summary>
+    Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetTenantSettingsAsync(string tenantId);
 }
 
 /// <summary>The components' queues (Windlet.Accounting's, Windlet.Market's): a command sent to one is applied by its component, and its facts reach the store a moment later.</summary>

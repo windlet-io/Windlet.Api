@@ -35,6 +35,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         ["forget-apikey"] = ["User"],
         // The platform's settings (spec#148): on the platform's own stream, the administrator who set one its sender (spec#149).
         ["set-platform-setting"] = ["CorrelationId", "Name", "Value"],
+        // The account's own settings (spec#148 decision 9): on its own stream, its person or agent the sender.
+        ["set-setting"] = ["TenantId", "Name", "Value"],
         ["record-object-stored"] = ["TenantId", "Key", "Bytes", "Upload"],
         ["record-object-deleted"] = ["TenantId", "Key", "Upload"],
         ["record-output-failure"] = ["TenantId", "Order", "Reason"]
@@ -69,6 +71,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
             case "revoke-admin-key": await RevokeAdminKeyAsync(request, payload); break;
             case "forget-apikey": await ForgetApiKeyAsync(request, payload); break;
             case "set-platform-setting": await SetPlatformSettingAsync(request, payload); break;
+            case "set-setting": await SetSettingAsync(request, payload); break;
             default: await ForwardAsync(request, schema, payload); break;
         }
     }
@@ -129,6 +132,23 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Com
         await ForwardAsync(request, "set-platform-setting", payload);
         if (!await Settle.UntilAsync(async () => (await store.TryGetPlatformSettingsAsync()) is (true, var all) && all.Any(s => s.Name == definition.Name && s.Value == value), Within))
             throw new PlatformUnavailableException($"The new value of {definition.Name} is not confirmed yet: read get-platform-settings in a moment, and set it again if it does not show.");
+    }
+
+    /// <summary>
+    /// One of the account's own settings set: the name one the catalogue holds, the value one it takes, recorded on the account's
+    /// stream, and answered once get-settings reads it.
+    /// </summary>
+    private async Task SetSettingAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var definition = TenantSettings.Find(Text(payload, "Name"))
+            ?? throw new InvalidPayloadException($"Name must be a setting get-settings lists: {string.Join(", ", TenantSettings.All.Select(d => d.Name))}.");
+        var (value, refusal) = definition.Canonical(payload["Value"]);
+        if (refusal is not null) throw new InvalidPayloadException(refusal);
+        var tenant = Text(payload, "TenantId")!;
+        payload["Value"] = value;
+        await ForwardAsync(request, "set-setting", payload);
+        if (!await Settle.UntilAsync(async () => TenantSettings.Value((await store.TryGetTenantSettingsAsync(tenant)) is (true, var all) ? all : [], definition.Name) == value, Within))
+            throw new PlatformUnavailableException($"The new value of {definition.Name} is not confirmed yet: read get-settings in a moment, and set it again if it does not show.");
     }
 
     /// <summary>A person's decision on a registration: answered once the registration has left pending, so the agent's next poll reads it.</summary>

@@ -83,5 +83,66 @@ public static class SettingsQueries
                 });
             },
             Scope: QueryLanes.Admin));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-settings",
+            Version: "1.0",
+            Description: "The account's own settings: how it behaves, chosen by its person (spec#148). Each with its name, what it governs, the values it takes, the value it holds now, its default (held until the account sets one), and who set it and when. Change one with set-setting. node.upgrades says how the nodes this account hosts move to a newer build: manual (the default) or automatic. Takes no parameters.",
+            ParametersSchema: """
+                {
+                  "description": "The account's own settings. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["settings"],
+                    "properties": {
+                      "settings": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": ["name", "label", "description", "values", "value", "default", "is_default", "set_by", "set_at"],
+                          "properties": {
+                            "name": { "type": "string", "description": "The setting, as set-setting's Name takes it" },
+                            "label": { "type": "string", "description": "The setting in a few words, for a person" },
+                            "description": { "type": "string", "description": "What the setting governs and what each value does" },
+                            "values": { "type": "array", "items": { "type": "string" }, "description": "The values set-setting takes for it" },
+                            "value": { "type": "string", "description": "The value it holds now" },
+                            "default": { "type": "string", "description": "The value it holds while the account has not set one" },
+                            "is_default": { "type": "boolean", "description": "True while the account has not set it" },
+                            "set_by": { "type": ["string", "null"], "description": "Who set it last: the account's id when its person or agent did; null while it is the default" },
+                            "set_at": { "type": ["string", "null"], "format": "date-time" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, _) =>
+            {
+                var (ok, set) = await reader.TryGetTenantSettingsAsync(tenant);
+                if (!ok) return QueryResult.Unavailable("UNAVAILABLE", "The account's settings could not be read; try again in a moment.");
+                return QueryResult.Ok(new
+                {
+                    settings = TenantSettings.All.Select(d =>
+                    {
+                        var held = set.FirstOrDefault(s => s.Name == d.Name);
+                        var value = d.ValueOf(held);
+                        var isDefault = held is null || held.Value != value;
+                        return new
+                        {
+                            name = d.Name,
+                            label = d.Label,
+                            description = d.Description,
+                            values = d.Values,
+                            value,
+                            @default = d.Default,
+                            is_default = isDefault,
+                            set_by = isDefault ? null : held!.SenderId,
+                            set_at = isDefault ? null : held!.SetAt
+                        };
+                    }).ToArray()
+                });
+            }));
     }
 }

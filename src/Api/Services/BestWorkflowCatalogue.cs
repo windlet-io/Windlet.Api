@@ -68,6 +68,14 @@ public static class BestWorkflowCatalogue
                 new("command", "register-node", "The person sends it themselves, signed in: TenantId and Name (one word: lowercase letters, digits, hyphens). The 201 answers the node's key once, in answer.access_token; it is never shown again."),
                 new("query", "get-nodes", "The node appears as registered; once its readings arrive it is up, and get-node shows the workloads placed on it.")
             ]),
+        new("io.windlet.workflows.choose-how-your-nodes-upgrade",
+            "Choose how your nodes upgrade",
+            "Use when the person who hosts nodes asks how their nodes move to a newer build, or to let them upgrade themselves: the choice is one of the account's own settings, node.upgrades, and holds for every node the account hosts.",
+            [
+                new("query", "get-settings", "Find node.upgrades: value is what it holds now (manual unless the person set it), and its description says what manual and automatic each do. Tell the person both before changing it."),
+                new("command", "set-setting", "TenantId = this account, Name = node.upgrades, Value = automatic or manual, the one the person chose. Send it only once they confirm."),
+                new("query", "get-settings", "Read it again: value is the new one and set_by is this account.")
+            ]),
         new("io.windlet.workflows.revoke-this-agent",
             "Revoke this agent's key",
             "Use when the person says to disconnect you, or to end this agent's access: what ends is the agent's key, not the person's own session on the site. A new key always needs the person: registering again, approved on the activation page, or one minted on their account page.",

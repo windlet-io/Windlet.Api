@@ -128,5 +128,7 @@ internal static class DocTypes
     public const string AdminRegistration = "AdminRegistration";
     public const string Administrator = "Administrator";
     public const string PlatformSetting = "PlatformSetting";
+    /// <summary>One of an account's own settings (spec#148 decision 9): id = setting:&lt;name&gt;, in the account's partition.</summary>
+    public const string TenantSetting = "TenantSetting";
     public const string StorageObject = "StorageObject";
 }

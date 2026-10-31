@@ -173,15 +173,26 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         return (read, read ? docs.Where(d => d.SettingValue is { Length: > 0 }).Select(ToPlatformSetting).ToList() : []);
     }
 
+    public async Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetTenantSettingsAsync(string tenantId)
+    {
+        var (read, docs) = await SearchPartitionAsync(tenantId, DocTypes.TenantSetting, "the account settings' read", 200);
+        return (read, read ? docs.Where(d => d.SettingValue is { Length: > 0 } && d.Name is { Length: > 0 }).Select(ToPlatformSetting).ToList() : []);
+    }
+
     /// <summary>A search of one document type in the platform's partition. A missing index holds nothing; any other failure is the store's.</summary>
-    private async Task<(bool Success, IReadOnlyList<PlatformDocument> Docs)> SearchPlatformAsync(string docType, string what, int size,
+    private Task<(bool Success, IReadOnlyList<PlatformDocument> Docs)> SearchPlatformAsync(string docType, string what, int size,
+        params Action<QueryDescriptor<PlatformDocument>>[] filters) =>
+        SearchPartitionAsync(settings.PlatformTenantId, docType, what, size, filters);
+
+    /// <summary>A search of one document type in one partition. A missing index holds nothing; any other failure is the store's.</summary>
+    private async Task<(bool Success, IReadOnlyList<PlatformDocument> Docs)> SearchPartitionAsync(string partition, string docType, string what, int size,
         params Action<QueryDescriptor<PlatformDocument>>[] filters)
     {
         try
         {
             var all = new List<Action<QueryDescriptor<PlatformDocument>>>
             {
-                f => f.Term(t => t.Field("partition.keyword").Value(settings.PlatformTenantId)),
+                f => f.Term(t => t.Field("partition.keyword").Value(partition)),
                 f => f.Term(t => t.Field("docType.keyword").Value(docType))
             };
             all.AddRange(filters);

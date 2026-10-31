@@ -34,4 +34,7 @@ public interface IDataReader
 
     /// <summary>Every platform setting an administrator has set (spec#148); one never set holds its catalogue default.</summary>
     Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetPlatformSettingsAsync();
+
+    /// <summary>Every one of the account's own settings it has set (spec#148 decision 9), in a platform setting's shape; one never set holds its catalogue default.</summary>
+    Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetTenantSettingsAsync(string tenantId);
 }
