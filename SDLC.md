@@ -154,8 +154,12 @@
   (Docker for the registry), never from what the code says or a script that calls what the catalogue does not name.
   Wherever the surface does not say what to do next, or says it and it fails, that is a gap: filed at once as a bug
   (`windlet-01`, under #55), whatever the test was for. What the test teaches goes onto the surface (§2).
-- What a page or the node cannot read is a comment on the slice's issue, answered in the repository that serves it. A
-  slice's issue moves to In review once live and closes when every "Done when" line on it holds on windlet.io.
+- What a page or the node cannot read is a comment on the slice's issue, answered in the repository that serves it.
+- **The board is updated in the same step as the live check, never later.** Each "Done when" line the check proved is
+  ticked then. When every line holds on windlet.io, the issue closes and goes to Done at once. Otherwise it goes to
+  In review with a comment naming each line still open and what it waits on: a proof not yet possible, or the owner.
+  At the end of every piece of work, the In progress and In review columns are swept against these rules: an issue
+  whose lines all hold closes, and one no longer being worked on goes back to Ready, unassigned (§1).
 
 ## 7. What we do not do
 
