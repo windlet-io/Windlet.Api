@@ -5,7 +5,7 @@ The administrator's commands are sent with the platform's dev credential, the on
 plays the machine: it claims the onboarding with the startup script's token and the hash of a key it made, as windlet-node
 does, reports one reading with that key (market-pm marks it up), measures its link by get-speed-test's layer as a node does
 when it starts (spec#165; e2e-admin.py puts the layer on the testbed's registry) and reports the rate, which get-fleet-node
-shows, and is refused once the node is retired (market-pm marks it
+shows with its free disk and its image bound (spec#191, spec#163: both kept by the telemetry and read back from its index), and is refused once the node is retired (market-pm marks it
 lost at once, since it holds no key). Every answer comes from the stores, never
 the API's memory. Free, seconds.
 
@@ -254,7 +254,7 @@ print("ok: the node's smallest size, large, reaches market-pm's board as its flo
 rate, read, seconds = speed_test(key)
 print(f"ok: the speed test read {read >> 20} MiB of the layer get-speed-test names in {seconds:.2f} s, {rate / 1e6:.0f} MB/s")
 measured = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
-if readings(key, link={"DownloadBytesPerSecond": rate, "DownloadMeasuredAt": measured, "LinkMbps": 1000}) != 201:
+if readings(key, link={"DownloadBytesPerSecond": rate, "DownloadMeasuredAt": measured, "LinkMbps": 1000, "FreeDiskBytes": 125_000_000_000, "ImageBoundBytes": 25 << 30}) != 201:
     fail("readings with the node's link were refused")
 if readings(key, link={"DownloadBytesPerSecond": -1}) != 400:
     fail("a rate under nothing was taken")
@@ -267,6 +267,9 @@ for _ in range(30):
 if (node.get("download_bytes_per_second"), node.get("link_mbps")) != (rate, 1000) or not node.get("download_measured_at"):
     fail(f"get-fleet-node does not show the node's link: {[(k, v) for k, v in node.items() if k.startswith(('download', 'link'))]}")
 print("ok: get-fleet-node shows the node's download rate, when it was measured and its link's speed")
+if (node.get("free_disk_bytes"), node.get("image_bound_bytes")) != (125_000_000_000, 25 << 30):
+    fail(f"get-fleet-node does not show the free disk and the image bound its readings said: {node.get('free_disk_bytes')} {node.get('image_bound_bytes')}")
+print("ok: and its free disk and image bound, kept by the telemetry")
 
 # 4. Opened, closed and retired from the admin lane, each answered once the store says so.
 command("open-node", "OpenNode", {"Node": NAME})
