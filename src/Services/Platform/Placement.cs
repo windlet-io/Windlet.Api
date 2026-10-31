@@ -5,8 +5,8 @@ namespace Windlet.Services.Platform;
 
 /// <summary>
 /// What get-menu says of a size, read off the nodes the index holds: offered when some node holding a key sells the size (it is not
-/// below the node's smallest), has the size's host memory in the pool its jobs share and a device that meets its floors, available now when such a device is on a node that is up,
-/// is free and runs no live order, and the node's pool, less the host memory floors of its live orders, still holds the size's. The
+/// below the node's smallest), has the size's host memory in the pool its jobs share and a device that meets its floors, available now when such a device is on a node that is up
+/// and not draining to upgrade itself (spec#134), is free and runs no live order, and the node's pool, less the host memory floors of its live orders, still holds the size's. The
 /// same rules market-pm places by (Windlet.ProcessManagers, its Fit), on the nodes on the market (a node of the fleet once opened, one
 /// registered on an account until closed); market-pm decides, this only answers the menu.
 /// </summary>
@@ -48,7 +48,7 @@ public static class Placement
             var open = serving.Count(d =>
                 !(d["availability"] is JsonObject a && BestEvents.Text(a, "state") == "busy")
                 && !livePlaced.Any(o => o.NodeId == node.Id && o.Device == BestEvents.Text(d, "id")));
-            free += (int)Math.Min(open, JobsLeft(node, size, livePlaced, pendingOutputs ?? []));
+            if (!node.Draining) free += (int)Math.Min(open, JobsLeft(node, size, livePlaced, pendingOutputs ?? []));
         }
         return (devices, free);
     }

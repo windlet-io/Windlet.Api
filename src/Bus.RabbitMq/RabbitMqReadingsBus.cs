@@ -40,6 +40,7 @@ public sealed class RabbitMqReadingsBus(AppSettings settings, ILogger<RabbitMqRe
             ["linkMbps"] = readings.LinkMbps,
             ["freeDiskBytes"] = readings.FreeDiskBytes,
             ["imageBoundBytes"] = readings.ImageBoundBytes,
+            ["draining"] = readings.Draining,
             ["receivedAt"] = readings.ReceivedAt.ToUniversalTime().ToString("O")
         });
         return (new BasicProperties { Persistent = false, ContentType = "application/json", Type = ReadingsType }, body);

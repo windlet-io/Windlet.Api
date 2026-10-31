@@ -89,6 +89,9 @@ def claim(token, key_hash):
     return http("POST", CLAIM, {"account": FLEET, "node": NAME, "token": token, "key_hash": key_hash})
 
 
+ANSWERED = {}
+
+
 def readings(key, smallest=None, link=None):
     device = {"id": "GPU-e2e-0", "vendor": "nvidia", "name": "NVIDIA A100 80GB PCIe",
               "memory": {"total_bytes": 80 << 30, "free_bytes": 80 << 30}, "compute": [{"api": "cuda", "version": "13.0"}],
@@ -99,7 +102,9 @@ def readings(key, smallest=None, link=None):
     if smallest is not None:
         envelope["data"]["SmallestSize"] = smallest
     envelope["data"].update(link or {})
-    s, _ = http("POST", f"{SURFACE}/commands", envelope, headers={"X-Api-Key": key, "Content-Type": "application/cloudevents+json"})
+    s, r = http("POST", f"{SURFACE}/commands", envelope, headers={"X-Api-Key": key, "Content-Type": "application/cloudevents+json"})
+    ANSWERED.clear()
+    ANSWERED.update(r.get("answer", {}) if s == 201 and isinstance(r, dict) else {})
     return s
 
 
@@ -270,6 +275,22 @@ print("ok: get-fleet-node shows the node's download rate, when it was measured a
 if (node.get("free_disk_bytes"), node.get("image_bound_bytes")) != (125_000_000_000, 25 << 30):
     fail(f"get-fleet-node does not show the free disk and the image bound its readings said: {node.get('free_disk_bytes')} {node.get('image_bound_bytes')}")
 print("ok: and its free disk and image bound, kept by the telemetry")
+
+# 3d. What the readings are answered with and draining to upgrade (spec#134): the build the platform wants (the release store's
+# latest, or none when the API cannot read it) and the account's choice, manual for the fleet's; a draining node is read so on
+# get-fleet-node, through the telemetry, until its readings say it takes orders again.
+if set(ANSWERED) != {"wanted_build", "upgrades"} or ANSWERED["upgrades"] != "manual"         or not (ANSWERED["wanted_build"] is None or re.fullmatch(r"[0-9a-f]{40}", ANSWERED["wanted_build"])):
+    fail(f"the readings were not answered with the wanted build and the account's choice: {ANSWERED}")
+for drains in (True, False):
+    if readings(key, link={"Draining": drains}) != 201:
+        fail(f"readings that say Draining {drains} were refused")
+    for _ in range(30):
+        if fleet_node().get("draining") is drains:
+            break
+        time.sleep(1)
+    else:
+        fail(f"get-fleet-node does not show the node draining {drains}")
+print(f"ok: readings answered wanted_build {ANSWERED['wanted_build']} and upgrades manual; draining read on get-fleet-node and back")
 
 # 4. Opened, closed and retired from the admin lane, each answered once the store says so.
 command("open-node", "OpenNode", {"Node": NAME})

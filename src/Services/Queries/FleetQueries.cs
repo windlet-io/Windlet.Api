@@ -37,6 +37,7 @@ public static class FleetQueries
             "download_measured_at": { "type": ["string", "null"], "format": "date-time", "description": "When that speed test ended" },
             "link_mbps": { "type": ["integer", "null"], "description": "The nominal speed of the node's network interface, in megabits a second: the ceiling, not what the path gives. Null: the node's system does not say." },
             "free_disk_bytes": { "type": ["integer", "null"], "description": "The free disk of the node's container engine, as its latest readings said: what a size's disk_bytes is held to, less what the orders on it hold. Null: the node did not say (one built before it did), and no size's disk is checked on it." },
+            "draining": { "type": "boolean", "description": "Whether the node is draining to upgrade itself, as its latest readings said (spec#134): no new order is placed on it, the ones it runs run to their end" },
             "image_bound_bytes": { "type": ["integer", "null"], "description": "The most an order's image may take on the node, as its latest readings said (its WINDLET_IMAGE_BOUND): an order whose image's layers are larger is never placed on it, and a pull that grows past it on the node is given up. Null: the node set no bound, or did not say (one built before it did)." },
             "sizes": {{AccountQueries.SizesSchema}},
             "orders": { "type": "array", "items": {{OrderSchema}}, "description": "the orders placed on it and not ended" } } }
@@ -164,6 +165,7 @@ public static class FleetQueries
         link_mbps = n.LinkMbps,
         free_disk_bytes = n.FreeDiskBytes,
         image_bound_bytes = n.ImageBoundBytes,
+        draining = n.Draining,
         sizes = Views.Sizes(n, menu),
         orders = orders.OrderBy(o => o.QueuedAt).ThenBy(o => o.Id, StringComparer.Ordinal)
             .Select(o => new { order = o.Id, account = o.AccountId, size = o.Size, phase = o.Phase, device = o.Device, started_at = o.StartedAt }).ToArray()

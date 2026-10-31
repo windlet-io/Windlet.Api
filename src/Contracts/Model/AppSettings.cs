@@ -24,6 +24,12 @@ public class AppSettings
     /// <summary>How long a node's onboarding token works: its machine claims the onboarding within it, or the administrator starts it again.</summary>
     public int NodeOnboardingMinutes { get; set; } = 60;
 
+    /// <summary>
+    /// Where Windlet.Node's builds are released, its <c>latest</c> naming the build every node is wanted on (spec#134), as the installer
+    /// reads it. Empty: no build is wanted, and report-readings answers none.
+    /// </summary>
+    public string NodeReleasesUrl { get; set; } = "https://erske.upcloudobjects.com/windlet-releases/windlet-node";
+
     /// <summary>The people's Hanko project.</summary>
     public JwtSettings JwtSettings { get; set; } = new();
 

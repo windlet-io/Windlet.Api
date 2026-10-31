@@ -97,6 +97,7 @@ public static class AccountQueries
             "observed_at": { "type": ["string", "null"], "format": "date-time" },
             "devices": { "type": "array", "items": {{DeviceSchema}} },
             "host_memory_bytes": { "type": ["integer", "null"], "description": "The host memory the node's jobs share, as its latest readings said. Null: they said none, and it takes only sizes whose host memory floor is 16 GiB at most." },
+            "draining": { "type": "boolean", "description": "Whether the node is draining to upgrade itself, as its latest readings said (spec#134): no new order is placed on it while it is, and the ones it runs run to their end. False while it takes orders." },
             "smallest_size": { "type": ["string", "null"], "description": "The smallest size the node sells, as its owner set it (WINDLET_SMALLEST_SIZE). Null: every size its devices meet." },
             "sizes": {{SizesSchema}}
           }

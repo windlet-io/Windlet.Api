@@ -64,6 +64,7 @@ public static class Views
         devices = n.Devices.DeepClone(),
         host_memory_bytes = n.HostMemoryBytes,
         smallest_size = n.SmallestSize,
+        draining = n.Draining,
         sizes = Sizes(n, menu)
     };
 

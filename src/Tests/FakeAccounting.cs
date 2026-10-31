@@ -41,6 +41,9 @@ public sealed class FakeAccounting : IAccountStore
     /// <summary>Off: every read of the store fails (Elasticsearch down), which is never the same as a document that is absent.</summary>
     public bool Readable { get; set; } = true;
 
+    /// <summary>Off: every read of an account's own settings fails, while keys and accounts still read.</summary>
+    public bool SettingsReadable { get; set; } = true;
+
     /// <summary>On: a claim folds onto its registration at once and onto the account only at <see cref="Deliver"/> (two documents, two folds).</summary>
     public bool AccountFoldLags { get; set; }
 
@@ -296,7 +299,7 @@ public sealed class FakeAccounting : IAccountStore
 
     public Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetTenantSettingsAsync(string tenantId)
     {
-        if (!Readable) return Task.FromResult((false, (IReadOnlyList<PlatformSetting>)[]));
+        if (!Readable || !SettingsReadable) return Task.FromResult((false, (IReadOnlyList<PlatformSetting>)[]));
         lock (_gate) return Task.FromResult((true, (IReadOnlyList<PlatformSetting>)_tenantSettings.Where(s => s.Key.Tenant == tenantId).Select(s => s.Value).ToList()));
     }
 
