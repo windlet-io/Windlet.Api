@@ -211,6 +211,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         node.DownloadMeasuredAt = readings.DownloadMeasuredAt is { } measured ? DateTime.SpecifyKind(measured, DateTimeKind.Utc) : null;
         node.LinkMbps = readings.LinkMbps;
         node.FreeDiskBytes = readings.FreeDiskBytes;
+        node.ImageBoundBytes = readings.ImageBoundBytes;
     }
 
     private static Action<QueryDescriptor<PlatformDocument>> Term(string field, string value) => f => f.Term(t => t.Field(field).Value(value));
@@ -262,6 +263,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         ComputeVersion = d.ComputeVersion,
         HostMemoryBytes = d.HostMemoryBytes,
         DiskBytes = d.DiskBytes,
+        ImageBytes = d.ImageBytes,
         Inputs = Parse<List<string>>(d.InputsJson) ?? [],
         ResolvedInputs = Parse<List<InputObject>>(d.ResolvedInputsJson) ?? [],
         OutputState = d.OutputState,

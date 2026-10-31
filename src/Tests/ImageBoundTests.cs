@@ -1,0 +1,120 @@
+using System.Net;
+using System.Text.Json;
+
+namespace Windlet.Tests;
+
+/// <summary>
+/// An image's size against the nodes' image bounds (spec#163): a node reports its bound in its readings, the fleet and the board serve
+/// it; run-job sizes an image of the platform's registry from its manifest, records it on the order, and refuses at once an image no
+/// node that serves the size takes, naming both sizes. An image elsewhere is not sized.
+/// </summary>
+[TestFixture]
+public class ImageBoundTests
+{
+    private const long Small = 8_000_000_000L;
+    private const long Large = 30_000_000_000L;
+    private WindletServerFactory _factory = null!;
+    private string _renter = null!;
+    private HttpClient _agent = null!;
+    private string _operator = null!;
+
+    private static readonly object A100 = new
+    {
+        id = "GPU-a100", vendor = "nvidia", name = "NVIDIA A100 80GB PCIe",
+        memory = new { total_bytes = 80L * 1024 * 1024 * 1024, free_bytes = 80L * 1024 * 1024 * 1024 },
+        compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
+    };
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _factory = new WindletServerFactory();
+        _renter = Guid.NewGuid().ToString();
+        _operator = Guid.NewGuid().ToString();
+        _agent = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _agent.Dispose();
+        _factory.Dispose();
+    }
+
+    private async Task Node(string name, long? bound)
+    {
+        var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, name);
+        using var client = _factory.WithKey(key);
+        var sent = await client.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-readings", "ReportReadings",
+            new { TenantId = _operator, Node = node, Driver = "580.95", Devices = new[] { A100 }, ImageBoundBytes = bound }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+    }
+
+    private string Image(string name) => $"{WindletServerFactory.RegistryHost}/{_renter}/{name}:1";
+
+    private Task<HttpResponseMessage> RunJob(string image, string order) =>
+        _agent.PostAsync($"/api/best/tenants/{_renter}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = order, TenantId = _renter, Size = "small", Image = image, DeadlineSeconds = 600 }));
+
+    private async Task<JsonElement> Board() =>
+        await Testbed.Json(await _factory.AsPlatform().GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
+
+    [Test]
+    public async Task An_image_no_node_takes_is_refused_at_once_naming_both_sizes_and_nothing_is_ordered()
+    {
+        await Node("lab-a", Small);
+        await Node("lab-b", Small / 2);
+        _factory.Images.Sizes[Image("qwen")] = 9_050_000_000L;
+
+        var order = Guid.NewGuid().ToString();
+        var refused = await RunJob(Image("qwen"), order);
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        var body = await refused.Content.ReadAsStringAsync();
+        Assert.That(body, Does.Contain("Image").And.Contain("9.1 GB").And.Contain("8.0 GB"), "the field, the image's size and the largest any node takes");
+        Assert.That(body, Does.Contain("9050000000").And.Contain("8000000000"), "the bytes, for an agent");
+        Assert.That((await _factory.Market.TryGetOrderAsync(order)).Order, Is.Null);
+    }
+
+    [Test]
+    public async Task One_some_node_takes_is_ordered_with_its_size_and_the_board_shows_it_beside_each_nodes_bound()
+    {
+        await Node("lab-a", Small);
+        await Node("lab-b", Large);
+        _factory.Images.Sizes[Image("qwen")] = 9_050_000_000L;
+
+        var order = Guid.NewGuid().ToString();
+        var taken = await RunJob(Image("qwen"), order);
+        Assert.That(taken.StatusCode, Is.EqualTo(HttpStatusCode.Created), await taken.Content.ReadAsStringAsync());
+
+        var board = await Board();
+        Assert.That(board.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order).GetProperty("image_bytes").GetInt64(), Is.EqualTo(9_050_000_000L));
+        var bounds = board.GetProperty("nodes").EnumerateArray().Where(n => n.GetProperty("tenant_id").GetString() == _operator)
+            .ToDictionary(n => n.GetProperty("name").GetString()!, n => n.GetProperty("image_bound_bytes").GetInt64());
+        Assert.That(bounds, Is.EquivalentTo(new Dictionary<string, long> { ["lab-a"] = Small, ["lab-b"] = Large }));
+    }
+
+    [Test]
+    public async Task A_node_that_sets_no_bound_takes_any_image_and_an_image_elsewhere_is_not_sized()
+    {
+        await Node("lab-a", null);
+        _factory.Images.Sizes[Image("huge")] = 900_000_000_000L;
+
+        var huge = Guid.NewGuid().ToString();
+        Assert.That((await RunJob(Image("huge"), huge)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var elsewhere = Guid.NewGuid().ToString();
+        Assert.That((await RunJob("ghcr.io/example/train:1.2", elsewhere)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        Assert.That(_factory.Images.Asked, Is.EqualTo(new[] { Image("huge") }), "only the platform's registry is asked");
+        var orders = (await Board()).GetProperty("orders").EnumerateArray().ToDictionary(o => o.GetProperty("order").GetString()!, o => o.GetProperty("image_bytes"));
+        Assert.That((orders[huge].GetInt64(), orders[elsewhere].ValueKind), Is.EqualTo((900_000_000_000L, JsonValueKind.Null)));
+        Assert.That((await Board()).GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("tenant_id").GetString() == _operator).GetProperty("image_bound_bytes").ValueKind,
+            Is.EqualTo(JsonValueKind.Null));
+    }
+
+    [Test]
+    public async Task With_no_node_serving_the_size_the_order_is_taken_and_waits_as_any_other()
+    {
+        _factory.Images.Sizes[Image("qwen")] = 9_050_000_000L;
+        Assert.That((await RunJob(Image("qwen"), Guid.NewGuid().ToString())).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+    }
+}

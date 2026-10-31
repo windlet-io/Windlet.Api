@@ -67,6 +67,8 @@ public sealed class NodeRecord
     /// <summary>The nominal speed of the node's network interface, in megabits a second, as its latest readings said. Null: they said none. The administrators' alone.</summary>
     public long? LinkMbps { get; set; }
     public long? FreeDiskBytes { get; set; }
+    /// <summary>The most an order's image may take on the node, as its latest readings said (spec#163). Null: they said none, and it pulls any image.</summary>
+    public long? ImageBoundBytes { get; set; }
     /// <summary>Where a node of the fleet is on the market (<see cref="NodeStatuses"/>); null for a node registered on an account until it is closed or retired.</summary>
     public string? Status { get; set; }
     /// <summary>The onboarding token's SHA-256 hex, while the node is onboarding. NEVER served.</summary>

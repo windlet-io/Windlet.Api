@@ -55,6 +55,7 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
     public FakeMarket Market { get; } = new();
     public FakeStorage Storage { get; }
     public FakeObjectStore Objects { get; } = new();
+    public FakeImageSizes Images { get; } = new();
 
     public WindletServerFactory() { Storage = new FakeStorage(Accounting, Market); }
 
@@ -114,6 +115,8 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
             foreach (var d in services.Where(d => d.ServiceType == typeof(IStorageStore) || d.ServiceType == typeof(IObjectStore) || d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService) && d.ImplementationType == typeof(Windlet.Services.Storage.UploadSweeper)).ToList()) services.Remove(d);
             services.AddSingleton<IStorageStore>(Storage);
             services.AddSingleton<IObjectStore>(Objects);
+            foreach (var d in services.Where(d => d.ServiceType == typeof(IImageSizes)).ToList()) services.Remove(d);
+            services.AddSingleton<IImageSizes>(Images);
         });
     }
 

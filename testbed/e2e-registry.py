@@ -11,7 +11,9 @@ answers a signed-in account alone, and run-job refuses a stack the catalogue doe
 get-runtimes, which lists only the runtimes on this registry: none on the testbed, the shipped one being on
 registry.windlet.io. A node's get-pull-credential with runtime= is RUNTIME_NOT_LISTED for that one and for an unknown name, and
 an account's key is given none (spec#161); that a listed runtime's pull is of stacks/<its name> alone is StackTests', and the
-loop below checks it too on a registry that lists one.
+loop below checks it too on a registry that lists one. The node reports an image bound of one byte (spec#163): get-market-board
+shows it, and the order's image_bytes as the registry's manifest sums its layers; with no other node on the market serving
+small, a second order of the image is refused at run-job naming both sizes.
 Docker runs on a
 config of the run's own, so no login of the person's is touched. Free, under a minute.
 
@@ -193,7 +195,7 @@ def keyed_node(tenant, name):
     fail(f"node {name} was not keyed within 30s")
 
 
-def up(tenant, name, node_id, key):
+def up(tenant, name, node_id, key, bound=None):
     """The node reporting readings, as a node does, until market-pm marks it up: an order placed on a node that is not up is failed at once."""
     device = {"id": "GPU-e2e-0", "vendor": "nvidia", "name": "NVIDIA A100 80GB PCIe",
               "memory": {"total_bytes": 80 << 30, "free_bytes": 80 << 30}, "compute": [{"api": "cuda", "version": "13.0"}],
@@ -201,7 +203,7 @@ def up(tenant, name, node_id, key):
     deadline = time.time() + 30
     while time.time() < deadline:
         s, r = command(tenant, "report-readings", "ReportReadings",
-                       {"TenantId": tenant, "Node": name, "Driver": "580.95", "Devices": [device], "HostMemoryBytes": 200 << 30}, key)
+                       {"TenantId": tenant, "Node": name, "Driver": "580.95", "Devices": [device], "HostMemoryBytes": 200 << 30, "ImageBoundBytes": bound}, key)
         if s != 201:
             fail(f"report-readings answered {s}: {str(r)[:300]}")
         http("POST", f"{ES}/{INDEX}/_refresh")
@@ -239,7 +241,7 @@ print(f"ok: ordered {image}")
 
 node_name = "e2e-pull"
 node_id, node_key = keyed_node(stranger, node_name)
-up(stranger, node_name, node_id, node_key)
+up(stranger, node_name, node_id, node_key, bound=1)
 s, r = command(owner, "place-job", "PlaceJob", {"CorrelationId": order, "TenantId": owner, "NodeId": node_id, "Node": node_name,
                                                "NodeTenantId": stranger, "Device": "gpu-0"}, PLATFORM_KEY)
 if s != 201:
@@ -270,6 +272,29 @@ s, _ = http("GET", pull_credential, headers={"X-Api-Key": owner_key})
 if s == 200:
     fail("the account's own key was given a node's pull credential")
 print("ok: only a node asks for it")
+
+# The image's size against the node's bound (spec#163): sized from the registry's manifest at run-job, the bound from the readings.
+accept = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
+s, layered = http("GET", f"http://{REGISTRY}/v2/{owner}/lane/manifests/1", headers={"Authorization": f"Bearer {token}", "Accept": accept})
+if s != 200 or not layered.get("layers"):
+    fail(f"the lane could not read its image's manifest: {s}")
+image_bytes = sum(layer["size"] for layer in layered["layers"])
+s, board = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/get-market-board", headers={"X-Api-Key": PLATFORM_KEY})
+if s != 200:
+    fail(f"get-market-board answered {s}")
+ordered = next((o for o in board["orders"] if o["order"] == order), None)
+pull_node = next((n for n in board["nodes"] if n["node_id"] == node_id), None)
+if not ordered or ordered.get("image_bytes") != image_bytes or not pull_node or pull_node.get("image_bound_bytes") != 1:
+    fail(f"the board does not show the order's image_bytes {image_bytes} and the node's bound of 1: {ordered} {pull_node and pull_node.get('image_bound_bytes')}")
+print(f"ok: the board shows the order's image as {image_bytes} bytes, its manifest's layers, and the node's bound of 1 byte")
+serving = [n for n in board["nodes"] if n["node_id"] != node_id and n["holds_key"] and n.get("status") in (None, "open") and n["devices"]
+           and (n.get("image_bound_bytes") is None or n["image_bound_bytes"] >= image_bytes)]
+if serving:
+    fail(f"another node on the testbed's market takes the image, so the refusal cannot be shown: {[n['name'] for n in serving]} (sweep the testbed)")
+s, r = command(owner, "run-job", "RunJob", {"CorrelationId": str(uuid.uuid4()), "TenantId": owner, "Size": "small", "Image": image, "Args": ["true"]}, owner_key)
+if s != 400 or "Image" not in json.dumps(r) or str(image_bytes) not in json.dumps(r):
+    fail(f"run-job took an image no node on the market pulls: {s} {r}")
+print("ok: with no node on the market pulling an image that large, run-job refuses it at once, naming its size and the largest a node takes")
 
 # The runtimes the nodes keep (spec#161): anyone reads them, each on this registry; a node is given a pull of a listed one's
 # stacks/<its name> alone, read from the token's own grant; any name get-runtimes does not list is RUNTIME_NOT_LISTED.

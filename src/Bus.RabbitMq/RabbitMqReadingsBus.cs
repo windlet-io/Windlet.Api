@@ -39,6 +39,7 @@ public sealed class RabbitMqReadingsBus(AppSettings settings, ILogger<RabbitMqRe
             ["downloadMeasuredAt"] = readings.DownloadMeasuredAt?.ToUniversalTime().ToString("O"),
             ["linkMbps"] = readings.LinkMbps,
             ["freeDiskBytes"] = readings.FreeDiskBytes,
+            ["imageBoundBytes"] = readings.ImageBoundBytes,
             ["receivedAt"] = readings.ReceivedAt.ToUniversalTime().ToString("O")
         });
         return (new BasicProperties { Persistent = false, ContentType = "application/json", Type = ReadingsType }, body);

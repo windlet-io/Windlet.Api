@@ -19,12 +19,12 @@ namespace Windlet.Services.Platform;
 /// A node's readings and its jobs' logs are not the market's: they are telemetry, published to the readings exchange
 /// (<see cref="IReadingsBus"/>) and the logs exchange (<see cref="ILogsBus"/>).
 /// </summary>
-public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogsBus logs, IMarketStore market, IStorageStore storage, IAccountStore accounts, Menu menu, StackCatalogue stacks, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
+public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogsBus logs, IMarketStore market, IStorageStore storage, IAccountStore accounts, Menu menu, StackCatalogue stacks, IImageSizes images, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
 {
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
+        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
         ["stop-job"] = ["CorrelationId", "TenantId"],
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
@@ -55,7 +55,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes"];
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";
@@ -145,6 +145,11 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var sizeName = Text(payload, "Size");
         var size = menu.Find(sizeName)
             ?? throw new InvalidPayloadException($"Size: '{sizeName}' is not on the menu. The sizes are {string.Join(", ", menu.Sizes.Select(s => s.Name))}: read get-menu.", new { field = "Size" });
+        if (own && await images.TryGetBytesAsync(image) is { } imageBytes)
+        {
+            await HeldSomewhereAsync(size, imageBytes);
+            payload["ImageBytes"] = imageBytes;
+        }
         var (read, existing) = await market.TryGetOrderAsync(id);
         if (!read) throw new PlatformUnavailableException("The orders could not be read; try again in a moment.");
         if (existing is not null) throw new InvalidPayloadException("CorrelationId: an order with this id exists; mint a fresh one for a new order.", new { field = "CorrelationId" });
@@ -165,6 +170,25 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } order) && order.AccountId == tenant, Within))
             throw new PlatformUnavailableException("The order is not confirmed yet: read get-orders in a moment before you order it again (with the same CorrelationId, it is never taken twice).");
     }
+
+    /// <summary>
+    /// An image no node that serves the size pulls is refused at once, naming both sizes (spec#163): the nodes on the market that hold a
+    /// key and serve it (<see cref="Placement.Serves"/>) each said their image bound, and every one is under the image's layers. With no
+    /// such node at all, or nodes that cannot be read, the order is taken and waits as any other; market-pm places it only on a node that
+    /// holds the image.
+    /// </summary>
+    private async Task HeldSomewhereAsync(Size size, long imageBytes)
+    {
+        var (read, nodes) = await market.TryGetKeyedNodesAsync();
+        if (!read) return;
+        var serving = nodes.Where(n => Placement.Serves(n, size, menu)).ToList();
+        if (serving.Count == 0 || serving.Any(n => Placement.HoldsImage(n, imageBytes))) return;
+        var largest = serving.Max(n => n.ImageBoundBytes!.Value);
+        throw new InvalidPayloadException($"Image: its layers are {Gigabytes(imageBytes)} as the registry holds them, and no node on the market that serves size {size.Name} pulls an image that large: the largest any takes is {Gigabytes(largest)}. Make the image smaller (build it on a runtime get-runtimes lists and keep only what the job needs), or order it again later.",
+            new { field = "Image", image_bytes = imageBytes, largest_image_bytes = largest });
+    }
+
+    private static string Gigabytes(long bytes) => (bytes / 1e9).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB";
 
     public const int MaxInputObjects = 1000;
 
@@ -439,7 +463,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         {
             await readings.PublishAsync(new NodeReadings(tenant, node.Id, node.Name, Text(payload, "Driver"), payload["Devices"] as JsonArray ?? [], DateTime.UtcNow,
                 Number(payload, "HostMemoryBytes"), Text(payload, "Build"), smallest, floor?.MemoryBytes,
-                Number(payload, "DownloadBytesPerSecond"), Instant(payload, "DownloadMeasuredAt"), Number(payload, "LinkMbps"), Number(payload, "FreeDiskBytes")));
+                Number(payload, "DownloadBytesPerSecond"), Instant(payload, "DownloadMeasuredAt"), Number(payload, "LinkMbps"), Number(payload, "FreeDiskBytes"), Number(payload, "ImageBoundBytes")));
         }
         catch (Exception ex)
         {

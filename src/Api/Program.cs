@@ -79,6 +79,7 @@ public class Program
         builder.Services.AddSingleton<Windlet.Services.Storage.StorageCommands>();
         builder.Services.AddHostedService<Windlet.Services.Storage.UploadSweeper>();
         builder.Services.AddSingleton<AccountingCommands>();
+        builder.Services.AddSingleton<IImageSizes>(sp => new RegistryImageSizes(settings, sp.GetRequiredService<RegistryTokens>(), new HttpClient { Timeout = TimeSpan.FromSeconds(5) }, sp.GetRequiredService<ILogger<RegistryImageSizes>>()));
         builder.Services.AddSingleton<MarketCommands>();
         builder.Services.AddSingleton<IMessageSenderFactory, PlatformRouter>();
 

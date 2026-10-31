@@ -60,6 +60,8 @@ public sealed class Order
     public string? ComputeVersion { get; init; }
     public long? HostMemoryBytes { get; init; }
     public long? DiskBytes { get; init; }
+    /// <summary>The image's layers as the platform's registry holds them, when the image is there (spec#163): what a node's image bound is held to.</summary>
+    public long? ImageBytes { get; init; }
     public IReadOnlyList<string> Inputs { get; init; } = [];
     public IReadOnlyList<InputObject> ResolvedInputs { get; init; } = [];
     public string? OutputState { get; set; }

@@ -65,6 +65,7 @@ internal sealed class PlatformDocument
     public string? ComputeVersion { get; set; }
     public long? HostMemoryBytes { get; set; }
     public long? DiskBytes { get; set; }
+    public long? ImageBytes { get; set; }
     public string? InputsJson { get; set; }
     public string? ResolvedInputsJson { get; set; }
     public int? FetchedObjects { get; set; }
@@ -112,6 +113,7 @@ internal sealed class TelemetryDocument
     public DateTime? DownloadMeasuredAt { get; set; }
     public long? LinkMbps { get; set; }
     public long? FreeDiskBytes { get; set; }
+    public long? ImageBoundBytes { get; set; }
 
     public DateTime? PulseAt { get; set; }
     public bool? CaughtUp { get; set; }

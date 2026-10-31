@@ -19,6 +19,19 @@ public static class Placement
     }
 
     /// <summary>
+    /// Whether a node may ever be given an order of a size: on the market, holding a key, selling the size, giving its host memory, with a
+    /// device that meets its floors (up or not).
+    /// </summary>
+    public static bool Serves(NodeRecord node, Size size, Menu menu) =>
+        node.OnMarket && node.KeyHash is not null && Sells(node, size, menu) && Gives(node, size) && node.Devices.OfType<JsonObject>().Any(d => Fits(d, size));
+
+    /// <summary>
+    /// Whether a node pulls an image of this size (spec#163): one that said no image bound pulls any; one that did, an image whose layers,
+    /// as the platform's registry holds them, are not larger. The same as market-pm's Fit.
+    /// </summary>
+    public static bool HoldsImage(NodeRecord node, long? imageBytes) => imageBytes is not > 0 || node.ImageBoundBytes is not { } bound || bound >= imageBytes;
+
+    /// <summary>
     /// How much room a size has now, what get-menu's free_share is made of (behavioralstate/spec#187): the devices that serve it, on
     /// the nodes on the market that are up and sell it, and of those the ones that could start it at once. A device serves every size
     /// whose floors it and its node meet, so a card booked for small is gone from medium and large too, as market-pm places. A free

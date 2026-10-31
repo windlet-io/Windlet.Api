@@ -126,13 +126,14 @@ public class AdminFleetTests
             ["compute"] = new JsonArray(new JsonObject { ["api"] = "cuda", ["version"] = "13.0" })
         };
         await _factory.Market.PublishAsync(new NodeReadings(Fleet, _fleetNodeId, "fleet-a1", "580.95", new JsonArray(a100), DateTime.UtcNow,
-            HostMemoryBytes: 63_296_102_400L, FreeDiskBytes: 125_000_000_000L));
+            HostMemoryBytes: 63_296_102_400L, FreeDiskBytes: 125_000_000_000L, ImageBoundBytes: 25L << 30));
 
         var listed = (await Read($"{Lane}/queries/get-fleet")).GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == "fleet-a1");
         var node = (await Read($"{Lane}/queries/get-fleet-node?node={_fleetNodeId}")).GetProperty("node");
         foreach (var read in new[] { listed, node })
         {
             Assert.That(read.GetProperty("free_disk_bytes").GetInt64(), Is.EqualTo(125_000_000_000L));
+            Assert.That(read.GetProperty("image_bound_bytes").GetInt64(), Is.EqualTo(25L << 30), "the largest image it pulls, as its readings said");
             var device = read.GetProperty("sizes").EnumerateArray().Single();
             Assert.That(device.GetProperty("device").GetString(), Is.EqualTo("GPU-a100"));
             Assert.That(device.GetProperty("sells_as").EnumerateArray().Select(s => s.GetString()), Is.EqualTo(new[] { "small", "medium", "large" }), "large's 100 GiB fits a 125 GB disk");

@@ -66,7 +66,7 @@ public sealed class RabbitMqReadingsFeed(AppSettings settings) : IReadingsFeed
             if (Instant("receivedAt") is not { } received) return null;
             var devices = m["devices"] is JsonArray d ? (JsonArray)d.DeepClone() : [];
             return new NodeReadings(tenant, nodeId, node, Text("driver"), devices, received, Number("hostMemoryBytes"), Text("build"), Text("smallestSize"), Number("smallestMemoryBytes"),
-                Number("downloadBytesPerSecond"), Instant("downloadMeasuredAt"), Number("linkMbps"), Number("freeDiskBytes"));
+                Number("downloadBytesPerSecond"), Instant("downloadMeasuredAt"), Number("linkMbps"), Number("freeDiskBytes"), Number("imageBoundBytes"));
         }
         catch (System.Text.Json.JsonException)
         {
