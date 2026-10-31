@@ -109,7 +109,7 @@ public class ManifestTests
                 compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
             };
             var readings = await peer.PostAsync($"/api/best/tenants/{operatorAccount}/commands",
-                Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = operatorAccount, Node = node, Devices = new[] { device } }));
+                Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = operatorAccount, Node = node, Contract = 2, Devices = new[] { device } }));
             Assert.That(readings.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Created), await readings.Content.ReadAsStringAsync());
             _factory.Market.Up(operatorAccount, node);
         }
@@ -123,7 +123,7 @@ public class ManifestTests
         Assert.That(small.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(8L * 1024 * 1024 * 1024));
         Assert.That(small.GetProperty("compute").GetProperty("api").GetString(), Is.EqualTo("cuda"));
         Assert.That(small.GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(16L * 1024 * 1024 * 1024));
-        Assert.That((small.GetProperty("offered").GetBoolean(), small.GetProperty("available_now").GetBoolean()), Is.EqualTo((true, true)), "a node that did not say how much host memory its jobs share takes small, as it did before the floors");
+        Assert.That((small.GetProperty("offered").GetBoolean(), small.GetProperty("available_now").GetBoolean()), Is.EqualTo((false, false)), "a node that did not say how much host memory its jobs share gives no size with a floor");
         Assert.That(sizes[3].GetProperty("offered").GetBoolean(), Is.False, "no node holds 80 GiB");
         Assert.That(sizes[1].GetProperty("offered").GetBoolean(), Is.False, "medium's card is met, but the node did not say its jobs share medium's 24 GiB of host memory");
 
@@ -137,7 +137,7 @@ public class ManifestTests
                     compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
                 };
                 await peer.PostAsync($"/api/best/tenants/{operatorAccount}/commands",
-                    Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = operatorAccount, Node = node, Devices = new[] { device }, HostMemoryBytes = hostMemoryBytes }));
+                    Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = operatorAccount, Node = node, Contract = 2, Devices = new[] { device }, HostMemoryBytes = hostMemoryBytes }));
             }
             return (await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"))).GetProperty("sizes").EnumerateArray().ToList();
         }

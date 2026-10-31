@@ -93,7 +93,7 @@ def keyed_node(tenant, name):
 def readings(tenant, name, key):
     device = {"id": "GPU-e2e-0", "vendor": "nvidia", "name": "NVIDIA A100 80GB PCIe", "memory": {"total_bytes": 80 << 30, "free_bytes": 80 << 30},
               "compute": [{"api": "cuda", "version": "13.0"}], "slicing": "none", "isolation": "user-namespace", "availability": {"state": "free"}}
-    command(tenant, "report-readings", "ReportReadings", {"TenantId": tenant, "Node": name, "Driver": "580.95", "Devices": [device],
+    command(tenant, "report-readings", "ReportReadings", {"TenantId": tenant, "Node": name, "Driver": "580.95", "Contract": 2, "Devices": [device],
                                                           "HostMemoryBytes": 200 << 30, "FreeDiskBytes": 500 << 30}, key)
 
 

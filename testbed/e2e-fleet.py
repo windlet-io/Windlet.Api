@@ -98,7 +98,7 @@ def readings(key, smallest=None, link=None):
               "slicing": "none", "isolation": "user-namespace", "availability": {"state": "free"}}
     envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-fleet", "type": "ReportReadings",
                 "datacontenttype": "application/json", "dataschema": "report-readings/1.0",
-                "data": {"TenantId": FLEET, "Node": NAME, "Driver": "580.95", "Devices": [device], "HostMemoryBytes": 200 << 30}}
+                "data": {"TenantId": FLEET, "Node": NAME, "Driver": "580.95", "Contract": 2, "Devices": [device], "HostMemoryBytes": 200 << 30}}
     if smallest is not None:
         envelope["data"]["SmallestSize"] = smallest
     envelope["data"].update(link or {})
@@ -281,8 +281,9 @@ print("ok: and its free disk and image bound, kept by the telemetry")
 # get-fleet-node, through the telemetry, until its readings say it takes orders again.
 if readings(key) != 201:
     fail("the node's readings were refused")
-if set(ANSWERED) != {"wanted_build", "upgrades"} or ANSWERED["upgrades"] != "manual"         or not (ANSWERED["wanted_build"] is None or re.fullmatch(r"[0-9a-f]{40}", ANSWERED["wanted_build"])):
-    fail(f"the readings were not answered with the wanted build and the account's choice: {ANSWERED}")
+if set(ANSWERED) != {"wanted_build", "upgrades", "held"} or ANSWERED["upgrades"] != "manual" or ANSWERED["held"] is not None \
+        or not (ANSWERED["wanted_build"] is None or re.fullmatch(r"[0-9a-f]{40}", ANSWERED["wanted_build"])):
+    fail(f"the readings were not answered with the wanted build, the account's choice and no hold: {ANSWERED}")
 for drains in (True, False):
     if readings(key, link={"Draining": drains}) != 201:
         fail(f"readings that say Draining {drains} were refused")
@@ -293,6 +294,31 @@ for drains in (True, False):
     else:
         fail(f"get-fleet-node does not show the node draining {drains}")
 print(f"ok: readings answered wanted_build {ANSWERED['wanted_build']} and upgrades manual; draining read on get-fleet-node and back")
+
+# 3e. A node whose build names neither its contract nor its build speaks contract 0, below the two the platform serves: held,
+# told why in the answer and on get-fleet-node, until it reports contract 2 again; the build its installer put back is read there.
+FAILED = "0" * 40
+if readings(key, link={"Contract": None, "FailedBuild": FAILED}) != 201:
+    fail("readings that name no contract were refused")
+if not (ANSWERED.get("held") or "").count("sudo sh"):
+    fail(f"readings of contract 0 were not answered with why the node is held: {ANSWERED}")
+for _ in range(30):
+    node = fleet_node()
+    if (node.get("contract"), bool(node.get("held")), node.get("failed_build")) == (0, True, FAILED):
+        break
+    time.sleep(1)
+else:
+    fail(f"get-fleet-node does not show the node held at contract 0 with its failed build: {node.get('contract')} {node.get('held')} {node.get('failed_build')}")
+if readings(key) != 201 or ANSWERED.get("held") is not None:
+    fail(f"readings of contract 2 were still answered held: {ANSWERED}")
+for _ in range(30):
+    node = fleet_node()
+    if (node.get("contract"), node.get("held"), node.get("failed_build")) == (2, None, None):
+        break
+    time.sleep(1)
+else:
+    fail(f"get-fleet-node does not show the node served at contract 2: {node.get('contract')} {node.get('held')} {node.get('failed_build')}")
+print("ok: contract 0 held with why, in the answer and on get-fleet-node, with its failed build; contract 2 served again")
 
 # 4. Opened, closed and retired from the admin lane, each answered once the store says so.
 command("open-node", "OpenNode", {"Node": NAME})

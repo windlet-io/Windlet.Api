@@ -36,7 +36,7 @@ public static class TenantSettings
     public static readonly IReadOnlyList<TenantSettingDefinition> All =
     [
         new(NodeUpgrades, "How the account's nodes upgrade", [Manual, Automatic], Manual,
-            "How the nodes this account hosts move to a newer build of the node (spec#134). manual: a node stays on its build until its owner runs the installer again on its host (curl -fsSL https://erske.upcloudobjects.com/windlet-releases/windlet-node/install.sh | sudo sh); the node's log says when a newer build is released. automatic: a node upgrades itself to the build the platform wants, only while no order runs or is placed on it, verified against Windlet's release key, and back to its last build if the new one does not come up. Not acted on yet: no node upgrades itself until a build that does is released, so every node upgrades by its owner's hand until then.")
+            "How the nodes this account hosts move to a newer build of the node (spec#134). manual: a node stays on its build until its owner runs the installer again on its host (curl -fsSL https://erske.upcloudobjects.com/windlet-releases/windlet-node/install.sh | sudo sh); the node's log says when a newer build is released. automatic: a node upgrades itself to the build the platform wants, only while no order runs or is placed on it, verified against Windlet's release key, and back to its last build if the new one does not come up. A node installed or upgraded by the install command since Windlet.Node bed475e does this; one installed before logs, once, that its owner runs the install command again first.")
     ];
 
     public static TenantSettingDefinition? Find(string? name) => All.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));

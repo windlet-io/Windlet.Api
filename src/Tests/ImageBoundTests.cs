@@ -46,7 +46,7 @@ public class ImageBoundTests
         var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, name);
         using var client = _factory.WithKey(key);
         var sent = await client.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-readings", "ReportReadings",
-            new { TenantId = _operator, Node = node, Driver = "580.95", Devices = new[] { A100 }, ImageBoundBytes = bound }));
+            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024, ImageBoundBytes = bound }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
     }
 

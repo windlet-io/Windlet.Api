@@ -213,6 +213,8 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         node.FreeDiskBytes = readings.FreeDiskBytes;
         node.ImageBoundBytes = readings.ImageBoundBytes;
         node.Draining = readings.Draining == true;
+        node.Contract = readings.Contract;
+        node.FailedBuild = readings.FailedBuild;
     }
 
     private static Action<QueryDescriptor<PlatformDocument>> Term(string field, string value) => f => f.Term(t => t.Field(field).Value(value));

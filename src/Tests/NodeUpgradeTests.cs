@@ -6,7 +6,8 @@ namespace Windlet.Tests;
 /// <summary>
 /// What a node's readings are answered with and what its draining does (spec#134): the build the platform wants every node on and
 /// whether the node's account lets it upgrade itself; a node draining to upgrade is read as draining on its owner's, the fleet's and
-/// the board's views, and its devices are not free on get-menu, until its readings say it takes orders again.
+/// the board's views, and its devices are not free on get-menu, until its readings say it takes orders again; a node whose build
+/// speaks a contract below the two the platform serves is held the same way, told why in the answer and on those views.
 /// </summary>
 [TestFixture]
 public class NodeUpgradeTests
@@ -40,10 +41,14 @@ public class NodeUpgradeTests
         _factory.Dispose();
     }
 
-    private async Task<JsonElement> Report(bool? draining = null)
+    private async Task<JsonElement> Report(bool? draining = null, int? contract = 2, string? build = null, string? failedBuild = null)
     {
         var sent = await _peer.PostAsync($"/api/best/tenants/{_host}/commands",
-            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _host, Node = _node, Devices = new[] { Device }, Draining = draining }));
+            Testbed.Envelope("report-readings", "ReportReadings", new
+            {
+                TenantId = _host, Node = _node, Build = build, Contract = contract, FailedBuild = failedBuild, Devices = new[] { Device },
+                HostMemoryBytes = 64L * 1024 * 1024 * 1024, Draining = draining
+            }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         return (await Testbed.Json(sent)).GetProperty("answer");
     }
@@ -121,6 +126,79 @@ public class NodeUpgradeTests
         await Report(draining: false);
         Assert.That(await Draining(), Is.EqualTo((false, false, false)));
         Assert.That(await SmallAvailableNow(), Is.True);
+    }
+
+    private async Task<(JsonElement Owner, JsonElement Fleet, bool Board)> Held()
+    {
+        using var owner = _factory.WithSession(_host);
+        var mine = await Testbed.Json(await owner.GetAsync($"/api/best/tenants/{_host}/queries/get-node?node={_node}"));
+        using var admin = _factory.WithAdminSession(Guid.NewGuid().ToString());
+        var fleet = await Testbed.Json(await admin.GetAsync($"/api/best/tenants/platform-001/queries/get-fleet-node?node={_node}&account={_host}"));
+        var board = await Testbed.Json(await _factory.AsPlatform().GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
+        return (mine.GetProperty("node"), fleet.GetProperty("node"),
+            board.GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == _node).GetProperty("held").GetBoolean());
+    }
+
+    [Test]
+    public async Task A_node_that_names_neither_its_contract_nor_its_build_is_held_saying_why_until_it_upgrades()
+    {
+        var answer = await Report(contract: null);
+        _factory.Market.Up(_host, _node);
+        Assert.That(answer.GetProperty("held").GetString(), Does.Contain("contract 0").And.Contain("curl -fsSL").And.Contain("| sudo sh"),
+            "the node's log says why and what its owner runs");
+        var (owner, fleet, board) = await Held();
+        Assert.That((owner.GetProperty("contract").GetInt32(), fleet.GetProperty("contract").GetInt32(), board), Is.EqualTo((0, 0, true)));
+        Assert.That(owner.GetProperty("held").GetString(), Is.EqualTo(answer.GetProperty("held").GetString()));
+        Assert.That(fleet.GetProperty("held").GetString(), Is.EqualTo(answer.GetProperty("held").GetString()));
+        Assert.That(await SmallAvailableNow(), Is.False, "up and counted, never placed on");
+
+        Assert.That((await Report()).GetProperty("held").ValueKind, Is.EqualTo(JsonValueKind.Null), "upgraded: served at its next readings");
+        (owner, _, board) = await Held();
+        Assert.That((owner.GetProperty("contract").GetInt32(), owner.GetProperty("held").ValueKind, board), Is.EqualTo((2, JsonValueKind.Null, false)));
+        Assert.That(await SmallAvailableNow(), Is.True);
+    }
+
+    [Test]
+    public async Task A_node_that_names_its_build_and_no_contract_speaks_the_one_before_and_is_served()
+    {
+        var answer = await Report(contract: null, build: Wanted);
+        _factory.Market.Up(_host, _node);
+        Assert.That(answer.GetProperty("held").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        var (owner, _, board) = await Held();
+        Assert.That((owner.GetProperty("contract").GetInt32(), owner.GetProperty("held").ValueKind, board), Is.EqualTo((1, JsonValueKind.Null, false)));
+        Assert.That(await SmallAvailableNow(), Is.True);
+    }
+
+    [Test]
+    public async Task A_node_before_its_first_readings_names_no_contract_and_is_not_held()
+    {
+        using var owner = _factory.WithSession(_host);
+        var node = (await Testbed.Json(await owner.GetAsync($"/api/best/tenants/{_host}/queries/get-node?node={_node}"))).GetProperty("node");
+        Assert.That((node.GetProperty("contract").ValueKind, node.GetProperty("held").ValueKind), Is.EqualTo((JsonValueKind.Null, JsonValueKind.Null)));
+    }
+
+    [Test]
+    public async Task The_build_a_nodes_installer_put_back_is_read_by_its_owner_and_the_administrators()
+    {
+        await Report(failedBuild: Wanted);
+        var (owner, fleet, _) = await Held();
+        Assert.That((owner.GetProperty("failed_build").GetString(), fleet.GetProperty("failed_build").GetString()), Is.EqualTo((Wanted, Wanted)));
+
+        await Report();
+        (owner, _, _) = await Held();
+        Assert.That(owner.GetProperty("failed_build").ValueKind, Is.EqualTo(JsonValueKind.Null), "as its latest readings said");
+    }
+
+    [Test]
+    public async Task A_contract_or_a_failed_build_out_of_shape_is_refused_naming_it()
+    {
+        foreach (var (field, value) in new (string, object)[] { ("Contract", 0), ("Contract", "2"), ("FailedBuild", "main"), ("FailedBuild", Wanted.ToUpperInvariant()) })
+        {
+            var sent = await _peer.PostAsync($"/api/best/tenants/{_host}/commands",
+                Testbed.Envelope("report-readings", "ReportReadings", new Dictionary<string, object?> { ["TenantId"] = _host, ["Node"] = _node, ["Devices"] = new[] { Device }, [field] = value }));
+            Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), $"{field} = {value}");
+            Assert.That(await sent.Content.ReadAsStringAsync(), Does.Contain(field));
+        }
     }
 
     [Test]

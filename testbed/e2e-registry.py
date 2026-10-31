@@ -203,7 +203,7 @@ def up(tenant, name, node_id, key, bound=None):
     deadline = time.time() + 30
     while time.time() < deadline:
         s, r = command(tenant, "report-readings", "ReportReadings",
-                       {"TenantId": tenant, "Node": name, "Driver": "580.95", "Devices": [device], "HostMemoryBytes": 200 << 30, "ImageBoundBytes": bound}, key)
+                       {"TenantId": tenant, "Node": name, "Driver": "580.95", "Contract": 2, "Devices": [device], "HostMemoryBytes": 200 << 30, "ImageBoundBytes": bound}, key)
         if s != 201:
             fail(f"report-readings answered {s}: {str(r)[:300]}")
         http("POST", f"{ES}/{INDEX}/_refresh")

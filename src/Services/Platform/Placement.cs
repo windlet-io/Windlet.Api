@@ -6,7 +6,7 @@ namespace Windlet.Services.Platform;
 /// <summary>
 /// What get-menu says of a size, read off the nodes the index holds: offered when some node holding a key sells the size (it is not
 /// below the node's smallest), has the size's host memory in the pool its jobs share and a device that meets its floors, available now when such a device is on a node that is up
-/// and not draining to upgrade itself (spec#134), is free and runs no live order, and the node's pool, less the host memory floors of its live orders, still holds the size's. The
+/// and neither draining to upgrade itself nor held for a contract below the platform's (spec#134), is free and runs no live order, and the node's pool, less the host memory floors of its live orders, still holds the size's. The
 /// same rules market-pm places by (Windlet.ProcessManagers, its Fit), on the nodes on the market (a node of the fleet once opened, one
 /// registered on an account until closed); market-pm decides, this only answers the menu.
 /// </summary>
@@ -48,7 +48,7 @@ public static class Placement
             var open = serving.Count(d =>
                 !(d["availability"] is JsonObject a && BestEvents.Text(a, "state") == "busy")
                 && !livePlaced.Any(o => o.NodeId == node.Id && o.Device == BestEvents.Text(d, "id")));
-            if (!node.Draining) free += (int)Math.Min(open, JobsLeft(node, size, livePlaced, pendingOutputs ?? []));
+            if (!node.Draining && !NodeContract.Held(node)) free += (int)Math.Min(open, JobsLeft(node, size, livePlaced, pendingOutputs ?? []));
         }
         return (devices, free);
     }
@@ -120,19 +120,12 @@ public static class Placement
     }
 
     /// <summary>
-    /// What a node whose readings name no host memory is taken to give each job: small's floor, uncounted. A node built before it
-    /// reported its host memory gives every job its own ceiling, half its host's by default, so it takes small orders as it did
-    /// before the floors, until nodes upgrade themselves (behavioralstate/spec#134). The same as market-pm's Fit.
-    /// </summary>
-    public const long SilentNodeHostMemoryBytes = 16L * 1024 * 1024 * 1024;
-
-    /// <summary>
     /// Whether a node can ever give a job the host memory the size promises: always for a size with no host floor; for one with a
-    /// floor, when the node's readings said how much host memory its jobs share and that is the floor or more, or when they said
-    /// none and the floor is <see cref="SilentNodeHostMemoryBytes"/> at most.
+    /// floor, when the node's readings said how much host memory its jobs share and that is the floor or more. A node that said none
+    /// gives none: a build from before it said, which is held anyway (<see cref="NodeContract"/>). The same as market-pm's Fit.
     /// </summary>
     public static bool Gives(NodeRecord node, Size size) =>
-        size.HostMemoryBytes is not > 0 || (node.HostMemoryBytes is { } pool ? pool >= size.HostMemoryBytes : size.HostMemoryBytes <= SilentNodeHostMemoryBytes);
+        size.HostMemoryBytes is not > 0 || node.HostMemoryBytes is { } pool && pool >= size.HostMemoryBytes;
 
     /// <summary>
     /// Whether the free disk a node's latest readings said, less the disks of the orders placed on it (those running and those whose

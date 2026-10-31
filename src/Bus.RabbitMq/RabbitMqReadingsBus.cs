@@ -41,6 +41,9 @@ public sealed class RabbitMqReadingsBus(AppSettings settings, ILogger<RabbitMqRe
             ["freeDiskBytes"] = readings.FreeDiskBytes,
             ["imageBoundBytes"] = readings.ImageBoundBytes,
             ["draining"] = readings.Draining,
+            ["contract"] = readings.Contract,
+            ["held"] = readings.Held,
+            ["failedBuild"] = readings.FailedBuild,
             ["receivedAt"] = readings.ReceivedAt.ToUniversalTime().ToString("O")
         });
         return (new BasicProperties { Persistent = false, ContentType = "application/json", Type = ReadingsType }, body);

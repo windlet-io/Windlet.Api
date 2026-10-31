@@ -55,7 +55,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "Draining"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "Draining", "Contract", "FailedBuild"];
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";
@@ -446,8 +446,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <summary>
     /// The node's readings, to the readings exchange with the node's id and the time the edge took them: the market never sees
     /// them. A name no node of this account has is refused, as a fact's is; a broker that does not take them is a 503, and the
-    /// node's next report says the same. Answered with what the node acts on (spec#134): the build the platform wants it on and
-    /// whether its account lets it upgrade itself (<see cref="NodeUpgradeModes"/>), manual whenever the account's settings cannot be read.
+    /// node's next report says the same. Answered with what the node acts on (spec#134): the build the platform wants it on, whether
+    /// its account lets it upgrade itself (<see cref="NodeUpgradeModes"/>), manual whenever the account's settings cannot be read, and
+    /// why it is held from placement (<see cref="NodeContract"/>), null while it is served.
     /// </summary>
     private async Task ReportReadingsAsync(CloudEventRequest request, JsonObject payload)
     {
@@ -460,19 +461,25 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var floor = menu.Find(smallest);
         if (smallest is not null && floor is null)
             throw new InvalidPayloadException($"SmallestSize: '{smallest}' is not on the menu. The sizes are {string.Join(", ", menu.Sizes.Select(s => s.Name))}: set the node's smallest size to one of them, or leave it out to sell every size its devices meet.", new { field = "SmallestSize" });
+        var build = Text(payload, "Build");
+        var contract = NodeContract.Of(payload["Contract"] is JsonValue said && said.TryGetValue<int>(out var c) ? c : null, build);
         try
         {
             await readings.PublishAsync(new NodeReadings(tenant, node.Id, node.Name, Text(payload, "Driver"), payload["Devices"] as JsonArray ?? [], DateTime.UtcNow,
-                Number(payload, "HostMemoryBytes"), Text(payload, "Build"), smallest, floor?.MemoryBytes,
+                Number(payload, "HostMemoryBytes"), build, smallest, floor?.MemoryBytes,
                 Number(payload, "DownloadBytesPerSecond"), Instant(payload, "DownloadMeasuredAt"), Number(payload, "LinkMbps"), Number(payload, "FreeDiskBytes"), Number(payload, "ImageBoundBytes"),
-                payload["Draining"] is JsonValue drains && drains.TryGetValue<bool>(out var draining) && draining));
+                payload["Draining"] is JsonValue drains && drains.TryGetValue<bool>(out var draining) && draining,
+                contract, NodeContract.Held(contract), Text(payload, "FailedBuild")));
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Node {Node}'s readings could not be published", node.Id);
             throw new PlatformUnavailableException("The platform could not take the readings; send the next ones as usual.");
         }
-        answers.PutPlain(request.Id, new JsonObject { ["wanted_build"] = await releases.TryGetWantedBuildAsync(), ["upgrades"] = await upgrades.ModeAsync(node.AccountId) });
+        answers.PutPlain(request.Id, new JsonObject
+        {
+            ["wanted_build"] = await releases.TryGetWantedBuildAsync(), ["upgrades"] = await upgrades.ModeAsync(node.AccountId), ["held"] = NodeContract.Why(contract)
+        });
     }
 
     /// <summary>

@@ -33,7 +33,7 @@ public class ReviewTests
     };
 
     private static Task<HttpResponseMessage> Readings(HttpClient node, string account, string name) => node.PostAsync($"/api/best/tenants/{account}/commands",
-        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, Driver = "580.95", Devices = new[] { Rtx } }));
+        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, Driver = "580.95", Contract = 2, Devices = new[] { Rtx }, HostMemoryBytes = 64L * 1024 * 1024 * 1024 }));
 
     private static Task<HttpResponseMessage> Facts(HttpClient node, string account, string name, params object[] facts) => node.PostAsync($"/api/best/tenants/{account}/commands",
         Testbed.Envelope("report-facts", "ReportFacts", new { TenantId = account, Node = name, Facts = facts }));
@@ -167,9 +167,9 @@ public class ReviewTests
         var other = new NodeRecord { Id = "n-2", Name = "lab-b", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 32 * GiB, Devices = [Device("gpu-0")] };
         Assert.That(Placement.Room(medium, menu, [node, other], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "another node's pool is its own");
         var silent = new NodeRecord { Id = "n-3", Name = "lab-c", AccountId = "t-1", State = NodeStates.Up, Devices = [Device("gpu-0"), Device("gpu-1")] };
-        Assert.That(Placement.Room(small, menu, [silent], [Live("gpu-0", 16 * GiB, "n-3")]), Is.EqualTo((true, true)),
-            "a node whose readings name no host memory takes small, uncounted, as it did before the floors");
-        Assert.That(Placement.Room(medium, menu, [silent], []), Is.EqualTo((false, false)), "and nothing with a larger floor");
+        Assert.That(Placement.Room(small, menu, [silent], []), Is.EqualTo((false, false)),
+            "a node whose readings name no host memory gives no size with a floor: a build from before it said, held anyway");
+        Assert.That(Placement.Room(small with { HostMemoryBytes = null }, menu, [silent], []), Is.EqualTo((true, true)), "a size with no floor asks nothing of it");
     }
 
     [Test]

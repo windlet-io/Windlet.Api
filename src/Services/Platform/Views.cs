@@ -65,6 +65,9 @@ public static class Views
         host_memory_bytes = n.HostMemoryBytes,
         smallest_size = n.SmallestSize,
         draining = n.Draining,
+        contract = n.ObservedAt is null ? (int?)null : NodeContract.Of(n.Contract, n.Build),
+        held = NodeContract.Why(n),
+        failed_build = n.FailedBuild,
         sizes = Sizes(n, menu)
     };
 

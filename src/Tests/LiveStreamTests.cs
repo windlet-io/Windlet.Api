@@ -46,7 +46,7 @@ public class LiveStreamTests
     };
 
     private static Task<HttpResponseMessage> Readings(HttpClient node, string account, string name, object? device = null, long? freeDisk = null) => node.PostAsync($"/api/best/tenants/{account}/commands",
-        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, Driver = "580.95", Devices = new[] { device ?? Rtx }, FreeDiskBytes = freeDisk }));
+        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, Driver = "580.95", Contract = 2, Devices = new[] { device ?? Rtx }, HostMemoryBytes = 64L * 1024 * 1024 * 1024, FreeDiskBytes = freeDisk }));
 
     /// <summary>An account watching its stream, a node of another account up with its card free, and the menu told so.</summary>
     private async Task<(Task<List<Testbed.SseEvent>> Watching, HttpClient Node, string Host, HttpClient Agent, string Account)> UpAsync(string name, TimeSpan watch)
@@ -166,7 +166,7 @@ public class LiveStreamTests
         _factory.Market.Readable = false;
         // As the readings exchange carries them while the store cannot answer (the edge's own check of the node's key reads it too).
         await _factory.Market.PublishAsync(new NodeReadings(host, FakeMarket.NodeIdOf(host, "lab-d"), "lab-d", "580.95",
-            (JsonArray)JsonSerializer.SerializeToNode(new[] { BusyRtx })!, DateTime.UtcNow));
+            (JsonArray)JsonSerializer.SerializeToNode(new[] { BusyRtx })!, DateTime.UtcNow, HostMemoryBytes: 64L * 1024 * 1024 * 1024, Contract: 2));
         await Task.Delay(1500);
         _factory.Market.Readable = true;
 
@@ -214,7 +214,7 @@ public class LiveStreamTests
         var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-h");
         using var node = _factory.WithKey(key);
         Task<HttpResponseMessage> Report(long freeDisk) => node.PostAsync($"/api/best/tenants/{host}/commands",
-            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = host, Node = "lab-h", Driver = "580.95", Devices = new[] { Rtx, Rtx1 }, HostMemoryBytes = 64 * GiB, FreeDiskBytes = freeDisk }));
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = host, Node = "lab-h", Driver = "580.95", Contract = 2, Devices = new[] { Rtx, Rtx1 }, HostMemoryBytes = 64 * GiB, FreeDiskBytes = freeDisk }));
         Assert.That((await Report(60 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         _factory.Market.Up(host, "lab-h");
         _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-h", ["state"] = "up" }, "lab-h");

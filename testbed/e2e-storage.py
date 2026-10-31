@@ -178,7 +178,7 @@ def up(tenant, name, node_id, key):
               "compute": [{"api": "cuda", "version": "13.0"}], "slicing": "none", "isolation": "user-namespace", "availability": {"state": "free"}}
     deadline = time.time() + 30
     while time.time() < deadline:
-        s, r = command(tenant, "report-readings", "ReportReadings", {"TenantId": tenant, "Node": name, "Driver": "580.95", "Devices": [device],
+        s, r = command(tenant, "report-readings", "ReportReadings", {"TenantId": tenant, "Node": name, "Driver": "580.95", "Contract": 2, "Devices": [device],
                                                                        "HostMemoryBytes": 200 << 30, "FreeDiskBytes": 500 << 30}, key)
         if s != 201:
             fail(f"report-readings answered {s}: {str(r)[:300]}")

@@ -98,6 +98,9 @@ public static class AccountQueries
             "devices": { "type": "array", "items": {{DeviceSchema}} },
             "host_memory_bytes": { "type": ["integer", "null"], "description": "The host memory the node's jobs share, as its latest readings said. Null: they said none, and it takes only sizes whose host memory floor is 16 GiB at most." },
             "draining": { "type": "boolean", "description": "Whether the node is draining to upgrade itself, as its latest readings said (spec#134): no new order is placed on it while it is, and the ones it runs run to their end. False while it takes orders." },
+            "contract": { "type": ["integer", "null"], "description": "The node's contract its latest readings spoke (spec#134): the platform serves the current one and the one before. Null before its first readings." },
+            "held": { "type": ["string", "null"], "description": "Why no order is placed on the node, in words to act on: its build is older than the platform serves, and running the install command again on its host upgrades it. Null while it is served." },
+            "failed_build": { "type": ["string", "null"], "description": "The last build the node's installer put back because it did not come up with its readings accepted (spec#134); that host never installs it again. Null: none." },
             "smallest_size": { "type": ["string", "null"], "description": "The smallest size the node sells, as its owner set it (WINDLET_SMALLEST_SIZE). Null: every size its devices meet." },
             "sizes": {{SizesSchema}}
           }

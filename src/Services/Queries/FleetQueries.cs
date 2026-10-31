@@ -38,6 +38,9 @@ public static class FleetQueries
             "link_mbps": { "type": ["integer", "null"], "description": "The nominal speed of the node's network interface, in megabits a second: the ceiling, not what the path gives. Null: the node's system does not say." },
             "free_disk_bytes": { "type": ["integer", "null"], "description": "The free disk of the node's container engine, as its latest readings said: what a size's disk_bytes is held to, less what the orders on it hold. Null: the node did not say (one built before it did), and no size's disk is checked on it." },
             "draining": { "type": "boolean", "description": "Whether the node is draining to upgrade itself, as its latest readings said (spec#134): no new order is placed on it, the ones it runs run to their end" },
+            "contract": { "type": ["integer", "null"], "description": "The node's contract its latest readings spoke (spec#134): 1 for a build that names none but its build, 0 for one that names neither. Null before its first readings." },
+            "held": { "type": ["string", "null"], "description": "Why no order is placed on the node, in words its owner acts on: its build speaks a contract below the two the platform serves, so it waits for its owner to run the install command again. Null while it is served." },
+            "failed_build": { "type": ["string", "null"], "description": "The last build the node's installer put back because it did not come up with its readings accepted, as its latest readings said (spec#134); never installed again on that host. Null: none." },
             "image_bound_bytes": { "type": ["integer", "null"], "description": "The most an order's image may take on the node, as its latest readings said (its WINDLET_IMAGE_BOUND): an order whose image's layers are larger is never placed on it, and a pull that grows past it on the node is given up. Null: the node set no bound, or did not say (one built before it did)." },
             "sizes": {{AccountQueries.SizesSchema}},
             "orders": { "type": "array", "items": {{OrderSchema}}, "description": "the orders placed on it and not ended" } } }
@@ -166,6 +169,9 @@ public static class FleetQueries
         free_disk_bytes = n.FreeDiskBytes,
         image_bound_bytes = n.ImageBoundBytes,
         draining = n.Draining,
+        contract = n.ObservedAt is null ? (int?)null : NodeContract.Of(n.Contract, n.Build),
+        held = NodeContract.Why(n),
+        failed_build = n.FailedBuild,
         sizes = Views.Sizes(n, menu),
         orders = orders.OrderBy(o => o.QueuedAt).ThenBy(o => o.Id, StringComparer.Ordinal)
             .Select(o => new { order = o.Id, account = o.AccountId, size = o.Size, phase = o.Phase, device = o.Device, started_at = o.StartedAt }).ToArray()

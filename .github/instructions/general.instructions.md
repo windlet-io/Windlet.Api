@@ -50,6 +50,10 @@ holds every change to.
   and the system keep, the same rule as market-pm's `Fit`: get-menu's offered, available now and `free_share` (its devices free, each node's
   capped by the jobs its host memory and disk still hold), and placement, never differ. A node sells no size below the smallest its readings name (`SmallestSize`, a name on the menu or refused); the
   board and every reading give market-pm that size's floor, so market-pm never reads the menu. The menu keeps its round numbers.
+- A node's contract (spec#134) is `Services/Platform/NodeContract.cs` alone: the platform serves `Current` and the one before; a
+  node below is held, up and counted, never placed on, and told why in words its owner acts on (the readings' answer, get-nodes,
+  get-node, get-fleet-node). The edge puts `held` on the readings exchange and the board, so market-pm never reads the contract.
+  Raising `Current` holds every node of the oldest contract still served: it ships after a Windlet.Node release that speaks it.
 - The account's storage (spec#150) is one platform credential held by this host alone (`Storage:` configuration, sealed in production, never a
   platform setting, never on an event or in a log). An account's objects are under `<account id>/` and nothing else is ever granted: a key is at
   most 256 bytes (the index's `ignore_above`), never under `orders/`, and every reference by the caller is checked against its own prefix by field

@@ -115,6 +115,8 @@ internal sealed class TelemetryDocument
     public long? FreeDiskBytes { get; set; }
     public long? ImageBoundBytes { get; set; }
     public bool? Draining { get; set; }
+    public int? Contract { get; set; }
+    public string? FailedBuild { get; set; }
 
     public DateTime? PulseAt { get; set; }
     public bool? CaughtUp { get; set; }

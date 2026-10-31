@@ -71,6 +71,10 @@ public sealed class NodeRecord
     public long? ImageBoundBytes { get; set; }
     /// <summary>Whether the node is draining to upgrade itself, as its latest readings said (spec#134): no order is placed on it, the ones it runs run to their end.</summary>
     public bool Draining { get; set; }
+    /// <summary>The node's contract its latest readings spoke (spec#134), as the edge read it: null for readings kept before it said. Held or served by the API's NodeContract.</summary>
+    public int? Contract { get; set; }
+    /// <summary>The last build the node's installer put back because it did not come up, as its latest readings said (spec#134). Null: they said none.</summary>
+    public string? FailedBuild { get; set; }
     /// <summary>Where a node of the fleet is on the market (<see cref="NodeStatuses"/>); null for a node registered on an account until it is closed or retired.</summary>
     public string? Status { get; set; }
     /// <summary>The onboarding token's SHA-256 hex, while the node is onboarding. NEVER served.</summary>
