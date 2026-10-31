@@ -10,13 +10,14 @@ namespace Windlet.Services.Platform;
 
 /// <summary>
 /// <see cref="IImageSizes"/> on the platform's registry: the API signs itself a pull of the image's repository alone, reads its manifest
-/// (an index's linux/amd64 one after it) and sums its layers' sizes, on a client whose timeout bounds the wait. A manifest past
-/// <see cref="MostManifestBytes"/> is not read.
+/// (an index's linux/amd64 one after it) and sums its layers' sizes, the whole of it, bodies included, within <see cref="Wait"/>. A
+/// manifest past <see cref="MostManifestBytes"/> is not read.
 /// </summary>
-public sealed class RegistryImageSizes(AppSettings settings, RegistryTokens tokens, HttpClient client, ILogger<RegistryImageSizes> logger) : IImageSizes
+public sealed class RegistryImageSizes(AppSettings settings, RegistryTokens tokens, HttpClient client, ILogger<RegistryImageSizes> logger, TimeSpan? wait = null) : IImageSizes
 {
     public const string Subject = "windlet-api";
     public const int MostManifestBytes = 4 * 1024 * 1024;
+    public static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
 
     private static readonly string[] Accepted =
     [
@@ -29,6 +30,9 @@ public sealed class RegistryImageSizes(AppSettings settings, RegistryTokens toke
         if (!tokens.Enabled) return null;
         var repository = ImageRegistry.Repository(reference);
         var (token, _, _) = tokens.Issue(Subject, [new RegistryAccess(repository, ["pull"])], DateTimeOffset.UtcNow);
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        bounded.CancelAfter(wait ?? Wait);
+        cancellationToken = bounded.Token;
         try
         {
             var manifest = await ManifestAsync(repository, Reference(reference), token, cancellationToken);
@@ -47,7 +51,7 @@ public sealed class RegistryImageSizes(AppSettings settings, RegistryTokens toke
             }
             return total > 0 ? total : null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or JsonException or InvalidOperationException)
         {
             logger.LogWarning("The registry did not tell the size of an image in {Repository}: {Reason}", repository, ex.Message);
             return null;

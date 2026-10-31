@@ -19,13 +19,14 @@ public class RegistryImageSizesTests
         public Dictionary<string, (string Type, string Body)> Manifests { get; } = new(StringComparer.Ordinal);
         public List<HttpRequestMessage> Asked { get; } = [];
         public bool Drops { get; init; }
+        public bool Stalls { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Asked.Add(request);
             if (!Manifests.TryGetValue(request.RequestUri!.AbsolutePath, out var manifest))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-            HttpContent content = Drops ? new StreamContent(new Dropped()) : new StringContent(manifest.Body, Encoding.UTF8, manifest.Type);
+            HttpContent content = Drops ? new StreamContent(new Dropped()) : Stalls ? new StreamContent(new Stalled()) : new StringContent(manifest.Body, Encoding.UTF8, manifest.Type);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         }
     }
@@ -35,12 +36,21 @@ public class RegistryImageSizesTests
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => throw new IOException("the connection dropped mid-body");
     }
 
-    private static RegistryImageSizes Sizes(Registry registry)
+    private sealed class Stalled : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+    }
+
+    private static RegistryImageSizes Sizes(Registry registry, TimeSpan? wait = null)
     {
         var key = Path.Combine(Path.GetTempPath(), $"windlet-registry-sizes-{Guid.NewGuid():N}.pem");
         File.WriteAllText(key, WindletServerFactory.RegistryKey.ExportPkcs8PrivateKeyPem());
         var settings = new AppSettings { Registry = new RegistrySettings { Host = Host, SigningKeyFile = key } };
-        return new RegistryImageSizes(settings, new RegistryTokens(settings), new HttpClient(registry), NullLogger<RegistryImageSizes>.Instance);
+        return new RegistryImageSizes(settings, new RegistryTokens(settings), new HttpClient(registry), NullLogger<RegistryImageSizes>.Instance, wait);
     }
 
     private static string Manifest(params long[] layers) =>
@@ -91,6 +101,16 @@ public class RegistryImageSizesTests
         var registry = new Registry { Drops = true };
         registry.Manifests["/v2/acct/qwen/manifests/1"] = ("application/vnd.oci.image.manifest.v1+json", Manifest(100));
         Assert.That(await Sizes(registry).TryGetBytesAsync(Image), Is.Null, "the order is taken as before, never a 500");
+    }
+
+    [Test]
+    public async Task A_registry_that_stalls_mid_manifest_tells_none_within_the_wait()
+    {
+        var registry = new Registry { Stalls = true };
+        registry.Manifests["/v2/acct/qwen/manifests/1"] = ("application/vnd.oci.image.manifest.v1+json", Manifest(100));
+        var sizing = Sizes(registry, TimeSpan.FromMilliseconds(200)).TryGetBytesAsync(Image);
+        Assert.That(await Task.WhenAny(sizing, Task.Delay(TimeSpan.FromSeconds(10))), Is.SameAs(sizing), "run-job is never held past the wait");
+        Assert.That(await sizing, Is.Null);
     }
 
     [Test]
