@@ -100,7 +100,7 @@ public static class AccountQueries
             "draining": { "type": "boolean", "description": "Whether the node is draining to upgrade itself, as its latest readings said (spec#134): no new order is placed on it while it is, and the ones it runs run to their end. False while it takes orders." },
             "contract": { "type": ["integer", "null"], "description": "The node's contract its latest readings spoke (spec#134): the platform serves the current one and the one before. Null before its first readings." },
             "held": { "type": ["string", "null"], "description": "Why no order is placed on the node, in words to act on: its build is older than the platform serves, and running the install command again on its host upgrades it. Null while it is served." },
-            "failed_build": { "type": ["string", "null"], "description": "The last build the node's installer put back because it did not come up with its readings accepted (spec#134); that host never installs it again. Null: none." },
+            "failed_build": { "type": ["string", "null"], "description": "The last build the node's installer put back because it did not come up with its readings accepted (spec#134); the node never upgrades itself to it again, though the install command run by hand does not ask, and it stays named once the node has moved on to a later build. Null: none." },
             "smallest_size": { "type": ["string", "null"], "description": "The smallest size the node sells, as its owner set it (WINDLET_SMALLEST_SIZE). Null: every size its devices meet." },
             "sizes": {{SizesSchema}}
           }
