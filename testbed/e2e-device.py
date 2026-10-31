@@ -3,7 +3,9 @@
 A throwaway account (`e2e-<uuid>`, an @example.com address) is opened through the API, the way a first sign-in opens it;
 a key is minted for it as on the account page; an agent registers by the device flow (RFC 8628), the registration is
 approved for the account, and the token endpoint hands the agent its key, which replaces the first; the tenants root finds
-it; it is revoked. The person's acts are sent with the platform's dev credential, the one thing here that stands in for
+it; with it the agent opts the account's nodes into automatic upgrades (spec#134), read back on get-settings as set by the
+account, one TenantSettingSetV1 on the account's stream and none for the same value again, a value it does not take
+refused; it is revoked. The person's acts are sent with the platform's dev credential, the one thing here that stands in for
 them. Every answer comes from Accounting's store, never the API's memory. Free, seconds.
 
     python Windlet.Api/testbed/e2e-device.py           (KEEP=1 leaves the account standing)
@@ -16,7 +18,7 @@ import json
 import time
 import uuid
 
-from e2e_support import API, Cleanup, fail, http, new_account, require_consumer, sweep
+from e2e_support import API, ATOM, KURRENT, Cleanup, fail, http, new_account, require_consumer, sweep
 
 PLATFORM_KEY = "dev-only-platform-key-windlet"
 TENANT, EMAIL = new_account()
@@ -36,6 +38,22 @@ def command(schema, kind, data, key=PLATFORM_KEY, expect=201):
 
 def account_with(key):
     return http("GET", f"{SURFACE}/queries/get-account", headers={"X-Api-Key": key})
+
+
+def upgrades(key):
+    s, r = http("GET", f"{SURFACE}/queries/get-settings", headers={"X-Api-Key": key})
+    found = [x for x in (r.get("settings", []) if s == 200 else []) if x["name"] == "node.upgrades"]
+    if len(found) != 1:
+        fail(f"get-settings does not hold node.upgrades: {s} {str(r)[:300]}")
+    return found[0]
+
+
+def account_newest():
+    """The newest entry on the account's stream, its body embedded."""
+    s, page = http("GET", f"{KURRENT}/streams/WindletAccounting-ManagingAccount-{TENANT}/head/backward/1?embed=body", headers=ATOM, auth="admin:changeit")
+    if s != 200 or not page.get("entries"):
+        fail(f"the account's stream could not be read: {s}")
+    return page["entries"][0]
 
 
 def poll(device_code, until, what, seconds=30):
@@ -113,10 +131,32 @@ if s != 400 or again.get("error") != "invalid_grant":
     fail(f"the device code was redeemed twice: {s} {again.get('error') if isinstance(again, dict) else ''}")  # never the answer: a 200 carries a key
 print("ok: the device code is redeemed once")
 
-# 6. Revoked by the agent itself: the 201 comes once the account holds no key.
+# 6. The agent opts the account's nodes into automatic upgrades (spec#134, spec#148 decision 9): one fact on the account's
+# stream, its sender the account, read back on get-settings; the same value again appends nothing; a value it does not take is a 400.
+held = upgrades(second)
+if (held["value"], held["is_default"], held["values"]) != ("manual", True, ["manual", "automatic"]):
+    fail(f"node.upgrades of a new account is not manual by default: {held}")
+before = account_newest()["eventNumber"]
+command("set-setting", "SetSetting", {"TenantId": TENANT, "Name": "node.upgrades", "Value": "automatic"}, key=second)
+now = upgrades(second)
+if (now["value"], now["is_default"], now["set_by"]) != ("automatic", False, TENANT) or not now["set_at"]:
+    fail(f"get-settings does not hold node.upgrades = automatic set by the account: {now}")
+fact = account_newest()
+data, meta = json.loads(fact["data"]), json.loads(fact["metaData"])
+if fact["eventNumber"] != before + 1 or fact["eventType"] != "TenantSettingSetV1" or (data.get("Name"), data.get("Value")) != ("node.upgrades", "automatic")         or meta.get("sender-id") != TENANT:
+    fail(f"the account's stream does not end in one TenantSettingSetV1 sent by the account: {fact['eventType']} {data} {meta}")
+print("ok: node.upgrades is automatic, one fact on the account's stream, the account its sender")
+command("set-setting", "SetSetting", {"TenantId": TENANT, "Name": "node.upgrades", "Value": "automatic"}, key=second)
+time.sleep(3)  # the 201 settles on the value already held: give Accounting the time it would take to append
+if account_newest()["eventNumber"] != fact["eventNumber"]:
+    fail("the same value again appended a fact")
+command("set-setting", "SetSetting", {"TenantId": TENANT, "Name": "node.upgrades", "Value": "auto"}, key=second, expect=400)
+print("ok: the same value appends nothing and a value node.upgrades does not take is refused")
+
+# 7. Revoked by the agent itself: the 201 comes once the account holds no key.
 command("revoke-api-key", "RevokeApiKey", {"TenantId": TENANT}, key=second)
 if account_with(second)[0] != 401:
     fail("the revoked key still opens the account")
 print("ok: the revoked key opens nothing")
 
-print("E2E GREEN: opened, keyed on the page, registered, approved, keyed by the device flow and revoked, all from Accounting's store")
+print("E2E GREEN: opened, keyed on the page, registered, approved, keyed by the device flow, opted into automatic upgrades and revoked, all from Accounting's store")
