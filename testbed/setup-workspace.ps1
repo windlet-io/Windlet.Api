@@ -8,7 +8,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 # transport when it is Amarcode-Studios', else over https.
 $origin = (git -C (Split-Path -Parent $PSScriptRoot) remote get-url origin) -replace 'Windlet\.Api(\.git)?$', ''
 if ($origin -notmatch 'Amarcode-Studios/$') { $origin = 'https://github.com/Amarcode-Studios/' }
-foreach ($repo in 'Windlet.Accounting', 'Windlet.Market', 'Windlet.Synchroniser', 'Windlet.Telemetry', 'Windlet.ProcessManagers', 'Windlet.Ui', 'Windlet.Ui.Admin', 'Windlet.Node') {
+foreach ($repo in 'Windlet.Accounting', 'Windlet.Market', 'Windlet.Synchroniser', 'Windlet.Telemetry', 'Windlet.ProcessManagers', 'Windlet.Ui', 'Windlet.Ui.Admin', 'Windlet.Node', 'Windlet.Gateway') {
     $dir = Join-Path $root $repo
     if (Test-Path (Join-Path $dir '.git')) { Write-Host "$repo is there"; continue }
     git clone "$origin$repo.git" $dir
@@ -20,9 +20,9 @@ $claude = Join-Path $root 'CLAUDE.md'
 # CLAUDE.md
 
 This folder is a Windlet workspace: Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.ProcessManagers,
-Windlet.Api, Windlet.Ui, Windlet.Ui.Admin and Windlet.Node side by side.
-How a change gets from a requirement to windlet.io is `Windlet.Api/SDLC.md`, the one lifecycle of the nine repositories; the
-flow, the kinds of component (processing component, process manager, projector, edge) and what an event may record are
+Windlet.Api, Windlet.Ui, Windlet.Ui.Admin, Windlet.Node and Windlet.Gateway side by side.
+How a change gets from a requirement to windlet.io is `Windlet.Api/SDLC.md`, the one lifecycle of the ten repositories; the
+flow, the kinds of component (processing component, process manager, projector, edge, relay) and what an event may record are
 `Windlet.Api/ARCHITECTURE.md`, which every design and implementation adheres to, read before designing anything or giving any
 component a new job, and raised with the owner when a spec conflicts with it; the local testbed is `Windlet.Api/TESTBED.md`;
 the review gate is `/windlet-review` (`Windlet.Api/.claude/skills`). Each

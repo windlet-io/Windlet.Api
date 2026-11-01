@@ -35,7 +35,7 @@ cannot wait for a read model. Anything else that looks like one of them follows 
 
 Every backend component of Windlet is exactly ONE of the kinds below, never two. These are the rules DotQuant and Sudio
 run on (DotQuant's workspace rules, `DotQuant.ProcessManagers`, `Synion.ProcessManagers`, `Synion.Synchroniser`), held
-here for the nine Windlet repositories. Before a component takes on a new job, name its kind and check the job belongs
+here for the ten Windlet repositories. Before a component takes on a new job, name its kind and check the job belongs
 to it; if it does not, the job is another component's.
 
 ## Processing component (Windlet.Accounting, Windlet.Market)
@@ -149,6 +149,21 @@ own pulse there on an interval (`EdgePulse`, typed apart from a reading), so who
 there is the nodes' and not the edge's. It keeps none of the components' state in its memory: what it
 serves comes from the read model, and what it holds is its own bookkeeping, lost on a restart: a key shown once until its
 answer is collected, the device codes polled and redeemed, refusals counted, the streams open.
+
+## Relay (Windlet.Gateway)
+
+The relay carries a renter's traffic to the port of their running job, down the outbound connection the job's node keeps
+open, and owns nothing else. It is what a running job's traffic goes through because the edge may not: the edge does nothing
+with a command but route it, and BEST allows no resource-style route.
+
+- It holds no aggregate, consumes no command or queue, appends no event, sends no command and writes no read model.
+- It reads the API's queries, with the platform's credential, to know whether a key may reach an order and which node runs
+  it. It fails shut: a query that does not answer lets nothing through, a yes is remembered only for a stated bound, and a
+  no is never remembered.
+- A key reaches the API only as its hash. Nothing that identifies the caller reaches the job, and no address of a machine
+  reaches the caller.
+- What it counts, the bytes each order carried, is telemetry. Whether an order is listening is the node's fact, on the
+  order's stream.
 
 ## What a person or an agent sees change, they see live
 

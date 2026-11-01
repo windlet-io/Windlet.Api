@@ -1,7 +1,7 @@
 # How Windlet is built and shipped
 
 > The one lifecycle of Windlet: Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.Api,
-> Windlet.ProcessManagers, Windlet.Ui, Windlet.Ui.Admin and Windlet.Node, and
+> Windlet.ProcessManagers, Windlet.Ui, Windlet.Ui.Admin, Windlet.Node and Windlet.Gateway, and
 > Windlet's part of DotQuant.Iac. No other repository has an `SDLC.md`: each holds only its own design and build rules,
 > in `.github/instructions/general.instructions.md`, and points here. It lives in Windlet.Api with what it relies on —
 > the local testbed (`TESTBED.md`, `testbed/`) and the review gate (`.claude/skills/windlet-review`) — so every
@@ -186,6 +186,6 @@
 ## The repositories this applies to
 
 `Windlet.Accounting`, `Windlet.Market`, `Windlet.Synchroniser`, `Windlet.Telemetry`, `Windlet.Api`, `Windlet.ProcessManagers`,
-`Windlet.Ui`, `Windlet.Ui.Admin`, `Windlet.Node` (all under
+`Windlet.Ui`, `Windlet.Ui.Admin`, `Windlet.Node`, `Windlet.Gateway` (all under
 `Amarcode-Studios`), cloned side by side by `testbed/setup-workspace.ps1`. `DotQuant.Iac` (shared with DotQuant and
 Sudio) holds the deployment under `upcloud/windlet`; its CI pull requests are merged by `testbed/deploy-prod.sh`.
