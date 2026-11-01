@@ -289,6 +289,13 @@ public class CashTests
     }
 
     [Test]
+    public async Task A_registration_number_the_component_keeps_trimmed_is_answered_once_it_reads_so()
+    {
+        await Created(SetBilling(_agent, number: " 12345678"));
+        Assert.That((await Query(_agent, _person, "get-account")).GetProperty("billing_identity").GetProperty("registration_number").GetString(), Is.EqualTo("12345678"));
+    }
+
+    [Test]
     public async Task What_an_invoice_cannot_carry_is_refused_naming_the_field_and_nothing_is_sent()
     {
         Assert.Multiple(async () =>
