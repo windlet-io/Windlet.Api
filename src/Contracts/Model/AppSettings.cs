@@ -66,6 +66,10 @@ public class AppSettings
     public string ElasticSearch_Link { get; set; } = string.Empty;
     public string ElasticSearchUsername { get; set; } = string.Empty;
     public string ElasticSearchPassword { get; set; } = string.Empty;
+    public string LogStore_Link { get; set; } = string.Empty;
+    public string LogStoreUsername { get; set; } = string.Empty;
+    public string LogStorePassword { get; set; } = string.Empty;
+    public string LogStream { get; set; } = "logs-windlet";
     public string PlatformElasticSearchIndex { get; set; } = "windlet-platform";
     /// <summary>
     /// The telemetry store, apart from the read models: what Windlet.Telemetry keeps (each node's latest readings and its pulse,

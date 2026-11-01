@@ -52,6 +52,7 @@ public class CloudEventsHandler(
         request.Data = jsonObject;
 
         var result = EnsureCorrelationId(request, jsonObject, request.Id);
+        using var logScope = logger.BeginScope("{windlet.correlationId} {windlet.commandType}", result, request.Type);
 
         await messageSenderFactory.Build(request).SendAsync(request);
 

@@ -99,3 +99,8 @@ holds every change to.
 - A behavioural change is exercised on the workspace testbed (`TESTBED.md`): the fake node's run
   (`scripts/fake-node.ps1`), the device-flow lane and the site lane.
 - A failing count is never reported as passing.
+
+## Logs
+
+- Logs leave the host twice: the console stays one readable line for people (`kubectl logs`, the testbed), and `AddShippedLogs` sends the same lines over OTLP to the log store when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the IaC sets it, with `OTEL_SERVICE_NAME` and `service.namespace=windlet`); unset, nothing ships. The store's format never touches the console. Lines outlive the pod for 14 days: read them with `get-log-summary` and `list-log-lines`.
+- The API's command handler holds the correlation id and command type in a logging scope for the whole handling, under `windlet.correlationId` and `windlet.commandType`, the names each component's `CommandLogScope` uses. `get-log-summary` and `list-log-lines` read this platform's stream (`logs-windlet`, 14 days) on the admin lane. `LogStore_Link` is the dark switch: unset, they are not on the catalogue. The store's user reads that one stream and nothing else, so no platform's credential reaches another's lines. A line is DATA: the descriptions say so, and a page renders it as text. The web hosts keep console scopes off, because ASP.NET's span and request scopes would make a line unreadable; the shipped copy carries them. A node's own log lines arrive by `report-node-logs` with the node's key, are cleaned here (normalised then bounded, controls stripped) and handed to the log collector behind `INodeLogs`, under service `windlet-node` with the node's name as the id to follow. A store that does not take them is a 5xx, and the node sends them again.

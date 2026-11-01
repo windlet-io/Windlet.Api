@@ -19,7 +19,7 @@ namespace Windlet.Services.Platform;
 /// A node's readings and its jobs' logs are not the market's: they are telemetry, published to the readings exchange
 /// (<see cref="IReadingsBus"/>) and the logs exchange (<see cref="ILogsBus"/>).
 /// </summary>
-public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogsBus logs, IMarketStore market, IStorageStore storage, IAccountStore accounts, Menu menu, StackCatalogue stacks, IImageSizes images, INodeReleases releases, NodeUpgradeModes upgrades, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
+public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogsBus logs, INodeLogs nodeLogs, IMarketStore market, IStorageStore storage, IAccountStore accounts, Menu menu, StackCatalogue stacks, IImageSizes images, INodeReleases releases, NodeUpgradeModes upgrades, CommandAnswers answers, AppSettings settings, ILogger<MarketCommands> logger) : IMessageSender
 {
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -59,6 +59,17 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";
+
+    /// <summary>A node's own log lines: its own command at the edge, the log store behind it (never the market's queue).</summary>
+    public const string ReportNodeLogs = "report-node-logs";
+    public static readonly string[] NodeLogsFields = ["TenantId", "Node", "Lines"];
+
+    /// <summary>A node's line is of now, give or take its clock and an outage: the store keeps 14 days, and nothing later than the next day is a line yet.</summary>
+    private static readonly TimeSpan NodeLineOldest = TimeSpan.FromDays(15);
+    private static readonly TimeSpan NodeLineLatest = TimeSpan.FromDays(1);
+
+    /// <summary>The longest line of a node, in characters, measured as it is kept: after normalisation, which can lengthen it.</summary>
+    private const int NodeLineLongest = 8192;
     public static readonly string[] LogsFields = ["TenantId", "Node", "Logs"];
 
     /// <summary>The most text one report-logs carries, in UTF-8 bytes.</summary>
@@ -81,7 +92,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>The node's own commands that are telemetry, with the fields each schema declares.</summary>
     public static readonly IReadOnlyDictionary<string, string[]> TelemetryFields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
-        { [ReportReadings] = ReadingsFields, [ReportLogs] = LogsFields };
+        { [ReportReadings] = ReadingsFields, [ReportLogs] = LogsFields, [ReportNodeLogs] = NodeLogsFields };
 
     public const string Source = "market";
 
@@ -106,6 +117,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             case "revoke-node-key": await RevokeNodeKeyAsync(request, payload); break;
             case "report-readings": await ReportReadingsAsync(request, payload); break;
             case "report-logs": await ReportLogsAsync(payload); break;
+            case "report-node-logs": await ReportNodeLogsAsync(payload); break;
             case "report-facts": await ReportFactsAsync(request, payload); break;
             case "onboard-node": await OnboardNodeAsync(request, payload); break;
             case "open-node": await NodeLifecycleAsync(request, "open-node", payload); break;
@@ -480,6 +492,47 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         {
             ["wanted_build"] = await releases.TryGetWantedBuildAsync(), ["upgrades"] = await upgrades.ModeAsync(node.AccountId), ["held"] = NodeContract.Why(contract)
         });
+    }
+
+    /// <summary>
+    /// A node's own lines, cleaned here as anything a host owner's machine writes: normalised then bounded, controls stripped, the
+    /// total <see cref="LogsReportBytes"/> at most. A store that does not take them is a try again, and the node holds them.
+    /// </summary>
+    private async Task ReportNodeLogsAsync(JsonObject payload)
+    {
+        var node = $"{Text(payload, "TenantId")}:{Text(payload, "Node")}";
+        var now = DateTime.UtcNow;
+        if (payload["Lines"] is not JsonArray entries || entries.Count == 0)
+            throw new InvalidPayloadException("Lines: at least one line.", new { field = "Lines" });
+        var lines = new List<NodeLogLine>(entries.Count);
+        long bytes = 0;
+        foreach (var item in entries)
+        {
+            if (item is not JsonObject line || Text(line, "Level") is not { } level || Text(line, "At") is not { } rawAt
+                || !DateTimeOffset.TryParse(rawAt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at))
+                throw new InvalidPayloadException("Lines: each line has its At and its Level.", new { field = "Lines" });
+            if (at.UtcDateTime < now - NodeLineOldest || at.UtcDateTime > now + NodeLineLatest)
+                throw new InvalidPayloadException("Lines: a line's At is more than 15 days old or more than a day ahead. Set the machine's clock.", new { field = "Lines" });
+            var message = CleanLine(Text(line, "Message"));
+            if (message.Length == 0) throw new InvalidPayloadException("Lines: a line's Message has no text.", new { field = "Lines" });
+            if (message.Length > NodeLineLongest) throw new InvalidPayloadException($"Lines: a line's Message is {NodeLineLongest} characters at most, once normalised.", new { field = "Lines" });
+            bytes += System.Text.Encoding.UTF8.GetByteCount(message);
+            lines.Add(new NodeLogLine(at.UtcDateTime, level, Text(line, "Target"), message));
+        }
+        if (bytes > LogsReportBytes)
+            throw new InvalidPayloadException($"Lines: {bytes} bytes of text in one report; at most {LogsReportBytes}. Send the rest in the next.", new { field = "Lines" });
+        if (!await nodeLogs.TryKeepAsync(node, lines))
+            throw new PlatformUnavailableException("The log store did not take the lines; send them again in a moment.");
+    }
+
+    private static string CleanLine(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return string.Empty;
+        var normal = raw.Normalize(System.Text.NormalizationForm.FormC);
+        var kept = new System.Text.StringBuilder(normal.Length);
+        foreach (var c in normal)
+            if ((!char.IsControl(c) || c is '\t' or '\n') && c != '\uFEFF') kept.Append(c);
+        return kept.ToString().Trim();
     }
 
     /// <summary>

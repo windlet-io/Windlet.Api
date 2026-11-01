@@ -31,6 +31,7 @@ public class Program
             options.SingleLine = true;
             options.TimestampFormat = "yyyy-MM-dd HH:mm:ss ";
         });
+        builder.Logging.AddShippedLogs();
 
         var settings = builder.Configuration.Get<AppSettings>() ?? new AppSettings();
         settings.PlatformTenantId = builder.Configuration["PLATFORM_TENANT_ID"] ?? settings.PlatformTenantId;
@@ -84,6 +85,10 @@ public class Program
         builder.Services.AddSingleton<IImageSizes>(sp => new RegistryImageSizes(settings, sp.GetRequiredService<RegistryTokens>(), new HttpClient { Timeout = RegistryImageSizes.Wait }, sp.GetRequiredService<ILogger<RegistryImageSizes>>()));
         builder.Services.AddSingleton<MarketCommands>();
         builder.Services.AddSingleton<IMessageSenderFactory, PlatformRouter>();
+        builder.Services.AddSingleton<ILogStoreReader, Windlet.DataReader.Elastic.ElasticLogStoreReader>();
+        var logCollector = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT");
+        if (string.IsNullOrWhiteSpace(logCollector)) builder.Services.AddSingleton<INodeLogs, NoNodeLogs>();
+        else builder.Services.AddSingleton<INodeLogs>(sp => new OtlpNodeLogs(new HttpClient { Timeout = TimeSpan.FromSeconds(5) }, logCollector, sp.GetRequiredService<ILogger<OtlpNodeLogs>>()));
 
         // The query catalogue. Adding a query = one RegisterWith line here.
         builder.Services.AddSingleton<IQueryEndpoint>(sp =>
@@ -102,6 +107,8 @@ public class Program
             RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>(), sp.GetRequiredService<StackCatalogue>());
             StorageQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IStorageStore>(), sp.GetRequiredService<IObjectStore>(), sp.GetRequiredService<IDataReader>());
             StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), menu, settings);
+            if (!string.IsNullOrWhiteSpace(settings.LogStore_Link))
+                LogQueries.RegisterPlatform(endpoint, sp.GetRequiredService<ILogStoreReader>(), TimeProvider.System);
             return endpoint;
         });
 

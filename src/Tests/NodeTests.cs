@@ -71,7 +71,7 @@ public class NodeTests
     public async Task A_node_key_opens_the_nodes_commands_and_nothing_of_the_account()
     {
         var catalogue = (await Testbed.Json(await _node.GetAsync($"{Surface}/commands"))).GetProperty("commands").EnumerateArray().Select(c => c.GetProperty("schema").GetString()).ToList();
-        Assert.That(catalogue, Is.EquivalentTo(new[] { "report-readings", "report-logs", "report-facts", "begin-job-output", "complete-job-output", "fail-job-output" }));
+        Assert.That(catalogue, Is.EquivalentTo(new[] { "report-readings", "report-logs", "report-node-logs", "report-facts", "begin-job-output", "complete-job-output", "fail-job-output" }));
 
         var order = await _node.PostAsync($"{Surface}/commands",
             Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "x" }));

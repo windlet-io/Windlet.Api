@@ -8,11 +8,20 @@ namespace Windlet.Tests;
 /// telemetry store answers (<see cref="ITelemetryReader"/>); a device's readings are the test's (<see cref="Readings"/>), and
 /// what each was asked is <see cref="Asked"/>. <see cref="Readable"/> off: every read fails.
 /// </summary>
-public sealed class FakeTelemetry : ILogsBus, ITelemetryReader
+public sealed class FakeTelemetry : ILogsBus, INodeLogs, ITelemetryReader
 {
     private readonly object _gate = new();
     private readonly SortedDictionary<(string Tenant, string Order, long Seq), LogChunk> _chunks = new();
     private readonly List<JobLogs> _published = [];
+
+    public bool NodeLinesTaken { get; set; } = true;
+    public List<(string Node, IReadOnlyList<NodeLogLine> Lines)> NodeLines { get; } = [];
+
+    public Task<bool> TryKeepAsync(string node, IReadOnlyList<NodeLogLine> lines)
+    {
+        if (NodeLinesTaken) lock (_gate) NodeLines.Add((node, lines));
+        return Task.FromResult(NodeLinesTaken);
+    }
 
     public bool Readable { get; set; } = true;
     /// <summary>What a device's readings read, whatever window is asked.</summary>
