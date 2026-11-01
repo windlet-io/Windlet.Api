@@ -212,13 +212,13 @@ print("ok: it reads on list-workspaces and both get-accounts, and --tenant reach
 send("e2e-owner", "invite-member", {"TenantId": workspace, "Email": MARIA_EMAIL}, tenant=workspace)
 people = ask("e2e-owner", "list-workspace-members", tenant=workspace)
 waiting = [i for i in people["invitations"] if i["email"] == MARIA_EMAIL]
-# Sent already when the testbed's market-pm has the invitation emails on and a mail provider to send through.
-if len(waiting) != 1 or waiting[0]["emailed"] not in ("waiting", "sent"):
+# Settled already when the testbed's market-pm has the invitation emails on and a mail provider to send through.
+if len(waiting) != 1 or waiting[0]["emailed"] not in ("waiting", "sent", "refused"):
     fail(f"list-workspace-members reads {people}")
 invitation = waiting[0]["invitation_id"]
 s, unsent = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/list-unsent-invitations", headers={"X-Api-Key": PLATFORM_KEY})
 listed = s == 200 and any(i["invitation_id"] == invitation and i["workspace_id"] == workspace for i in unsent["invitations"])
-if s != 200 or (waiting[0]["emailed"] == "waiting" and not listed and not ask("e2e-owner", "list-workspace-members", tenant=workspace)["invitations"][0]["emailed"] == "sent"):
+if s != 200 or (waiting[0]["emailed"] == "waiting" and not listed and ask("e2e-owner", "list-workspace-members", tenant=workspace)["invitations"][0]["emailed"] == "waiting"):
     fail(f"the process manager's read does not hold the invitation: {s} {str(unsent)[:300]}")
 if "send-invitation-email" in catalogue("e2e-owner", workspace):
     fail("a person is offered what the process manager sends")

@@ -143,6 +143,7 @@ public class WorkspaceTests
     [TestCase("\u0007 ", "no control characters")]
     [TestCase("Acme\u0007", "no control characters")]
     [TestCase("Acme\n", "no control characters")]
+    [TestCase("Acme\u2028Robotics", "no control characters")]
     public async Task A_name_that_says_nothing_is_refused_naming_the_field(string name, string words) =>
         Assert.That(await Refused(await Send(_ownerAgent, _owner, "create-workspace", "CreateWorkspace", new { TenantId = _owner, Name = name }), HttpStatusCode.BadRequest), Does.Contain(words));
 

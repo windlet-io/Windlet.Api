@@ -155,7 +155,7 @@ public static class WorkspaceEdge
             case "create-workspace":
             {
                 var sent = Str(data, "Name") ?? string.Empty;
-                if (sent.Any(char.IsControl)) return new("Name must be one line of text, with no control characters: the workspace's name, as its people will see it.");
+                if (sent.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029')) return new("Name must be one line of text, with no control characters: the workspace's name, as its people will see it.");
                 var name = sent.Trim();
                 if (name.Length == 0) return new("Name must say something: the workspace's name, as its people will see it.");
                 if (name.Length > 80) return new("Name is at most 80 characters.");
