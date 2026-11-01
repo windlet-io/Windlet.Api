@@ -11,7 +11,8 @@ namespace Windlet.Services;
 /// How a caller stands to the account on the route (spec#200, Sudio's pattern). A person's own account is theirs; a WORKSPACE is an
 /// account of its own that its members work in, with their session or their agent's key: the same key that opens their own account.
 /// The one document every gate reads is the person's Member document in the workspace's partition, which Windlet.Synchroniser writes
-/// and deletes, so the doors, the registry and the event stream agree on who is in, at every call.
+/// and deletes, so the doors, the registry and the event stream agree on who is in, at every call. A workspace whose own account
+/// reads closed opens for nobody, from when close-workspace is answered and before its people's documents go.
 /// </summary>
 public static class WorkspaceAccess
 {
@@ -153,8 +154,9 @@ public static class WorkspaceEdge
         {
             case "create-workspace":
             {
-                var name = (Str(data, "Name") ?? string.Empty).Trim();
-                if (name.Any(char.IsControl)) return new("Name must be one line of text, with no control characters: the workspace's name, as its people will see it.");
+                var sent = Str(data, "Name") ?? string.Empty;
+                if (sent.Any(char.IsControl)) return new("Name must be one line of text, with no control characters: the workspace's name, as its people will see it.");
+                var name = sent.Trim();
                 if (name.Length == 0) return new("Name must say something: the workspace's name, as its people will see it.");
                 if (name.Length > 80) return new("Name is at most 80 characters.");
                 var (ok, memberships) = await reader.TryGetMembershipsAsync(me);

@@ -138,7 +138,7 @@ public class ApiKeyAuthenticationHandler(
         if (Context.Items.ContainsKey(AnotherAccountsKey))
         {
             await Response.WriteAsJsonAsync(BestError.From("NOT_A_MEMBER",
-                $"That {AuthConstants.ApiKeyHeaderName} is good, but it opens its own account and the workspaces its person is in, and this is neither. If this is a workspace they were in, they are no longer: read list-workspaces on their own account's route for the ones they are in, and ask this one's owner to invite-member them again. Do NOT register again: the key still opens their own account."));
+                $"That {AuthConstants.ApiKeyHeaderName} is good, but it opens its own account and the workspaces its person is in, and this is neither. If this is a workspace they were in, they are no longer, or it is closed: read list-workspaces on their own account's route for the ones they are in; one still open takes them back when its owner sends invite-member. Do NOT register again: the key still opens their own account."));
             return;
         }
         var device = $"{origin}{Controllers.DeviceAuthorizationController.DevicePath}";

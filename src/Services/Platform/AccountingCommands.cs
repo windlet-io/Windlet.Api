@@ -236,7 +236,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             _ => null
         };
         if (settled is not null && !await Settle.UntilAsync(settled, Within))
-            throw new PlatformUnavailableException($"{schema} is not confirmed yet and may still land: read list-workspaces or list-workspace-members in a moment, and send it again only if it still does not show.");
+            throw new PlatformUnavailableException($"{schema} is not confirmed yet and may still land: read list-workspaces on your own account's route in a moment (list-workspace-members too, while the workspace opens to you), and send it again only if what it asked for still does not show.");
     }
 
     /// <summary>A person's decision on a registration: answered once the registration has left pending, so the agent's next poll reads it.</summary>
