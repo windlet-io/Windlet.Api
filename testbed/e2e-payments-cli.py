@@ -318,6 +318,8 @@ def sign_in_admin(connection):
 s, _ = http("GET", f"{API}/healthz")
 if s != 200:
     fail(f"the API does not answer on {API} (start the testbed first): {s}")
+if "--tenant" not in subprocess.run([BEST, "query", "--help"], capture_output=True, text=True).stdout:
+    fail(f"{BEST} does not know --tenant: install a newer best-cli, or name one with WINDLET_BEST")
 if shutil.which("stripe") is None:
     fail("the Stripe CLI is not on the PATH")
 try:
