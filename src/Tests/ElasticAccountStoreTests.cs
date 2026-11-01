@@ -68,6 +68,15 @@ public class ElasticAccountStoreTests
     }
 
     [Test]
+    public async Task An_invitation_past_its_expiry_is_not_read_as_waiting_so_it_crowds_out_none_that_is()
+    {
+        await _store.TryGetPendingInvitationsOfWorkspaceAsync("w-1");
+        await _store.TryGetInvitationsForEmailAsync("maria@example.test");
+
+        Assert.That(_elastic.Bodies, Has.Count.EqualTo(2).And.All.Contain("expiresAt").And.All.Contain("\"gt\":\"now\""));
+    }
+
+    [Test]
     public async Task A_missing_document_or_one_of_another_type_is_absent_and_a_failing_store_is_no_verdict()
     {
         Assert.That(await _store.TryGetAccountAsync("nobody"), Is.EqualTo((true, (Contracts.Model.Platform.Account?)null)));

@@ -32,6 +32,10 @@ public static class WorkspaceAccess
         var (read, person) = await reader.TryGetAccountAsync(personId);
         if (!read) return (false, null);
         if (person is null || person.ClosedAt is not null) return (true, null);
+        // close-workspace is answered once the workspace's account reads closed, a moment before its people's documents go.
+        var (workspaceRead, workspace) = await reader.TryGetAccountAsync(workspaceId);
+        if (!workspaceRead) return (false, null);
+        if (workspace?.ClosedAt is not null) return (true, null);
         return (true, member.Role == WorkspaceRoles.Owner ? WorkspaceRoles.Owner : WorkspaceRoles.Member);
     }
 
@@ -149,7 +153,8 @@ public static class WorkspaceEdge
         {
             case "create-workspace":
             {
-                var name = new string((Str(data, "Name") ?? string.Empty).Where(c => !char.IsControl(c)).ToArray()).Trim();
+                var name = (Str(data, "Name") ?? string.Empty).Trim();
+                if (name.Any(char.IsControl)) return new("Name must be one line of text, with no control characters: the workspace's name, as its people will see it.");
                 if (name.Length == 0) return new("Name must say something: the workspace's name, as its people will see it.");
                 if (name.Length > 80) return new("Name is at most 80 characters.");
                 var (ok, memberships) = await reader.TryGetMembershipsAsync(me);

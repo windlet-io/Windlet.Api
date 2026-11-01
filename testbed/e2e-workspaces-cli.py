@@ -194,6 +194,7 @@ if "create-workspace" not in catalogue("e2e-owner", None) or "invite-member" in 
     fail("the person's own account's catalogue is not a person's")
 workspace = send("e2e-owner", "create-workspace", {"TenantId": OWNER, "Name": "Acme Robotics"})["correlationId"]
 cleanups[workspace] = Cleanup(workspace, walk=False)
+cleanups[workspace].stream(f"WindletAccounting-Collaborating-{workspace}")
 print(f"ok: workspace {workspace} opened by name")
 mine = ask("e2e-owner", "list-workspaces")
 if [(w["workspace_id"], w["name"], w["role"]) for w in mine["workspaces"]] != [(workspace, "Acme Robotics", "owner")] or mine["personal"]["tenant_id"] != OWNER:

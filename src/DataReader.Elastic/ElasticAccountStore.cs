@@ -207,7 +207,8 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
     {
         var (read, docs) = await SearchPlatformAsync(DocTypes.Invitation, "the workspace's invitations", 200,
             f => f.Term(t => t.Field("workspaceId.keyword").Value(workspaceId)),
-            f => f.Term(t => t.Field("status.keyword").Value(Invitation.Pending)));
+            f => f.Term(t => t.Field("status.keyword").Value(Invitation.Pending)),
+            f => f.Range(r => r.Date(d => d.Field("expiresAt").Gt(DateMath.Now))));
         return (read, read ? docs.Select(ToInvitation).ToList() : []);
     }
 
@@ -215,7 +216,8 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
     {
         var (read, docs) = await SearchPlatformAsync(DocTypes.Invitation, "the invitations for an address", 200,
             f => f.Term(t => t.Field("email.keyword").Value(email)),
-            f => f.Term(t => t.Field("status.keyword").Value(Invitation.Pending)));
+            f => f.Term(t => t.Field("status.keyword").Value(Invitation.Pending)),
+            f => f.Range(r => r.Date(d => d.Field("expiresAt").Gt(DateMath.Now))));
         return (read, read ? docs.Select(ToInvitation).ToList() : []);
     }
 

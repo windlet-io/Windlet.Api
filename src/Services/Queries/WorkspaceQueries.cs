@@ -23,14 +23,14 @@ public static class WorkspaceQueries
                   "description": "Waiting invitations not yet emailed, across workspaces.",
                   "parameters": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 500, "default": 200 } }, "additionalProperties": false },
                   "response": { "type": "object", "required": ["invitations"], "properties": { "invitations": { "type": "array", "items": { "type": "object", "properties": {
-                    "invitation_id": { "type": "string" }, "workspace_id": { "type": "string" }, "invited_at": { "type": ["string", "null"], "format": "date-time" } } } } } }
+                    "invitation_id": { "type": "string" }, "workspace_id": { "type": "string" }, "invited_at": { "type": ["string", "null"], "format": "date-time" }, "expires_at": { "type": ["string", "null"], "format": "date-time" } } } } } }
                 }
                 """,
             Execute: async (_, p) =>
             {
                 var (ok, unsent) = await reader.TryGetUnsentInvitationsAsync(now(), Math.Clamp(QueryParameters.GetInt(p, "limit", 200), 1, 500));
                 if (!ok) return QueryResult.Unavailable("UNAVAILABLE", "The invitations could not be read; try again.");
-                return QueryResult.Ok(new { invitations = unsent.Select(i => new { invitation_id = i.Id, workspace_id = i.WorkspaceId, invited_at = i.CreatedAt }).ToArray() });
+                return QueryResult.Ok(new { invitations = unsent.Select(i => new { invitation_id = i.Id, workspace_id = i.WorkspaceId, invited_at = i.CreatedAt, expires_at = i.ExpiresAt }).ToArray() });
             },
             Scope: QueryLanes.Platform));
 

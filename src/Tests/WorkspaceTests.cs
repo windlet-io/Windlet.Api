@@ -130,7 +130,7 @@ public class WorkspaceTests
     public async Task The_id_and_the_owners_address_are_the_edges_whatever_was_sent()
     {
         var chosen = Guid.NewGuid().ToString();
-        var response = await Send(_ownerAgent, _owner, "create-workspace", "CreateWorkspace", new { CorrelationId = chosen, TenantId = _owner, Name = "  Acme\u0007  ", OwnerEmail = "someone.else@example.test" });
+        var response = await Send(_ownerAgent, _owner, "create-workspace", "CreateWorkspace", new { CorrelationId = chosen, TenantId = _owner, Name = "  Acme  ", OwnerEmail = "someone.else@example.test" });
 
         var workspace = (await Created(response)).GetProperty("id").GetString()!;
         Assert.That(workspace, Is.Not.EqualTo(chosen));
@@ -139,7 +139,9 @@ public class WorkspaceTests
     }
 
     [TestCase("", "Name must say something")]
-    [TestCase("\u0007 ", "Name must say something")]
+    [TestCase("  ", "Name must say something")]
+    [TestCase("\u0007 ", "no control characters")]
+    [TestCase("Acme\u0007", "no control characters")]
     public async Task A_name_that_says_nothing_is_refused_naming_the_field(string name, string words) =>
         Assert.That(await Refused(await Send(_ownerAgent, _owner, "create-workspace", "CreateWorkspace", new { TenantId = _owner, Name = name }), HttpStatusCode.BadRequest), Does.Contain(words));
 
@@ -232,6 +234,7 @@ public class WorkspaceTests
         using var platform = _factory.AsPlatform();
         var unsent = (await Read(platform, "platform-001", "list-unsent-invitations")).GetProperty("invitations").EnumerateArray().Select(i => i.GetProperty("invitation_id").GetString()).ToArray();
         Assert.That(unsent, Is.EquivalentTo(new[] { sent, waiting }));
+        Assert.That((await Read(platform, "platform-001", "list-unsent-invitations")).GetProperty("invitations")[0].GetProperty("expires_at").ValueKind, Is.EqualTo(JsonValueKind.String), "past it invitation-pm sends nothing");
 
         await Created(await Send(platform, workspace, "send-invitation-email", "SendInvitationEmail", new { CorrelationId = workspace, TenantId = workspace, InvitationId = sent }));
 
@@ -501,6 +504,18 @@ public class WorkspaceTests
         Assert.That((await _ownerAgent.GetAsync($"{Route(_owner)}/queries/list-workspace-members")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That((await _ownerAgent.GetAsync($"{Route(workspace)}/queries/list-workspaces")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That((await _ownerAgent.GetAsync($"{Route(workspace)}/queries/list-invitations")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
+    [Test]
+    public async Task A_workspace_opens_for_nobody_from_when_its_account_reads_closed_before_its_people_are_gone()
+    {
+        var workspace = await WithMemberAsync();
+        Assert.That((await _ownerAgent.GetAsync($"{Route(workspace)}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+        _factory.Accounting.Close(workspace);
+
+        Assert.That((await _ownerAgent.GetAsync($"{Route(workspace)}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That((await _memberAgent.GetAsync($"{Route(workspace)}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
     }
 
     [Test]

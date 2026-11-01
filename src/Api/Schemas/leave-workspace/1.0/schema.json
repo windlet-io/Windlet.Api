@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "LeaveWorkspace",
-  "description": "Leaves THIS workspace on the person's word: from the next call its route no longer opens to their session or their key; their own account is untouched. Send it on the WORKSPACE's route. The owner leaves only alone, which closes the workspace; with others in it they hand it over (hand-over-workspace) or close it (close-workspace). Produces: MemberLeftV1, or WorkspaceClosedV1 and AccountClosedV1 when the last one leaves.",
+  "description": "Leaves THIS workspace on the person's word: from the next call its route no longer opens to their session or their key; their own account is untouched. Send it on the WORKSPACE's route. The owner does not leave: they hand it to a member (hand-over-workspace) or close it for everyone (close-workspace). Produces: MemberLeftV1.",
   "type": "object",
   "properties": {
     "CorrelationId": {

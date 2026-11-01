@@ -290,9 +290,14 @@ class Cleanup:
         """walk: find the run's streams by walking $all back to its start; off, the streams it names alone go."""
         self.tenant = tenant
         self.registrations = set()
+        self.named = set()
         self.walk = walk
         started = kurrent_now() if walk else None
         self.started = started - timedelta(seconds=5) if started else None
+
+    def stream(self, name):
+        """A stream of the run's the account's name does not lead to: it goes with the account."""
+        self.named.add(name)
 
     def registration(self, registration_id):
         """A registration the run opened: its stream and its document go with the account."""
@@ -365,6 +370,7 @@ class Cleanup:
             problems.append("could not walk $all back to the run's start, so only the streams it named were tombstoned")
         else:
             streams |= walked
+        streams |= self.named
         for sid in sorted(streams):
             try:
                 s, _ = http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(sid, safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
