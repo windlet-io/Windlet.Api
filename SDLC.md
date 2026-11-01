@@ -122,7 +122,7 @@
   projection is live before the edge that reads it and the edge before the page and the node. Pushes are
   fast-forwards. A red `main` is fixed before anything else is pushed.
 - **CI** builds the image `ghcr.io/amarcode-studios/windlet-<component>:<sha>` beside the gate (accounting,
-  market, synchroniser, telemetry, api, market-pm, ui, ui-admin; an image of a red gate may reach the registry, where nothing points at it) and, once the
+  market, synchroniser, telemetry, api, market-pm, gateway, ui, ui-admin; an image of a red gate may reach the registry, where nothing points at it) and, once the
   gate is green, opens one pull request on DotQuant.Iac moving
   `upcloud/windlet/<component>/base/deployment.yaml` to it (branch `update-windlet-<component>-image-<sha>`, Windlet.Ui.Admin's `update-windlet-admin-ui-image-<sha>`).
   Windlet.Node has no image: its push is its release. Once the gate is green, its CI signs the build and puts it in the
@@ -189,5 +189,4 @@
 `Windlet.Ui`, `Windlet.Ui.Admin`, `Windlet.Node`, `Windlet.Gateway` (all under
 `Amarcode-Studios`), cloned side by side by `testbed/setup-workspace.ps1`. `DotQuant.Iac` (shared with DotQuant and
 Sudio) holds the deployment under `upcloud/windlet`; its CI pull requests are merged by `testbed/deploy-prod.sh`.
-`Windlet.Gateway` has its own gate and this review, and no image, testbed lane or deployment yet: until it has
-(behavioralstate/spec#211), it ships nothing.
+`Windlet.Gateway` has no testbed lane yet (behavioralstate/spec#211): its gate's fake platform, node and job stand for one.
