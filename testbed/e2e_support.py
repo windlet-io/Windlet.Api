@@ -155,6 +155,26 @@ def delete_registration(registration_id):
     return delete_by_query({"bool": {"filter": [{"term": {"partition.keyword": PLATFORM}}, {"term": {"id.keyword": registration_id}}]}})
 
 
+def delete_invitations(workspace):
+    """A workspace's invitations, in the platform's partition because their person may have no account: they go by the workspace they name."""
+    return delete_by_query({"bool": {"filter": [{"term": {"partition.keyword": PLATFORM}}, {"term": {"docType.keyword": "Invitation"}}, {"term": {"workspaceId.keyword": workspace}}]}})
+
+
+def lane_workspaces():
+    """The ids of the workspaces a lane's person owns, or was invited to by one: a workspace's id is a plain uuid, so only its people say whose it is."""
+    http("POST", f"{ES}/{INDEX}/_refresh")
+    s, r = http("POST", f"{ES}/{INDEX}/_search?size=500",
+                {"query": {"bool": {"should": [
+                    {"bool": {"filter": [{"term": {"docType.keyword": "Account"}}, {"term": {"kind.keyword": "workspace"}}, {"prefix": {"ownerId.keyword": "e2e-"}}]}},
+                    {"bool": {"filter": [{"term": {"docType.keyword": "Invitation"}}, {"prefix": {"invitedBy.keyword": "e2e-"}}]}}], "minimum_should_match": 1}},
+                 "_source": ["docType", "id", "workspaceId"]})
+    if s == 404:
+        return set()
+    if s != 200 or not isinstance(r, dict):
+        return None
+    return {h["_source"]["id"] if h["_source"]["docType"] == "Account" else h["_source"].get("workspaceId") for h in r["hits"]["hits"]} - {None}
+
+
 def market_documents(partition):
     """The account's orders and nodes in the index, as (docType, id, name); None when the index could not say."""
     http("POST", f"{ES}/{INDEX}/_refresh")
@@ -211,6 +231,10 @@ def sweep():
         partition = bucket["key"]
         if tombstoned(f"WindletAccounting-ManagingAccount-{partition}"):
             print(f"swept {delete_partition(partition)} document(s) of {partition}, folded back after its run")
+    # A lane's workspace folded back: its partition is a plain uuid and its invitations are the platform's.
+    for workspace in lane_workspaces() or set():
+        if tombstoned(f"WindletAccounting-ManagingAccount-{workspace}"):
+            print(f"swept {delete_partition(workspace)} document(s) and {delete_invitations(workspace)} invitation(s) of workspace {workspace}, folded back after its run")
     # A node's readings that landed after its run's cleanup: its account's stream is tombstoned.
     s, r = http("POST", f"{TELEMETRY_ES}/{TELEMETRY_INDEX}/_search?size=0",
                 {"query": {"prefix": {"tenantId": "e2e-"}}, "aggs": {"t": {"terms": {"field": "tenantId", "size": 500}}}})
