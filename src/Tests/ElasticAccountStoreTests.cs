@@ -119,6 +119,49 @@ public class ElasticAccountStoreTests
         Assert.That(search, Does.Contain("\"platform-001\"").And.Contain("\"Registration\"").And.Contain("\"pending\"").And.Contain("CDFG-HJKM"));
     }
 
+    private static JsonObject Invitation(string id, string status = "pending", string? emailedAt = null) => new()
+    {
+        ["id"] = id, ["docType"] = "Invitation", ["partition"] = "platform-001", ["status"] = status, ["workspaceId"] = "w-1", ["name"] = "Acme",
+        ["email"] = "maria@example.test", ["invitedBy"] = "t-1", ["invitedByEmail"] = "ada@example.test",
+        ["createdAt"] = "2026-10-24T08:00:00Z", ["expiresAt"] = "2999-01-01T00:00:00Z", ["emailedAt"] = emailedAt
+    };
+
+    [Test]
+    public async Task A_workspace_its_people_and_its_invitations_are_read_in_the_Synchronisers_shape_and_a_failing_store_is_no_verdict()
+    {
+        var workspace = Account("w-1", keyHash: null);
+        workspace["kind"] = "workspace"; workspace["name"] = "Acme"; workspace["ownerId"] = "t-1";
+        _elastic.Docs["w-1:w-1"] = workspace;
+        var account = (await _store.TryGetAccountAsync("w-1")).Account!;
+        Assert.That((account.IsWorkspace, account.Name, account.OwnerId), Is.EqualTo((true, "Acme", "t-1")));
+        _elastic.Docs["t-1:t-1"] = Account("t-1");
+        Assert.That((await _store.TryGetAccountAsync("t-1")).Account!.IsWorkspace, Is.False);
+
+        _elastic.Docs["w-1:member:t-1"] = new JsonObject { ["id"] = "member:t-1", ["docType"] = "Member", ["partition"] = "w-1", ["workspaceId"] = "w-1", ["memberId"] = "t-1", ["email"] = "ada@example.test", ["role"] = "owner", ["createdAt"] = "2026-10-24T08:00:00Z" };
+        var member = (await _store.TryGetMemberAsync("w-1", "t-1")).Member!;
+        Assert.That((member.WorkspaceId, member.MemberId, member.Role), Is.EqualTo(("w-1", "t-1", "owner")));
+        Assert.That((await _store.TryGetMemberAsync("w-1", "nobody")), Is.EqualTo((true, (Contracts.Model.Platform.WorkspaceMember?)null)), "absent, a verdict");
+
+        _elastic.Docs["platform-001:i-1"] = Invitation("i-1", emailedAt: "2026-10-24T08:01:00Z");
+        var invitation = (await _store.TryGetInvitationAsync("i-1")).Invitation!;
+        Assert.That((invitation.WorkspaceId, invitation.WorkspaceName, invitation.Email, invitation.Emailed), Is.EqualTo(("w-1", "Acme", "maria@example.test", "sent")));
+
+        _elastic.Hits.Add(Invitation("i-2"));
+        Assert.That((await _store.TryGetUnsentInvitationsAsync(DateTime.UtcNow, 10)).Invitations.Single().Id, Is.EqualTo("i-2"));
+        var unsent = _elastic.Bodies.Single(b => b.Contains("emailedAt"));
+        Assert.That(unsent, Does.Contain("emailError").And.Contain("expiresAt").And.Contain("\"pending\"").And.Contain("\"platform-001\""));
+
+        _elastic.Failing = true;
+        Assert.That((await _store.TryGetMemberAsync("w-1", "t-1")).Success, Is.False);
+        Assert.That((await _store.TryGetMembersAsync("w-1")).Success, Is.False);
+        Assert.That((await _store.TryGetMembershipsAsync("t-1")).Success, Is.False);
+        Assert.That((await _store.TryGetInvitationAsync("i-1")).Success, Is.False);
+        Assert.That((await _store.TryGetInvitationsForEmailAsync("maria@example.test")).Success, Is.False);
+        Assert.That((await _store.TryGetPendingInvitationsOfWorkspaceAsync("w-1")).Success, Is.False);
+        Assert.That((await _store.TryCountInvitationsByAsync("w-1", "t-1", DateTime.UtcNow)).Success, Is.False);
+        Assert.That((await _store.TryGetUnsentInvitationsAsync(DateTime.UtcNow, 10)).Success, Is.False);
+    }
+
     private static JsonObject AdminRegistration(string id, string status = "pending", string userCode = "CDFGHJKM") => new()
     {
         ["id"] = id, ["docType"] = "AdminRegistration", ["partition"] = "platform-001", ["status"] = status, ["userCode"] = userCode,

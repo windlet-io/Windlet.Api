@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeclineInvitation",
+  "description": "Says no to an invitation to a workspace. Only the account whose email address was invited answers; send it on the person's OWN account's route. Produces: InvitationDeclinedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "Written by the platform at the edge: the invitation's workspace, lower case. Anything sent here is replaced."
+    },
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The person's OWN account id. The route binds it."
+    },
+    "InvitationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The invitation, as it was listed."
+    },
+    "MemberEmail": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by the platform at the edge from the credential. Anything sent here is replaced."
+    }
+  },
+  "required": [
+    "TenantId",
+    "InvitationId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "personal"
+}

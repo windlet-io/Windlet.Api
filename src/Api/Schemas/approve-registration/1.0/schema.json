@@ -12,5 +12,6 @@
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "tenant",
+  "x-workspace": "personal",
   "x-sender": "person"
 }

@@ -109,14 +109,25 @@ public static class Views
     /// <summary>A node's key is used by the node's reports: its last one recorded (to the market's readings bound), once the key was issued.</summary>
     private static DateTime? LastUsed(NodeRecord n) => n.ObservedAt is { } seen && seen >= (n.KeyCreatedAt ?? n.RegisteredAt) ? seen : null;
 
-    public static object Account(Account a)
+    public static object Account(Account a, string? role = null, IReadOnlyList<WorkspaceMember>? workspaces = null)
     {
         var keys = new List<object>();
         if (a.KeyHash is { Length: > 0 })
             keys.Add(new { label = a.KeyLabel, kind = "agent", created_at = a.KeyCreatedAt, last_used_at = a.KeyLastUsedAt });
         foreach (var n in a.Nodes.Where(n => n.KeyHash is { Length: > 0 }))
             keys.Add(new { label = n.Name, kind = "node", node = n.Name, created_at = n.KeyCreatedAt ?? n.RegisteredAt, last_used_at = LastUsed(n) });
-        return new { account_id = a.Id, created_at = a.CreatedAt, email = a.Email, keys };
+        return new
+        {
+            account_id = a.Id,
+            created_at = a.CreatedAt,
+            email = a.Email,
+            kind = a.Kind,
+            name = a.Name,
+            owner_id = a.OwnerId,
+            role,
+            workspaces = (workspaces ?? []).OrderBy(m => m.JoinedAt).Select(m => new { workspace_id = m.WorkspaceId, name = m.WorkspaceName, role = m.Role }).ToArray(),
+            keys
+        };
     }
 
     /// <summary>
@@ -165,6 +176,8 @@ public static class Views
             {
                 job = o.Job ?? o.Id,
                 order = o.Id,
+                ordered_by = o.OrderedBy,
+                ordered_by_kind = o.OrderedByKind,
                 cloud = o.Cloud,
                 peer = (string?)null,
                 size = o.Size,

@@ -257,6 +257,8 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         AccountId = d.Partition ?? d.TenantId ?? string.Empty,
         Cloud = d.Cloud ?? "windlet",
         Size = d.Size ?? string.Empty,
+        OrderedBy = d.SenderId,
+        OrderedByKind = d.SenderKind,
         Image = d.Image ?? string.Empty,
         DeadlineSeconds = d.DeadlineSeconds,
         PricePerSecond = d.PricePerSecond ?? 0,

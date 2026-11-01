@@ -52,7 +52,7 @@ public static class SchemaSenders
 /// What the catalogue knows of one command schema, read off its newest file: the <c>x-*</c> facts (its scope, who may send it)
 /// and the BEST <c>impact</c> annotation. An unreadable or unclassified file is platform-only: fail closed.
 /// </summary>
-public sealed record SchemaInfo(string Name, IReadOnlyList<string> Versions, string? Description, string? Title, string? Source, string? Scope, JsonElement? Impact, string? Sender)
+public sealed record SchemaInfo(string Name, IReadOnlyList<string> Versions, string? Description, string? Title, string? Source, string? Scope, JsonElement? Impact, string? Sender, string? Workspace = null)
 {
     public bool IsPublic => string.Equals(Scope, CommandScopes.Public, StringComparison.OrdinalIgnoreCase);
     public bool IsTenantScoped => string.Equals(Scope, CommandScopes.Tenant, StringComparison.OrdinalIgnoreCase);

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AcceptInvitation",
+  "description": "Joins a workspace this person was invited to: from then on its route opens to their session and to their key. Only the account whose email address was invited answers; send it on the person's OWN account's route, on the person's word. Refused: an invitation that expired, was withdrawn or answered, or was sent to another address. Produces: MemberJoinedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "Written by the platform at the edge: the invitation's workspace, lower case. Anything sent here is replaced."
+    },
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The person's OWN account id. The route binds it."
+    },
+    "InvitationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The invitation, as it was listed."
+    },
+    "MemberId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by the platform at the edge from the credential. Anything sent here is replaced."
+    },
+    "MemberEmail": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by the platform at the edge from the credential. Anything sent here is replaced."
+    }
+  },
+  "required": [
+    "TenantId",
+    "InvitationId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "personal",
+  "impact": {
+    "categories": [
+      "commitment"
+    ],
+    "confirmation": "recommended",
+    "warning": "Joins the workspace: its owner and members will see this person's email address and work beside them."
+  }
+}

@@ -1,0 +1,529 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Windlet.Api.Controllers;
+using Windlet.Contracts;
+using Windlet.Services;
+
+namespace Windlet.Tests;
+
+/// <summary>
+/// A workspace through the real pipeline (spec#200): an owner, a member and a stranger, each with their own account and key, and
+/// Windlet.Accounting and the Synchroniser's documents faked behind the API's seams. Who opens its route, what each may send and is
+/// offered, what the edge writes and refuses in words, and that everything on the route is the workspace's.
+/// </summary>
+[TestFixture]
+public class WorkspaceTests
+{
+    private const string OwnerEmail = "owner@example.test";
+    private const string MemberEmail = "maria@example.test";
+    private const string StrangerEmail = "stranger@example.test";
+
+    private WindletServerFactory _factory = null!;
+    private string _owner = null!, _member = null!, _stranger = null!;
+    private string _ownerKey = null!, _memberKey = null!, _strangerKey = null!;
+    private HttpClient _ownerAgent = null!, _memberAgent = null!, _strangerAgent = null!;
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _factory = new WindletServerFactory();
+        (_owner, _ownerKey, _ownerAgent) = await Person(OwnerEmail);
+        (_member, _memberKey, _memberAgent) = await Person(MemberEmail);
+        (_stranger, _strangerKey, _strangerAgent) = await Person(StrangerEmail);
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _ownerAgent.Dispose();
+        _memberAgent.Dispose();
+        _strangerAgent.Dispose();
+        _factory.Dispose();
+    }
+
+    private async Task<(string Id, string Key, HttpClient Agent)> Person(string email)
+    {
+        var id = Guid.NewGuid().ToString();
+        var key = await Testbed.KeyFor(_factory, id);
+        _factory.Accounting.SetEmail(id, email);
+        return (id, key, _factory.WithKey(key));
+    }
+
+    private static string Route(string tenant) => $"/api/best/tenants/{tenant}";
+
+    private static Task<HttpResponseMessage> Send(HttpClient client, string tenant, string schema, string type, object data) =>
+        client.PostAsync($"{Route(tenant)}/commands", Testbed.Envelope(schema, type, data));
+
+    private static async Task<JsonElement> Created(HttpResponseMessage response)
+    {
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Created), await response.Content.ReadAsStringAsync());
+        return await Testbed.Json(response);
+    }
+
+    private static async Task<string> Refused(HttpResponseMessage response, HttpStatusCode status)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.That(response.StatusCode, Is.EqualTo(status), body);
+        return JsonDocument.Parse(body).RootElement.GetProperty("error").GetProperty("message").GetString()!;
+    }
+
+    private static async Task<JsonElement> Read(HttpClient client, string tenant, string query)
+    {
+        var response = await client.GetAsync($"{Route(tenant)}/queries/{query}");
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
+        return await Testbed.Json(response);
+    }
+
+    private async Task<string> CreateAsync(string name = "Acme Robotics") =>
+        (await Created(await Send(_ownerAgent, _owner, "create-workspace", "CreateWorkspace", new { TenantId = _owner, Name = name }))).GetProperty("id").GetString()!;
+
+    private async Task<string> InviteAsync(string workspace, string email, HttpClient? by = null)
+    {
+        await Created(await Send(by ?? _ownerAgent, workspace, "invite-member", "InviteMember", new { TenantId = workspace, Email = email }));
+        var waiting = (await Read(by ?? _ownerAgent, workspace, "list-workspace-members")).GetProperty("invitations").EnumerateArray();
+        return waiting.Single(i => i.GetProperty("email").GetString() == email).GetProperty("invitation_id").GetString()!;
+    }
+
+    private async Task<string> WithMemberAsync()
+    {
+        var workspace = await CreateAsync();
+        var invitation = await InviteAsync(workspace, MemberEmail);
+        await Created(await Send(_memberAgent, _member, "accept-invitation", "AcceptInvitation", new { TenantId = _member, InvitationId = invitation }));
+        return workspace;
+    }
+
+    private static async Task<string[]> Catalogue(HttpClient client, string tenant) =>
+        (await Testbed.Json(await client.GetAsync($"{Route(tenant)}/commands"))).GetProperty("commands").EnumerateArray().Select(c => c.GetProperty("schema").GetString()!).ToArray();
+
+    private static StringContent RunJob(string tenant) =>
+        Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = tenant, Size = "small", Image = "busybox:1.36" });
+
+    // ── opening one ──
+
+    [Test]
+    public async Task A_workspace_takes_a_name_alone_and_reads_on_get_account_list_workspaces_and_the_tenants_root()
+    {
+        var workspace = await CreateAsync();
+
+        Assert.That(_factory.Accounting.Sent.Last().Data!.ToString(), Does.Contain(OwnerEmail), "the owner's address, from their account");
+        var mine = await Read(_ownerAgent, _owner, "get-account");
+        Assert.That(mine.GetProperty("kind").GetString(), Is.EqualTo("individual"));
+        var listed = mine.GetProperty("workspaces").EnumerateArray().Single();
+        Assert.That((listed.GetProperty("workspace_id").GetString(), listed.GetProperty("name").GetString(), listed.GetProperty("role").GetString()), Is.EqualTo((workspace, "Acme Robotics", "owner")));
+
+        var its = await Read(_ownerAgent, workspace, "get-account");
+        Assert.That((its.GetProperty("kind").GetString(), its.GetProperty("name").GetString(), its.GetProperty("owner_id").GetString(), its.GetProperty("role").GetString()),
+            Is.EqualTo(("workspace", "Acme Robotics", _owner, "owner")));
+
+        var list = await Read(_ownerAgent, _owner, "list-workspaces");
+        Assert.That(list.GetProperty("personal").GetProperty("tenant_id").GetString(), Is.EqualTo(_owner));
+        Assert.That(list.GetProperty("workspaces").EnumerateArray().Single().GetProperty("workspace_id").GetString(), Is.EqualTo(workspace));
+
+        var root = await Testbed.Json(await _ownerAgent.GetAsync("/api/best/tenants"));
+        Assert.That(root.GetProperty("tenants").EnumerateArray().Select(t => t.GetProperty("tenant_id").GetString()), Is.EqualTo(new[] { _owner, workspace }));
+    }
+
+    [Test]
+    public async Task The_id_and_the_owners_address_are_the_edges_whatever_was_sent()
+    {
+        var chosen = Guid.NewGuid().ToString();
+        var response = await Send(_ownerAgent, _owner, "create-workspace", "CreateWorkspace", new { CorrelationId = chosen, TenantId = _owner, Name = "  Acme\u0007  ", OwnerEmail = "someone.else@example.test" });
+
+        var workspace = (await Created(response)).GetProperty("id").GetString()!;
+        Assert.That(workspace, Is.Not.EqualTo(chosen));
+        Assert.That(_factory.Accounting.Account(workspace)!.Name, Is.EqualTo("Acme"));
+        Assert.That(_factory.Accounting.Sent.Last().Data!.ToString(), Does.Not.Contain("someone.else"));
+    }
+
+    [TestCase("", "Name must say something")]
+    [TestCase("\u0007 ", "Name must say something")]
+    public async Task A_name_that_says_nothing_is_refused_naming_the_field(string name, string words) =>
+        Assert.That(await Refused(await Send(_ownerAgent, _owner, "create-workspace", "CreateWorkspace", new { TenantId = _owner, Name = name }), HttpStatusCode.BadRequest), Does.Contain(words));
+
+    [Test]
+    public async Task One_person_owns_at_most_ten_workspaces_and_is_told_what_to_do()
+    {
+        for (var i = 0; i < WorkspaceEdge.MaxOwned; i++) await CreateAsync($"w{i}");
+
+        var refusal = await Refused(await Send(_ownerAgent, _owner, "create-workspace", "CreateWorkspace", new { TenantId = _owner, Name = "one more" }), HttpStatusCode.BadRequest);
+
+        Assert.That(refusal, Does.Contain("10 workspaces").And.Contain("close-workspace"));
+    }
+
+    // ── invitations ──
+
+    [Test]
+    public async Task An_invitation_is_answered_only_by_the_account_holding_its_address()
+    {
+        var workspace = await CreateAsync();
+        var invitation = await InviteAsync(workspace, MemberEmail.ToUpperInvariant().ToLowerInvariant());
+
+        var refusal = await Refused(await Send(_strangerAgent, _stranger, "accept-invitation", "AcceptInvitation", new { TenantId = _stranger, InvitationId = invitation }), HttpStatusCode.BadRequest);
+        Assert.That(refusal, Does.Contain("InvitationId").And.Contain("another email address"));
+        Assert.That((await _strangerAgent.GetAsync($"{Route(workspace)}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+
+        var waiting = (await Read(_memberAgent, _member, "list-invitations")).GetProperty("invitations").EnumerateArray().Single();
+        Assert.That((waiting.GetProperty("workspace_id").GetString(), waiting.GetProperty("workspace_name").GetString(), waiting.GetProperty("invited_by_email").GetString()),
+            Is.EqualTo((workspace, "Acme Robotics", OwnerEmail)));
+        Assert.That((await Read(_strangerAgent, _stranger, "list-invitations")).GetProperty("invitations").GetArrayLength(), Is.Zero);
+
+        await Created(await Send(_memberAgent, _member, "accept-invitation", "AcceptInvitation", new { TenantId = _member, InvitationId = invitation, MemberId = _stranger, MemberEmail = StrangerEmail }));
+        Assert.That((await Read(_memberAgent, workspace, "get-account")).GetProperty("role").GetString(), Is.EqualTo("member"), "the person joining is the credential's, never what was sent");
+        Assert.That((await Read(_memberAgent, _member, "list-workspaces")).GetProperty("workspaces").EnumerateArray().Single().GetProperty("role").GetString(), Is.EqualTo("member"));
+    }
+
+    [Test]
+    public async Task An_invitation_declined_withdrawn_or_expired_is_no_longer_answered_and_says_why()
+    {
+        var workspace = await CreateAsync();
+        var declined = await InviteAsync(workspace, MemberEmail);
+        await Created(await Send(_memberAgent, _member, "decline-invitation", "DeclineInvitation", new { TenantId = _member, InvitationId = declined }));
+        Assert.That(await Refused(await Send(_memberAgent, _member, "accept-invitation", "AcceptInvitation", new { TenantId = _member, InvitationId = declined }), HttpStatusCode.BadRequest), Does.Contain("it was declined"));
+
+        var withdrawn = await InviteAsync(workspace, MemberEmail);
+        await Created(await Send(_ownerAgent, workspace, "cancel-invitation", "CancelInvitation", new { TenantId = workspace, InvitationId = withdrawn }));
+        Assert.That(await Refused(await Send(_memberAgent, _member, "accept-invitation", "AcceptInvitation", new { TenantId = _member, InvitationId = withdrawn }), HttpStatusCode.BadRequest), Does.Contain("it was cancelled"));
+
+        var expired = await InviteAsync(workspace, MemberEmail);
+        _factory.Accounting.ExpireInvitation(expired);
+        Assert.That(await Refused(await Send(_memberAgent, _member, "accept-invitation", "AcceptInvitation", new { TenantId = _member, InvitationId = expired }), HttpStatusCode.BadRequest), Does.Contain("expired"));
+        Assert.That((await Read(_ownerAgent, workspace, "list-workspace-members")).GetProperty("invitations").GetArrayLength(), Is.Zero);
+        Assert.That((await Read(_memberAgent, _member, "list-invitations")).GetProperty("invitations").GetArrayLength(), Is.Zero);
+    }
+
+    [Test]
+    public async Task Who_invited_and_the_ids_are_the_edges_and_the_bounds_are_refused_in_words()
+    {
+        var workspace = await WithMemberAsync();
+
+        await Created(await Send(_memberAgent, workspace, "invite-member", "InviteMember", new { TenantId = workspace, Email = "Joan@Example.test", InvitedBy = _stranger, InvitationId = _stranger, InvitedByEmail = StrangerEmail }));
+        var sent = _factory.Accounting.Sent.Last().Data!.ToString();
+        Assert.That(sent, Does.Contain(_member).And.Contain(MemberEmail).And.Contain("joan@example.test").And.Not.Contain(_stranger));
+
+        Assert.That(await Refused(await Send(_ownerAgent, workspace, "invite-member", "InviteMember", new { TenantId = workspace, Email = MemberEmail }), HttpStatusCode.BadRequest), Does.Contain("already in this workspace"));
+        Assert.That(await Refused(await Send(_ownerAgent, workspace, "invite-member", "InviteMember", new { TenantId = workspace, Email = "joan@example.test" }), HttpStatusCode.BadRequest), Does.Contain("cancel-invitation"));
+        Assert.That(await Refused(await Send(_ownerAgent, workspace, "invite-member", "InviteMember", new { TenantId = workspace, Email = "two@@example.test" }), HttpStatusCode.BadRequest), Does.Contain("Email"));
+    }
+
+    [Test]
+    public async Task One_person_invites_at_most_twenty_a_day_into_one_workspace()
+    {
+        var workspace = await CreateAsync();
+        for (var i = 0; i < WorkspaceEdge.MaxInvitesPerDay; i++)
+            await Created(await Send(_ownerAgent, workspace, "invite-member", "InviteMember", new { TenantId = workspace, Email = $"p{i}@example.test" }));
+
+        var refusal = await Refused(await Send(_ownerAgent, workspace, "invite-member", "InviteMember", new { TenantId = workspace, Email = "one.more@example.test" }), HttpStatusCode.BadRequest);
+
+        Assert.That(refusal, Does.Contain("20 people").And.Contain("tomorrow"));
+    }
+
+    [Test]
+    public async Task The_email_of_an_invitation_reads_as_waiting_sent_or_refused()
+    {
+        var workspace = await CreateAsync();
+        var sent = await InviteAsync(workspace, MemberEmail);
+        var refused = await InviteAsync(workspace, "joan@example.test");
+        var waiting = await InviteAsync(workspace, "ann@example.test");
+        _factory.Accounting.RefuseEmail(refused, "HTTP 400");
+
+        using var platform = _factory.AsPlatform();
+        var unsent = (await Read(platform, "platform-001", "list-unsent-invitations")).GetProperty("invitations").EnumerateArray().Select(i => i.GetProperty("invitation_id").GetString()).ToArray();
+        Assert.That(unsent, Is.EquivalentTo(new[] { sent, waiting }));
+
+        await Created(await Send(platform, workspace, "send-invitation-email", "SendInvitationEmail", new { CorrelationId = workspace, TenantId = workspace, InvitationId = sent }));
+
+        var read = (await Read(_ownerAgent, workspace, "list-workspace-members")).GetProperty("invitations").EnumerateArray().ToDictionary(i => i.GetProperty("invitation_id").GetString()!, i => i.GetProperty("emailed").GetString());
+        Assert.That((read[sent], read[refused], read[waiting]), Is.EqualTo(("sent", "refused", "waiting")));
+    }
+
+    [Test]
+    public async Task What_the_process_manager_sends_and_reads_is_the_platforms_alone()
+    {
+        var workspace = await CreateAsync();
+        var invitation = await InviteAsync(workspace, MemberEmail);
+
+        Assert.That(await Catalogue(_ownerAgent, workspace), Does.Not.Contain("send-invitation-email"));
+        Assert.That((await Send(_ownerAgent, workspace, "send-invitation-email", "SendInvitationEmail", new { CorrelationId = workspace, TenantId = workspace, InvitationId = invitation })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That((await _ownerAgent.GetAsync($"{Route(workspace)}/queries/list-unsent-invitations")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
+    // ── who opens its route ──
+
+    [Test]
+    public async Task A_members_session_key_and_exchange_token_open_the_route_a_strangers_do_not()
+    {
+        var workspace = await WithMemberAsync();
+
+        using var session = _factory.WithSession(_member);
+        Assert.That((await Read(session, workspace, "get-account")).GetProperty("role").GetString(), Is.EqualTo("member"));
+        Assert.That((await Read(_memberAgent, workspace, "get-account")).GetProperty("role").GetString(), Is.EqualTo("member"));
+
+        using var http = _factory.CreateClient();
+        var exchange = await Testbed.Json(await http.PostAsync("/api/best/auth/token", Testbed.Form(("grant_type", "client_credentials"), ("client_id", _member), ("client_secret", _memberKey))));
+        using var token = _factory.CreateClient();
+        token.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", exchange.GetProperty("access_token").GetString());
+        Assert.That((await token.GetAsync($"{Route(workspace)}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+        var stranger = await _strangerAgent.GetAsync($"{Route(workspace)}/queries/get-account");
+        Assert.That(stranger.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        var error = (await Testbed.Json(stranger)).GetProperty("error");
+        Assert.That(error.GetProperty("code").GetString(), Is.EqualTo("NOT_A_MEMBER"));
+        Assert.That(error.GetProperty("message").GetString(), Does.Contain("Do NOT register again"));
+        using var strangerSession = _factory.WithSession(_stranger);
+        Assert.That((await strangerSession.GetAsync($"{Route(workspace)}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+    }
+
+    [Test]
+    public async Task A_key_opens_only_the_workspaces_its_person_is_in_never_another_persons_own_account()
+    {
+        await WithMemberAsync();
+
+        Assert.That((await _memberAgent.GetAsync($"{Route(_owner)}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "being in the same workspace opens nothing else");
+    }
+
+    [Test]
+    public async Task A_workspaces_id_in_another_spelling_opens_nothing()
+    {
+        var workspace = await WithMemberAsync();
+
+        Assert.That((await _memberAgent.GetAsync($"{Route(workspace.ToUpperInvariant())}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+    }
+
+    [Test]
+    public async Task A_store_that_cannot_say_who_is_in_answers_503_never_401()
+    {
+        var workspace = await WithMemberAsync();
+        _factory.Accounting.Readable = false;
+
+        Assert.That((await _memberAgent.GetAsync($"{Route(workspace)}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        using var session = _factory.WithSession(_member);
+        Assert.That((await session.GetAsync($"{Route(workspace)}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+    }
+
+    [Test]
+    public async Task Someone_removed_is_refused_from_their_next_call_and_keeps_their_own_account()
+    {
+        var workspace = await WithMemberAsync();
+
+        await Created(await Send(_ownerAgent, workspace, "remove-member", "RemoveMember", new { TenantId = workspace, MemberId = _member, RemovedBy = _stranger }));
+
+        Assert.That(_factory.Accounting.Sent.Last().Data!.ToString(), Does.Contain(_owner).And.Not.Contain(_stranger));
+        Assert.That((await _memberAgent.GetAsync($"{Route(workspace)}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        using var session = _factory.WithSession(_member);
+        Assert.That((await session.GetAsync($"{Route(workspace)}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That((await Read(_memberAgent, _member, "list-workspaces")).GetProperty("workspaces").GetArrayLength(), Is.Zero);
+    }
+
+    [Test]
+    public async Task Their_open_stream_ends_at_its_next_keepalive()
+    {
+        var workspace = await WithMemberAsync();
+        var was = EventsController.KeepAlive;
+        EventsController.KeepAlive = TimeSpan.FromMilliseconds(100);
+        try
+        {
+            using var response = await _memberAgent.SendAsync(new HttpRequestMessage(HttpMethod.Get, $"{Route(workspace)}/events/stream"), HttpCompletionOption.ResponseHeadersRead);
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(cts.Token));
+            Assert.That(await reader.ReadLineAsync(cts.Token), Does.Contain("listening"));
+
+            // Still open across keepalives: the key opens its person's account, not the workspace, and that must not read as revoked.
+            for (var line = await reader.ReadLineAsync(cts.Token); line?.Contains("keepalive") != true; line = await reader.ReadLineAsync(cts.Token))
+                Assert.That(line, Does.Not.Contain("closed"));
+
+            await Created(await Send(_ownerAgent, workspace, "remove-member", "RemoveMember", new { TenantId = workspace, MemberId = _member }));
+
+            string? last = null;
+            for (var line = await reader.ReadLineAsync(cts.Token); line is not null; line = await reader.ReadLineAsync(cts.Token))
+                if (line.Length > 0) last = line;
+            Assert.That(last, Does.Contain("no longer in this workspace"));
+        }
+        finally
+        {
+            EventsController.KeepAlive = was;
+        }
+    }
+
+    // ── what each may send ──
+
+    [Test]
+    public async Task A_member_is_neither_offered_nor_let_do_what_is_the_owners()
+    {
+        var workspace = await WithMemberAsync();
+        string[] owners = ["remove-member", "hand-over-workspace", "close-workspace", "set-setting"];
+
+        var offered = await Catalogue(_memberAgent, workspace);
+        Assert.That(offered, Does.Contain("run-job").And.Contain("invite-member").And.Contain("leave-workspace"));
+        foreach (var command in owners) Assert.That(offered, Does.Not.Contain(command));
+        var ownerOffered = await Catalogue(_ownerAgent, workspace);
+        foreach (var command in owners) Assert.That(ownerOffered, Does.Contain(command));
+
+        Assert.That(await Refused(await Send(_memberAgent, workspace, "remove-member", "RemoveMember", new { TenantId = workspace, MemberId = _owner }), HttpStatusCode.Forbidden), Does.Contain("list-workspace-members"));
+        Assert.That(await Refused(await Send(_memberAgent, workspace, "hand-over-workspace", "HandOverWorkspace", new { TenantId = workspace, NewOwnerId = _member }), HttpStatusCode.Forbidden), Does.Contain("owner"));
+        Assert.That(await Refused(await Send(_memberAgent, workspace, "close-workspace", "CloseWorkspace", new { TenantId = workspace }), HttpStatusCode.Forbidden), Does.Contain("owner"));
+        Assert.That(await Refused(await Send(_memberAgent, workspace, "set-setting", "SetSetting", new { TenantId = workspace, Name = "x", Value = "y" }), HttpStatusCode.Forbidden), Does.Contain("owner"));
+
+        using var memberSession = _factory.WithSession(_member);
+        Assert.That(await Catalogue(memberSession, workspace), Does.Not.Contain("register-node"));
+        Assert.That(await Refused(await Send(memberSession, workspace, "register-node", "RegisterNode", new { TenantId = workspace, Node = "lab-a" }), HttpStatusCode.Forbidden), Does.Contain("owner"));
+        using var ownerSession = _factory.WithSession(_owner);
+        Assert.That(await Catalogue(ownerSession, workspace), Does.Contain("register-node"), "its owner, signed in");
+    }
+
+    [Test]
+    public async Task What_belongs_to_a_persons_own_account_is_not_sent_on_a_workspace_nor_the_reverse()
+    {
+        var workspace = await WithMemberAsync();
+
+        var onWorkspace = await Catalogue(_ownerAgent, workspace);
+        foreach (var command in new[] { "create-workspace", "accept-invitation", "decline-invitation", "revoke-api-key" }) Assert.That(onWorkspace, Does.Not.Contain(command));
+        using var session = _factory.WithSession(_owner);
+        Assert.That(await Catalogue(session, workspace), Does.Not.Contain("generate-api-key"), "a workspace holds no key of its own");
+        Assert.That(await Refused(await Send(session, workspace, "generate-api-key", "GenerateApiKey", new { TenantId = workspace, Label = "x" }), HttpStatusCode.Forbidden), Does.Contain(_owner));
+
+        var onOwn = await Catalogue(_ownerAgent, _owner);
+        foreach (var command in new[] { "invite-member", "remove-member", "close-workspace", "leave-workspace" }) Assert.That(onOwn, Does.Not.Contain(command));
+        Assert.That(await Refused(await Send(_ownerAgent, _owner, "invite-member", "InviteMember", new { TenantId = _owner, Email = "joan@example.test" }), HttpStatusCode.Forbidden), Does.Contain("create-workspace"));
+        Assert.That(await Catalogue(_ownerAgent, _owner), Does.Contain("set-setting"), "their own account's settings are theirs");
+    }
+
+    [Test]
+    public async Task A_payload_naming_another_tenant_is_refused_as_on_any_account()
+    {
+        var workspace = await WithMemberAsync();
+
+        var response = await Send(_memberAgent, workspace, "run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _member, Size = "small", Image = "busybox:1.36" });
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+    }
+
+    // ── its work is its own ──
+
+    [Test]
+    public async Task What_a_member_orders_is_on_the_workspaces_bill_and_says_who_ordered()
+    {
+        var workspace = await WithMemberAsync();
+
+        var order = (await Created(await _memberAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
+        _factory.Market.Start(order);
+
+        var orders = (await Read(_ownerAgent, workspace, "get-orders")).GetProperty("orders").EnumerateArray().Select(o => o.GetProperty("order").GetString());
+        Assert.That(orders, Does.Contain(order), "anyone in it reads it");
+        Assert.That((await Read(_memberAgent, _member, "get-orders")).GetProperty("orders").GetArrayLength(), Is.Zero, "and it is not on the member's own account");
+
+        var job = (await Read(_ownerAgent, workspace, "get-usage")).GetProperty("jobs").EnumerateArray().Single();
+        Assert.That((job.GetProperty("ordered_by").GetString(), job.GetProperty("ordered_by_kind").GetString()), Is.EqualTo((_member, "agent")));
+        Assert.That((await Read(_memberAgent, _member, "get-usage")).GetProperty("jobs").GetArrayLength(), Is.Zero);
+    }
+
+    [Test]
+    public async Task A_member_logs_in_to_the_workspaces_namespace_with_their_own_key_as_long_as_they_are_in_it()
+    {
+        var workspace = await WithMemberAsync();
+
+        async Task<HttpResponseMessage> Login(string user, string key)
+        {
+            using var http = _factory.CreateClient();
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/best/auth/registry-token?service={WindletServerFactory.RegistryHost}&scope=repository:{workspace}/job:pull,push");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user}:{key}")));
+            return await http.SendAsync(request);
+        }
+
+        var granted = await Login(workspace, _memberKey);
+        Assert.That(granted.StatusCode, Is.EqualTo(HttpStatusCode.OK), await granted.Content.ReadAsStringAsync());
+        var claims = new JsonWebToken((await Testbed.Json(granted)).GetProperty("token").GetString()!);
+        Assert.That(claims.GetPayloadValue<object>("access").ToString(), Does.Contain($"{workspace}/job"));
+
+        Assert.That((await Login(workspace, _strangerKey)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+
+        await Created(await Send(_ownerAgent, workspace, "remove-member", "RemoveMember", new { TenantId = workspace, MemberId = _member }));
+        Assert.That((await Login(workspace, _memberKey)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+    }
+
+    // ── its owner ──
+
+    [Test]
+    public async Task A_handover_makes_the_member_its_owner_and_leaves_the_owner_a_member()
+    {
+        var workspace = await WithMemberAsync();
+
+        Assert.That(await Refused(await Send(_ownerAgent, workspace, "hand-over-workspace", "HandOverWorkspace", new { TenantId = workspace, NewOwnerId = _stranger }), HttpStatusCode.BadRequest), Does.Contain("NewOwnerId").And.Contain("not in this workspace"));
+        Assert.That(await Refused(await Send(_ownerAgent, workspace, "hand-over-workspace", "HandOverWorkspace", new { TenantId = workspace, NewOwnerId = _owner }), HttpStatusCode.BadRequest), Does.Contain("own it already"));
+        await Created(await Send(_ownerAgent, workspace, "hand-over-workspace", "HandOverWorkspace", new { TenantId = workspace, NewOwnerId = _member }));
+
+        Assert.That((await Read(_memberAgent, workspace, "get-account")).GetProperty("role").GetString(), Is.EqualTo("owner"));
+        Assert.That((await Read(_ownerAgent, workspace, "get-account")).GetProperty("role").GetString(), Is.EqualTo("member"));
+        var people = (await Read(_ownerAgent, workspace, "list-workspace-members")).GetProperty("members").EnumerateArray().Select(m => m.GetProperty("member_id").GetString()).ToArray();
+        Assert.That(people[0], Is.EqualTo(_member), "the owner first");
+        Assert.That(await Catalogue(_ownerAgent, workspace), Does.Not.Contain("close-workspace"));
+        await Created(await Send(_memberAgent, workspace, "remove-member", "RemoveMember", new { TenantId = workspace, MemberId = _owner }));
+    }
+
+    [Test]
+    public async Task The_owner_neither_removes_themselves_nor_leaves_and_a_member_leaves_at_once()
+    {
+        var workspace = await WithMemberAsync();
+
+        Assert.That(await Refused(await Send(_ownerAgent, workspace, "remove-member", "RemoveMember", new { TenantId = workspace, MemberId = _owner }), HttpStatusCode.BadRequest), Does.Contain("hand-over-workspace"));
+        Assert.That(await Refused(await Send(_ownerAgent, workspace, "leave-workspace", "LeaveWorkspace", new { TenantId = workspace }), HttpStatusCode.BadRequest), Does.Contain("hand-over-workspace"));
+
+        await Created(await Send(_memberAgent, workspace, "leave-workspace", "LeaveWorkspace", new { TenantId = workspace, MemberId = _owner }));
+
+        Assert.That((await _memberAgent.GetAsync($"{Route(workspace)}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "the one who leaves is the credential's, never what was sent");
+        Assert.That((await Read(_ownerAgent, workspace, "get-account")).GetProperty("role").GetString(), Is.EqualTo("owner"));
+    }
+
+    [Test]
+    public async Task It_does_not_close_while_an_order_of_its_is_running_and_closed_it_opens_for_nobody()
+    {
+        var workspace = await WithMemberAsync();
+        var order = (await Created(await _memberAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
+
+        var refusal = await Refused(await Send(_ownerAgent, workspace, "close-workspace", "CloseWorkspace", new { TenantId = workspace }), HttpStatusCode.BadRequest);
+        Assert.That(refusal, Does.Contain(order).And.Contain("stop-job"));
+
+        _factory.Market.End(order, "stopped", "by its client");
+        await Created(await Send(_ownerAgent, workspace, "close-workspace", "CloseWorkspace", new { TenantId = workspace, ClosedBy = _stranger }));
+
+        Assert.That((await _ownerAgent.GetAsync($"{Route(workspace)}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That((await Read(_ownerAgent, _owner, "list-workspaces")).GetProperty("workspaces").GetArrayLength(), Is.Zero);
+    }
+
+    [Test]
+    public async Task Its_people_are_read_on_its_route_and_a_persons_lists_on_their_own()
+    {
+        var workspace = await WithMemberAsync();
+
+        Assert.That((await _ownerAgent.GetAsync($"{Route(_owner)}/queries/list-workspace-members")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That((await _ownerAgent.GetAsync($"{Route(workspace)}/queries/list-workspaces")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That((await _ownerAgent.GetAsync($"{Route(workspace)}/queries/list-invitations")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
+    [Test]
+    public async Task A_command_not_confirmed_in_time_says_so_never_done()
+    {
+        var workspace = await WithMemberAsync();
+        _factory.Accounting.Applies = false;
+
+        var response = await Send(_ownerAgent, workspace, "remove-member", "RemoveMember", new { TenantId = workspace, MemberId = _member });
+
+        Assert.That(await Refused(response, HttpStatusCode.ServiceUnavailable), Does.Contain("not confirmed yet"));
+    }
+
+    [Test]
+    public async Task The_recipes_are_published_to_whoever_can_drive_them()
+    {
+        var workspace = await WithMemberAsync();
+
+        static async Task<string[]> Recipes(HttpClient client, string tenant) =>
+            (await Testbed.Json(await client.GetAsync($"{Route(tenant)}/workflows"))).GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()!).ToArray();
+
+        Assert.That(await Recipes(_ownerAgent, _owner), Does.Contain("io.windlet.workflows.open-a-workspace").And.Not.Contain("io.windlet.workflows.work-in-a-workspace"));
+        Assert.That(await Recipes(_memberAgent, workspace), Does.Contain("io.windlet.workflows.work-in-a-workspace").And.Not.Contain("io.windlet.workflows.own-a-workspace").And.Not.Contain("io.windlet.workflows.open-a-workspace"));
+        Assert.That(await Recipes(_ownerAgent, workspace), Does.Contain("io.windlet.workflows.own-a-workspace"));
+    }
+}

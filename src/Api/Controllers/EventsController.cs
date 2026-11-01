@@ -185,6 +185,13 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, Live
         // The account is a snapshot computed under the store's lock: never a live object read on this thread.
         var (read, account) = await reader.TryGetAccountAsync(tenantId);
         if (read && account is null or { ClosedAt: not null }) return "the account is closed";
+        // On a workspace, the credential is its person's: they must still be in it, and a key must still open their own account.
+        if (CommandSenders.AccountOf(User) is { } person && !string.Equals(person, tenantId, StringComparison.Ordinal))
+        {
+            var (inRead, role) = await WorkspaceAccess.RoleAsync(reader, person, tenantId);
+            if (inRead && role is null) return "you are no longer in this workspace";
+            if (read) (read, account) = await reader.TryGetAccountAsync(person);
+        }
         var key = Request.Headers[AuthConstants.ApiKeyHeaderName].ToString();
         // Read on the detached snapshot: a keepalive is not a use of the key, so last_used_at is not touched.
         if (read && authType == AuthTypes.ApiKey && key.Length > 0 && !account!.OpensWith(AuthConstants.Sha256Hex(key)))

@@ -41,7 +41,18 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["set-setting"] = ["TenantId", "Name", "Value"],
         ["record-object-stored"] = ["TenantId", "Key", "Bytes", "Upload"],
         ["record-object-deleted"] = ["TenantId", "Key", "Upload"],
-        ["record-output-failure"] = ["TenantId", "Order", "Reason"]
+        ["record-output-failure"] = ["TenantId", "Order", "Reason"],
+        // A workspace's people (spec#200): on its own Collaborating stream, the people's ids written by the edge from the credential.
+        ["create-workspace"] = ["CorrelationId", "TenantId", "Name", "OwnerEmail"],
+        ["invite-member"] = ["CorrelationId", "TenantId", "InvitationId", "Email", "InvitedBy", "InvitedByEmail"],
+        ["accept-invitation"] = ["CorrelationId", "TenantId", "InvitationId", "MemberId", "MemberEmail"],
+        ["decline-invitation"] = ["CorrelationId", "TenantId", "InvitationId", "MemberEmail"],
+        ["cancel-invitation"] = ["CorrelationId", "TenantId", "InvitationId", "CancelledBy"],
+        ["remove-member"] = ["CorrelationId", "TenantId", "MemberId", "RemovedBy"],
+        ["leave-workspace"] = ["CorrelationId", "TenantId", "MemberId"],
+        ["hand-over-workspace"] = ["CorrelationId", "TenantId", "NewOwnerId", "HandedBy"],
+        ["close-workspace"] = ["CorrelationId", "TenantId", "ClosedBy", "Reason"],
+        ["send-invitation-email"] = ["CorrelationId", "TenantId", "InvitationId"]
     };
 
     public const string Source = "accounting";
@@ -75,6 +86,15 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             case "set-platform-setting": await SetPlatformSettingAsync(request, payload); break;
             case "set-account-price": await SetAccountPriceAsync(request, payload); break;
             case "set-setting": await SetSettingAsync(request, payload); break;
+            case "create-workspace":
+            case "invite-member":
+            case "accept-invitation":
+            case "decline-invitation":
+            case "cancel-invitation":
+            case "remove-member":
+            case "leave-workspace":
+            case "hand-over-workspace":
+            case "close-workspace": await WorkspaceCommandAsync(request, schema, payload); break;
             default: await ForwardAsync(request, schema, payload); break;
         }
     }
@@ -184,6 +204,39 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         if (!await Settle.UntilAsync(async () => (await store.TryGetTenantSettingsAsync(tenant)) is (true, var all) && all.Any(s => s.Name == definition.Name && s.Value == value), Within))
             throw new PlatformUnavailableException($"The new value of {definition.Name} is not confirmed yet: read get-settings in a moment, and set it again if it does not show.");
         upgrades.Forget(tenant);
+    }
+
+    /// <summary>
+    /// A workspace's people changed: answered once what the command changed reads so, so the caller's next read and the next call of
+    /// whoever came or went already tell it. An aggregate that dropped it silently is the edge's bug: this says not confirmed.
+    /// </summary>
+    private async Task WorkspaceCommandAsync(CloudEventRequest request, string schema, JsonObject payload)
+    {
+        await ForwardAsync(request, schema, payload);
+        var workspace = Text(payload, "CorrelationId");
+        var person = Text(payload, "TenantId");
+        var invitation = Text(payload, "InvitationId");
+        var member = Text(payload, "MemberId");
+        if (workspace is null) return;
+
+        async Task<bool> Answered() => (await store.TryGetInvitationAsync(invitation!)) is (true, { } i) && i.Status != Contracts.Model.Platform.Invitation.Pending;
+        async Task<bool> Gone(string who) => (await store.TryGetMemberAsync(workspace, who)) is (true, null);
+        Func<Task<bool>>? settled = schema.ToLowerInvariant() switch
+        {
+            "create-workspace" => async () => (await store.TryGetAccountAsync(workspace)) is (true, { IsWorkspace: true })
+                                              && (await store.TryGetMembershipsAsync(person!)) is (true, var mine) && mine.Any(m => m.WorkspaceId == workspace)
+                                              && (await store.TryGetMemberAsync(workspace, person!)) is (true, not null),
+            "invite-member" => async () => (await store.TryGetPendingInvitationsOfWorkspaceAsync(workspace)) is (true, var waiting) && waiting.Any(i => i.Id == invitation),
+            "accept-invitation" => async () => (await store.TryGetMemberAsync(workspace, member!)) is (true, not null)
+                                               && (await store.TryGetMembershipsAsync(member!)) is (true, var theirs) && theirs.Any(m => m.WorkspaceId == workspace),
+            "decline-invitation" or "cancel-invitation" => Answered,
+            "remove-member" or "leave-workspace" => () => Gone(member!),
+            "hand-over-workspace" => async () => (await store.TryGetMemberAsync(workspace, Text(payload, "NewOwnerId")!)) is (true, { Role: Contracts.Model.Platform.WorkspaceRoles.Owner }),
+            "close-workspace" => async () => (await store.TryGetAccountAsync(workspace)) is (true, { ClosedAt: not null }),
+            _ => null
+        };
+        if (settled is not null && !await Settle.UntilAsync(settled, Within))
+            throw new PlatformUnavailableException($"{schema} is not confirmed yet: read list-workspaces or list-workspace-members in a moment, and send it again if it does not show.");
     }
 
     /// <summary>A person's decision on a registration: answered once the registration has left pending, so the agent's next poll reads it.</summary>

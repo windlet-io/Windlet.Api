@@ -108,7 +108,7 @@ public class UnitTests
         Assert.That(steps.All(s => s.GetProperty("dataschema").GetString()!.StartsWith("https://h/api/best/tenants/t/")), Is.True);
         Assert.That(BestWorkflowCatalogue.BuildRecipe("io.windlet.workflows.run-a-job", "https://h", (_, s) => s != "run-job"), Is.Null, "hidden with its command");
         Assert.That(BestWorkflowCatalogue.BuildRecipe("io.windlet.workflows.run-a-job", "https://h", (k, s) => k != "query" || s != "get-orders"), Is.Null, "and with a query this host does not answer");
-        Assert.That(BestWorkflowCatalogue.BuildIndex().Length, Is.EqualTo(13), "seven on an account's lane, six on the admin lane");
+        Assert.That(BestWorkflowCatalogue.BuildIndex().Length, Is.EqualTo(16), "ten on an account's lane, six on the admin lane");
         Assert.That(BestWorkflowCatalogue.WorkflowsByCommand["set-platform-setting"], Is.EquivalentTo(new[] { "io.windlet.workflows.change-a-platform-setting", "io.windlet.workflows.set-the-prices" }));
         Assert.That(BestWorkflowCatalogue.WorkflowsByQuery["get-fleet-node"], Is.EquivalentTo(new[] { "io.windlet.workflows.onboard-a-node", "io.windlet.workflows.take-a-node-off-the-market" }));
         Assert.That(BestWorkflowCatalogue.WorkflowsByCommand["revoke-admin-key"], Is.EqualTo(new[] { "io.windlet.workflows.revoke-this-admin-agent" }));

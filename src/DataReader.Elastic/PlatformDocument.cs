@@ -16,6 +16,17 @@ internal sealed class PlatformDocument
     public DateTime? CreatedAt { get; set; }
     public DateTime? ExpiresAt { get; set; }
     public string? Email { get; set; }
+    /// <summary>An account's kind, and a workspace's owner.</summary>
+    public string? Kind { get; set; }
+    public string? OwnerId { get; set; }
+    // A Member, a Membership and an Invitation (spec#200); Name is the workspace's name on all three.
+    public string? WorkspaceId { get; set; }
+    public string? MemberId { get; set; }
+    public string? Role { get; set; }
+    public string? InvitedBy { get; set; }
+    public string? InvitedByEmail { get; set; }
+    public DateTime? EmailedAt { get; set; }
+    public string? EmailError { get; set; }
 
     public string? KeyHash { get; set; }
     public string? KeyLabel { get; set; }
@@ -134,4 +145,10 @@ internal static class DocTypes
     /// <summary>One of an account's own settings (spec#148 decision 9): id = setting:&lt;name&gt;, in the account's partition.</summary>
     public const string TenantSetting = "TenantSetting";
     public const string StorageObject = "StorageObject";
+    /// <summary>A person in a workspace: id = member:&lt;person&gt;, in the workspace's partition.</summary>
+    public const string Member = "Member";
+    /// <summary>A workspace a person is in: id = membership:&lt;workspace&gt;, in the person's partition.</summary>
+    public const string Membership = "Membership";
+    /// <summary>An invitation into a workspace, in the platform's partition.</summary>
+    public const string Invitation = "Invitation";
 }

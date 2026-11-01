@@ -219,8 +219,28 @@ A node's two are token buckets given back one permit each window/limit (every qu
 refused node's 429 says in its `Retry-After` when its next permit comes (1 second here), well inside the 90 seconds of silence that mark a node
 lost; every other refusal says the window.
 
-Nothing of Windlet is a workspace, and nothing an account reads names the hardware: an order names a size, and the
-receipt names the size and its price.
+Nothing an account reads names the hardware: an order names a size, and the receipt names the size and its price.
+
+### Workspaces
+
+A workspace (spec#200, Sudio's pattern) is an account of its own that several people work in: `create-workspace` on a person's
+own route opens one, with a name alone, and they own it. Its route is `/api/best/tenants/{workspaceId}`, and everything on it is
+the workspace's: its orders are on its bill, its images in its namespace, its data in its storage. It holds no key of its own: each
+person opens it with their own session or their own agent's key, and what they do is recorded as theirs (`get-usage` names who
+ordered). The doors read the person's Member document at every call, so someone removed is refused from their next call (401 for a
+key, 403 for a session, as on any other account's route), their open stream ends at its next keepalive and the registry stops
+giving them tokens.
+
+Where a command may be sent is its schema's `x-workspace`, which the catalogue applies too, so nobody is offered what would be
+refused: absent, on an own account and in any workspace; `personal`, on an own account only (keys, approving an agent, answering an
+invitation); `workspace`, on a workspace by anyone in it (inviting, leaving); `owner`, on an own account or a workspace by its owner
+(settings, nodes); `workspace-owner`, by its owner only (removing, handing over, closing). The edge writes who acted and every id from
+the credential, whatever was sent, and refuses in words what Accounting would silently drop: at most 10 workspaces owned, 50 people,
+50 invitations waiting, 20 invitations a day per person and workspace; an invitation is answered only by the account holding the
+address it went to; a workspace does not close while an order of its is running. Each answers once what it changed reads so.
+
+Windlet.ProcessManagers' invitation process manager reads `list-unsent-invitations` and sends `send-invitation-email`, and
+Windlet.Accounting sends it through Mailgun and records what came of it, which `list-workspace-members` shows as `emailed`.
 
 ## Run it
 

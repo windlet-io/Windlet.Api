@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RemoveMember",
+  "description": "Takes a person out of THIS workspace: from their next call its route no longer opens to their session or their key. Their own account is untouched, and an order they placed keeps running, because it is the workspace's. Only the workspace's OWNER sends it, on the WORKSPACE's route; the owner never removes themselves (hand-over-workspace hands it to a member, close-workspace closes it). Produces: MemberRemovedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "Written by the platform at the edge: the workspace (the route), lower case. Anything sent here is replaced."
+    },
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The workspace's id: the route this is sent on."
+    },
+    "MemberId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The person to remove, as the workspace's members list names them."
+    },
+    "RemovedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by the platform at the edge from the credential. Anything sent here is replaced."
+    }
+  },
+  "required": [
+    "TenantId",
+    "MemberId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "workspace-owner",
+  "impact": {
+    "categories": [
+      "access"
+    ],
+    "confirmation": "recommended",
+    "warning": "This person loses access to the workspace at their next call."
+  }
+}

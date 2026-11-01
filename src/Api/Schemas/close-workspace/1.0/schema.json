@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CloseWorkspace",
+  "description": "Closes THIS workspace for good: nobody works in it any more and every member's access ends. IRREVERSIBLE. Only the workspace's OWNER sends it, on the WORKSPACE's route; ask them plainly and get their explicit agreement first. Produces: WorkspaceClosedV1, AccountClosedV1.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "Written by the platform at the edge: the workspace (the route), lower case. Anything sent here is replaced."
+    },
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The workspace's id: the route this is sent on."
+    },
+    "ClosedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by the platform at the edge from the credential. Anything sent here is replaced."
+    },
+    "Reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 200,
+      "description": "For the record: why it was closed."
+    }
+  },
+  "required": [
+    "TenantId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "workspace-owner",
+  "impact": {
+    "categories": [
+      "destructive",
+      "irreversible"
+    ],
+    "confirmation": "required",
+    "warning": "The workspace is closed for everyone. This cannot be undone."
+  }
+}

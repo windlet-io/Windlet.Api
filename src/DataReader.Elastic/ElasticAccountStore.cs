@@ -179,6 +179,86 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         return (read, read ? docs.Where(d => d.SettingValue is { Length: > 0 } && d.Name is { Length: > 0 }).Select(ToPlatformSetting).ToList() : []);
     }
 
+    public async Task<(bool Success, WorkspaceMember? Member)> TryGetMemberAsync(string workspaceId, string personId)
+    {
+        var (read, doc) = await GetAsync($"{workspaceId}:member:{personId}", DocTypes.Member, "member");
+        return (read, doc is null ? null : ToMember(doc));
+    }
+
+    public async Task<(bool Success, IReadOnlyList<WorkspaceMember> Members)> TryGetMembersAsync(string workspaceId)
+    {
+        var (read, docs) = await SearchPartitionAsync(workspaceId, DocTypes.Member, "the workspace's people", 200);
+        return (read, read ? docs.Select(ToMember).ToList() : []);
+    }
+
+    public async Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)> TryGetMembershipsAsync(string personId)
+    {
+        var (read, docs) = await SearchPartitionAsync(personId, DocTypes.Membership, "the person's workspaces", 200);
+        return (read, read ? docs.Select(ToMember).ToList() : []);
+    }
+
+    public async Task<(bool Success, Invitation? Invitation)> TryGetInvitationAsync(string invitationId)
+    {
+        var (read, doc) = await GetAsync($"{settings.PlatformTenantId}:{invitationId}", DocTypes.Invitation, "invitation");
+        return (read, doc is null ? null : ToInvitation(doc));
+    }
+
+    public async Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetPendingInvitationsOfWorkspaceAsync(string workspaceId)
+    {
+        var (read, docs) = await SearchPlatformAsync(DocTypes.Invitation, "the workspace's invitations", 200,
+            f => f.Term(t => t.Field("workspaceId.keyword").Value(workspaceId)),
+            f => f.Term(t => t.Field("status.keyword").Value(Invitation.Pending)));
+        return (read, read ? docs.Select(ToInvitation).ToList() : []);
+    }
+
+    public async Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetInvitationsForEmailAsync(string email)
+    {
+        var (read, docs) = await SearchPlatformAsync(DocTypes.Invitation, "the invitations for an address", 200,
+            f => f.Term(t => t.Field("email.keyword").Value(email)),
+            f => f.Term(t => t.Field("status.keyword").Value(Invitation.Pending)));
+        return (read, read ? docs.Select(ToInvitation).ToList() : []);
+    }
+
+    public async Task<(bool Success, int Count)> TryCountInvitationsByAsync(string workspaceId, string personId, DateTime since)
+    {
+        var (read, docs) = await SearchPlatformAsync(DocTypes.Invitation, "the invitations a person sent", 200,
+            f => f.Term(t => t.Field("workspaceId.keyword").Value(workspaceId)),
+            f => f.Term(t => t.Field("invitedBy.keyword").Value(personId)),
+            f => f.Range(r => r.Date(d => d.Field("createdAt").Gte(since))));
+        return (read, docs.Count);
+    }
+
+    public async Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetUnsentInvitationsAsync(DateTime now, int limit)
+    {
+        try
+        {
+            var response = await Client.SearchAsync<PlatformDocument>(s => s
+                .Indices(Index)
+                .IgnoreUnavailable(true)
+                .Size(limit)
+                .Query(q => q.Bool(b => b
+                    .Filter(
+                        f => f.Term(t => t.Field("partition.keyword").Value(settings.PlatformTenantId)),
+                        f => f.Term(t => t.Field("docType.keyword").Value(DocTypes.Invitation)),
+                        f => f.Term(t => t.Field("status.keyword").Value(Invitation.Pending)),
+                        f => f.Range(r => r.Date(d => d.Field("expiresAt").Gt(now))))
+                    .MustNot(m => m.Exists(e => e.Field("emailedAt")), m => m.Exists(e => e.Field("emailError")))))
+                .Sort(so => so.Field("createdAt", f => f.Order(SortOrder.Asc).UnmappedType(global::Elastic.Clients.Elasticsearch.Mapping.FieldType.Date))));
+            if (!response.IsValidResponse)
+            {
+                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
+                logger.LogError("The unsent invitations' read failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+                return (false, []);
+            }
+            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Select(ToInvitation).ToList());
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The unsent invitations' read failed");
+            return (false, []);
+        }
+    }
+
     /// <summary>A search of one document type in the platform's partition. A missing index holds nothing; any other failure is the store's.</summary>
     private Task<(bool Success, IReadOnlyList<PlatformDocument> Docs)> SearchPlatformAsync(string docType, string what, int size,
         params Action<QueryDescriptor<PlatformDocument>>[] filters) =>
@@ -246,7 +326,35 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         KeyHash = d.KeyHash is { Length: > 0 } ? d.KeyHash : null,
         KeyLabel = d.KeyLabel ?? string.Empty,
         KeyCreatedAt = d.KeyCreatedAt,
-        ChangedAt = d.Applies
+        ChangedAt = d.Applies,
+        Kind = d.Kind is { Length: > 0 } kind ? kind : AccountKinds.Individual,
+        Name = d.Name,
+        OwnerId = d.OwnerId
+    };
+
+    internal static WorkspaceMember ToMember(PlatformDocument d) => new()
+    {
+        WorkspaceId = d.WorkspaceId ?? string.Empty,
+        MemberId = d.MemberId ?? string.Empty,
+        Email = d.Email,
+        Role = d.Role == WorkspaceRoles.Owner ? WorkspaceRoles.Owner : WorkspaceRoles.Member,
+        WorkspaceName = d.Name,
+        JoinedAt = d.CreatedAt
+    };
+
+    internal static Invitation ToInvitation(PlatformDocument d) => new()
+    {
+        Id = d.Id,
+        WorkspaceId = d.WorkspaceId ?? string.Empty,
+        WorkspaceName = d.Name,
+        Email = d.Email ?? string.Empty,
+        InvitedBy = d.InvitedBy,
+        InvitedByEmail = d.InvitedByEmail,
+        Status = d.Status ?? Invitation.Pending,
+        CreatedAt = d.CreatedAt,
+        ExpiresAt = d.ExpiresAt,
+        EmailedAt = d.EmailedAt,
+        EmailError = d.EmailError
     };
 
     internal static AdminRegistration ToAdminRegistration(PlatformDocument d) => new()

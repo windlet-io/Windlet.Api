@@ -41,6 +41,7 @@ public class BestController(
     IBestEnvelopeNormalizer envelopeNormalizer,
     AppSettings settings,
     IDataReader dataReader,
+    IMarketStore market,
     CommandAnswers answers,
     ILogger<BestController> logger) : ControllerBase
 {
@@ -56,6 +57,11 @@ public class BestController(
     private bool IsAdminPerson => AdminLane.IsAdminPerson(User);
     private string? CallerNode => User.FindFirst("Node")?.Value;
     private string? CallerAdmin => AdminLane.AdminIdOf(User);
+    private string? CallerPerson => CommandSenders.AccountOf(User);
+    private string RouteTenant => RouteData.Values["tenantId"] as string ?? string.Empty;
+    /// <summary>Where this command may be sent, by how the caller stands to the route: its own account, or a workspace they own or are in. A node's and the platform's stand elsewhere.</summary>
+    private string? WorkspaceRefusal(SchemaInfo schema) =>
+        IsPlatformCaller || IsAdminCaller || IsNodeCaller ? null : WorkspaceGate.Refusal(schema.Name, schema.Workspace, WorkspaceAccess.Standing(User, RouteTenant), CallerPerson);
 
     private string QueryLane => IsPlatformCaller ? QueryLanes.Platform : IsAdminCaller ? QueryLanes.Admin : IsNodeCaller ? QueryLanes.Node : QueryLanes.Tenant;
     private string Origin => $"{Request.Scheme}://{Request.Host}";
@@ -71,7 +77,7 @@ public class BestController(
         if (IsPlatformCaller) return schemas;
         if (IsAdminCaller) return schemas.Where(s => s.IsAdminScoped && (IsAdminPerson || !s.IsPersonOnly));
         if (IsNodeCaller) return schemas.Where(s => s.IsNodeScoped);
-        return schemas.Where(s => s.IsTenantScoped && (IsPerson || !s.IsPersonOnly));
+        return schemas.Where(s => s.IsTenantScoped && (IsPerson || !s.IsPersonOnly) && WorkspaceRefusal(s) is null);
     }
 
     [HttpGet("")]
@@ -176,6 +182,10 @@ public class BestController(
         if (AdminEdge(normalized.SchemaName, ce) is { } notThisAdmin) return notThisAdmin;
         if (await RegistrationDecisionEdgeAsync(normalized.SchemaName, ce, tenantId) is { } wrongCode) return wrongCode;
         if (await AdminDecisionEdgeAsync(normalized.SchemaName, ce) is { } wrongAdminCode) return wrongAdminCode;
+        if (await WorkspaceEdge.EnrichAsync(normalized.SchemaName, ce, tenantId, IsPlatformCaller ? null : CallerPerson, dataReader, market, DateTime.UtcNow) is { } refusal)
+            return refusal.Unavailable
+                ? StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", refusal.Message))
+                : BadRequest(BestError.From("INVALID_PARAMETER", refusal.Message));
         // The account a tenant command acts on is the route's: written here, so a payload that leaves it out is still partitioned.
         if (!IsPlatformCaller && !IsAdminCaller && ce.Data is JsonObject payload && payload["TenantId"] is null) payload["TenantId"] = tenantId;
 
@@ -246,6 +256,11 @@ public class BestController(
                 logger.LogError("BEST command rejected — '{Schema}' is the person's own, sent with a key", schemaName);
                 return StatusCode(StatusCodes.Status403Forbidden, BestError.From("OPERATION_NOT_ALLOWED",
                     $"Command '{schemaName}' is sent by the person themselves, signed in on the site: an agent does not approve an agent, mint a key or register a node. Ask the person to do it on their account page."));
+            }
+            if (WorkspaceRefusal(info) is { } elsewhere)
+            {
+                logger.LogInformation("BEST command refused — '{Schema}' is not sent from where this caller stands", schemaName);
+                return StatusCode(StatusCodes.Status403Forbidden, BestError.From("OPERATION_NOT_ALLOWED", elsewhere));
             }
         }
 

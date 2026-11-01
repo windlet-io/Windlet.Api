@@ -37,4 +37,29 @@ public interface IDataReader
 
     /// <summary>Every one of the account's own settings it has set (spec#148 decision 9), in a platform setting's shape; one never set holds its catalogue default.</summary>
     Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetTenantSettingsAsync(string tenantId);
+
+    // ── workspaces (spec#200): the people of one, in its partition and each person's, and the invitations, in the platform's ──
+
+    /// <summary>The person's Member document in the workspace: what every gate reads, by id, so it is current at once.</summary>
+    Task<(bool Success, WorkspaceMember? Member)> TryGetMemberAsync(string workspaceId, string personId);
+
+    /// <summary>Everyone in the workspace.</summary>
+    Task<(bool Success, IReadOnlyList<WorkspaceMember> Members)> TryGetMembersAsync(string workspaceId);
+
+    /// <summary>The workspaces the person is in.</summary>
+    Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)> TryGetMembershipsAsync(string personId);
+
+    Task<(bool Success, Invitation? Invitation)> TryGetInvitationAsync(string invitationId);
+
+    /// <summary>The workspace's invitations not yet answered; one past its expiry among them, for the caller to tell.</summary>
+    Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetPendingInvitationsOfWorkspaceAsync(string workspaceId);
+
+    /// <summary>The invitations not yet answered that were sent to this address, lower case.</summary>
+    Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetInvitationsForEmailAsync(string email);
+
+    /// <summary>How many invitations the person sent in the workspace since then, whatever became of them.</summary>
+    Task<(bool Success, int Count)> TryCountInvitationsByAsync(string workspaceId, string personId, DateTime since);
+
+    /// <summary>The invitations still waiting whose email was neither sent nor refused, oldest first.</summary>
+    Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetUnsentInvitationsAsync(DateTime now, int limit);
 }

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LeaveWorkspace",
+  "description": "Leaves THIS workspace on the person's word: from the next call its route no longer opens to their session or their key; their own account is untouched. Send it on the WORKSPACE's route. The owner leaves only alone, which closes the workspace; with others in it they hand it over (hand-over-workspace) or close it (close-workspace). Produces: MemberLeftV1, or WorkspaceClosedV1 and AccountClosedV1 when the last one leaves.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "Written by the platform at the edge: the workspace (the route), lower case. Anything sent here is replaced."
+    },
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The workspace's id: the route this is sent on."
+    },
+    "MemberId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by the platform at the edge from the credential. Anything sent here is replaced."
+    }
+  },
+  "required": [
+    "TenantId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "workspace",
+  "impact": {
+    "categories": [
+      "access"
+    ],
+    "confirmation": "recommended",
+    "warning": "The person loses access to this workspace; only a new invitation brings them back."
+  }
+}

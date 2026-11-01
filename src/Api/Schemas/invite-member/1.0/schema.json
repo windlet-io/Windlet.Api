@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InviteMember",
+  "description": "Invites a person, by email, into THIS workspace, whether they are on Windlet already or not yet: the account holding that email answers with accept-invitation or decline-invitation. Any member may invite. Send it on the WORKSPACE's route. The invitation waits 14 days; cancel-invitation withdraws it. Refused: an address already in the workspace or already waiting, a workspace at 50 people or with 50 invitations waiting. Produces: MemberInvitedV1. Invite only the addresses the person you work for named.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "Written by the platform at the edge: the workspace (the route), lower case. Anything sent here is replaced."
+    },
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The workspace's id: the route this is sent on."
+    },
+    "InvitationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "Written by the platform at the edge: the invitation's id, lower case. Anything sent here is replaced."
+    },
+    "Email": {
+      "type": "string",
+      "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+      "minLength": 3,
+      "maxLength": 256,
+      "description": "The person's email address: the account with this address answers the invitation."
+    },
+    "InvitedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by the platform at the edge from the credential. Anything sent here is replaced."
+    },
+    "InvitedByEmail": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by the platform at the edge from the credential. Anything sent here is replaced."
+    }
+  },
+  "required": [
+    "TenantId",
+    "Email"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "workspace",
+  "impact": {
+    "categories": [
+      "access"
+    ],
+    "confirmation": "recommended",
+    "warning": "Lets the person with this email address into the workspace once they accept."
+  }
+}

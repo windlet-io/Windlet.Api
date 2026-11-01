@@ -47,7 +47,7 @@ public class IdGenerator : IIdGenerator
 
 /// <summary>
 /// Serves the command-schema catalogue from <c>{PathRoot}/{name}/{version}/{File}</c> and reads the <c>x-*</c> facts off each
-/// file: <c>x-source</c> (the component that owns it), <c>x-scope</c> (who may send it), <c>x-sender</c> (the person alone) and
+/// file: <c>x-source</c> (the component that owns it), <c>x-scope</c> (who may send it), <c>x-sender</c> (the person alone), <c>x-workspace</c> (where) and
 /// the BEST <c>impact</c> annotation. Fails CLOSED on an unreadable file: the command vanishes from the catalogue rather
 /// than being served unclassified.
 /// </summary>
@@ -79,8 +79,8 @@ public class SchemaProvider(AppSettings appSettings, IResourceLocator fileLocato
                 {
                     var versions = g.Select(x => x.version).Order().ToList();
                     var latestFile = g.OrderByDescending(x => x.version).First().filePath;
-                    var (description, title, source, scope, impact, sender) = ReadMetadata(latestFile);
-                    return new SchemaInfo(g.Key, versions, description, title, source, scope, impact, sender);
+                    var (description, title, source, scope, impact, sender, workspace) = ReadMetadata(latestFile);
+                    return new SchemaInfo(g.Key, versions, description, title, source, scope, impact, sender, workspace);
                 })
                 .OrderBy(s => s.Name)
                 .ToList();
@@ -91,7 +91,7 @@ public class SchemaProvider(AppSettings appSettings, IResourceLocator fileLocato
         }
     }
 
-    private (string? description, string? title, string? source, string? scope, JsonElement? impact, string? sender) ReadMetadata(string filePath)
+    private (string? description, string? title, string? source, string? scope, JsonElement? impact, string? sender, string? workspace) ReadMetadata(string filePath)
     {
         try
         {
@@ -103,11 +103,12 @@ public class SchemaProvider(AppSettings appSettings, IResourceLocator fileLocato
             var scope = root.TryGetProperty("x-scope", out var sc) ? sc.GetString() : null;
             JsonElement? impact = root.TryGetProperty("impact", out var imp) && imp.ValueKind == JsonValueKind.Object ? imp.Clone() : null;
             var sender = root.TryGetProperty("x-sender", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() : null;
-            return (description, title, source, scope, impact, sender);
+            var workspace = root.TryGetProperty("x-workspace", out var wo) && wo.ValueKind == JsonValueKind.String ? wo.GetString() : null;
+            return (description, title, source, scope, impact, sender, workspace);
         }
         catch
         {
-            return (null, null, null, null, null, null);
+            return (null, null, null, null, null, null, null);
         }
     }
 }

@@ -28,6 +28,33 @@ public sealed class FakeAccounting : IAccountStore
     private readonly Dictionary<(string Account, string Key), StoredObject> _objects = new();
     private readonly HashSet<string> _uploads = new(StringComparer.Ordinal);
     private readonly List<(string Account, string Order, string Reason)> _outputFailures = [];
+    private readonly Dictionary<(string Workspace, string Person), WorkspaceMember> _members = [];
+    private readonly Dictionary<string, Invitation> _invitations = new(StringComparer.Ordinal);
+
+    /// <summary>The address a person's sign-in verified, for the test that needs two people: every session's first sign-in reads the same one.</summary>
+    public void SetEmail(string id, string email) { lock (_gate) _accounts[id].Email = email; }
+
+    public Invitation? Invitation(string id) { lock (_gate) return _invitations.TryGetValue(id, out var i) ? i : null; }
+
+    /// <summary>An invitation past its expiry, as a waiting one becomes after 14 days.</summary>
+    public void ExpireInvitation(string id)
+    {
+        lock (_gate)
+        {
+            var i = _invitations[id];
+            _invitations[id] = new Invitation
+            {
+                Id = i.Id, WorkspaceId = i.WorkspaceId, WorkspaceName = i.WorkspaceName, Email = i.Email, InvitedBy = i.InvitedBy, InvitedByEmail = i.InvitedByEmail,
+                Status = i.Status, CreatedAt = i.CreatedAt, ExpiresAt = DateTime.UtcNow.AddSeconds(-1), EmailedAt = i.EmailedAt, EmailError = i.EmailError
+            };
+        }
+    }
+
+    /// <summary>The provider refused the address for good, as Accounting records it.</summary>
+    public void RefuseEmail(string id, string reason) { lock (_gate) _invitations[id].EmailError = reason; }
+
+    private void AddMember(string workspace, string person, string? email, string role, string? name, DateTime at) =>
+        _members[(workspace, person)] = new WorkspaceMember { WorkspaceId = workspace, MemberId = person, Email = email, Role = role, WorkspaceName = name, JoinedAt = at };
 
     public IReadOnlyList<StoredObject> ObjectsOf(string account) { lock (_gate) return _objects.Where(o => o.Key.Account == account).Select(o => o.Value).OrderBy(o => o.Key, StringComparer.Ordinal).ToList(); }
 
@@ -118,6 +145,61 @@ public sealed class FakeAccounting : IAccountStore
                     if (!_accounts.ContainsKey(Text(data, "UserId")!))
                         _accounts[Text(data, "UserId")!] = new Account { Id = Text(data, "UserId")!, Email = Text(data, "Email"), CreatedAt = now, ChangedAt = now };
                     break;
+                case "create-workspace":
+                {
+                    var (workspace, owner) = (Text(data, "CorrelationId")!, Text(data, "TenantId")!);
+                    _accounts[workspace] = new Account { Id = workspace, Kind = AccountKinds.Workspace, Name = Text(data, "Name"), OwnerId = owner, CreatedAt = now, ChangedAt = now };
+                    AddMember(workspace, owner, Text(data, "OwnerEmail"), WorkspaceRoles.Owner, Text(data, "Name"), now);
+                    break;
+                }
+                case "invite-member":
+                {
+                    var workspace = Text(data, "CorrelationId")!;
+                    _invitations[Text(data, "InvitationId")!] = new Invitation
+                    {
+                        Id = Text(data, "InvitationId")!, WorkspaceId = workspace, WorkspaceName = _accounts[workspace].Name, Email = Text(data, "Email")!,
+                        InvitedBy = Text(data, "InvitedBy"), InvitedByEmail = Text(data, "InvitedByEmail"), CreatedAt = now, ExpiresAt = now.AddDays(14)
+                    };
+                    break;
+                }
+                case "accept-invitation":
+                {
+                    var invitation = _invitations[Text(data, "InvitationId")!];
+                    invitation.Status = "accepted";
+                    AddMember(invitation.WorkspaceId, Text(data, "MemberId")!, Text(data, "MemberEmail"), WorkspaceRoles.Member, invitation.WorkspaceName, now);
+                    break;
+                }
+                case "decline-invitation":
+                    _invitations[Text(data, "InvitationId")!].Status = "declined";
+                    break;
+                case "cancel-invitation":
+                    _invitations[Text(data, "InvitationId")!].Status = "cancelled";
+                    break;
+                case "send-invitation-email":
+                    if (_invitations.TryGetValue(Text(data, "InvitationId")!, out var emailed)) emailed.EmailedAt = now;
+                    break;
+                case "remove-member":
+                case "leave-workspace":
+                    _members.Remove((Text(data, "CorrelationId")!, Text(data, "MemberId")!));
+                    break;
+                case "hand-over-workspace":
+                {
+                    var (workspace, next) = (Text(data, "CorrelationId")!, Text(data, "NewOwnerId")!);
+                    var from = _members.Values.Single(m => m.WorkspaceId == workspace && m.Role == WorkspaceRoles.Owner);
+                    var to = _members[(workspace, next)];
+                    AddMember(workspace, from.MemberId, from.Email, WorkspaceRoles.Member, from.WorkspaceName, from.JoinedAt ?? now);
+                    AddMember(workspace, next, to.Email, WorkspaceRoles.Owner, to.WorkspaceName, to.JoinedAt ?? now);
+                    _accounts[workspace].OwnerId = next;
+                    break;
+                }
+                case "close-workspace":
+                {
+                    var workspace = Text(data, "CorrelationId")!;
+                    _accounts[workspace].ClosedAt = now;
+                    foreach (var key in _members.Keys.Where(k => k.Workspace == workspace).ToList()) _members.Remove(key);
+                    foreach (var waiting in _invitations.Values.Where(i => i.WorkspaceId == workspace && i.Status == Windlet.Contracts.Model.Platform.Invitation.Pending)) waiting.Status = "closed";
+                    break;
+                }
                 case "record-object-stored":
                     if (_accounts.TryGetValue(Text(data, "TenantId")!, out var storing) && storing.ClosedAt is null && _uploads.Add(Text(data, "Upload")!))
                         _objects[(storing.Id, Text(data, "Key")!)] = new StoredObject(Text(data, "Key")!, data["Bytes"]!.GetValue<long>(), now, Text(data, "Upload")!);
@@ -259,6 +341,54 @@ public sealed class FakeAccounting : IAccountStore
         lock (_gate) return Task.FromResult((true, _accounts.Values.FirstOrDefault(a => a.OpensWith(apiKeyHash))?.Id));
     }
 
+    public Task<(bool Success, WorkspaceMember? Member)> TryGetMemberAsync(string workspaceId, string personId)
+    {
+        if (!Readable) return Task.FromResult((false, (WorkspaceMember?)null));
+        lock (_gate) return Task.FromResult((true, _members.TryGetValue((workspaceId, personId), out var m) ? m : null));
+    }
+
+    public Task<(bool Success, IReadOnlyList<WorkspaceMember> Members)> TryGetMembersAsync(string workspaceId)
+    {
+        if (!Readable) return Task.FromResult((false, (IReadOnlyList<WorkspaceMember>)[]));
+        lock (_gate) return Task.FromResult((true, (IReadOnlyList<WorkspaceMember>)_members.Values.Where(m => m.WorkspaceId == workspaceId).ToList()));
+    }
+
+    public Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)> TryGetMembershipsAsync(string personId)
+    {
+        if (!Readable) return Task.FromResult((false, (IReadOnlyList<WorkspaceMember>)[]));
+        lock (_gate) return Task.FromResult((true, (IReadOnlyList<WorkspaceMember>)_members.Values.Where(m => m.MemberId == personId).ToList()));
+    }
+
+    public Task<(bool Success, Invitation? Invitation)> TryGetInvitationAsync(string invitationId)
+    {
+        if (!Readable) return Task.FromResult((false, (Invitation?)null));
+        lock (_gate) return Task.FromResult((true, _invitations.TryGetValue(invitationId, out var i) ? i : null));
+    }
+
+    private Task<(bool Success, IReadOnlyList<Invitation> Invitations)> Invitations(Func<Invitation, bool> which)
+    {
+        if (!Readable) return Task.FromResult((false, (IReadOnlyList<Invitation>)[]));
+        lock (_gate) return Task.FromResult((true, (IReadOnlyList<Invitation>)_invitations.Values.Where(which).ToList()));
+    }
+
+    public Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetPendingInvitationsOfWorkspaceAsync(string workspaceId) =>
+        Invitations(i => i.WorkspaceId == workspaceId && i.Status == Windlet.Contracts.Model.Platform.Invitation.Pending);
+
+    public Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetInvitationsForEmailAsync(string email) =>
+        Invitations(i => i.Email == email && i.Status == Windlet.Contracts.Model.Platform.Invitation.Pending);
+
+    public async Task<(bool Success, int Count)> TryCountInvitationsByAsync(string workspaceId, string personId, DateTime since)
+    {
+        var (read, sent) = await Invitations(i => i.WorkspaceId == workspaceId && i.InvitedBy == personId && i.CreatedAt >= since);
+        return (read, sent.Count);
+    }
+
+    public async Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetUnsentInvitationsAsync(DateTime now, int limit)
+    {
+        var (read, unsent) = await Invitations(i => i.IsWaiting(now) && i.EmailedAt is null && i.EmailError is null);
+        return (read, unsent.OrderBy(i => i.CreatedAt).Take(limit).ToList());
+    }
+
     public Task<(bool Success, Registration? Registration)> TryGetRegistrationAsync(string registrationId) =>
         Task.FromResult(Readable ? (true, Registration(registrationId)) : (false, (Registration?)null));
 
@@ -316,7 +446,7 @@ public sealed class FakeAccounting : IAccountStore
     private static Account Copy(Account a) => new()
     {
         Id = a.Id, Email = a.Email, CreatedAt = a.CreatedAt, ClosedAt = a.ClosedAt, KeyHash = a.KeyHash, KeyLabel = a.KeyLabel, KeyCreatedAt = a.KeyCreatedAt,
-        ChangedAt = a.ChangedAt
+        ChangedAt = a.ChangedAt, Kind = a.Kind, Name = a.Name, OwnerId = a.OwnerId
     };
 
     private static Registration Copy(Registration r) => new()

@@ -59,6 +59,15 @@ public sealed class PlatformReader(IAccountStore store, IMarketStore market, App
         return (true, account is not null && account.ClosedAt is null ? node.AccountId : null);
     }
 
+    public Task<(bool Success, WorkspaceMember? Member)> TryGetMemberAsync(string workspaceId, string personId) => store.TryGetMemberAsync(workspaceId, personId);
+    public Task<(bool Success, IReadOnlyList<WorkspaceMember> Members)> TryGetMembersAsync(string workspaceId) => store.TryGetMembersAsync(workspaceId);
+    public Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)> TryGetMembershipsAsync(string personId) => store.TryGetMembershipsAsync(personId);
+    public Task<(bool Success, Invitation? Invitation)> TryGetInvitationAsync(string invitationId) => store.TryGetInvitationAsync(invitationId);
+    public Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetPendingInvitationsOfWorkspaceAsync(string workspaceId) => store.TryGetPendingInvitationsOfWorkspaceAsync(workspaceId);
+    public Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetInvitationsForEmailAsync(string email) => store.TryGetInvitationsForEmailAsync(email);
+    public Task<(bool Success, int Count)> TryCountInvitationsByAsync(string workspaceId, string personId, DateTime since) => store.TryCountInvitationsByAsync(workspaceId, personId, since);
+    public Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetUnsentInvitationsAsync(DateTime now, int limit) => store.TryGetUnsentInvitationsAsync(now, limit);
+
     public Task<(bool Success, Registration? Registration)> TryGetRegistrationAsync(string registrationId) => store.TryGetRegistrationAsync(registrationId);
 
     public Task<(bool Success, Registration? Registration)> TryGetPendingRegistrationByUserCodeAsync(string normalizedUserCode) =>

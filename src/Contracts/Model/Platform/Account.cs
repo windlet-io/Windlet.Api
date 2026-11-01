@@ -1,8 +1,9 @@
 namespace Windlet.Contracts.Model.Platform;
 
 /// <summary>
-/// A person's account: their tenant (the Hanko user id is the tenant id). It holds ONE agent key at a time, its nodes, and
-/// what it ordered. Nothing of Windlet is a workspace.
+/// An account: a person's own (the Hanko user id is the tenant id), holding ONE agent key at a time, its nodes and what it ordered;
+/// or a workspace (<see cref="IsWorkspace"/>, spec#200), an account of its own that several people work in with their own credentials,
+/// which holds no key of its own yet.
 /// </summary>
 public sealed class Account
 {
@@ -10,6 +11,13 @@ public sealed class Account
     public string? Email { get; set; }
     public DateTime CreatedAt { get; init; }
     public DateTime? ClosedAt { get; set; }
+    /// <summary><see cref="AccountKinds"/>: a person's own, or a workspace.</summary>
+    public string Kind { get; set; } = AccountKinds.Individual;
+    /// <summary>A workspace's name, as its people see it.</summary>
+    public string? Name { get; set; }
+    /// <summary>A workspace's owner: the person who created it, or was handed it.</summary>
+    public string? OwnerId { get; set; }
+    public bool IsWorkspace => Kind == AccountKinds.Workspace;
 
     /// <summary>SHA-256 hex of the current agent key. NEVER served.</summary>
     public string? KeyHash { get; set; }

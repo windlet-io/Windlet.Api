@@ -147,6 +147,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 {
                     Id = id, AccountId = tenant, Size = Text(data, "Size")!, Image = Text(data, "Image")!, DeadlineSeconds = data["DeadlineSeconds"]?.GetValue<int>(),
                     PricePerSecond = data["PricePerSecond"]!.GetValue<double>(), Currency = Text(data, "Currency")!, QueuedAt = now,
+                    OrderedBy = Text(data, CommandSender.IdField), OrderedByKind = Text(data, CommandSender.KindField),
                     MemoryBytes = data["MemoryBytes"]!.GetValue<long>(), ComputeApi = Text(data, "ComputeApi")!, ComputeVersion = Text(data, "ComputeVersion"),
                     HostMemoryBytes = data["HostMemoryBytes"]?.GetValue<long>(), DiskBytes = data["DiskBytes"]?.GetValue<long>(), ImageBytes = data["ImageBytes"]?.GetValue<long>(),
                     Inputs = (data["Inputs"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList(),
@@ -318,6 +319,9 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         }, DateTime.UtcNow);
     }
 
+    /// <summary>Its job started, as far as the reads go.</summary>
+    public void Start(string orderId) { lock (_gate) { _orders[orderId].Phase = OrderPhases.Running; _orders[orderId].StartedAt ??= DateTime.UtcNow.AddSeconds(-5); } }
+
     /// <summary>Its node failed the order before its job started: queued again as its next attempt, off the node, as the market does.</summary>
     public void Requeue(string orderId, string reason)
     {
@@ -477,7 +481,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion, HostMemoryBytes = o.HostMemoryBytes,
         DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount,
         OutputFiles = o.OutputFiles, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason,
-        Phase = o.Phase, Attempt = o.Attempt, Attempts = o.Attempts, RequeuedAt = o.RequeuedAt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, Outcome = o.Outcome,
+        OrderedBy = o.OrderedBy, OrderedByKind = o.OrderedByKind, Phase = o.Phase, Attempt = o.Attempt, Attempts = o.Attempts, RequeuedAt = o.RequeuedAt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, Outcome = o.Outcome,
         Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince
     };
 

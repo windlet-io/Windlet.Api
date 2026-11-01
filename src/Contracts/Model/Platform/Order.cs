@@ -50,6 +50,9 @@ public sealed class Order
     public string Image { get; init; } = string.Empty;
     public int? DeadlineSeconds { get; init; }
     public double PricePerSecond { get; init; }
+    /// <summary>Who sent the order: the person (their own account's id) and how (person, agent), what a workspace's usage names.</summary>
+    public string? OrderedBy { get; init; }
+    public string? OrderedByKind { get; init; }
     public string Currency { get; init; } = "EUR";
     /// <summary>
     /// The floors the size set when the order was taken: a device's memory, the compute API at a version or newer, and the host memory

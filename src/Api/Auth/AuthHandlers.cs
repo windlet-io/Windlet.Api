@@ -25,7 +25,8 @@ public static class AuthConstants
 /// A key in <c>X-Api-Key</c>, hashed and compared against the route tenant's own: the account's agent key opens the account
 /// (<c>AuthType=ApiKey</c>); a key its operator minted with register-node opens the account as that node
 /// (<c>AuthType=NodeKey</c>, the <c>Node</c> claim). A key resolves against THAT tenant alone, so authentication already binds
-/// the credential to the route; <see cref="TenantAuthorizationFilter"/> re-checks the claim. On the admin route (the platform
+/// the credential to the route; <see cref="TenantAuthorizationFilter"/> re-checks the claim. A person's agent key also opens every
+/// workspace that person is in, as that person (their account the TenantId, the workspace and their role the grant). On the admin route (the platform
 /// tenant's) an account's key is nothing: that route is the admin lane's (<see cref="AdminKeyAuthenticationHandler"/>).
 /// </summary>
 public class ApiKeyAuthenticationHandler(
@@ -71,8 +72,27 @@ public class ApiKeyAuthenticationHandler(
                 new Claim("NodeId", node.Id)
             ], Scheme.Name)), Scheme.Name));
 
+        // Read at every call: a member removed is refused from their next call on.
+        (bool Read, string? Person, string? Role) inWorkspace;
+        try { inWorkspace = await WorkspaceAccess.KeyInWorkspaceAsync(dataReader, tenantId, hash); }
+        catch (PlatformUnavailableException) { return Unavailable(); }
+        if (!inWorkspace.Read) return Unavailable();
+        if (inWorkspace is { Person: { } person, Role: { } role })
+            return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.Name, person),
+                new Claim("AuthType", AuthTypes.ApiKey),
+                new Claim("TenantId", person),
+                new Claim(WorkspaceAccess.WorkspaceIdClaim, tenantId),
+                new Claim(WorkspaceAccess.WorkspaceRoleClaim, role)
+            ], Scheme.Name)), Scheme.Name));
+        if (inWorkspace.Person is not null) Context.Items[AnotherAccountsKey] = true;
+
         return AuthenticateResult.Fail("Invalid API key");
     }
+
+    /// <summary>Set on the request when the key is a person's, and good, but not for this account: the challenge says so, and never to register again.</summary>
+    private const string AnotherAccountsKey = "windlet:another-accounts-key";
 
     /// <summary>Set on the request when the key could not be checked; <see cref="KeyStoreUnavailableResultHandler"/> answers it.</summary>
     public const string StoreUnavailable = "windlet:key-store-unavailable";
@@ -113,6 +133,12 @@ public class ApiKeyAuthenticationHandler(
         if (AdminLane.IsAdminRoute(Context, settings))
         {
             await Response.WriteAsJsonAsync(AdminChallenge(origin, key));
+            return;
+        }
+        if (Context.Items.ContainsKey(AnotherAccountsKey))
+        {
+            await Response.WriteAsJsonAsync(BestError.From("NOT_A_MEMBER",
+                $"That {AuthConstants.ApiKeyHeaderName} is good, but it opens its own account and the workspaces its person is in, and this is neither. If this is a workspace they were in, they are no longer: read list-workspaces on their own account's route for the ones they are in, and ask this one's owner to invite-member them again. Do NOT register again: the key still opens their own account."));
             return;
         }
         var device = $"{origin}{Controllers.DeviceAuthorizationController.DevicePath}";

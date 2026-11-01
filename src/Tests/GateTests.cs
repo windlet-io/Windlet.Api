@@ -68,7 +68,7 @@ public class GateTests
     {
         using var narrow = new WindletServerFactory { Settings = { ["BestToolPolicy:Commands:0"] = "generate-api-key", ["BestToolPolicy:Commands:1"] = "run-job" } };
         // The list is bound as an array: unset the rest so only two remain.
-        for (var i = 2; i < 40; i++) narrow.Settings[$"BestToolPolicy:Commands:{i}"] = null;
+        for (var i = 2; i < 80; i++) narrow.Settings[$"BestToolPolicy:Commands:{i}"] = null;
         var account = Guid.NewGuid().ToString();
         using var agent = narrow.WithKey(await Testbed.KeyFor(narrow, account));
         var names = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{account}/commands"))).GetProperty("commands").EnumerateArray().Select(c => c.GetProperty("schema").GetString()).ToList();

@@ -14,6 +14,8 @@ namespace Windlet.Api.Auth;
 /// <summary>
 /// Object-level authorization: for any route carrying <c>{tenantId}</c>, the authenticated identity must own that tenant.
 ///   • Account key, node key, exchange token, session: bound to the route tenant by their handlers (TenantId claim); re-checked here.
+///   • A person's key, session or exchange token on a workspace they are in (the Member document, read at every call): let in as
+///     that person, the workspace and their role granted on this request.
 ///   • The admin feed's id (<see cref="AdminFeed.Tenant"/>) is no account's: every credential is refused on a route that names it.
 ///   • Platform key: trusted platform identity, bypasses.
 ///   • Admin session or admin key (spec#129): the admin route only, the platform tenant's; on an account's route it is refused,
@@ -22,41 +24,54 @@ namespace Windlet.Api.Auth;
 ///     through so the auth pipeline answers 401 (not a masked 403).
 /// Comparison is exact: tenant ids are case-sensitive everywhere below this filter.
 /// </summary>
-public sealed class TenantAuthorizationFilter(AppSettings settings) : IAsyncAuthorizationFilter
+public sealed class TenantAuthorizationFilter(AppSettings settings, IDataReader reader) : IAsyncAuthorizationFilter
 {
-    public Task OnAuthorizationAsync(AuthorizationFilterContext context)
+    public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
     {
-        if (context.ActionDescriptor.EndpointMetadata.Any(m => m is IAllowAnonymous)) return Task.CompletedTask;
+        if (context.ActionDescriptor.EndpointMetadata.Any(m => m is IAllowAnonymous)) return;
         if (!context.RouteData.Values.TryGetValue("tenantId", out var routeObj) || routeObj is not string routeTenantId || string.IsNullOrWhiteSpace(routeTenantId))
-            return Task.CompletedTask;
+            return;
 
         var user = context.HttpContext.User;
-        if (user?.Identity?.IsAuthenticated != true) return Task.CompletedTask;
+        if (user?.Identity?.IsAuthenticated != true) return;
         if (AdminFeed.Is(routeTenantId))
         {
             context.Result = new ObjectResult(BestError.From("FORBIDDEN",
                 $"{AdminFeed.Tenant} is the platform's own feed and no account's: an administrator reads it on the admin lane's events, at /api/best/tenants/{settings.PlatformTenantId}/events/stream.")) { StatusCode = StatusCodes.Status403Forbidden };
-            return Task.CompletedTask;
+            return;
         }
-        if (string.Equals(user.FindFirst("AuthType")?.Value, AuthTypes.PlatformApiKey, StringComparison.Ordinal)) return Task.CompletedTask;
+        if (string.Equals(user.FindFirst("AuthType")?.Value, AuthTypes.PlatformApiKey, StringComparison.Ordinal)) return;
         if (AdminLane.IsAdmin(user))
         {
             if (!string.Equals(routeTenantId, settings.PlatformTenantId, StringComparison.Ordinal))
                 context.Result = new ObjectResult(BestError.From("FORBIDDEN",
                     $"An administrator's credential opens the admin lane only, at /api/best/tenants/{settings.PlatformTenantId}; an account's surface is opened by that account's key or its person's session.")) { StatusCode = StatusCodes.Status403Forbidden };
-            return Task.CompletedTask;
+            return;
         }
 
         if (string.Equals(routeTenantId, settings.PlatformTenantId, StringComparison.Ordinal))
         {
             context.Result = new ObjectResult(BestError.From("FORBIDDEN",
                 "This route is the administrators' lane: it opens to an administrator's own session or their agent's admin key, never to an account's credential.")) { StatusCode = StatusCodes.Status403Forbidden };
-            return Task.CompletedTask;
+            return;
         }
         var callerTenant = user.FindFirst("TenantId")?.Value ?? user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub");
-        if (string.IsNullOrWhiteSpace(callerTenant) || !string.Equals(callerTenant, routeTenantId, StringComparison.Ordinal))
-            context.Result = new ObjectResult(BestError.From("FORBIDDEN", "This credential opens another account, not this one.")) { StatusCode = StatusCodes.Status403Forbidden };
-        return Task.CompletedTask;
+        if (string.Equals(callerTenant, routeTenantId, StringComparison.Ordinal) || WorkspaceAccess.Granted(user, routeTenantId)) return;
+        if (!string.IsNullOrWhiteSpace(callerTenant) && user.FindFirst("AuthType")?.Value is AuthTypes.Session or AuthTypes.BestToken)
+        {
+            var (read, role) = await WorkspaceAccess.RoleAsync(reader, callerTenant, routeTenantId);
+            if (!read)
+            {
+                context.Result = new ObjectResult(BestError.From("UNAVAILABLE", "The workspace's people could not be read; try again in a moment.")) { StatusCode = StatusCodes.Status503ServiceUnavailable };
+                return;
+            }
+            if (role is not null)
+            {
+                WorkspaceAccess.Grant(user, routeTenantId, role);
+                return;
+            }
+        }
+        context.Result = new ObjectResult(BestError.From("FORBIDDEN", "This credential opens another account, not this one.")) { StatusCode = StatusCodes.Status403Forbidden };
     }
 }
 

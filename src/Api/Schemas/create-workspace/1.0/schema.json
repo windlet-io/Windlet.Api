@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CreateWorkspace",
+  "description": "Opens a WORKSPACE: a tenant of its own that several people work in, with its own route, orders, usage, storage and registry namespace, driven by the same commands and queries as a person's account. It asks for a name alone, and the person who creates it is its owner. Send it on the person's OWN account's route. The workspace's id is minted by the platform and written at the edge as CorrelationId, returned in the 201. A person's own account does not change. Then invite-member, on the WORKSPACE's route, brings people in. Produces: WorkspaceCreatedV1, WorkspaceOnboardedV1. Send it only when the person asked for a place to work with other people.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "Written by the platform at the edge: the new workspace's id, lower case. Anything sent here is replaced."
+    },
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The creator's OWN account id: the workspace's first owner. The route binds it."
+    },
+    "Name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^(?=.*\\S)[^\\p{Cc}]+$",
+      "description": "The workspace's name, as its people will see it ('Acme Robotics')."
+    },
+    "OwnerEmail": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 256,
+      "description": "Written by the platform at the edge from the credential. Anything sent here is replaced."
+    }
+  },
+  "required": [
+    "TenantId",
+    "Name"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "personal",
+  "impact": {
+    "categories": [
+      "commitment"
+    ],
+    "confirmation": "recommended",
+    "warning": "Opens a new workspace, owned by the person who asks for it: whoever they invite works in it."
+  }
+}

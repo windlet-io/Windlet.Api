@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SendInvitationEmail",
+  "description": "Emails an invitation still waiting to the address it names. The invitation process manager sends it for each invitation; a person or an agent never does. Sends nothing for one answered, withdrawn, expired or already emailed. Produces: InvitationEmailedV1, or InvitationEmailRejectedV1 when the provider refuses the address for good; nothing when the provider decided nothing, so it is tried again.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The invitation's workspace, as list-unsent-invitations names it."
+    },
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The workspace. The route binds it."
+    },
+    "InvitationId": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "The invitation, as list-unsent-invitations names it."
+    }
+  },
+  "required": [
+    "CorrelationId",
+    "TenantId",
+    "InvitationId"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "platform"
+}

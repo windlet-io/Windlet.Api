@@ -142,6 +142,12 @@ public static class AccountQueries
                       "account_id": { "type": "string" },
                       "created_at": { "type": "string", "format": "date-time" },
                       "email": { "type": ["string", "null"] },
+                      "kind": { "type": "string", "enum": ["individual", "workspace"], "description": "A person's own account, or a workspace several people work in." },
+                      "name": { "type": ["string", "null"], "description": "A workspace's name." },
+                      "owner_id": { "type": ["string", "null"], "description": "A workspace's owner." },
+                      "role": { "type": ["string", "null"], "enum": ["owner", "member", null], "description": "On a workspace, the caller's role in it." },
+                      "workspaces": { "type": "array", "description": "On a person's own account, the workspaces they are in: each one's route is /api/best/tenants/{workspace_id}, opened by this same key.", "items": { "type": "object", "properties": {
+                        "workspace_id": { "type": "string" }, "name": { "type": ["string", "null"] }, "role": { "type": "string", "enum": ["owner", "member"] } } } },
                       "keys": { "type": "array", "items": { "type": "object", "properties": {
                         "label": { "type": "string" }, "kind": { "type": "string", "enum": ["agent", "node"] }, "node": { "type": "string" },
                         "created_at": { "type": ["string", "null"], "format": "date-time" }, "last_used_at": { "type": ["string", "null"], "format": "date-time" } } } }
@@ -149,17 +155,34 @@ public static class AccountQueries
                   }
                 }
                 """,
-            Execute: async (tenant, _) =>
+            Execute: async (tenant, p) =>
             {
                 var (read, account) = await reader.TryGetAccountAsync(tenant);
                 if (!read) return QueryResult.Unavailable("UNAVAILABLE", "The account could not be read; try again in a moment.");
                 if (account is null) return QueryResult.Missing("ACCOUNT_NOT_FOUND", "No account with this id.");
+                string? role = null;
+                IReadOnlyList<Windlet.Contracts.Model.Platform.WorkspaceMember> workspaces = [];
+                if (account.IsWorkspace)
+                {
+                    if (p.GetValueOrDefault(QueryEndpoint.CallerParameter) is { } caller)
+                    {
+                        var (memberRead, member) = await reader.TryGetMemberAsync(tenant, caller);
+                        if (!memberRead) return QueryResult.Unavailable("UNAVAILABLE", "The account could not be read; try again in a moment.");
+                        role = member?.Role;
+                    }
+                }
+                else
+                {
+                    bool membershipsRead;
+                    (membershipsRead, workspaces) = await reader.TryGetMembershipsAsync(tenant);
+                    if (!membershipsRead) return QueryResult.Unavailable("UNAVAILABLE", "The account could not be read; try again in a moment.");
+                }
                 // A node key's last use is when the node last reported: its readings.
                 var (nodesRead, nodes) = await market.TryGetNodesAsync(tenant, withReadings: true);
                 if (!nodesRead) return QueryResult.Unavailable("UNAVAILABLE", "The account could not be read; try again in a moment.");
                 account.Nodes.Clear();
                 account.Nodes.AddRange(nodes);
-                return QueryResult.Ok(Views.Account(account));
+                return QueryResult.Ok(Views.Account(account, role, workspaces));
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -229,7 +252,7 @@ public static class AccountQueries
                       "from": { "type": ["string", "null"] },
                       "to": { "type": "string" },
                       "jobs": { "type": "array", "items": { "type": "object", "properties": {
-                        "job": { "type": "string" }, "order": { "type": ["string", "null"] }, "cloud": { "type": "string" }, "peer": { "type": ["string", "null"] },
+                        "job": { "type": "string" }, "order": { "type": ["string", "null"] }, "ordered_by": { "type": ["string", "null"], "description": "Who sent the order: a person's own account id, as list-workspace-members names them." }, "ordered_by_kind": { "type": ["string", "null"], "enum": ["person", "agent", null], "description": "person on a page, or their agent." }, "cloud": { "type": "string" }, "peer": { "type": ["string", "null"] },
                         "size": { "type": "string" }, "currency": { "type": "string" }, "started": { "type": "string" }, "ended": { "type": ["string", "null"] },
                         "running": { "type": "boolean" }, "end_inferred": { "type": "boolean" }, "seconds": { "type": "number" }, "factor": { "type": "number" }, "cost": { "type": "number" },
                         "intervals": { "type": "array", "items": { "type": "object", "properties": {

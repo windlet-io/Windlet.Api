@@ -6,6 +6,7 @@ using Windlet.Api.Auth;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
 using Windlet.Contracts.Model.Platform;
+using Windlet.Services;
 using Windlet.Services.Platform;
 
 namespace Windlet.Api.Controllers;
@@ -14,7 +15,7 @@ namespace Windlet.Api.Controllers;
 /// The registry's token endpoint (spec#144), the realm <c>registry.windlet.io</c> sends a client to: Docker token
 /// authentication, asked with the account's id and key as Basic credentials (<c>docker login</c>, GET) or as an OAuth2 password
 /// grant (containerd, POST). It answers a short-lived token granting pull and push on the repositories under the account's own
-/// id, and nothing else asked. An administrator pushing a stack (spec#154) logs in with the platform tenant's id and their
+/// id, and nothing else asked; a workspace's id with the key of a person in it opens the workspace's namespace, as long as they are. An administrator pushing a stack (spec#154) logs in with the platform tenant's id and their
 /// agent's admin key, and is granted the stacks namespace alone. Every response is no-store; the credentials are never logged.
 /// </summary>
 [AllowAnonymous]
@@ -73,7 +74,17 @@ public class RegistryTokenController(IDataReader dataReader, RegistryTokens toke
         if (string.Equals(tenantId, settings.PlatformTenantId, StringComparison.Ordinal))
             return await IssueToAdministratorAsync(scopes, key);
         bool valid;
-        try { valid = await dataReader.TryValidateApiKeyAsync(tenantId, AuthConstants.Sha256Hex(key)); }
+        try
+        {
+            var hash = AuthConstants.Sha256Hex(key);
+            valid = await dataReader.TryValidateApiKeyAsync(tenantId, hash);
+            if (!valid)
+            {
+                var (read, _, role) = await WorkspaceAccess.KeyInWorkspaceAsync(dataReader, tenantId, hash);
+                if (!read) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
+                valid = role is not null;
+            }
+        }
         catch (PlatformUnavailableException) { return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" }); }
         if (!valid) return Refused();
         var access = RegistryTokens.Grant(tenantId, scopes);

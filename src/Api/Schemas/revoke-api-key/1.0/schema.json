@@ -10,6 +10,7 @@
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "tenant",
+  "x-workspace": "personal",
   "impact": {
     "categories": ["compliance"],
     "confirmation": "required",
