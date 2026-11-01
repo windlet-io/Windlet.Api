@@ -275,6 +275,14 @@ def kurrent_now():
     return kurrent_time(entries[0]) if entries else datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
+def end_cleanup(who, problems):
+    """A cleanup that could not finish ends the run red, from atexit too, where sys.exit would be ignored."""
+    if problems:
+        print(f"CLEANUP RED: {who} may still stand: " + "; ".join(problems))
+        sys.stdout.flush()
+        os._exit(1)
+
+
 class Cleanup:
     """THE RULE for one run: made before the run's first command, `run` registered with atexit once the account exists."""
 
@@ -320,6 +328,10 @@ class Cleanup:
         if os.environ.get("KEEP") == "1":
             print(f"KEEP=1: {self.tenant} left standing")
             return
+        end_cleanup(self.tenant, self.tidy())
+
+    def tidy(self):
+        """Everything of the run gone, each step tried on its own; what could not go, in words. A lane with several accounts calls this for each, then `end_cleanup`."""
         problems = []
         try:
             found = labelled_registrations(self.tenant)
@@ -389,10 +401,7 @@ class Cleanup:
                 problems.append("the index did not delete a registration's document")
             else:
                 print(f"deleted {gone} registration document(s)")
-        if problems:
-            print(f"CLEANUP RED: {self.tenant} may still stand: " + "; ".join(problems))
-            sys.stdout.flush()
-            os._exit(1)
+        return problems
 
 
 if __name__ == "__main__":

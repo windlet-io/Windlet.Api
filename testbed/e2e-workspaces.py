@@ -10,11 +10,12 @@ THE RULE: the run cleans up after itself, whatever happens (atexit, `e2e_support
 """
 import atexit
 import json
+import os
 import time
 import urllib.parse
 import uuid
 
-from e2e_support import ES, INDEX, PLATFORM, QUEUE, RABBIT, Cleanup, delete_invitations, fail, http, new_account, require_consumer, sweep
+from e2e_support import ES, INDEX, PLATFORM, QUEUE, RABBIT, Cleanup, delete_invitations, end_cleanup, fail, http, new_account, require_consumer, sweep
 
 OWNER, OWNER_EMAIL = new_account()
 MARIA, MARIA_EMAIL = new_account()
@@ -95,10 +96,17 @@ cleanups = [Cleanup(OWNER), Cleanup(MARIA), Cleanup(WORKSPACE)]
 
 
 def clean_up():
-    for cleanup in cleanups:
-        cleanup.run()
-    if delete_invitations(WORKSPACE) is None:
-        fail(f"the index did not delete the invitations of {WORKSPACE}")
+    if os.environ.get("KEEP") == "1":
+        print(f"KEEP=1: workspace {WORKSPACE} and its people left standing")
+        return
+    problems = [problem for cleanup in cleanups for problem in cleanup.tidy()]
+    try:
+        deleted = delete_invitations(WORKSPACE)
+    except Exception:
+        deleted = None
+    if deleted is None:
+        problems.append("the index did not delete its invitations")
+    end_cleanup(WORKSPACE, problems)
 
 
 atexit.register(clean_up)
@@ -144,7 +152,7 @@ holds("and from their list", *membership(OWNER), gone)
 
 # Who is out invites nobody: the workspace's people only change on a member's word, so their invitation is a no-op with no document.
 refused = str(uuid.uuid4())
-people("InviteMember", "invite-member", InvitationId=refused, Email=MARIA_EMAIL.upper(), InvitedBy=OWNER, InvitedByEmail=OWNER_EMAIL)
+people("InviteMember", "invite-member", InvitationId=refused, Email=new_account()[1], InvitedBy=OWNER, InvitedByEmail=OWNER_EMAIL)
 
 back = invite(OWNER_EMAIL, MARIA, MARIA_EMAIL)
 if read(PLATFORM, refused) is not None:
