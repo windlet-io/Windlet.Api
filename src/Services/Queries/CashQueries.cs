@@ -6,8 +6,8 @@ namespace Windlet.Services.Queries;
 
 /// <summary>
 /// An account's cash on its own lane, a person's and a workspace's alike (behavioralstate/spec#203): what it holds and every fact that
-/// changed it, in whole millionths of the menu's currency, never a double. Holds and draws are later slices, so what is available is
-/// the balance, and nothing says how fast it goes or when it runs out until something does.
+/// changed it, granted or bought, in whole millionths of the menu's currency, never a double. Holds and draws are later slices, so what is
+/// available is the balance, and nothing says how fast it goes or when it runs out until something does.
 /// </summary>
 public static class CashQueries
 {
@@ -19,7 +19,7 @@ public static class CashQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-cash",
             Version: "1.0",
-            Description: "What cash the account has, on the route of a person or a workspace alike: its currency, its balance and what is available, in whole millionths of that currency (25000000 is 25.00), 0 for an account that never held any, and when a fact last changed it. No order holds or draws on cash yet and none is refused for lack of it, so available is the balance. get-cash-history lists the facts behind it, and the event stream tells each as it happens.",
+            Description: "What cash the account has, on the route of a person or a workspace alike: its currency, its balance and what is available, in whole millionths of that currency (25000000 is 25.00), 0 for an account that never held any, and when a fact last changed it. A refund or a lost dispute can leave it below zero. Bought cash counts what it cost before tax. No order holds or draws on cash yet and none is refused for lack of it, so available is the balance. get-cash-history lists the facts behind it, and the event stream tells each as it happens.",
             ParametersSchema: """
                 {
                   "description": "The account's cash. Takes no parameters.",
@@ -47,7 +47,7 @@ public static class CashQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-cash-history",
             Version: "1.0",
-            Description: "Every fact that changed the account's cash, newest first, what its balance on get-cash adds up from: each with its type (CashGranted), what it is for (ref, a grant's id), its amount, the balance it left, why, and when, in whole millionths of the currency. Who sent it is not told here. from and to narrow it by time, both included; when next is not null there is more: send it as after.",
+            Description: "Every fact that changed the account's cash, newest first, what its balance on get-cash adds up from: each with its type (CashGranted, CashBought, CashTakenBack for a refund or a dispute, CashRestored for a dispute won or a refund that failed), what it is for (ref: a grant's id, a payment's, a reversal's), its amount, below zero when it took cash, the balance it left, why, and when, in whole millionths of the currency, with the payment it belongs to and who started a purchase. Who sent it is not told here. from and to narrow it by time, both included; when next is not null there is more: send it as after.",
             ParametersSchema: $$"""
                 {
                   "description": "The account's cash facts, newest first.",
@@ -69,9 +69,11 @@ public static class CashQueries
                       "entries": { "type": "array", "items": { "type": "object",
                         "required": ["type", "ref", "amount", "balance", "at"],
                         "properties": {
-                          "type": { "type": "string", "enum": ["{{CashFactTypes.Granted}}"] },
-                          "ref": { "type": "string", "description": "What it is for: a grant's id" },
-                          "amount": { "type": "integer", "description": "What it changed the balance by" },
+                          "type": { "type": "string", "enum": ["{{CashFactTypes.Granted}}", "{{CashFactTypes.Bought}}", "{{CashFactTypes.TakenBack}}", "{{CashFactTypes.Restored}}"] },
+                          "ref": { "type": "string", "description": "What it is for: a grant's id, a payment's, or a reversal's, the same on what restored it" },
+                          "payment_ref": { "type": ["string", "null"], "description": "The payment it belongs to: start-top-up's payment_ref; null for a grant, and for a restoration, whose ref names the reversal" },
+                          "bought_by": { "type": ["string", "null"], "description": "Who started a purchase; null for any other fact" },
+                          "amount": { "type": "integer", "description": "What it changed the balance by, below zero when it took cash" },
                           "balance": { "type": "integer", "description": "What it left the balance at" },
                           "reason": { "type": ["string", "null"] },
                           "at": { "type": "string", "format": "date-time" } } } },
@@ -92,7 +94,7 @@ public static class CashQueries
                 return QueryResult.Ok(new
                 {
                     currency = menu.Currency,
-                    entries = page.Select(f => new { type = f.Type, @ref = f.Ref, amount = f.Amount, balance = f.Balance, reason = f.Reason, at = f.At }),
+                    entries = page.Select(f => new { type = f.Type, @ref = f.Ref, payment_ref = f.Type == CashFactTypes.Bought ? f.Ref : f.PaymentRef, bought_by = f.BoughtBy, amount = f.Amount, balance = f.Balance, reason = f.Reason, at = f.At }),
                     next = facts.Count > limit ? page[^1].Key : null
                 });
             }));

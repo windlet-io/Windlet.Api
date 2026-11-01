@@ -67,14 +67,15 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
     public static string SafeQuery(string? queryString) => Secrets.Replace(queryString ?? string.Empty, "$1[REDACTED]");
     private static string SafeQuery(HttpContext context) => SafeQuery(context.Request.QueryString.Value);
 
-    /// <summary>Where a request's body is a secret (a token endpoint's grant, a node's onboarding token): its body is never logged.</summary>
+    /// <summary>Where a request's body is a secret (a token endpoint's grant, a node's onboarding token) or a customer's details (the payment provider's notification): its body is never logged.</summary>
     public static bool IsSecretBearing(PathString path) =>
         // Matched the way routing matches it: a trailing slash reaches the same endpoint.
         (path.Value?.TrimEnd('/') ?? string.Empty) is var p
         && (p.Equals(Controllers.BestAuthController.TokenPath, StringComparison.OrdinalIgnoreCase)
             || p.Equals(Controllers.RegistryTokenController.TokenPath, StringComparison.OrdinalIgnoreCase)
             || p.Equals(Controllers.DeviceAuthorizationController.DevicePath, StringComparison.OrdinalIgnoreCase)
-            || p.Equals(Windlet.Services.Platform.NodeOnboarding.ClaimPath, StringComparison.OrdinalIgnoreCase));
+            || p.Equals(Windlet.Services.Platform.NodeOnboarding.ClaimPath, StringComparison.OrdinalIgnoreCase)
+            || p.Equals(Windlet.Services.Platform.PaymentWebhook.Path, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>GET /api/best/tenants/{tenantId}/events/stream, matched the way routing matches it.</summary>
     public static bool IsEventStream(PathString path) =>

@@ -52,6 +52,8 @@ public static class PlatformSettings
     public const string StorageMaxOpenUploads = "storage.max_open_uploads";
     public const string FleetReturnMultiplier = "price.fleet_return_multiplier";
     public const string ReturnMultiplier = "price.return_multiplier";
+    public const string FundingMinTopUp = "funding.min_top_up";
+    public const string FundingMaxTopUp = "funding.max_top_up";
     public const string Datacenter = "datacenter";
     public const string Consumer = "consumer";
 
@@ -60,6 +62,7 @@ public static class PlatformSettings
 
     private const string PerHour = "millionths per hour";
     private const string Hundredths = "hundredths";
+    private const string Millionths = "millionths";
     private const long MostPerHour = 1_000_000_000;
     private const long LeastBase = 1;
     private const long MostMultiplier = 300;
@@ -92,6 +95,10 @@ public static class PlatformSettings
             "How long a node has, once an order is placed on it, to fetch its inputs and start it; market-pm fails a placed order not started past it."),
         new(StorageMaxOpenUploads, "Open uploads per account", "uploads", 100, 1, 10000,
             "How many uploads an account may have open (requested, not completed or aborted) at once; each reserves its declared bytes of the account's quota until it is completed, aborted or swept after 24 hours."),
+        new(FundingMinTopUp, "Smallest top-up", Millionths, 5_000_000, 500_000, 1_000_000_000_000,
+            "The least start-top-up opens a payment page for, before tax, in millionths of the menu's currency (5000000 is 5.00); less is refused naming the bounds."),
+        new(FundingMaxTopUp, "Largest top-up", Millionths, 1_000_000_000, 500_000, 1_000_000_000_000,
+            "The most start-top-up opens a payment page for, before tax, in millionths of the menu's currency (1000000000 is 1000.00); more is refused naming the bounds."),
         .. Amounts,
         new(FleetReturnMultiplier, "The fleet's return multiplier", Hundredths, 100, 0, MostMultiplier,
             "What the fleet's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Each size's datacenter price per second is its base plus its return times this, on get-menu and on every order placed from then on; an order placed already keeps the price on its receipt.")

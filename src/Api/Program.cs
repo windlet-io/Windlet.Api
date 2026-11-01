@@ -45,6 +45,12 @@ public class Program
         }
         builder.Services.AddSingleton(settings);
         builder.Services.AddSingleton(settings.RateLimit);
+        // The payments: only with the provider's key, and never without what verifies its webhook. Without it the surface offers none of them.
+        if (settings.Payments.Refusal(builder.Environment.IsDevelopment()) is { } wrongPayments) throw new InvalidOperationException(wrongPayments);
+        if (settings.Payments.Enabled)
+            builder.Services.AddSingleton<IPaymentProvider>(sp => new Windlet.Payments.StripePaymentProvider(new Stripe.StripeClient(settings.Payments.ApiKey), settings.Payments, sp.GetRequiredService<ILogger<Windlet.Payments.StripePaymentProvider>>()));
+        else
+            settings.BestToolPolicy.Commands.RemoveAll(PaymentCommands.Surface.Contains);
 
         // The schema catalogue, the validator and the one ingestion path.
         builder.Services.AddSingleton<IIdGenerator, IdGenerator>();
@@ -81,6 +87,8 @@ public class Program
         builder.Services.AddHostedService<Windlet.Services.Storage.UploadSweeper>();
         builder.Services.AddSingleton<NodeUpgradeModes>();
         builder.Services.AddSingleton<AccountingCommands>();
+        builder.Services.AddSingleton<PaymentCommands>();
+        builder.Services.AddSingleton<PaymentWebhook>();
         builder.Services.AddSingleton<INodeReleases>(sp => new NodeReleases(settings, new HttpClient { Timeout = NodeReleases.Wait }, TimeProvider.System, sp.GetRequiredService<ILogger<NodeReleases>>()));
         builder.Services.AddSingleton<IImageSizes>(sp => new RegistryImageSizes(settings, sp.GetRequiredService<RegistryTokens>(), new HttpClient { Timeout = RegistryImageSizes.Wait }, sp.GetRequiredService<ILogger<RegistryImageSizes>>()));
         builder.Services.AddSingleton<MarketCommands>();

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RecordCashBought",
+  "description": "A payment the provider confirmed, relayed from its verified webhook (behavioralstate/spec#203), once per PaymentRef. Produces: CashBoughtV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The account."
+    },
+    "PaymentRef": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?!\\n)$",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "What the payment is known by."
+    },
+    "Amount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000000000,
+      "description": "Whole millionths of the menu's currency, before tax."
+    },
+    "Currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}(?!\\n)$",
+      "description": "The currency, as three capitals."
+    },
+    "Kind": {
+      "type": "string",
+      "enum": [
+        "top-up"
+      ],
+      "description": "What kind of purchase it was."
+    },
+    "CustomerRef": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?!\\n)$",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "The provider's customer."
+    },
+    "InvoiceRef": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?!\\n)$",
+      "maxLength": 255,
+      "description": "The provider's invoice."
+    },
+    "BoughtBy": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Who started the purchase."
+    },
+    "At": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the provider says it happened."
+    }
+  },
+  "required": [
+    "TenantId",
+    "PaymentRef",
+    "Amount",
+    "Currency",
+    "Kind",
+    "CustomerRef",
+    "BoughtBy",
+    "At"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "platform"
+}

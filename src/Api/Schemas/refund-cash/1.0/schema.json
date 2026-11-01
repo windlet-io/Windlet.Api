@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RefundCash",
+  "description": "USE THIS WHEN AN ADMINISTRATOR SAYS give back money an account paid, whole or in part, on an account open or closed: asks the payment provider to refund the payment's card, with the tax that came with it. PaymentRef is the payment_ref on CashBought; one this account did not buy with is refused naming it. RefundId is your own id for this refund: the same RefundId again asks once, so a retry is safe. Amount is the cash before tax in whole millionths of the menu's currency, refused when more than is left of the payment; left out, all that is left. Reason says why, and the account reads it. Answered as sent: the 201 does not say it worked. CashTakenBack on the admin feed and on the account's stream says it did, with the amount taken back, a share of what was paid so it may differ from Amount by rounding. Produces: nothing itself; the provider's confirmation brings CashTakenBackV1 on the account's Funding stream.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The account's id."
+    },
+    "RefundId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?!\\n)$",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Your own id for this refund: letters, digits, dots, underscores and hyphens, starting with a letter or digit."
+    },
+    "PaymentRef": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?!\\n)$",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "The payment_ref on CashBought."
+    },
+    "Amount": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 1000000000000,
+      "description": "The cash before tax in whole millionths of the menu's currency; left out for all that is left of the payment."
+    },
+    "Reason": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Why. The account reads it."
+    }
+  },
+  "required": [
+    "TenantId",
+    "RefundId",
+    "PaymentRef",
+    "Reason"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "admin",
+  "impact": {
+    "categories": [
+      "financial"
+    ],
+    "confirmation": "required",
+    "warning": "The money goes back to the card the payment came from, and the account's cash falls by what is refunded. A refund the provider has taken cannot be called back."
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenPaymentPortal",
+  "description": "USE THIS WHEN THE PERSON ASKS for their invoices, or to change their saved card: answers a short-lived link to the page that holds them. On a person's own account or on a workspace's, by its owner. Refused in words while the account has bought nothing. Answered at once: the 201's answer holds url, which opens the account's payment details to whoever holds it, so give it to the person alone and do not keep it. Produces: nothing.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The account: the route's."
+    }
+  },
+  "required": [
+    "TenantId"
+  ],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant",
+  "x-workspace": "owner"
+}

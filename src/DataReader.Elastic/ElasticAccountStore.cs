@@ -264,7 +264,7 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
     public async Task<(bool Success, AccountCash? Cash)> TryGetCashAsync(string tenantId)
     {
         var (read, doc) = await GetAsync($"{tenantId}:cash", DocTypes.Cash, "cash");
-        return (read, doc is null ? null : new AccountCash(doc.CashBalance ?? 0, doc.Applies is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null));
+        return (read, doc is null ? null : new AccountCash(doc.CashBalance ?? 0, doc.Applies is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null, doc.CashCustomerRef));
     }
 
     public async Task<(bool Success, CashFact? Fact)> TryGetCashFactAsync(string tenantId, string type, string reference)
@@ -306,9 +306,37 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         }
     }
 
+    public async Task<(bool Success, IReadOnlyList<CashFact> Facts)> TryGetCashTakenBackAsync(string tenantId, string paymentRef)
+    {
+        try
+        {
+            var response = await Client.SearchAsync<PlatformDocument>(s => s
+                .Indices(Index)
+                .Routing(tenantId)
+                .Size(1000)
+                .Query(q => q.Bool(b => b.Filter(
+                    f => f.Term(t => t.Field("partition.keyword").Value(tenantId)),
+                    f => f.Term(t => t.Field("docType.keyword").Value(DocTypes.CashFact)),
+                    f => f.Term(t => t.Field("cashFactType.keyword").Value(CashFactTypes.TakenBack)),
+                    f => f.Term(t => t.Field("cashPaymentRef.keyword").Value(paymentRef))))));
+            if (!response.IsValidResponse)
+            {
+                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
+                logger.LogError("The cash taken back's read failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+                return (false, []);
+            }
+            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Select(ToCashFact).ToList());
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The cash taken back's read failed");
+            return (false, []);
+        }
+    }
+
     private static CashFact ToCashFact(PlatformDocument d) => new(
         d.CashFactType ?? string.Empty, d.CashRef ?? string.Empty, d.CashAmount ?? 0, d.CashBalance ?? 0, d.Reason,
-        DateTime.SpecifyKind(d.Applies ?? default, DateTimeKind.Utc), d.CashKey ?? string.Empty);
+        DateTime.SpecifyKind(d.Applies ?? default, DateTimeKind.Utc), d.CashKey ?? string.Empty, d.CashPaymentRef, d.CashBoughtBy);
 
     /// <summary>A search of one document type in the platform's partition. A missing index holds nothing; any other failure is the store's.</summary>
     private Task<(bool Success, IReadOnlyList<PlatformDocument> Docs)> SearchPlatformAsync(string docType, string what, int size,

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "SetBillingIdentity",
-  "description": "USE THIS WHEN THE ACCOUNT'S PERSON SAYS who their invoices should name: sets the legal entity the account is invoiced as, WHOLE: every field as it should stand from here, so read billing_identity on get-account first and send what stays with what changes. On a person's own account (a sole trader is invoiced too) or on a workspace's, by its owner. No invoice is made from it yet (spec#203). Answered once get-account reads it. The same identity again changes nothing. Produces: BillingIdentitySetV1 on the account's stream.",
+  "description": "USE THIS WHEN THE ACCOUNT'S PERSON SAYS who their invoices should name: sets the legal entity the account is invoiced as, WHOLE: every field as it should stand from here, so read billing_identity on get-account first and send what stays with what changes. On a person's own account (a sole trader is invoiced too) or on a workspace's, by its owner. It is the only source of what an invoice names: a top-up is refused until it is set, and its invoice names it as it then stands. Answered once get-account reads it. The same identity again changes nothing. Produces: BillingIdentitySetV1 on the account's stream.",
   "type": "object",
   "properties": {
     "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account's id." },

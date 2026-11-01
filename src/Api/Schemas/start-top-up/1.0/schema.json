@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StartTopUp",
+  "description": "USE THIS WHEN THE PERSON ASKS to add cash to the account, top it up or pay: opens a payment page and answers its link, for the person to pay on; tax is added on top there. Any member of a workspace or their agent may start one, and so may a person's agent on their own account. Refused naming billing_identity when the account has none: set-billing-identity first, which is what the invoice names. Amount is the cash before tax, in whole millionths of get-cash's currency and a whole number of cents (50000000 is 50.00), within the platform's bounds, which a refusal names. Nothing is charged and no cash moves until the person pays. Answered at once: the 201's answer holds url, for the person, payment_ref, what the payment is known by from here on and the 201's correlationId, amount, currency and expires_at. Sending the same command id again opens the same page. Once they pay, CashBought on the event stream, correlated by payment_ref, tells the amount before tax, and an invoice naming the billing identity goes to its billing email. Produces: nothing itself; the payment's confirmation brings CashBoughtV1 on the account's Funding stream.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The account that buys the cash: the route's."
+    },
+    "Amount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000000000,
+      "description": "The cash to buy, before tax, in whole millionths of get-cash's currency: a multiple of 10000, a whole cent (50000000 is 50.00)."
+    }
+  },
+  "required": [
+    "TenantId",
+    "Amount"
+  ],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant",
+  "impact": {
+    "categories": [
+      "financial"
+    ],
+    "confirmation": "recommended",
+    "warning": "This opens a page to pay on and charges nothing itself; tax is added on top there."
+  }
+}

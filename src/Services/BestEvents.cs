@@ -12,7 +12,7 @@ public static class BestEvents
     public static readonly string[] Types =
     [
         "JobQueued", "JobPlaced", "ImagePulling", "ImagePulled", "JobStarted", "JobFinished", "JobFailed", "JobStopped", "JobStopping",
-        "NodeStateChanged", "CashGranted", LiveTelemetry.MenuType
+        "NodeStateChanged", "CashGranted", "CashBought", "CashTakenBack", "CashRestored", LiveTelemetry.MenuType
     ];
 
     /// <summary>What the admin feed may carry: the account stream's facts, with the platform's node registrations, the lifecycle of the nodes and its settings.</summary>
@@ -21,12 +21,12 @@ public static class BestEvents
     public const string Described =
         "JobQueued (an order was taken: its size, image and receipt; again, with attempt 2 or 3 and the reason, when its node failed it before it started and the market places it on another node), JobPlaced (it went to a node: the node, the device, what to run), ImagePulling and ImagePulled, " +
         "JobStarted (the job runs: its receipt), JobFinished (exit_code), JobFailed (reason), JobStopped (stopped by its client, or past its deadline), " +
-        "JobStopping (the platform asks a node to stop a job), NodeStateChanged (a node of the account came up or was lost: node, state), CashGranted (an administrator gave the account cash: grant_id, amount and balance in whole millionths of get-cash's currency, reason), and on the stream " + LiveTelemetry.MenuDescribed;
+        "JobStopping (the platform asks a node to stop a job), NodeStateChanged (a node of the account came up or was lost: node, state), CashGranted (an administrator gave the account cash: grant_id, amount and balance in whole millionths of get-cash's currency, reason), CashBought (a payment was confirmed, correlated by start-top-up's payment_ref: payment_ref, amount before tax, currency, balance, kind, bought_by, customer_ref, invoice_ref), CashTakenBack (a refund or a dispute took cash back, correlated by its ref: ref, payment_ref, amount, balance, which can be below zero, reason), CashRestored (a dispute was won or a refund failed: ref, amount, balance, reason), and on the stream " + LiveTelemetry.MenuDescribed;
 
     public const string AdminDescribed =
         "every order's facts across accounts (as an account's stream tells them, with the ordering account and the node's id, never the args), NodeStateChanged (a node came up or was lost: node_id, node, state), " +
         "NodeRegistered (a node was added: node_id, node, owner), NodeStatusChanged (a node's lifecycle moved: node_id, node, status: onboarding, onboarded, open, closed or retired) " +
-        "PlatformSettingSet (an administrator set a platform setting: name, value, set_by; get-platform-settings reads it) and AccountPriceSet (an administrator overrode a price for one account, or ended it: account, name, value, set_by; get-account-prices reads it), and CashGranted (an administrator gave an account cash: account, grant_id, amount and balance in whole millionths of the menu's currency, reason, granted_by); on the stream also " + LiveTelemetry.MenuDescribed + " and " + LiveTelemetry.ReadingsDescribed;
+        "PlatformSettingSet (an administrator set a platform setting: name, value, set_by; get-platform-settings reads it) and AccountPriceSet (an administrator overrode a price for one account, or ended it: account, name, value, set_by; get-account-prices reads it), and CashGranted (an administrator gave an account cash: account, grant_id, amount and balance in whole millionths of the menu's currency, reason, granted_by), CashBought (account, payment_ref, amount before tax, currency, balance, kind, bought_by), CashTakenBack (account, ref, payment_ref, amount, balance, reason) and CashRestored (account, ref, amount, balance, reason); on the stream also " + LiveTelemetry.MenuDescribed + " and " + LiveTelemetry.ReadingsDescribed;
 
     /// <summary>Whether an event passes the stream's filters: its type among those asked, its correlation id the one asked.</summary>
     public static bool Passes(JsonObject envelope, IReadOnlySet<string>? types, string? correlationId) =>

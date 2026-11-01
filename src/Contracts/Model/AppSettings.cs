@@ -103,6 +103,7 @@ public class AppSettings
     public OnboardingSettings Onboarding { get; set; } = new();
     public RegistrySettings Registry { get; set; } = new();
     public StorageSettings Storage { get; set; } = new();
+    public PaymentsSettings Payments { get; set; } = new();
 }
 
 public class SchemaSettings
@@ -162,6 +163,31 @@ public class StorageSettings
     public bool CreateBucket { get; set; }
 
     public bool Enabled => !string.IsNullOrWhiteSpace(Endpoint) && !string.IsNullOrWhiteSpace(Bucket);
+}
+
+/// <summary>
+/// Buying cash (spec#203): the payment provider's restricted key and the secret its webhook is signed with, this host's alone and sealed in production, never a
+/// platform setting. Inert while the key is empty: the payment commands leave the allow-list and the webhook's route answers nothing.
+/// </summary>
+public class PaymentsSettings
+{
+    /// <summary>Writes Checkout Sessions, the Customer Portal's sessions and Customers. Windlet.Accounting holds its own, for refunds.</summary>
+    public string ApiKey { get; set; } = string.Empty;
+    public string WebhookSecret { get; set; } = string.Empty;
+    /// <summary>The provider adds tax on top at purchase; off only for an account the provider's tax is not set up on.</summary>
+    public bool AutomaticTax { get; set; } = true;
+    /// <summary>What the payment page and the invoice call what is bought.</summary>
+    public string ProductName { get; set; } = "Windlet cash";
+
+    public bool Enabled => !string.IsNullOrWhiteSpace(ApiKey);
+
+    /// <summary>Why this host must not start: a key whose webhook could not be verified, or a live key on a development host. Null when it may.</summary>
+    public string? Refusal(bool development)
+    {
+        if (!Enabled) return null;
+        if (string.IsNullOrWhiteSpace(WebhookSecret)) return "Payments:ApiKey is set without Payments:WebhookSecret: every payment notification would go unverified.";
+        return development && !ApiKey.Contains("_test_", StringComparison.Ordinal) ? "Payments:ApiKey: a development host takes a test-mode key alone." : null;
+    }
 }
 
 /// <summary>Agent registration (RFC 8628): the page the person approves on, how long a code lives, how fast an agent may poll.</summary>

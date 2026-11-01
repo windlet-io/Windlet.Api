@@ -43,6 +43,11 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["set-billing-identity"] = ["TenantId", "LegalName", "RegistrationNumber", "AddressLines", "Country", "BillingEmail"],
         // An administrator gives an account cash (spec#203): on its Funding stream, the administrator its sender.
         ["grant-cash"] = ["TenantId", "GrantId", "Amount", "Reason"],
+        // What the payment provider confirms, relayed from its verified webhook, on the same stream; and an administrator's refund, which the provider's webhook then records.
+        ["record-cash-bought"] = ["TenantId", "PaymentRef", "Amount", "Currency", "Kind", "CustomerRef", "InvoiceRef", "BoughtBy", "At"],
+        ["record-cash-taken-back"] = ["TenantId", "Ref", "PaymentRef", "Amount", "Reason", "At"],
+        ["record-cash-restored"] = ["TenantId", "Ref", "Amount", "Reason", "At"],
+        ["refund-cash"] = ["TenantId", "RefundId", "PaymentRef", "Amount", "Reason"],
         ["record-object-stored"] = ["TenantId", "Key", "Bytes", "Upload"],
         ["record-object-deleted"] = ["TenantId", "Key", "Upload"],
         ["record-output-failure"] = ["TenantId", "Order", "Reason"],
@@ -92,6 +97,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             case "set-setting": await SetSettingAsync(request, payload); break;
             case "set-billing-identity": await SetBillingIdentityAsync(request, payload); break;
             case "grant-cash": await GrantCashAsync(request, payload); break;
+            case "refund-cash": await RefundCashAsync(request, payload); break;
             case "create-workspace":
             case "invite-member":
             case "accept-invitation":
@@ -278,6 +284,38 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
     }
 
     /// <summary>
+    /// An administrator asks the provider to give back what a payment bought, on an account open or closed: refused in words when the account did not buy it or
+    /// less is left of it. Answered as sent: the provider may still say no, and its webhook alone brings the fact.
+    /// </summary>
+    private async Task RefundCashAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        var paymentRef = Text(payload, "PaymentRef")!;
+        if (InputText.Sanitise(Text(payload, "Reason"), 256) is null) throw new InvalidPayloadException("Reason must hold readable text within its length.");
+        long? amount = null;
+        if (payload["Amount"] is { } given)
+        {
+            if (given is not JsonValue number || !number.TryGetValue<long>(out var asked))
+                throw new InvalidPayloadException("Amount must be a whole number of millionths of the menu's currency, written without a fraction or an exponent, or left out for all that is left.");
+            amount = asked;
+        }
+        var (read, bought) = await store.TryGetCashFactAsync(tenant, Contracts.Model.Platform.CashFactTypes.Bought, paymentRef);
+        var (takenRead, taken) = await store.TryGetCashTakenBackAsync(tenant, paymentRef);
+        if (!read || !takenRead) throw new PlatformUnavailableException("The account's cash could not be read; try again in a moment.");
+        if (bought is null) throw new InvalidPayloadException("PaymentRef: this account bought nothing with this reference. CashBought on the admin feed names each payment_ref, with its account.");
+        var left = bought.Amount;
+        foreach (var fact in taken)
+        {
+            var (restoredRead, restored) = await store.TryGetCashFactAsync(tenant, Contracts.Model.Platform.CashFactTypes.Restored, fact.Ref);
+            if (!restoredRead) throw new PlatformUnavailableException("The account's cash could not be read; try again in a moment.");
+            if (restored is null) left -= Math.Abs(fact.Amount);
+        }
+        if (left <= 0) throw new InvalidPayloadException($"PaymentRef: nothing is left of this payment to refund: all {bought.Amount} of it has been taken back.");
+        if (amount > left) throw new InvalidPayloadException($"Amount: only {left} of this payment is left to refund, of the {bought.Amount} it bought.");
+        await ForwardAsync(request, "refund-cash", payload);
+    }
+
+    /// <summary>
     /// A workspace's people changed: answered once what the command changed reads so, so the caller's next read and the next call of
     /// whoever came or went already tell it. An aggregate that dropped it silently is the edge's bug: this says not confirmed.
     /// </summary>
@@ -391,12 +429,13 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
 /// Windlet.Market, and those only for an account Accounting holds open; the market's process manager's decisions whatever the
 /// account's state, so an order of an account closed since still ends.
 /// </summary>
-public sealed class PlatformRouter(AccountingCommands accounting, MarketCommands market, Windlet.Services.Storage.StorageCommands storage, IAccountStore store) : IMessageSenderFactory
+public sealed class PlatformRouter(AccountingCommands accounting, MarketCommands market, Windlet.Services.Storage.StorageCommands storage, PaymentCommands payments, IAccountStore store) : IMessageSenderFactory
 {
     public IMessageSender Build(CloudEventRequest request)
     {
         var schema = BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString()).Item1;
         if (Windlet.Services.Storage.StorageCommands.Takes(schema)) return storage;
+        if (PaymentCommands.Takes(schema)) return payments;
         if (AccountingCommands.Takes(schema)) return accounting;
         // The market's process manager's decisions and the administrator's on a node go whatever the node's account's state.
         return schema is not null && (MarketCommands.PlatformDecisions.Contains(schema) || MarketCommands.AdminNodeCommands.Contains(schema) || schema == "claim-onboarding")

@@ -57,6 +57,8 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
     public FakeObjectStore Objects { get; } = new();
     public FakeImageSizes Images { get; } = new();
     public FakeNodeReleases Releases { get; } = new();
+    /// <summary>The payment provider, behind its seam.</summary>
+    public FakePayments Payments { get; } = new();
 
     public WindletServerFactory() { Storage = new FakeStorage(Accounting, Market); }
 
@@ -93,6 +95,8 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
         builder.UseSetting("Storage:Endpoint", "https://store.test");
         builder.UseSetting("Storage:Bucket", "windlet-test");
         builder.UseSetting("Registry:SigningKeyFile", RegistryKeyFile.Value);
+        builder.UseSetting("Payments:ApiKey", "rk_test_fake");
+        builder.UseSetting("Payments:WebhookSecret", "whsec_test_fake");
         foreach (var (k, v) in Settings) builder.UseSetting(k, v);
         builder.ConfigureServices(services =>
         {
@@ -121,6 +125,8 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
             services.AddSingleton<IImageSizes>(Images);
             foreach (var d in services.Where(d => d.ServiceType == typeof(INodeReleases)).ToList()) services.Remove(d);
             services.AddSingleton<INodeReleases>(Releases);
+            foreach (var d in services.Where(d => d.ServiceType == typeof(IPaymentProvider)).ToList()) services.Remove(d);
+            services.AddSingleton<IPaymentProvider>(Payments);
         });
     }
 

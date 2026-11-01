@@ -63,8 +63,11 @@ internal sealed class PlatformDocument
     public DateTime? BillingSetAt { get; set; }
     // An account's Cash and its CashFacts (spec#203), in whole millionths.
     public long? CashBalance { get; set; }
+    public string? CashCustomerRef { get; set; }
     public string? CashFactType { get; set; }
     public string? CashRef { get; set; }
+    public string? CashPaymentRef { get; set; }
+    public string? CashBoughtBy { get; set; }
     public long? CashAmount { get; set; }
     public string? CashKey { get; set; }
     public int? Attempt { get; set; }

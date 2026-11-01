@@ -11,6 +11,7 @@ COPY ["Contracts/Contracts.csproj", "Contracts/"]
 COPY ["Services/Services.csproj", "Services/"]
 COPY ["Bus.RabbitMq/Bus.RabbitMq.csproj", "Bus.RabbitMq/"]
 COPY ["DataReader.Elastic/DataReader.Elastic.csproj", "DataReader.Elastic/"]
+COPY ["Payments.Stripe/Payments.Stripe.csproj", "Payments.Stripe/"]
 COPY ["nuget.config", "."]
 RUN dotnet restore "./Api/Api.csproj"
 COPY . .

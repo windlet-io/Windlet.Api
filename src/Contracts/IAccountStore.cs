@@ -68,6 +68,9 @@ public interface IAccountStore
 
     /// <summary>One fact of the account's cash, by its type and what it is for: read by id, so it is current at once.</summary>
     Task<(bool Success, CashFact? Fact)> TryGetCashFactAsync(string tenantId, string type, string reference);
+
+    /// <summary>Every fact that took cash back from this payment of the account's: a refund's, a dispute's.</summary>
+    Task<(bool Success, IReadOnlyList<CashFact> Facts)> TryGetCashTakenBackAsync(string tenantId, string paymentRef);
 }
 
 /// <summary>The components' queues (Windlet.Accounting's, Windlet.Market's): a command sent to one is applied by its component, and its facts reach the store a moment later.</summary>

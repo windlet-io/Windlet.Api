@@ -3,6 +3,7 @@
   <Project Path="Bus.RabbitMq/Bus.RabbitMq.csproj" />
   <Project Path="Contracts/Contracts.csproj" />
   <Project Path="DataReader.Elastic/DataReader.Elastic.csproj" />
+  <Project Path="Payments.Stripe/Payments.Stripe.csproj" />
   <Project Path="Services/Services.csproj" />
   <Project Path="FakeNode/FakeNode.csproj" />
   <Project Path="Tests/Tests.csproj" />

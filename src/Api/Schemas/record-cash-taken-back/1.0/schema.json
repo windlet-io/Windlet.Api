@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RecordCashTakenBack",
+  "description": "A refund or a dispute's withdrawal the provider told, relayed from its verified webhook (behavioralstate/spec#203), once per Ref; it can leave the balance negative. Produces: CashTakenBackV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The account."
+    },
+    "Ref": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?!\\n)$",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "What the reversal is known by."
+    },
+    "PaymentRef": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?!\\n)$",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "The payment it reverses."
+    },
+    "Amount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000000000,
+      "description": "Whole millionths of the menu's currency, before tax."
+    },
+    "Reason": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "Why."
+    },
+    "At": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the provider says it happened."
+    }
+  },
+  "required": [
+    "TenantId",
+    "Ref",
+    "PaymentRef",
+    "Amount",
+    "Reason",
+    "At"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "platform"
+}

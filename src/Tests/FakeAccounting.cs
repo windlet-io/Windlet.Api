@@ -24,6 +24,7 @@ public sealed class FakeAccounting : IAccountStore
     private readonly Dictionary<string, PlatformSetting> _settings = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Tenant, string Name), PlatformSetting> _tenantSettings = [];
     private readonly Dictionary<string, List<CashFact>> _cash = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _customers = new(StringComparer.Ordinal);
     private readonly List<CloudEventRequest> _sent = [];
     private readonly List<CloudEventRequest> _held = [];
     private readonly Dictionary<(string Account, string Key), StoredObject> _objects = new();
@@ -68,6 +69,8 @@ public sealed class FakeAccounting : IAccountStore
 
     /// <summary>Off: every read of the store fails (Elasticsearch down), which is never the same as a document that is absent.</summary>
     public bool Readable { get; set; } = true;
+    /// <summary>False: the broker takes nothing, so what was sent to the queue fails.</summary>
+    public bool Sending { get; set; } = true;
 
     /// <summary>Off: every read of an account's own settings fails, while keys and accounts still read.</summary>
     public bool SettingsReadable { get; set; } = true;
@@ -114,6 +117,7 @@ public sealed class FakeAccounting : IAccountStore
 
     public Task SendAsync(CloudEventRequest request)
     {
+        if (!Sending) throw new InvalidOperationException("the broker is down");
         var (schema, version) = BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString());
         Assert.Multiple(() =>
         {
@@ -306,6 +310,37 @@ public sealed class FakeAccounting : IAccountStore
                         }
                     }
                     break;
+                case "record-cash-bought":
+                    if (Text(data, "TenantId") is { } buyer && _accounts.ContainsKey(buyer))
+                    {
+                        if (!_cash.TryGetValue(buyer, out var bought)) _cash[buyer] = bought = [];
+                        if (bought.All(f => f.Type != CashFactTypes.Bought || f.Ref != Text(data, "PaymentRef")))
+                        {
+                            var amount = data["Amount"]!.GetValue<long>();
+                            bought.Add(new CashFact(CashFactTypes.Bought, Text(data, "PaymentRef")!, amount, (bought.LastOrDefault()?.Balance ?? 0) + amount, null, now, $"{now:yyyyMMdd'T'HHmmss.fffffff}:{Text(data, "PaymentRef")}", null, Text(data, "BoughtBy")));
+                            _customers[buyer] = Text(data, "CustomerRef")!;
+                        }
+                    }
+                    break;
+                case "record-cash-taken-back":
+                    if (Text(data, "TenantId") is { } payer && _accounts.ContainsKey(payer))
+                    {
+                        if (!_cash.TryGetValue(payer, out var paid)) _cash[payer] = paid = [];
+                        if (paid.All(f => f.Type != CashFactTypes.TakenBack || f.Ref != Text(data, "Ref")))
+                        {
+                            var amount = data["Amount"]!.GetValue<long>();
+                            paid.Add(new CashFact(CashFactTypes.TakenBack, Text(data, "Ref")!, -amount, (paid.LastOrDefault()?.Balance ?? 0) - amount, Text(data, "Reason"), now, $"{now:yyyyMMdd'T'HHmmss.fffffff}:{Text(data, "Ref")}", Text(data, "PaymentRef")));
+                        }
+                    }
+                    break;
+                case "record-cash-restored":
+                    if (Text(data, "TenantId") is { } won && _cash.TryGetValue(won, out var reversed) && reversed.Any(f => f.Type == CashFactTypes.TakenBack && f.Ref == Text(data, "Ref"))
+                        && reversed.All(f => f.Type != CashFactTypes.Restored || f.Ref != Text(data, "Ref")))
+                    {
+                        var amount = data["Amount"]!.GetValue<long>();
+                        reversed.Add(new CashFact(CashFactTypes.Restored, Text(data, "Ref")!, amount, reversed[^1].Balance + amount, Text(data, "Reason"), now, $"{now:yyyyMMdd'T'HHmmss.fffffff}:r:{Text(data, "Ref")}"));
+                    }
+                    break;
                 case "set-billing-identity":
                     if (Text(data, "TenantId") is { } invoiced && _accounts.TryGetValue(invoiced, out var billed))
                         // As the component normalises it: its text read the platform's way, the country upper case, the email lower case.
@@ -382,13 +417,19 @@ public sealed class FakeAccounting : IAccountStore
     public Task<(bool Success, AccountCash? Cash)> TryGetCashAsync(string tenantId)
     {
         if (!Readable) return Task.FromResult((false, (AccountCash?)null));
-        lock (_gate) return Task.FromResult((true, _cash.TryGetValue(tenantId, out var facts) && facts.Count > 0 ? new AccountCash(facts[^1].Balance, facts[^1].At) : null));
+        lock (_gate) return Task.FromResult((true, _cash.TryGetValue(tenantId, out var facts) && facts.Count > 0 ? new AccountCash(facts[^1].Balance, facts[^1].At, _customers.GetValueOrDefault(tenantId)) : null));
     }
 
     public Task<(bool Success, CashFact? Fact)> TryGetCashFactAsync(string tenantId, string type, string reference)
     {
         if (!Readable) return Task.FromResult((false, (CashFact?)null));
         lock (_gate) return Task.FromResult((true, _cash.TryGetValue(tenantId, out var facts) ? facts.FirstOrDefault(f => f.Type == type && f.Ref == reference) : null));
+    }
+
+    public Task<(bool Success, IReadOnlyList<CashFact> Facts)> TryGetCashTakenBackAsync(string tenantId, string paymentRef)
+    {
+        if (!Readable) return Task.FromResult((false, (IReadOnlyList<CashFact>)[]));
+        lock (_gate) return Task.FromResult((true, (IReadOnlyList<CashFact>)(_cash.TryGetValue(tenantId, out var facts) ? facts.Where(f => f.Type == CashFactTypes.TakenBack && f.PaymentRef == paymentRef).ToList() : [])));
     }
 
     public Task<(bool Success, IReadOnlyList<CashFact> Facts)> TryGetCashHistoryAsync(string tenantId, DateTime? from, DateTime? to, string? after, int limit)

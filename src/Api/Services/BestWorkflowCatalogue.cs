@@ -116,6 +116,20 @@ public static class BestWorkflowCatalogue
                 new("query", "get-cash", "balance is what the account holds and available what it can spend, in whole millionths of currency."),
                 new("query", "get-cash-history", "Every fact behind it, newest first: what each changed, why, and the balance it left. Send next as after for the older ones.", Optional: true)
             ]),
+        new("io.windlet.workflows.buy-cash",
+            "Buy cash",
+            "Use when the person asks to add cash to their account, top it up or pay: the same on a person's own account and on a workspace's, by any of its people. They pay on a payment page you give them the link to, tax added on top, and receive an invoice naming the account's billing identity; you never see a card. Every amount is in whole millionths of the currency, so 50000000 is 50.00.",
+            [
+                new("query", "get-account", "billing_identity says who the invoice would name. When it is null, or the person says it is wrong, set it first with set-billing-identity: the legal entity, its address and the billing email, whole. On a workspace only its owner sends that: a member asks the owner."),
+                new("command", "start-top-up", "TenantId = this account, Amount = the cash before tax in whole millionths of get-cash's currency, a whole number of cents. Say first that tax is added on the page. The 201's answer holds url, for the person, and payment_ref: keep it."),
+                new("query", "get-cash", "The person has paid when CashBought comes on the event stream with correlationId = payment_ref, with the amount before tax, and it comes only then: then balance holds it. A person who closes the page buys nothing, so ask them before starting another.")
+            ]),
+        new("io.windlet.workflows.see-your-invoices",
+            "See your invoices",
+            "Use when the person asks for their invoices or a receipt, or to change their saved card. They read them on a page you give them the link to. On a workspace its owner does.",
+            [
+                new("command", "open-payment-portal", "TenantId = this account. The 201's answer holds url: give it to the person alone, and do not keep it, since it opens their payment details for a few minutes.")
+            ]),
         new("io.windlet.workflows.set-who-your-invoices-name",
             "Set who your invoices name",
             "Use when the person says who their account should be invoiced as: a legal entity, a sole trader too. On a workspace only its owner sets it.",
@@ -179,6 +193,12 @@ public static class BestWorkflowCatalogue
             "Use when the administrator asks to give an account cash, for a test, compensation or beta credit. The account holds it at once and a fact is never taken back, so say the account and the amount first. The account reads it on its get-cash, and the admin feed tells it as CashGranted, with what it left the balance at.",
             [
                 new("command", "grant-cash", "TenantId = the account, Amount in whole millionths of the menu's currency (25000000 is 25.00), Reason, which the account reads, and a GrantId of your own: keep it, because sending the same GrantId and Amount again counts once, so a retry is safe. Send it only once the administrator agrees.")
+            ]),
+        new("io.windlet.workflows.refund-an-account-cash",
+            "Refund an account's cash",
+            "Use when the administrator asks to give back money an account paid, whole or in part, on an open account or a closed one. The money goes back to the card it came from, the tax that came with it too, and the account's cash falls by what is refunded, which can leave it below zero if it has spent it. A refund cannot be called back once the provider has taken it.",
+            [
+                new("command", "refund-cash", "TenantId = the account, PaymentRef = the payment_ref on CashBought, RefundId = your own id for this refund: keep it, because the same RefundId again asks once. Amount = the cash before tax in whole millionths, or leave it out for all that is left of the payment. Reason, which the account reads. Send it only once the administrator agrees. The 201 says it was sent, not that it worked: CashTakenBack on the admin feed says it did, with the payment_ref, the amount taken and the balance it left. If it does not come, the provider refused and the host's logs say why.")
             ]),
         new("io.windlet.workflows.revoke-this-admin-agent",
             "Revoke this administrator's agent key",
