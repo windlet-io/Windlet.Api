@@ -388,7 +388,7 @@ print(f"REPORT: the provider's tax on this page: enabled {session['automatic_tax
 invoice = stripe("get", f"/v1/invoices/{data['invoice_ref'] if data.get('invoice_ref') else session['invoice']}")
 if invoice["customer_name"] != LEGAL_NAME or invoice["customer_address"]["country"] != "GB" or invoice["customer_email"] != "bills@example.com":
     fail(f"the invoice names {invoice['customer_name']}, {invoice['customer_address']}, {invoice['customer_email']}")
-if not any(f["value"] == "12345678" for f in invoice.get("custom_fields") or []):
+if not any(f["name"] == "Customer's registration number" and f["value"] == "12345678" for f in invoice.get("custom_fields") or []):
     fail(f"the invoice does not carry the registration number: {invoice.get('custom_fields')}")
 print(f"ok: the invoice names the billing identity, with its registration number ({invoice['subtotal']} before tax, {invoice['total']} in all)")
 

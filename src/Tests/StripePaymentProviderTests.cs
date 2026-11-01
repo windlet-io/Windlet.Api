@@ -75,7 +75,7 @@ public class StripePaymentProviderTests
                          "mode=payment", "customer=cus_1", "client_reference_id=t", "automatic_tax[enabled]=true", "invoice_creation[enabled]=true",
                          "line_items[0][price_data][unit_amount]=5000", "line_items[0][price_data][currency]=eur", "line_items[0][price_data][tax_behavior]=exclusive",
                          "metadata[windlet_tenant]=t", "metadata[windlet_by]=person-1", "payment_intent_data[metadata][windlet_tenant]=t", "payment_method_types[0]=card",
-                         "invoice_creation[invoice_data][custom_fields][0][value]=12345678"
+                         "invoice_creation[invoice_data][custom_fields][0][name]=Customer's registration number", "invoice_creation[invoice_data][custom_fields][0][value]=12345678"
                      })
                 Assert.That(asked.Body, Does.Contain(part));
             Assert.That(asked.Body, Does.Not.Contain("customer_update"), "the billing identity is the only source of what the invoice names");

@@ -58,7 +58,7 @@ public sealed class StripePaymentProvider(IStripeClient client, PaymentsSettings
         var invoice = new SessionInvoiceCreationInvoiceDataOptions { Metadata = new Dictionary<string, string> { [TenantKey] = request.Tenant } };
         // Set only when there is one: a property set to null is sent as an empty value.
         if (request.RegistrationNumber is { Length: > 0 } number)
-            invoice.CustomFields = [new SessionInvoiceCreationInvoiceDataCustomFieldOptions { Name = "Registration number", Value = number }];
+            invoice.CustomFields = [new SessionInvoiceCreationInvoiceDataCustomFieldOptions { Name = "Customer's registration number", Value = number }];
         var session = await new SessionService(client).CreateAsync(new SessionCreateOptions
         {
             Mode = "payment",
