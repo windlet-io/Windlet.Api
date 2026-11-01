@@ -147,6 +147,15 @@ public class JobNetworkTests
     }
 
     [Test]
+    public async Task The_queries_that_answer_it_declare_it()
+    {
+        var nodes = await (await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-nodes/1.0")).Content.ReadAsStringAsync();
+        Assert.That(nodes, Does.Contain("job_network"));
+        var settings = await (await _factory.AsPlatform().GetAsync($"{Lane}/queries/get-platform-settings/1.0")).Content.ReadAsStringAsync();
+        Assert.That(settings, Does.Contain("\"sites\""));
+    }
+
+    [Test]
     public void A_node_gives_an_order_the_network_it_asked_for_only_when_it_said_so_and_any_node_gives_none()
     {
         var offers = new Windlet.Contracts.Model.Platform.NodeRecord { Id = "n-1", Name = "n-1", AccountId = "a-1", JobNetwork = true };

@@ -98,6 +98,7 @@ public static class AccountQueries
             "observed_at": { "type": ["string", "null"], "format": "date-time" },
             "devices": { "type": "array", "items": {{DeviceSchema}} },
             "host_memory_bytes": { "type": ["integer", "null"], "description": "The host memory the node's jobs share, as its latest readings said. Null: they said none, and it takes no size with a host memory floor (a build from before it said, which the platform holds: see held)." },
+            "job_network": { "type": "boolean", "description": "Whether the node offers an order a network, as its latest readings said (its WINDLET_JOB_NETWORK, on an engine that holds it closed): an order with Network sites goes only to a node that does, and its downloads leave through the node's connection" },
             "draining": { "type": "boolean", "description": "Whether the node is draining to upgrade itself, as its latest readings said (spec#134): no new order is placed on it while it is, and the ones it runs run to their end. False while it takes orders." },
             "contract": { "type": ["integer", "null"], "description": "The node's contract its latest readings spoke (spec#134): the platform serves the current one and the one before. Null before its first readings." },
             "held": { "type": ["string", "null"], "description": "Why no order is placed on the node, in words to act on: its build is older than the platform serves, and running the install command again on its host upgrades it. Null while it is served." },

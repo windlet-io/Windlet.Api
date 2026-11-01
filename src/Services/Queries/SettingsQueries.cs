@@ -34,7 +34,7 @@ public static class SettingsQueries
                             "name": { "type": "string", "description": "The setting, as set-platform-setting's Name takes it" },
                             "label": { "type": "string", "description": "The setting in a few words, for a person" },
                             "description": { "type": "string", "description": "What the setting governs and where an account meets it" },
-                            "type": { "type": "string", "enum": ["integer"] },
+                            "type": { "type": "string", "enum": ["integer", "sites"] },
                             "unit": { "type": "string", "description": "The unit of value, default, minimum and maximum (bytes for the registry quota)" },
                             "value": { "type": ["integer", "string"], "description": "The value it holds now: a whole number, or for jobs.allowed_sites (type sites) the hosts separated by commas" },
                             "default": { "type": ["integer", "string"], "description": "The value it holds while no administrator has set one" },
