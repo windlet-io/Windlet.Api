@@ -189,3 +189,5 @@
 `Windlet.Ui`, `Windlet.Ui.Admin`, `Windlet.Node`, `Windlet.Gateway` (all under
 `Amarcode-Studios`), cloned side by side by `testbed/setup-workspace.ps1`. `DotQuant.Iac` (shared with DotQuant and
 Sudio) holds the deployment under `upcloud/windlet`; its CI pull requests are merged by `testbed/deploy-prod.sh`.
+`Windlet.Gateway` has its own gate and this review, and no image, testbed lane or deployment yet: until it has
+(behavioralstate/spec#211), it ships nothing.

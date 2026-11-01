@@ -1,7 +1,7 @@
 # Windlet.Api: the rules every change is held to
 
 Windlet.Api is the platform's edge: the BEST surface agents and the site read and send through, colocated with the site
-on windlet.io. How a change gets from a requirement to production, for the nine Windlet repositories together, is the
+on windlet.io. How a change gets from a requirement to production, for the ten Windlet repositories together, is the
 workspace's lifecycle, [`SDLC.md`](../../SDLC.md) in this repository; these are the rules of this repository's own that it
 holds every change to.
 
