@@ -276,6 +276,19 @@ public class CashTests
     }
 
     [Test]
+    public async Task An_email_the_component_keeps_in_another_form_is_answered_once_it_reads_so_and_again_sends_nothing()
+    {
+        foreach (var (given, kept) in new[] { ("jose\u0301@example.test", "jos\u00e9@example.test"), ("\uFEFFbills@example.test", "bills@example.test") })
+        {
+            await Created(SetBilling(_agent, email: given));
+            Assert.That((await Query(_agent, _person, "get-account")).GetProperty("billing_identity").GetProperty("billing_email").GetString(), Is.EqualTo(kept));
+            var sent = Sent("set-billing-identity");
+            await Created(SetBilling(_agent, email: given));
+            Assert.That(Sent("set-billing-identity"), Is.EqualTo(sent), given);
+        }
+    }
+
+    [Test]
     public async Task What_an_invoice_cannot_carry_is_refused_naming_the_field_and_nothing_is_sent()
     {
         Assert.Multiple(async () =>

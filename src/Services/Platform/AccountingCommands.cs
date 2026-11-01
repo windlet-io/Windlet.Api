@@ -238,7 +238,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             ? InputText.Sanitise(given, 64) ?? throw new InvalidPayloadException($"RegistrationNumber {written}, or be left out.")
             : null;
         var lines = (payload["AddressLines"] as JsonArray ?? []).Select(l => InputText.Sanitise(l?.GetValue<string>(), 120) ?? throw new InvalidPayloadException($"AddressLines: each line {written}.")).ToList();
-        var email = Emails.Normalise(Text(payload, "BillingEmail")) ?? throw new InvalidPayloadException("BillingEmail must be an email address.");
+        var email = Emails.Normalise(InputText.Sanitise(Text(payload, "BillingEmail"), 256)) ?? throw new InvalidPayloadException("BillingEmail must be an email address.");
         return new(legalName, number, lines, Text(payload, "Country")!.ToUpperInvariant(), email, null);
     }
 

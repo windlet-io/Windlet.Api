@@ -358,6 +358,7 @@ print("ok: the same identity again appends nothing, what an invoice cannot carry
 # 9. A workspace's people share one figure, and only its owner says who it is invoiced as.
 workspace = send("e2e-renter", "create-workspace", {"TenantId": RENTER, "Name": "Cash Lane Ltd"})["correlationId"]
 cleanups[workspace] = Cleanup(workspace, walk=False)
+cleanups[workspace].stream(f"WindletAccounting-Collaborating-{workspace}")
 send("e2e-renter", "invite-member", {"TenantId": workspace, "Email": MARIA_EMAIL}, tenant=workspace)
 invitation = ask("e2e-maria", "list-invitations")["invitations"][0]["invitation_id"]
 send("e2e-maria", "accept-invitation", {"TenantId": MARIA, "InvitationId": invitation})

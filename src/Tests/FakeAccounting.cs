@@ -308,8 +308,9 @@ public sealed class FakeAccounting : IAccountStore
                     break;
                 case "set-billing-identity":
                     if (Text(data, "TenantId") is { } invoiced && _accounts.TryGetValue(invoiced, out var billed))
-                        billed.Billing = new BillingIdentity(Text(data, "LegalName")!.Trim(), Text(data, "RegistrationNumber"), data["AddressLines"]!.AsArray().Select(l => l!.GetValue<string>()).ToList(),
-                            Text(data, "Country")!.ToUpperInvariant(), Text(data, "BillingEmail")!.ToLowerInvariant(), now);
+                        // As the component normalises it: its text read the platform's way, the country upper case, the email lower case.
+                        billed.Billing = new BillingIdentity(InputText.Sanitise(Text(data, "LegalName"), 200)!, Text(data, "RegistrationNumber"), data["AddressLines"]!.AsArray().Select(l => InputText.Sanitise(l!.GetValue<string>(), 120)!).ToList(),
+                            Text(data, "Country")!.ToUpperInvariant(), InputText.Sanitise(Text(data, "BillingEmail"), 256)!.ToLowerInvariant(), now);
                     break;
                 case "set-setting":
                     if (Text(data, "TenantId") is { } settingTenant && _accounts.ContainsKey(settingTenant)
