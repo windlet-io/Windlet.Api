@@ -41,6 +41,13 @@ $Components = [ordered]@{
                       Cmd = "set MOCK_MODE=false&& set WINDLET_API_URL=http://localhost:5180&& set BEST_ENDPOINT=http://localhost:5180&& set SITE_URL=http://localhost:5182&& set VITE_HANKO_API_URL=$Hanko&& set HANKO_API_URL=$Hanko&& npx vite dev --port 5182 --strictPort" }
 }
 
+# The test-mode payment keys set-stripe-test-keys.ps1 kept: each reaches the one component that uses it through its environment
+# alone, never a command line, and is not there at all until they are placed, so the payment surface stays dark.
+$PaymentKeys = @{
+    api        = @{ Payments__ApiKey = 'WINDLET_STRIPE_EDGE_KEY'; Payments__WebhookSecret = 'WINDLET_STRIPE_WEBHOOK_SECRET' }
+    accounting = @{ PAYMENTS_API_KEY = 'WINDLET_STRIPE_ACCOUNTING_KEY' }
+}
+
 # The infra (docker): port, what it is, the container that serves it on this machine. All SHARED with Sudio and DotQuant but
 # the telemetry store and the registry, Windlet's own (as windlet.io's telemetry-elasticsearch is apart from the read models'
 # store), in Windlet's port block: Create makes it when it is not there yet.
@@ -112,7 +119,13 @@ function Start-Component($name) {
         Push-Location $c.Dir; npm ci --no-audit --no-fund | Out-Null; Pop-Location
     }
     $log = Join-Path $TestbedLogs "$name.log"
-    $p = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "$($c.Cmd) > `"$log`" 2>&1" -WorkingDirectory $c.Dir -WindowStyle Hidden -PassThru
+    $keys = $PaymentKeys[$name]
+    if ($keys) { foreach ($k in $keys.Keys) { Set-Item "env:$k" ([Environment]::GetEnvironmentVariable($keys[$k], 'User')) } }
+    try {
+        $p = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "$($c.Cmd) > `"$log`" 2>&1" -WorkingDirectory $c.Dir -WindowStyle Hidden -PassThru
+    } finally {
+        if ($keys) { foreach ($k in $keys.Keys) { Remove-Item "env:$k" -ErrorAction SilentlyContinue } }
+    }
     "$name=$($p.Id)" | Add-Content $TestbedPids
     Write-Host "started $name (wrapper pid $($p.Id)); log $log"
 }
