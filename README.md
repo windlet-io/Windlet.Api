@@ -229,7 +229,7 @@ the workspace's: its orders are on its bill, its images in its namespace, its da
 person opens it with their own session or their own agent's key, and what they do is recorded as theirs (`get-usage` names who
 ordered). The doors read the person's Member document at every call, so someone removed is refused from their next call (401 for a
 key, 403 for a session, as on any other account's route), their open stream ends at its next keepalive and the registry stops
-giving them tokens.
+giving them tokens. With best-cli a person works there on their own connection: `best --tenant <workspaceId> query <connection> get-orders`.
 
 Where a command may be sent is its schema's `x-workspace`, which the catalogue applies too, so nobody is offered what would be
 refused: absent, on an own account and in any workspace; `personal`, on an own account only (keys, approving an agent, answering an
