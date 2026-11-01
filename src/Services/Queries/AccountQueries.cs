@@ -26,6 +26,7 @@ public static class AccountQueries
             "outcome": { "type": ["string", "null"], "enum": ["finished", "failed", "stopped", "lost", null] },
             "reason": { "type": ["string", "null"] },
             "deadline_seconds": { "type": ["integer", "null"] },
+            "network": { "type": "string", "enum": ["none", "sites"], "description": "What the order asked to reach: none, or the sites get-menu's job_network lists" },
             "receipt": { "type": ["object", "null"], "properties": { "size": { "type": "string" }, "price_per_second": { "type": "number", "description": "The size's price, with the order's disk past the size's at the extra disk's price" }, "currency": { "type": "string" }, "disk_bytes": { "type": ["integer", "null"], "description": "The order's disk: the size's, or what DiskBytes asked for" } } }
           }
         }

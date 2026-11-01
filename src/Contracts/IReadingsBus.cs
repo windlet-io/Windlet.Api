@@ -30,7 +30,7 @@ public interface IReadingsBus
 /// </summary>
 public sealed record NodeReadings(string TenantId, string NodeId, string Node, string? Driver, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, string? Build = null,
     string? SmallestSize = null, long? SmallestMemoryBytes = null, long? DownloadBytesPerSecond = null, DateTime? DownloadMeasuredAt = null, long? LinkMbps = null, long? FreeDiskBytes = null, long? ImageBoundBytes = null, bool Draining = false,
-    int? Contract = null, bool Held = false, string? FailedBuild = null);
+    int? Contract = null, bool Held = false, string? FailedBuild = null, bool JobNetwork = false);
 
 /// <summary>
 /// Whether Windlet.Telemetry is keeping up: when it last said so, and whether it had read every reading the exchange held

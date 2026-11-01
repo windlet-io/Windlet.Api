@@ -93,6 +93,8 @@ internal sealed class PlatformDocument
     public long? HostMemoryBytes { get; set; }
     public long? DiskBytes { get; set; }
     public long? ImageBytes { get; set; }
+    public string? Network { get; set; }
+    public string? SitesJson { get; set; }
     public string? InputsJson { get; set; }
     public string? ResolvedInputsJson { get; set; }
     public int? FetchedObjects { get; set; }
@@ -142,6 +144,7 @@ internal sealed class TelemetryDocument
     public long? FreeDiskBytes { get; set; }
     public long? ImageBoundBytes { get; set; }
     public bool? Draining { get; set; }
+    public bool? JobNetwork { get; set; }
     public int? Contract { get; set; }
     public string? FailedBuild { get; set; }
 

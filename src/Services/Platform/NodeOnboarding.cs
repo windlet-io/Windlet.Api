@@ -61,6 +61,7 @@ public static class NodeOnboarding
         WINDLET_NODE={node}
         WINDLET_ONBOARDING_TOKEN={token}
         WINDLET_DATA=/var/lib/windlet-node
+        WINDLET_JOB_NETWORK=on
         WINDLET
         chmod 0600 /etc/windlet-node/env
         memory=$(( $(grep -m1 '^MemTotal:' /proc/meminfo | tr -dc 0-9) / 1048576 - {ReservedGiB} ))

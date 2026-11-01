@@ -100,7 +100,7 @@ order is live; the recipe `push-and-run-an-image` leads an agent from the login 
 `<Registry:Host>/stacks/` and listed in `src/Api/stacks.json`, each pinned by its digest, so what runs is what was
 reviewed; a new push under a stack's tag changes nothing until the catalogue moves. `get-stacks` lists them to a signed-in
 account alone (the account's key or the person's session; never the public lane), with the model, the licence of its
-weights, the smallest size it runs on and that size's price, and how to give it prompts. `run-job` takes an image under
+weights, the smallest size it runs on and that size's price, and how to give it prompts. `run-job`'s `Network: sites` (spec#211) lets a job download over https from the sites the platform setting `jobs.allowed_sites` holds, exact hosts and never a wildcard, written onto the order when it is taken and told to get-menu as `job_network`, and goes only to a node whose readings say `JobNetwork` (`Placement.GivesNetwork`, the same as market-pm's `Fit`); a node of the fleet has it on from its startup script. It must name `DiskBytes`, since what it downloads goes under `/work`. `run-job` takes an image under
 `stacks/` only when it is exactly one the catalogue lists, and the node an order of one is placed on is given a pull of
 that stack's repository alone by `get-pull-credential` (`STACK_NOT_LISTED` once the catalogue no longer lists it). No
 account is ever granted anything under `stacks/` at the token endpoint, so the weights are pulled by a node for an order

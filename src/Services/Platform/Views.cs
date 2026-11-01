@@ -24,6 +24,7 @@ public static class Views
         outcome = o.Outcome,
         reason = o.Reason,
         deadline_seconds = o.DeadlineSeconds,
+        network = o.Network ?? "none",
         output_state = o.Output,
         receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes }
     };
@@ -65,6 +66,7 @@ public static class Views
         host_memory_bytes = n.HostMemoryBytes,
         smallest_size = n.SmallestSize,
         draining = n.Draining,
+        job_network = n.JobNetwork,
         contract = n.ObservedAt is null ? (int?)null : NodeContract.Of(n.Contract, n.Build),
         held = NodeContract.Why(n),
         failed_build = n.FailedBuild,
@@ -218,12 +220,13 @@ public static class Views
     /// devices serving it that are free (null when it is not offered). The counts themselves only when <paramref name="counts"/>: the
     /// public surface never tells how many devices the platform has (behavioralstate/spec#187).
     /// </summary>
-    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts) => new
+    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts, IReadOnlyList<string> sites, IReadOnlyList<string> sizesWithNetwork) => new
     {
         cloud = "windlet",
         currency = menu.Sizes.Count == 0 ? null : menu.Currency,
         max_disk_bytes = menu.MaxDiskBytes,
         extra_disk_price_per_gib_second = menu.ExtraDiskPricePerGibSecond,
+        job_network = new { sites, sizes = sizesWithNetwork },
         sizes = menu.Sizes.Select(s =>
         {
             var (offered, available, devices, free) = room(s);

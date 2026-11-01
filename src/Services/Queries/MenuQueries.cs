@@ -50,7 +50,8 @@ public static class MenuQueries
             var (offered, available) = Placement.Room(size, menu, nodes, placed, outputs);
             var (devices, free) = Placement.Count(size, menu, nodes, placed, outputs);
             return (offered, available, devices, free);
-        }, counts), held);
+        }, counts, pricesRead ? PlatformSettings.Sites(prices) : PlatformSettings.DefaultSites.Split(','),
+            read ? [.. menu.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, menu) && Placement.GivesNetwork(n, MarketCommands.Sites))).Select(s => s.Name)] : []), held);
     }
 
     public static void RegisterWith(QueryEndpoint endpoint, Menu menu, IMarketStore market, IAccountStore accounts, AppSettings settings)
@@ -71,6 +72,11 @@ public static class MenuQueries
                       "currency": { "type": ["string", "null"], "description": "ISO 4217; null when nothing is published" },
                       "max_disk_bytes": { "type": ["integer", "null"], "description": "The most disk an order may ask for with run-job's DiskBytes; null when no disk is sold past a size's own" },
                       "extra_disk_price_per_gib_second": { "type": ["number", "null"], "description": "What each GiB of an order's disk past its size's disk_bytes, rounded up, adds to its price per second, the fee included" },
+                      "job_network": {
+                        "type": "object",
+                        "description": "What run-job's Network sites gives: the sites such an order may download from over https, and the sizes a node on the market that offers it serves now; an order for a size it does not list waits for one and ends unplaced at its deadline, at no charge",
+                        "properties": { "sites": { "type": "array", "items": { "type": "string" } }, "sizes": { "type": "array", "items": { "type": "string" } } }
+                      },
                       "sizes": { "type": "array", "items": {{SizeSchema}} }
                     }
                   }

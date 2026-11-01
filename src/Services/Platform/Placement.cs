@@ -32,6 +32,12 @@ public static class Placement
     public static bool HoldsImage(NodeRecord node, long? imageBytes) => imageBytes is not > 0 || node.ImageBoundBytes is not { } bound || bound >= imageBytes;
 
     /// <summary>
+    /// Whether a node gives an order the network it asked for (spec#211): any node for an order that asked for none; for one that did, only a
+    /// node whose readings said it offers one. A node that said nothing offers nothing. The same as market-pm's Fit.
+    /// </summary>
+    public static bool GivesNetwork(NodeRecord node, string? network) => network is null || node.JobNetwork;
+
+    /// <summary>
     /// How much room a size has now, what get-menu's free_share is made of (behavioralstate/spec#187): the devices that serve it, on
     /// the nodes on the market that are up and sell it, and of those the ones that could start it at once. A device serves every size
     /// whose floors it and its node meet, so a card booked for small is gone from medium and large too, as market-pm places. A free

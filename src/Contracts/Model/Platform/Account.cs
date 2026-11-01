@@ -81,6 +81,8 @@ public sealed class NodeRecord
     public long? ImageBoundBytes { get; set; }
     /// <summary>Whether the node is draining to upgrade itself, as its latest readings said (spec#134): no order is placed on it, the ones it runs run to their end.</summary>
     public bool Draining { get; set; }
+    /// <summary>Whether the node offers an order a network, as its latest readings said (spec#211): an order that asks for one goes only to a node that does.</summary>
+    public bool JobNetwork { get; set; }
     /// <summary>The node's contract its latest readings spoke (spec#134), as the edge read it: null for readings kept before it said. Held or served by the API's NodeContract.</summary>
     public int? Contract { get; set; }
     /// <summary>The last build the node's installer put back because it did not come up, as its latest readings said (spec#134). Null: they said none.</summary>

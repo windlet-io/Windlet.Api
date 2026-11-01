@@ -6,12 +6,18 @@ using Windlet.Contracts.Model.Platform;
 
 namespace Windlet.Services.Platform;
 
-/// <summary>One platform setting the edge knows: what it governs, its unit, its default until an administrator sets it, and its bounds.</summary>
-public sealed partial record PlatformSettingDefinition(string Name, string Label, string Unit, long Default, long Minimum, long Maximum, string Description)
+/// <summary>
+/// One platform setting the edge knows: what it governs, its unit, its default until an administrator sets it, and its bounds. A setting
+/// that holds a list of exact host names rather than a number has its default in <paramref name="DefaultSites"/>, and no numeric bounds.
+/// </summary>
+public sealed partial record PlatformSettingDefinition(string Name, string Label, string Unit, long Default, long Minimum, long Maximum, string Description, string? DefaultSites = null)
 {
+    public bool IsSites => DefaultSites is not null;
+
     /// <summary>The value as text, the way Accounting records it, or the refusal naming Value and the bounds.</summary>
     public (string? Value, string? Refusal) Canonical(JsonNode? value)
     {
+        if (IsSites) return PlatformSettings.CanonicalSites(value);
         var text = value switch
         {
             JsonValue v when v.GetValueKind() == JsonValueKind.Number => v.ToJsonString(),
@@ -40,7 +46,7 @@ public sealed partial record PlatformSettingDefinition(string Name, string Label
 /// fact on Windlet.Accounting's platform stream; this catalogue is what each one means, its bounds and the value it holds
 /// until set. A new setting is one entry here and its name in set-platform-setting's Name enum (a test holds the two equal).
 /// </summary>
-public static class PlatformSettings
+public static partial class PlatformSettings
 {
     private const long GiB = 1024L * 1024 * 1024;
 
@@ -54,11 +60,17 @@ public static class PlatformSettings
     public const string ReturnMultiplier = "price.return_multiplier";
     public const string FundingMinTopUp = "funding.min_top_up";
     public const string FundingMaxTopUp = "funding.max_top_up";
+    public const string JobsAllowedSites = "jobs.allowed_sites";
     public const string Datacenter = "datacenter";
     public const string Consumer = "consumer";
 
     /// <summary>What set-account-price takes as Value to end an account's override, so the account holds the global amount again.</summary>
     public const string NoOverride = "default";
+
+    /// <summary>What a job that asks for a network reaches until an administrator sets otherwise (spec#211): the exact hosts measured for pip, Hugging Face and Ollama, no storage provider's wildcard.</summary>
+    public const string DefaultSites = "pypi.org,files.pythonhosted.org,huggingface.co,us.aws.cdn.hf.co,cas-server.xethub.hf.co,registry.ollama.ai,ollama.com,dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com";
+    public const int MostSites = 64;
+    private const int MostSitesLength = 4096;
 
     private const string PerHour = "millionths per hour";
     private const string Hundredths = "hundredths";
@@ -102,6 +114,8 @@ public static class PlatformSettings
         new(FundingMaxTopUp, "Largest top-up", Millionths, 1_000_000_000, 500_000, MostOneCharge,
             "The most start-top-up opens a payment page for, before tax, in millionths of the menu's currency (1000000000 is 1000.00), a whole cent and never below the smallest top-up; more is refused naming the bounds."),
         .. Amounts,
+        new(JobsAllowedSites, "Sites a job may reach", "hosts", 0, 0, 0,
+            "The sites an order with Network sites may download from over https, as exact host names separated by commas, read when the order is taken: an order already taken keeps its list. No wildcard, address, scheme, port or path, so this can never say the open internet; each host must not resolve to a private address, which the node refuses whatever this says.", DefaultSites),
         new(FleetReturnMultiplier, "The fleet's return multiplier", Hundredths, 100, 0, MostMultiplier,
             "What the fleet's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Each size's datacenter price per second is its base plus its return times this, on get-menu and on every order placed from then on; an order placed already keeps the price on its receipt.")
     ];
@@ -113,6 +127,27 @@ public static class PlatformSettings
         new(ReturnMultiplier, "The account's return multiplier", Hundredths, 100, 0, MostMultiplier,
             "What this account's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Held, and not applied yet: it applies once an order is priced by the node it runs on (spec#201).")
     ];
+
+    /// <summary>The sites a job may reach as the platform's settings hold them.</summary>
+    public static IReadOnlyList<string> Sites(IReadOnlyList<PlatformSetting> set) =>
+        (set.FirstOrDefault(s => s.Name == JobsAllowedSites)?.Value ?? DefaultSites).Split(',');
+
+    /// <summary>A list of sites as Accounting records it, lowercase and each once, or the refusal naming Value and what a site is.</summary>
+    public static (string? Value, string? Refusal) CanonicalSites(JsonNode? value)
+    {
+        const string shape = "Value must be the sites a job may reach, as exact host names separated by commas, such as pypi.org,huggingface.co";
+        if (value is not JsonValue text || !text.TryGetValue<string>(out var list)) return (null, $"{shape}.");
+        var sites = list.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(s => s.ToLowerInvariant()).Distinct().ToList();
+        if (sites.Count == 0) return (null, $"{shape}: at least one.");
+        if (sites.Count > MostSites) return (null, $"{shape}: at most {MostSites}, and this names {sites.Count}.");
+        if (sites.FirstOrDefault(s => !SiteShape().IsMatch(s) || ImageRegistry.IsLocal(s)) is { } refused)
+            return (null, $"{shape}: {refused} is not one. No wildcard, address, scheme, port or path, and the open internet is not a value of this setting.");
+        var canonical = string.Join(',', sites);
+        return canonical.Length > MostSitesLength ? (null, $"{shape}: at most {MostSitesLength} characters in all.") : (canonical, null);
+    }
+
+    [GeneratedRegex(@"^(?=.{1,253}\z)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?\z")]
+    private static partial Regex SiteShape();
 
     public static string AmountName(string size, string tier, string part) => $"price.{size}.{tier}.{part}";
 

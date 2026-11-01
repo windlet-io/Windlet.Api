@@ -24,7 +24,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
+        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Network", "Sites", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
         ["stop-job"] = ["CorrelationId", "TenantId"],
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
@@ -55,7 +55,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "Draining", "Contract", "FailedBuild"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "JobNetwork", "Draining", "Contract", "FailedBuild"];
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";
@@ -171,6 +171,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         payload["ComputeApi"] = size.Compute.Api;
         if (size.Compute.Version is { Length: > 0 } version) payload["ComputeVersion"] = version;
         if (size.HostMemoryBytes is { } hostMemory) payload["HostMemoryBytes"] = hostMemory;
+        var sited = Text(payload, "Network") == Sites;
+        if (!sited) payload.Remove("Network");
+        if (sited && payload["DiskBytes"] is not JsonValue)
+            throw new InvalidPayloadException($"DiskBytes: an order with Network {Sites} keeps what it downloads on its disk, under /work, so it names a DiskBytes that holds that, from size {size.Name}'s disk_bytes up to get-menu's max_disk_bytes.", new { field = "DiskBytes" });
         var disk = OrderDisk(size, payload["DiskBytes"]);
         if (disk is { } bytes) payload["DiskBytes"] = bytes;
         else payload.Remove("DiskBytes");
@@ -180,6 +184,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var priced = PlatformSettings.Priced(prices, size);
         payload["PricePerSecond"] = disk is { } held ? menu.PricedBy(prices).PriceWithDisk(priced, held) : priced.PricePerSecond;
         payload["Currency"] = menu.Currency;
+        if (sited) payload["Sites"] = new JsonArray([.. PlatformSettings.Sites(prices).Select(s => (JsonNode?)s)]);
         await ForwardAsync(request, "run-job", payload);
         var tenant = Text(payload, "TenantId");
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } order) && order.AccountId == tenant, Within))
@@ -206,6 +211,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     private static string Gigabytes(long bytes) => (bytes / 1e9).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB";
 
     public const int MaxInputObjects = 1000;
+
+    /// <summary>What run-job's Network takes for the listed sites; none, and an order that says nothing, is no network at all.</summary>
+    public const string Sites = "sites";
 
     /// <summary>
     /// The order's disk: the size's own, or the DiskBytes it asks for, from the size's disk up to the menu's most
@@ -313,7 +321,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             if (args[i] is not JsonValue value || !value.TryGetValue<string>(out var arg)) continue;
             var length = arg.EnumerateRunes().Count();
             if (length > ArgLongest)
-                throw new InvalidPayloadException($"Args: argument {i + 1} is {length} characters long; each is at most {ArgLongest}. Put longer input in the image: a job has no network to fetch it with.", new { field = "Args" });
+                throw new InvalidPayloadException($"Args: argument {i + 1} is {length} characters long; each is at most {ArgLongest}. Put longer input in the image, or in the account's storage and name it in Inputs.", new { field = "Args" });
         }
         var bytes = Encoding.UTF8.GetByteCount(args.ToJsonString());
         if (bytes > ArgsBytes)
@@ -484,7 +492,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 Number(payload, "HostMemoryBytes"), build, smallest, floor?.MemoryBytes,
                 Number(payload, "DownloadBytesPerSecond"), Instant(payload, "DownloadMeasuredAt"), Number(payload, "LinkMbps"), Number(payload, "FreeDiskBytes"), Number(payload, "ImageBoundBytes"),
                 payload["Draining"] is JsonValue drains && drains.TryGetValue<bool>(out var draining) && draining,
-                contract, NodeContract.Held(contract), Text(payload, "FailedBuild")));
+                contract, NodeContract.Held(contract), Text(payload, "FailedBuild"),
+                payload["JobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork));
         }
         catch (Exception ex)
         {

@@ -36,10 +36,10 @@ public static class SettingsQueries
                             "description": { "type": "string", "description": "What the setting governs and where an account meets it" },
                             "type": { "type": "string", "enum": ["integer"] },
                             "unit": { "type": "string", "description": "The unit of value, default, minimum and maximum (bytes for the registry quota)" },
-                            "value": { "type": "integer", "description": "The value it holds now" },
-                            "default": { "type": "integer", "description": "The value it holds while no administrator has set one" },
-                            "minimum": { "type": "integer" },
-                            "maximum": { "type": "integer" },
+                            "value": { "type": ["integer", "string"], "description": "The value it holds now: a whole number, or for jobs.allowed_sites (type sites) the hosts separated by commas" },
+                            "default": { "type": ["integer", "string"], "description": "The value it holds while no administrator has set one" },
+                            "minimum": { "type": ["integer", "null"], "description": "Null for jobs.allowed_sites, which holds no number" },
+                            "maximum": { "type": ["integer", "null"], "description": "Null for jobs.allowed_sites, which holds no number" },
                             "is_default": { "type": "boolean", "description": "True while no administrator has set it" },
                             "set_by": { "type": ["string", "null"], "description": "Who set it last: an administrator's id, or platform when the platform's own credential did; null while it is the default" },
                             "set_by_self": { "type": "boolean", "description": "Whether that administrator is you" },
@@ -61,19 +61,19 @@ public static class SettingsQueries
                     settings = PlatformSettings.All.Select(d =>
                     {
                         var held = set.FirstOrDefault(s => s.Name == d.Name);
-                        var value = d.ValueOf(held);
-                        var isDefault = held is null || value.ToString(System.Globalization.CultureInfo.InvariantCulture) != held.Value;
+                        object value = d.IsSites ? string.Join(',', PlatformSettings.Sites(set)) : d.ValueOf(held);
+                        var isDefault = held is null || (d.IsSites ? held.Value == d.DefaultSites : d.ValueOf(held).ToString(System.Globalization.CultureInfo.InvariantCulture) != held.Value);
                         return new
                         {
                             name = d.Name,
                             label = d.Label,
                             description = d.Description,
-                            type = "integer",
+                            type = d.IsSites ? "sites" : "integer",
                             unit = d.Unit,
                             value,
-                            @default = d.Default,
-                            minimum = d.Minimum,
-                            maximum = d.Maximum,
+                            @default = d.IsSites ? d.DefaultSites : (object)d.Default,
+                            minimum = d.IsSites ? null : (long?)d.Minimum,
+                            maximum = d.IsSites ? null : (long?)d.Maximum,
                             is_default = isDefault,
                             set_by = isDefault ? null : held!.SenderId,
                             set_by_self = !isDefault && caller is not null && held!.SenderKind == CommandSender.Admin && string.Equals(held.SenderId, caller, StringComparison.Ordinal),

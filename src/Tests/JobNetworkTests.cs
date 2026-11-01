@@ -1,0 +1,199 @@
+using System.Net;
+using System.Text.Json;
+
+namespace Windlet.Tests;
+
+/// <summary>
+/// An order that asks for a network (spec#211): run-job takes Network, requires a named disk and writes the sites the platform's setting
+/// holds onto the order; a node says it offers one in its readings, and the fleet, the board and the menu read it back. An order
+/// that says nothing, or none, is the order it always was.
+/// </summary>
+[TestFixture]
+public class JobNetworkTests
+{
+    private const string Lane = "/api/best/tenants/platform-001";
+    private WindletServerFactory _factory = null!;
+    private string _renter = null!;
+    private HttpClient _agent = null!;
+    private string _operator = null!;
+
+    private static readonly object A100 = new
+    {
+        id = "GPU-a100", vendor = "nvidia", name = "NVIDIA A100 80GB PCIe",
+        memory = new { total_bytes = 80L * 1024 * 1024 * 1024, free_bytes = 80L * 1024 * 1024 * 1024 },
+        compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
+    };
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _factory = new WindletServerFactory();
+        _renter = Guid.NewGuid().ToString();
+        _operator = Guid.NewGuid().ToString();
+        _agent = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _agent.Dispose();
+        _factory.Dispose();
+    }
+
+    private Task<HttpResponseMessage> RunJob(string order, object extra)
+    {
+        var body = new Dictionary<string, object?> { ["CorrelationId"] = order, ["TenantId"] = _renter, ["Size"] = "small", ["Image"] = "ghcr.io/ggml-org/llama.cpp:light", ["DeadlineSeconds"] = 600 };
+        foreach (var property in extra.GetType().GetProperties()) body[property.Name] = property.GetValue(extra);
+        return _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob", body));
+    }
+
+    private async Task Node(string name, bool? offers)
+    {
+        var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, name);
+        using var client = _factory.WithKey(key);
+        var sent = await client.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-readings", "ReportReadings",
+            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024, JobNetwork = offers }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+    }
+
+    private async Task<JsonElement> Board() =>
+        await Testbed.Json(await _factory.AsPlatform().GetAsync($"{Lane}/queries/get-market-board"));
+
+    private async Task<JsonElement> Menu()
+    {
+        var read = await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu");
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        return await Testbed.Json(read);
+    }
+
+    private async Task<long> DiskOfSmall() =>
+        (await Menu()).GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small").GetProperty("disk_bytes").GetInt64();
+
+    [Test]
+    public async Task An_order_for_sites_carries_the_platforms_list_and_is_read_back_as_such()
+    {
+        var order = Guid.NewGuid().ToString();
+        var sent = await RunJob(order, new { Network = "sites", DiskBytes = await DiskOfSmall() });
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+
+        var (_, held) = await _factory.Market.TryGetOrderAsync(order);
+        Assert.That(held!.Network, Is.EqualTo("sites"));
+        Assert.That(held.Sites, Does.Contain("huggingface.co").And.Contain("pypi.org"));
+        Assert.That(held.Sites, Does.Not.Contain("github.com"), "off at first: its releases serve arbitrary binaries");
+
+        var orders = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-orders"));
+        Assert.That(orders.GetProperty("orders").EnumerateArray().Single().GetProperty("network").GetString(), Is.EqualTo("sites"));
+        Assert.That((await Board()).GetProperty("orders").EnumerateArray().Single().GetProperty("network").GetString(), Is.EqualTo("sites"));
+    }
+
+    [TestCase(null)]
+    [TestCase("none")]
+    public async Task An_order_that_asks_for_no_network_is_the_order_it_always_was(string? network)
+    {
+        var order = Guid.NewGuid().ToString();
+        var sent = await (network is null ? RunJob(order, new { }) : RunJob(order, new { Network = network }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+
+        var (_, held) = await _factory.Market.TryGetOrderAsync(order);
+        Assert.That((held!.Network, held.Sites), Is.EqualTo(((string?)null, (IReadOnlyList<string>)Array.Empty<string>())));
+        var orders = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-orders"));
+        Assert.That(orders.GetProperty("orders").EnumerateArray().Single().GetProperty("network").GetString(), Is.EqualTo("none"));
+    }
+
+    [Test]
+    public async Task An_order_for_sites_that_names_no_disk_is_refused_in_words_and_nothing_is_ordered()
+    {
+        var order = Guid.NewGuid().ToString();
+        var refused = await RunJob(order, new { Network = "sites" });
+        var said = await refused.Content.ReadAsStringAsync();
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
+        Assert.That(said, Does.Contain("DiskBytes").And.Contain("/work"));
+        Assert.That((await _factory.Market.TryGetOrderAsync(order)).Item2, Is.Null);
+    }
+
+    [TestCase("open")]
+    [TestCase("all")]
+    [TestCase("SITES")]
+    public async Task A_network_that_is_not_one_is_refused_naming_the_field(string network)
+    {
+        var refused = await RunJob(Guid.NewGuid().ToString(), new { Network = network, DiskBytes = await DiskOfSmall() });
+        var said = await refused.Content.ReadAsStringAsync();
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
+        Assert.That(said, Does.Contain("Network"));
+    }
+
+    [Test]
+    public async Task An_account_cannot_name_its_own_sites()
+    {
+        var refused = await RunJob(Guid.NewGuid().ToString(), new { Network = "sites", DiskBytes = await DiskOfSmall(), Sites = new[] { "ifconfig.me" } });
+        var said = await refused.Content.ReadAsStringAsync();
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
+        Assert.That(said, Does.Contain("Sites"));
+    }
+
+    [Test]
+    public async Task What_a_node_says_it_offers_reaches_the_board_and_the_menu_and_a_node_that_says_nothing_offers_nothing()
+    {
+        await Node("lab-a", null);
+        var menu = await Menu();
+        Assert.That(menu.GetProperty("job_network").GetProperty("sizes").GetArrayLength(), Is.Zero);
+        Assert.That(menu.GetProperty("job_network").GetProperty("sites").EnumerateArray().Select(s => s.GetString()), Does.Contain("pypi.org"));
+        Assert.That((await Board()).GetProperty("nodes").EnumerateArray().Single().GetProperty("job_network").GetBoolean(), Is.False);
+
+        await Node("lab-b", true);
+        Assert.That((await Menu()).GetProperty("job_network").GetProperty("sizes").EnumerateArray().Select(s => s.GetString()), Does.Contain("small"));
+        var board = (await Board()).GetProperty("nodes").EnumerateArray().ToDictionary(n => n.GetProperty("name").GetString()!, n => n.GetProperty("job_network").GetBoolean());
+        Assert.That((board["lab-a"], board["lab-b"]), Is.EqualTo((false, true)));
+    }
+
+    [Test]
+    public void A_node_gives_an_order_the_network_it_asked_for_only_when_it_said_so_and_any_node_gives_none()
+    {
+        var offers = new Windlet.Contracts.Model.Platform.NodeRecord { Id = "n-1", Name = "n-1", AccountId = "a-1", JobNetwork = true };
+        var silent = new Windlet.Contracts.Model.Platform.NodeRecord { Id = "n-2", Name = "n-2", AccountId = "a-1" };
+        Assert.That(Windlet.Services.Platform.Placement.GivesNetwork(offers, "sites"), Is.True);
+        Assert.That(Windlet.Services.Platform.Placement.GivesNetwork(silent, "sites"), Is.False);
+        Assert.That(Windlet.Services.Platform.Placement.GivesNetwork(silent, null), Is.True);
+    }
+
+    [Test]
+    public void The_startup_script_turns_the_network_on_for_a_machine_of_the_fleet() =>
+        Assert.That(Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z"), Does.Contain("WINDLET_JOB_NETWORK=on"));
+
+    [TestCase("pypi.org,HuggingFace.co, pypi.org ", "pypi.org,huggingface.co")]
+    public void A_list_of_sites_is_recorded_lowercase_and_each_once(string asked, string recorded)
+    {
+        var (value, refusal) = Windlet.Services.Platform.PlatformSettings.Find("jobs.allowed_sites")!.Canonical(System.Text.Json.Nodes.JsonValue.Create(asked));
+        Assert.That((value, refusal), Is.EqualTo((recorded, (string?)null)));
+    }
+
+    [TestCase("")]
+    [TestCase(" , ")]
+    [TestCase("*")]
+    [TestCase("*.hf.co")]
+    [TestCase("https://pypi.org")]
+    [TestCase("pypi.org:443")]
+    [TestCase("pypi.org/simple")]
+    [TestCase("8.8.8.8")]
+    [TestCase("169.254.169.254")]
+    [TestCase("localhost")]
+    [TestCase("registry.localhost")]
+    [TestCase("internal")]
+    [TestCase("pypi.org,*")]
+    public void A_list_that_could_say_more_than_exact_hosts_is_refused_naming_value(string asked)
+    {
+        var (value, refusal) = Windlet.Services.Platform.PlatformSettings.Find("jobs.allowed_sites")!.Canonical(System.Text.Json.Nodes.JsonValue.Create(asked));
+        Assert.That(value, Is.Null);
+        Assert.That(refusal, Does.Contain("Value"));
+    }
+
+    [Test]
+    public void A_list_past_its_bound_or_that_is_not_text_is_refused()
+    {
+        var definition = Windlet.Services.Platform.PlatformSettings.Find("jobs.allowed_sites")!;
+        var many = string.Join(',', Enumerable.Range(0, 65).Select(i => $"a{i}.example.com"));
+        Assert.That(definition.Canonical(System.Text.Json.Nodes.JsonValue.Create(many)).Refusal, Does.Contain("at most 64"));
+        Assert.That(definition.Canonical(System.Text.Json.Nodes.JsonValue.Create(5)).Refusal, Does.Contain("Value"));
+        Assert.That(definition.Canonical(null).Refusal, Does.Contain("Value"));
+    }
+}
