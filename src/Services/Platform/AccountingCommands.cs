@@ -167,6 +167,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             var (read, set) = await store.TryGetPlatformSettingsAsync();
             if (!read) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
             var asked = long.Parse(value!);
+            if (asked % PaymentCommands.MillionthsPerCent != 0)
+                throw new InvalidPayloadException($"Value: a top-up's bound is a whole cent, as a top-up is: send a multiple of {PaymentCommands.MillionthsPerCent}.");
             var (least, most) = definition.Name == PlatformSettings.FundingMinTopUp
                 ? (asked, PlatformSettings.Value(set, PlatformSettings.FundingMaxTopUp))
                 : (PlatformSettings.Value(set, PlatformSettings.FundingMinTopUp), asked);

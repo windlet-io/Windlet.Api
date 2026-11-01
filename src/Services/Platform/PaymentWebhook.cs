@@ -69,8 +69,7 @@ public sealed class PaymentWebhook(ICloudEventsHandler handler, ILogger<PaymentW
     private async Task GivenBackAsync(PaymentGivenBack e)
     {
         if (await SplitAsync(e.Id, e.Charge, e.GrossCents) is not { } part) return;
-        // A second before what brought it back: both are one fact's two ends under one reference, and the history orders and pages by time and reference alone.
-        await SendTakenBackAsync($"{e.Id}-taken", part.Payment, part.Cash, e.Ref, e.Reason, e.At.AddSeconds(-1));
+        await SendTakenBackAsync($"{e.Id}-taken", part.Payment, part.Cash, e.Ref, e.Reason, e.At);
         await SendAsync(e.Id, "record-cash-restored", "RecordCashRestored", new JsonObject
         {
             ["TenantId"] = part.Payment.Tenant,

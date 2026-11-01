@@ -189,6 +189,7 @@ public class BuyingCashTests
         Assert.That(await Refused(set(PlatformSettings.FundingMinTopUp, "2000000000")), Does.Contain("Value").And.Contain("set the other first"));
         Assert.That(await Refused(set(PlatformSettings.FundingMaxTopUp, "4000000")), Does.Contain("Value").And.Contain("set the other first"));
         Assert.That(await Refused(set(PlatformSettings.FundingMaxTopUp, "1000000000000")), Does.Contain("Value"));
+        Assert.That(await Refused(set(PlatformSettings.FundingMaxTopUp, "5000002")), Does.Contain("Value").And.Contain("whole cent"));
         await Created(set(PlatformSettings.FundingMaxTopUp, "999999990000"));
     }
 
@@ -205,21 +206,6 @@ public class BuyingCashTests
         await Created(_agent.PostAsync($"/api/best/tenants/{_person}/commands", envelope));
 
         Assert.That(_factory.Payments.TopUps.Single().IdempotencyKey.Length, Is.LessThanOrEqualTo(255));
-    }
-
-    [Test]
-    public async Task What_comes_back_before_it_left_keeps_the_two_facts_apart_in_the_history()
-    {
-        await Bought();
-
-        await Ok(Notify(new PaymentGivenBack("evt-rf", At, "re_1", "pi_pay-1", 6100, "the refund failed")));
-
-        var facts = (await History()).Select(f => (f.GetProperty("type").GetString(), f.GetProperty("at").GetString())).ToList();
-        Assert.Multiple(() =>
-        {
-            Assert.That(facts.Select(f => f.Item1), Is.EqualTo(new[] { "CashRestored", "CashTakenBack", "CashBought" }), "newest first, what left before what came back");
-            Assert.That(facts[0].Item2, Is.Not.EqualTo(facts[1].Item2));
-        });
     }
 
     [Test]

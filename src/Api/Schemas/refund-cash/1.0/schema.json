@@ -32,7 +32,7 @@
       ],
       "minimum": 1,
       "maximum": 1000000000000,
-      "description": "The cash before tax in whole millionths of the menu's currency; left out for all that is left of the payment."
+      "description": "The cash before tax in whole millionths of the menu's currency, a multiple of 10000, a whole cent; left out for all that is left of the payment."
     },
     "Reason": {
       "type": "string",

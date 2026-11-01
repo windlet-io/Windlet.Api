@@ -20,8 +20,8 @@ and commands out.
 **The edge's exceptions are named here, and none is a precedent for another.** Each appends nothing and each answers what
 cannot wait for a read model. Anything else that looks like one of them follows the flow.
 
-- A provider's hosted page: `start-top-up` and `open-payment-portal` save the account's customer at the payment provider, ask
-  it for a link and answer that in the 201 (`PaymentCommands`), the way DotQuant's API opens Checkout and its portal. Opening a
+- A provider's hosted page: `start-top-up` saves the account's customer at the payment provider and asks it for a page's link,
+  `open-payment-portal` asks it for the portal's, each answered in the 201 (`PaymentCommands`), the way DotQuant's API opens Checkout and its portal. Opening a
   page changes nothing on the platform: money moves only when the provider's signed notification comes back through the flow.
   Moving money (a refund) is a processing component's work, and so is every provider call not named here.
 - A signed notification from a provider: the edge verifies its signature, reads from the provider which payment it is about when
