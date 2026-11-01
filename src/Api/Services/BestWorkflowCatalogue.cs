@@ -117,6 +117,16 @@ public static class BestWorkflowCatalogue
                 new("command", "set-platform-setting", "Name = the setting, Value = a whole number in its unit (bytes for the registry quota: 107374182400 is 100 GiB). Say the new value to the administrator and send it only once they confirm: it holds for every account at once."),
                 new("query", "get-platform-settings", "Read it again: value is the new one and set_by_self is true.")
             ]),
+        new("io.windlet.workflows.set-the-prices",
+            "Set the prices",
+            "Use when the administrator asks to change what a size costs, the fleet's return, or a price for one account. A price is base + return x multiplier: the base is the rent or the platform's fee and is paid at every multiplier, so a multiplier of 0 charges nothing on top and is never a free job.",
+            [
+                new("query", "get-platform-settings", "The global amounts are the settings named price.<size>.<tier>.base and .return, in millionths of the menu's currency per hour (144000 is 0.144 per hour), and price.fleet_return_multiplier in hundredths (120 is 1.20). The description of each says whether it applies yet."),
+                new("command", "set-platform-setting", "To change a global amount: Name = the setting, Value = the whole number. Say the old and the new price to the administrator and send it only once they agree: a datacenter amount or the fleet's multiplier holds for every order placed from then on, an order placed already keeps its receipt, and a consumer amount is held until an order can choose that tier."),
+                new("query", "get-fleet", "To find an account for an override: each node shows the account that hosts it.", Optional: true),
+                new("query", "get-account-prices", "account = the account's id: what holds for it, its global value and any override.", Optional: true),
+                new("command", "set-account-price", "Only when the administrator asks for an exception for one account: TenantId = the account, Name = the amount, Value = the whole number, or default to end the override. Say first that it is held and moves no price until an order is priced by the node it runs on. The fleet takes none: its amounts are the global ones.", Optional: true)
+            ]),
         new("io.windlet.workflows.revoke-this-admin-agent",
             "Revoke this administrator's agent key",
             "Use when the administrator says to disconnect you, or to end their admin agent's access: what ends is the admin key, not the administrator's own session on the admin site. A new admin key always needs the administrator to approve an agent again, in person.",

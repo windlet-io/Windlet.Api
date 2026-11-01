@@ -50,6 +50,33 @@ public static class PlatformSettings
     public const string StorageOutputSeconds = "storage.output_seconds";
     public const string StorageInputSeconds = "storage.input_seconds";
     public const string StorageMaxOpenUploads = "storage.max_open_uploads";
+    public const string FleetReturnMultiplier = "price.fleet_return_multiplier";
+    public const string ReturnMultiplier = "price.return_multiplier";
+    public const string Datacenter = "datacenter";
+    public const string Consumer = "consumer";
+
+    /// <summary>What set-account-price takes as Value to end an account's override, so the account holds the global amount again.</summary>
+    public const string NoOverride = "default";
+
+    private const string PerHour = "millionths per hour";
+    private const string Hundredths = "hundredths";
+    private const long MostPerHour = 1_000_000_000;
+    private const long LeastBase = 1;
+    private const long MostMultiplier = 300;
+    private const long ConsumerBasePercent = 30;
+
+    /// <summary>What get-account-prices adds to an amount's own description: an amount may apply globally while an override of it does not yet.</summary>
+    public const string OverrideHeld = "An override for one account is held, and not applied yet: it applies once an order is priced by the node it runs on (spec#201).";
+
+    /// <summary>Each size of the shipped menu.json, in millionths of its currency per hour: what a size costs until an administrator sets its amounts.</summary>
+    private static readonly (string Size, long PerHour)[] MenuPrices = [("small", 144_000), ("medium", 396_000), ("large", 684_000), ("xlarge", 2_160_000)];
+
+    /// <summary>
+    /// The price's amounts (behavioralstate/spec#201): each size's base and return per tier, global until an administrator overrides
+    /// one for an account. A price is base + return x multiplier: the base has to be paid at every multiplier and takes no 0, so no
+    /// multiplier makes a free job.
+    /// </summary>
+    public static readonly IReadOnlyList<PlatformSettingDefinition> Amounts = [.. MenuPrices.SelectMany(p => AmountsOf(p.Size, p.PerHour))];
 
     public static readonly IReadOnlyList<PlatformSettingDefinition> All =
     [
@@ -64,8 +91,48 @@ public static class PlatformSettings
         new(StorageInputSeconds, "Input fetch window", "seconds", 3600, 60, 86400,
             "How long a node has, once an order is placed on it, to fetch its inputs and start it; market-pm fails a placed order not started past it."),
         new(StorageMaxOpenUploads, "Open uploads per account", "uploads", 100, 1, 10000,
-            "How many uploads an account may have open (requested, not completed or aborted) at once; each reserves its declared bytes of the account's quota until it is completed, aborted or swept after 24 hours.")
+            "How many uploads an account may have open (requested, not completed or aborted) at once; each reserves its declared bytes of the account's quota until it is completed, aborted or swept after 24 hours."),
+        .. Amounts,
+        new(FleetReturnMultiplier, "The fleet's return multiplier", Hundredths, 100, 0, MostMultiplier,
+            "What the fleet's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Each size's datacenter price per second is its base plus its return times this, on get-menu and on every order placed from then on; an order placed already keeps the price on its receipt.")
     ];
+
+    /// <summary>What set-account-price may override for one account: every amount, and the account's own return multiplier.</summary>
+    public static readonly IReadOnlyList<PlatformSettingDefinition> AccountPrices =
+    [
+        .. Amounts,
+        new(ReturnMultiplier, "The account's return multiplier", Hundredths, 100, 0, MostMultiplier,
+            "What this account's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Held, and not applied yet: it applies once an order is priced by the node it runs on (spec#201).")
+    ];
+
+    public static string AmountName(string size, string tier, string part) => $"price.{size}.{tier}.{part}";
+
+    private static IEnumerable<PlatformSettingDefinition> AmountsOf(string size, long perHour)
+    {
+        var consumerBase = perHour * ConsumerBasePercent / 100;
+        yield return new(AmountName(size, Datacenter, "base"), $"{size}, datacenter: base", PerHour, perHour, LeastBase, MostPerHour,
+            $"What a {size} order on a datacenter machine pays per hour before any return, in millionths of the menu's currency: the rent per hour sold, allowing for idle time, which is paid at every multiplier. Applies to get-menu and to every order placed from then on.");
+        yield return new(AmountName(size, Datacenter, "return"), $"{size}, datacenter: return", PerHour, 0, 0, MostPerHour,
+            $"What a {size} order on a datacenter machine pays per hour on top of its base at multiplier 1, in millionths of the menu's currency; it is multiplied by {FleetReturnMultiplier}. Applies to get-menu and to every order placed from then on.");
+        yield return new(AmountName(size, Consumer, "base"), $"{size}, consumer: base", PerHour, consumerBase, LeastBase, MostPerHour,
+            $"What a {size} order on a consumer host's machine pays per hour to the platform, in millionths of the menu's currency, at every multiplier. Held, and not applied yet: it applies once an order can choose the consumer tier (spec#201).");
+        yield return new(AmountName(size, Consumer, "return"), $"{size}, consumer: return", PerHour, perHour - consumerBase, 0, MostPerHour,
+            $"What a {size} order on a consumer host's machine pays per hour to its host at multiplier 1, in millionths of the menu's currency. Held, and not applied yet: it applies once an order can choose the consumer tier (spec#201).");
+    }
+
+    /// <summary>
+    /// The size at the price its datacenter amounts make, per second. A size with neither of its amounts nor the multiplier set keeps
+    /// the menu's own price, as does a size the catalogue does not hold.
+    /// </summary>
+    public static Size Priced(IReadOnlyList<PlatformSetting> set, Size size)
+    {
+        var (baseName, returnName) = (AmountName(size.Name, Datacenter, "base"), AmountName(size.Name, Datacenter, "return"));
+        if (Find(baseName) is null || !set.Any(s => s.Name == baseName || s.Name == returnName || s.Name == FleetReturnMultiplier)) return size;
+        var perHour = Value(set, baseName) + Value(set, returnName) * Value(set, FleetReturnMultiplier) / 100.0;
+        return size with { PricePerSecond = Math.Round(perHour / 3600 / 1_000_000, 12) };
+    }
+
+    public static PlatformSettingDefinition? FindAccountPrice(string? name) => AccountPrices.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));
 
     public static long Value(IReadOnlyList<PlatformSetting> set, string name) =>
         Find(name)!.ValueOf(set.FirstOrDefault(s => s.Name == name));

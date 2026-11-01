@@ -96,17 +96,17 @@ public class Program
             var endpoint = new QueryEndpoint();
             var menu = sp.GetRequiredService<Menu>();
             var market = sp.GetRequiredService<IMarketStore>();
-            MenuQueries.RegisterWith(endpoint, menu, market, settings);
+            MenuQueries.RegisterWith(endpoint, menu, market, sp.GetRequiredService<IAccountStore>(), settings);
             AccountQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>(), settings);
             RegistrationQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>(), settings);
             AdminQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>());
-            SettingsQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>());
+            SettingsQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), settings);
             MarketBoardQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>());
             FleetQueries.RegisterWith(endpoint, market, menu, settings);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
             RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>(), sp.GetRequiredService<StackCatalogue>());
             StorageQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IStorageStore>(), sp.GetRequiredService<IObjectStore>(), sp.GetRequiredService<IDataReader>());
-            StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), menu, settings);
+            StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), menu, sp.GetRequiredService<IAccountStore>(), settings);
             if (!string.IsNullOrWhiteSpace(settings.LogStore_Link))
                 LogQueries.RegisterPlatform(endpoint, sp.GetRequiredService<ILogStoreReader>(), TimeProvider.System);
             return endpoint;

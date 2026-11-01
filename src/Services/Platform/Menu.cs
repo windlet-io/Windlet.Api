@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Windlet.Contracts.Model.Platform;
 
 namespace Windlet.Services.Platform;
 
@@ -47,6 +48,15 @@ public sealed class Menu
         var extra = Math.Max(0, diskBytes - (size.DiskBytes ?? 0));
         return Math.Round(size.PricePerSecond + (extra + GiB - 1) / GiB * (ExtraDiskPricePerGibSecond ?? 0), 12);
     }
+
+    /// <summary>The menu at the prices the platform's settings hold (behavioralstate/spec#201), its floors and its disk as they are.</summary>
+    public Menu PricedBy(IReadOnlyList<PlatformSetting> set) => new()
+    {
+        Currency = Currency,
+        MaxDiskBytes = MaxDiskBytes,
+        ExtraDiskPricePerGibSecond = ExtraDiskPricePerGibSecond,
+        Sizes = [.. Sizes.Select(s => PlatformSettings.Priced(set, s))]
+    };
 
     public Size? Find(string? name) => name is null ? null : Sizes.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));
 

@@ -101,6 +101,19 @@ public class StackTests
             Testbed.Envelope("run-job", "RunJob", new { CorrelationId = order ?? Guid.NewGuid().ToString(), TenantId = tenant, Size = "small", Image = image, Args = new[] { "Write a test." } }));
 
     [Test]
+    public async Task A_stacks_price_is_the_one_its_sizes_set_amounts_make()
+    {
+        var person = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+        using var session = _factory.WithAdminSession(Guid.NewGuid().ToString());
+        var set = await session.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "price.small.datacenter.base", Value = 72_000 }));
+        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
+
+        var body = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-stacks"));
+        Assert.That(body.GetProperty("stacks").EnumerateArray().Single().GetProperty("price_per_second").GetDouble(), Is.EqualTo(72_000 / 3600.0 / 1_000_000).Within(1e-12));
+    }
+
+    [Test]
     public async Task A_signed_in_account_reads_the_stacks_with_their_image_licence_size_and_price()
     {
         var person = Guid.NewGuid().ToString();

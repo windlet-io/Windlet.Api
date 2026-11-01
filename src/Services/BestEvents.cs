@@ -16,7 +16,7 @@ public static class BestEvents
     ];
 
     /// <summary>What the admin feed may carry: the account stream's facts, with the platform's node registrations, the lifecycle of the nodes and its settings.</summary>
-    public static readonly string[] AdminTypes = [.. Types, "NodeRegistered", "NodeStatusChanged", "PlatformSettingSet", LiveTelemetry.ReadingsType];
+    public static readonly string[] AdminTypes = [.. Types, "NodeRegistered", "NodeStatusChanged", "PlatformSettingSet", "AccountPriceSet", LiveTelemetry.ReadingsType];
 
     public const string Described =
         "JobQueued (an order was taken: its size, image and receipt; again, with attempt 2 or 3 and the reason, when its node failed it before it started and the market places it on another node), JobPlaced (it went to a node: the node, the device, what to run), ImagePulling and ImagePulled, " +
@@ -26,7 +26,7 @@ public static class BestEvents
     public const string AdminDescribed =
         "every order's facts across accounts (as an account's stream tells them, with the ordering account and the node's id, never the args), NodeStateChanged (a node came up or was lost: node_id, node, state), " +
         "NodeRegistered (a node was added: node_id, node, owner), NodeStatusChanged (a node's lifecycle moved: node_id, node, status: onboarding, onboarded, open, closed or retired) " +
-        "and PlatformSettingSet (an administrator set a platform setting: name, value, set_by; get-platform-settings reads it); on the stream also " + LiveTelemetry.MenuDescribed + " and " + LiveTelemetry.ReadingsDescribed;
+        "PlatformSettingSet (an administrator set a platform setting: name, value, set_by; get-platform-settings reads it) and AccountPriceSet (an administrator overrode a price for one account, or ended it: account, name, value, set_by; get-account-prices reads it); on the stream also " + LiveTelemetry.MenuDescribed + " and " + LiveTelemetry.ReadingsDescribed;
 
     /// <summary>Whether an event passes the stream's filters: its type among those asked, its correlation id the one asked.</summary>
     public static bool Passes(JsonObject envelope, IReadOnlySet<string>? types, string? correlationId) =>

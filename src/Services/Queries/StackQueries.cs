@@ -17,7 +17,7 @@ public static class StackQueries
     public static readonly string Layering =
         $"Keep every layer of the image to about 1 GB: a node downloads several layers at once, {LayersAtOnce} where its installer set Docker so and 3, Docker's default, where its owner did not, each on one connection, so the largest layer bounds when the download ends; the layers are then unpacked one after the other. Split a large model file and copy each part in by its own COPY, one layer each, all parts into one directory. A GGUF: in a build stage FROM ghcr.io/ggml-org/llama.cpp:full@sha256:846ee6837e29060357252abcc084b1c51e7f8f8f9081acebfd5ba50a461566b9, which has /app/llama-gguf-split, run /app/llama-gguf-split --split --split-max-size 1G <model.gguf> <dir>/<prefix> (a tensor larger than 1 GB stays one part, so a part can be larger), then COPY --from that stage each part, named <prefix>-00001-of-00012.gguf and on, both numbers five digits; llama.cpp loads the rest from the first part. Safetensors: re-shard to about 1 GB a file first, the weights in their own dtype (for example AutoModelForCausalLM.from_pretrained(<model>, torch_dtype=\"auto\").save_pretrained(<dir>, max_shard_size=\"1GB\"); without torch_dtype=\"auto\" bf16 weights are saved as fp32, twice the size), and copy the config and tokenizer files beside the shards. Put what changes least first and the weights last.";
 
-    public static void RegisterWith(QueryEndpoint endpoint, StackCatalogue stacks, Menu menu, AppSettings settings)
+    public static void RegisterWith(QueryEndpoint endpoint, StackCatalogue stacks, Menu menu, IAccountStore accounts, AppSettings settings)
     {
         if (!settings.Registry.Enabled) return;
         endpoint.Register(new QueryRegistration(
@@ -69,21 +69,27 @@ public static class StackQueries
                   }
                 }
                 """,
-            Execute: (_, _) => Task.FromResult(QueryResult.Ok(new
+            Execute: async (_, _) =>
             {
-                currency = menu.Currency,
-                stacks = stacks.Stacks.Select(s => new
+                var (pricesRead, prices) = await accounts.TryGetPlatformSettingsAsync();
+                if (!pricesRead) return QueryResult.Unavailable("UNAVAILABLE", "The menu's prices could not be read; try again in a moment.");
+                var priced = menu.PricedBy(prices);
+                return QueryResult.Ok(new
                 {
-                    name = s.Name,
-                    description = s.Description,
-                    image = s.Image,
-                    model = new { name = s.Model.Name, licence = s.Model.Licence, source = s.Model.Source, quantisation = s.Model.Quantisation },
-                    size = s.Size,
-                    price_per_second = menu.Find(s.Size)?.PricePerSecond,
-                    measured = s.Measured,
-                    usage = new { args = s.Usage.Args, output = s.Usage.Output, example_args = s.Usage.ExampleArgs }
-                }).ToArray()
-            })),
+                    currency = menu.Currency,
+                    stacks = stacks.Stacks.Select(s => new
+                    {
+                        name = s.Name,
+                        description = s.Description,
+                        image = s.Image,
+                        model = new { name = s.Model.Name, licence = s.Model.Licence, source = s.Model.Source, quantisation = s.Model.Quantisation },
+                        size = s.Size,
+                        price_per_second = priced.Find(s.Size)?.PricePerSecond,
+                        measured = s.Measured,
+                        usage = new { args = s.Usage.Args, output = s.Usage.Output, example_args = s.Usage.ExampleArgs }
+                    }).ToArray()
+                });
+            },
             Scope: QueryLanes.Tenant));
 
         endpoint.Register(new QueryRegistration(

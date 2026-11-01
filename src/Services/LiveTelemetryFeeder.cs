@@ -20,7 +20,7 @@ namespace Windlet.Services;
 /// again after <see cref="Reopen"/>; so is a refresh that failed, by the next reads and at most <see cref="RefreshTries"/> times
 /// a fact. Only a fact's read and those retries refresh, at most one a <see cref="Gather"/> per host.
 /// </summary>
-public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readings, IEventFeed facts, Menu menu, IMarketStore market, TimeProvider clock, ILogger<LiveTelemetryFeeder> logger) : BackgroundService
+public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readings, IEventFeed facts, Menu menu, IMarketStore market, IAccountStore accounts, TimeProvider clock, ILogger<LiveTelemetryFeeder> logger) : BackgroundService
 {
     /// <summary>How long after a reading's change the menu is read again: Windlet.Telemetry takes a moment to keep it.</summary>
     public static TimeSpan Settle { get; set; } = TimeSpan.FromSeconds(1);
@@ -58,7 +58,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 try
                 {
                     refreshed = refreshed || await market.RefreshAsync();
-                    var (read, answer, held) = await MenuQueries.TryReadAsync(menu, market, counts: true);
+                    var (read, answer, held) = await MenuQueries.TryReadAsync(menu, market, accounts, counts: true);
                     if (read)
                     {
                         _held = held;

@@ -11,7 +11,7 @@ namespace Windlet.Services.Queries;
 /// </summary>
 public static class SettingsQueries
 {
-    public static void RegisterWith(QueryEndpoint endpoint, IDataReader reader)
+    public static void RegisterWith(QueryEndpoint endpoint, IDataReader reader, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-platform-settings",
@@ -78,6 +78,90 @@ public static class SettingsQueries
                             set_by = isDefault ? null : held!.SenderId,
                             set_by_self = !isDefault && caller is not null && held!.SenderKind == CommandSender.Admin && string.Equals(held.SenderId, caller, StringComparison.Ordinal),
                             set_at = isDefault ? null : held!.SetAt
+                        };
+                    }).ToArray()
+                });
+            },
+            Scope: QueryLanes.Admin));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-account-prices",
+            Version: "1.0",
+            Description: "One account's prices (spec#201): each amount set-account-price can override for it, with the global value get-platform-settings holds, the account's override when an administrator set one, the value that holds for it, and who set it and when. Amounts are in millionths of the menu's currency per hour, a return multiplier in hundredths. Parameter: account= the account's id, as get-fleet shows it.",
+            ParametersSchema: """
+                {
+                  "description": "One account's prices.",
+                  "parameters": {
+                    "type": "object",
+                    "required": ["account"],
+                    "properties": { "account": { "type": "string", "description": "The account's id, as get-fleet shows it" } },
+                    "additionalProperties": false
+                  },
+                  "response": {
+                    "type": "object",
+                    "required": ["account", "amounts"],
+                    "properties": {
+                      "account": { "type": "string" },
+                      "amounts": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": ["name", "label", "description", "unit", "global", "override", "value", "minimum", "maximum", "set_by", "set_by_self", "set_at"],
+                          "properties": {
+                            "name": { "type": "string", "description": "The amount, as set-account-price's Name takes it" },
+                            "label": { "type": "string", "description": "The amount in a few words, for a person" },
+                            "description": { "type": "string", "description": "What it governs, and whether it applies yet" },
+                            "unit": { "type": "string" },
+                            "global": { "type": "integer", "description": "What every account holds with no override" },
+                            "override": { "type": ["integer", "null"], "description": "This account's own value; null while it holds the global one" },
+                            "value": { "type": "integer", "description": "What holds for this account" },
+                            "minimum": { "type": "integer" },
+                            "maximum": { "type": "integer" },
+                            "set_by": { "type": ["string", "null"], "description": "The administrator who set the override; null with none" },
+                            "set_by_self": { "type": "boolean", "description": "Whether that administrator is you" },
+                            "set_at": { "type": ["string", "null"], "format": "date-time" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            Execute: async (_, p) =>
+            {
+                var account = QueryParameters.Get(p, "account");
+                if (account is null) return QueryResult.Error("INVALID_PARAMETER", "account is required: the account's id, as get-fleet shows it.");
+                if (string.Equals(account.Trim(), settings.FleetTenantId.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return QueryResult.Error("INVALID_PARAMETER", "account: the fleet's amounts are the platform's own: read them with get-platform-settings.");
+                var caller = QueryParameters.Get(p, QueryEndpoint.AdminParameter);
+                var (exists, holder) = await reader.TryGetAccountAsync(account);
+                var (globalRead, global) = exists ? await reader.TryGetPlatformSettingsAsync() : (false, []);
+                var (accountRead, own) = globalRead ? await reader.TryGetTenantSettingsAsync(account) : (false, []);
+                if (!accountRead) return QueryResult.Unavailable("UNAVAILABLE", "The account's prices could not be read; try again in a moment.");
+                if (holder is null || holder.ClosedAt is not null) return QueryResult.Error("INVALID_PARAMETER", "account: no open account has this id; get-fleet lists the accounts that host a node.");
+                return QueryResult.Ok(new
+                {
+                    account,
+                    amounts = PlatformSettings.AccountPrices.Select(d =>
+                    {
+                        var held = own.FirstOrDefault(s => s.Name == d.Name);
+                        long? overridden = held is not null && long.TryParse(held.Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v) && v >= d.Minimum && v <= d.Maximum ? v : null;
+                        var isGlobal = PlatformSettings.Find(d.Name) is not null;
+                        var general = isGlobal ? PlatformSettings.Value(global, d.Name) : d.Default;
+                        return new
+                        {
+                            name = d.Name,
+                            label = d.Label,
+                            description = isGlobal ? $"{d.Description} {PlatformSettings.OverrideHeld}" : d.Description,
+                            unit = d.Unit,
+                            global = general,
+                            @override = overridden,
+                            value = overridden ?? general,
+                            minimum = d.Minimum,
+                            maximum = d.Maximum,
+                            set_by = overridden is null ? null : held!.SenderId,
+                            set_by_self = overridden is not null && caller is not null && held!.SenderKind == CommandSender.Admin && string.Equals(held.SenderId, caller, StringComparison.Ordinal),
+                            set_at = overridden is null ? null : held!.SetAt
                         };
                     }).ToArray()
                 });

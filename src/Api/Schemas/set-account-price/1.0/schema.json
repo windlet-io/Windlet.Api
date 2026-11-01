@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetAccountPrice",
+  "description": "USE THIS WHEN AN ADMINISTRATOR SAYS one account should have a price other than the global one: overrides one amount for one account, or ends the override with Value default. An override is held, and not applied yet: no price moves until an order is priced by the node it runs on (spec#201). Name is an amount get-account-prices lists; Value is a whole number in its unit (millionths of the menu's currency per hour, or hundredths for a return multiplier) within the bounds it lists, or default. The fleet holds no account: change its amounts with set-platform-setting. A value the account already holds, or ending an override it does not hold, changes nothing. Produces: TenantSettingSetV1 on the account's stream, which the account never reads.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account's id, as get-fleet shows it." },
+    "Name": { "type": "string", "enum": ["price.small.datacenter.base", "price.small.datacenter.return", "price.small.consumer.base", "price.small.consumer.return", "price.medium.datacenter.base", "price.medium.datacenter.return", "price.medium.consumer.base", "price.medium.consumer.return", "price.large.datacenter.base", "price.large.datacenter.return", "price.large.consumer.base", "price.large.consumer.return", "price.xlarge.datacenter.base", "price.xlarge.datacenter.return", "price.xlarge.consumer.base", "price.xlarge.consumer.return", "price.return_multiplier"], "description": "The amount, as get-account-prices lists it." },
+    "Value": { "type": ["integer", "string"], "description": "The amount's new value: a whole number in its unit, as a JSON integer or its digits, or default to end the override." }
+  },
+  "required": ["TenantId", "Name", "Value"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "admin",
+  "impact": {
+    "categories": ["configuration"],
+    "confirmation": "required",
+    "warning": "The override is kept for this account, and moves no price until an order is priced by the node it runs on."
+  }
+}

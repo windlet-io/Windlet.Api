@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""The price's amounts on the real path (spec#201): an administrator sets a size's base and return and the fleet's multiplier,
+get-menu and a new order's receipt carry the price they make, and the amounts are put back; then a price overridden for one
+account, read back, refused to the account itself and ended. Counts the facts on each stream.
+
+    python Windlet.Api/testbed/e2e-prices.py
+
+THE RULE: the run cleans up after itself, whatever happens (atexit): the account and its order (`e2e_support.Cleanup`), and every
+amount as the run found it.
+"""
+import atexit
+import hashlib
+import json
+import sys
+import time
+import urllib.parse
+import uuid
+
+from e2e_support import API, ES, INDEX, KURRENT, ATOM, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
+
+ADMIN = "e2e-prices-testbed"
+LANE = f"{API}/api/best/tenants/{PLATFORM}"
+PUBLIC = f"{API}/api/best/public"
+SETTINGS = f"WindletAccounting-ConfiguringPlatform-{PLATFORM}"
+BASE = "price.small.datacenter.base"
+RETURN = "price.small.datacenter.return"
+MULTIPLIER = "price.fleet_return_multiplier"
+OVERRIDE = "price.small.consumer.base"
+AS_ADMIN = {"X-Api-Key": PLATFORM_KEY, "X-On-Behalf-Of": f"admin:{ADMIN}", "Content-Type": "application/cloudevents+json"}
+GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+registrations = set()
+found = {}
+last_ms = 0
+
+
+def stamp():
+    global last_ms
+    last_ms = max(int(time.time() * 1000), last_ms + 1)
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(last_ms // 1000)) + f".{last_ms % 1000:03d}Z"
+
+
+def publish(kind, schema, data):
+    envelope = {"Id": str(uuid.uuid4()), "Time": stamp(), "Type": kind, "Source": "accounting", "DataSchema": schema, "DataContentType": "application/json", "Data": data}
+    s, r = http("POST", f"{RABBIT}/api/exchanges/%2F/amq.default/publish",
+                {"properties": {}, "routing_key": QUEUE, "payload": json.dumps(envelope), "payload_encoding": "string"}, auth="guest:guest")
+    if s != 200 or not r.get("routed"):
+        fail(f"{kind} was not routed to {QUEUE}: {s} {r}")
+
+
+def eventually(what, probe, seconds=30):
+    deadline = time.time() + seconds
+    while True:
+        value = probe()
+        if value:
+            return value
+        if time.time() > deadline:
+            fail(f"{what} did not hold within {seconds}s")
+        time.sleep(0.5)
+
+
+def send(schema, kind, data, headers=None, surface=LANE, expect=201):
+    headers = headers or AS_ADMIN
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-prices", "type": kind, "datacontenttype": "application/json",
+                "dataschema": f"{schema}/1.0", "data": data}
+    s, r = http("POST", f"{surface}/commands", envelope, headers=headers)
+    if s != expect:
+        fail(f"{schema} answered {s}, not {expect}: {str(r)[:300]}")
+    return r
+
+
+def setting(name):
+    s, r = http("GET", f"{LANE}/queries/get-platform-settings", headers=AS_ADMIN)
+    held = [x for x in (r or {}).get("settings", []) if x.get("name") == name] if s == 200 else []
+    if len(held) != 1:
+        fail(f"get-platform-settings does not hold {name}: {s} {str(r)[:300]}")
+    return held[0]
+
+
+def set_amount(name, value):
+    send("set-platform-setting", "SetPlatformSetting", {"Name": name, "Value": str(value)})
+
+
+def small_price():
+    s, r = http("GET", f"{PUBLIC}/queries/get-menu")
+    if s != 200:
+        fail(f"get-menu answered {s}: {str(r)[:300]}")
+    return [x for x in r["sizes"] if x["name"] == "small"][0]["price_per_second"]
+
+
+def head(stream):
+    s, page = http("GET", f"{KURRENT}/streams/{urllib.parse.quote(stream, safe='')}/head/backward/1?embed=body", headers=ATOM, auth="admin:changeit")
+    if s == 404:
+        return -1
+    if s != 200 or not page.get("entries"):
+        fail(f"{stream} could not be read: {s}")
+    return page["entries"][0]["eventNumber"]
+
+
+def amount(account, name):
+    s, r = http("GET", f"{LANE}/queries/get-account-prices?account={account}", headers=AS_ADMIN)
+    if s != 200:
+        fail(f"get-account-prices answered {s}: {str(r)[:300]}")
+    return [a for a in r["amounts"] if a["name"] == name][0]
+
+
+def poll(device_code, until, what):
+    deadline = time.time() + 30
+    while True:
+        s, r = http("POST", f"{API}/api/best/auth/token", form={"grant_type": GRANT, "device_code": device_code, "client_id": "e2e-prices"})
+        if until(s, r):
+            return r
+        if time.time() > deadline:
+            fail(f"{what} did not hold within 30s: {s}")
+        time.sleep(0.5)
+
+
+def forget_agent():
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-prices", "type": "RevokeAdminKey", "datacontenttype": "application/json",
+                "dataschema": "revoke-admin-key/1.0", "data": {"CorrelationId": ADMIN, "AdminId": ADMIN}}
+    s, _ = http("POST", f"{LANE}/commands", envelope, headers={"X-Api-Key": PLATFORM_KEY, "Content-Type": "application/cloudevents+json"})
+    print(f"revoked {ADMIN}'s admin key: {s}")
+    for rid in registrations:
+        s, _ = http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(f'WindletAccounting-AdminRegistering-{rid}', safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
+        print(f"tombstoned WindletAccounting-AdminRegistering-<registration>: {s}")
+        http("POST", f"{ES}/{INDEX}/_refresh")
+        http("POST", f"{ES}/{INDEX}/_delete_by_query?refresh=true", {"query": {"bool": {"filter": [{"term": {"partition.keyword": PLATFORM}}, {"term": {"docType.keyword": "AdminRegistration"}}, {"term": {"id.keyword": rid}}]}}})
+
+
+def close(actual, wanted):
+    return abs(actual - wanted) < 1e-12
+
+
+def restore():
+    for name, value in found.items():
+        try:
+            set_amount(name, value)
+        except SystemExit:
+            print(f"CLEANUP RED: {name} could not be put back to {value}")
+            sys.stdout.flush()
+            raise
+    if found:
+        print(f"put back {sorted(found)}")
+
+
+s, _ = http("GET", f"{API}/healthz")
+if s != 200:
+    fail(f"the API does not answer on {API} (start the testbed first): {s}")
+require_consumer()
+sweep()
+
+# An administrator's agent, keyed by the admin device flow: everything below is sent with its key, as an outsider would.
+atexit.register(forget_agent)
+s, asked = http("POST", f"{API}/api/best/admin/auth/device", form={"client_id": "e2e-prices", "agent_label": "e2e-prices lane"})
+if s != 200:
+    fail(f"the admin device endpoint answered {s}: {str(asked)[:300]}")
+registration_id = str(uuid.UUID(asked["device_code"].split(".", 1)[0]))
+registrations.add(registration_id)
+send("approve-admin-registration", "ApproveAdminRegistration", {"CorrelationId": registration_id, "AdminId": ADMIN, "AdminEmail": f"{ADMIN}@example.com", "UserCode": asked["user_code"]},
+     headers={"X-Api-Key": PLATFORM_KEY, "Content-Type": "application/cloudevents+json"})
+AS_ADMIN = {"X-Api-Key": poll(asked["device_code"], lambda s, a: s == 200, "the admin key")["access_token"], "Content-Type": "application/cloudevents+json"}
+s, listed = http("GET", f"{LANE}/commands", headers=AS_ADMIN)
+if s != 200 or "set-account-price" not in [c["schema"] for c in listed["commands"]]:
+    fail(f"the agent's catalogue does not list set-account-price: {s} {str(listed)[:300]}")
+print("ok: an administrator's agent is keyed, and its catalogue lists set-account-price")
+
+# An administrator reads the menu's currency and the amounts on their own lane, as the admin site does.
+s, menu = http("GET", f"{LANE}/queries/get-menu", headers=AS_ADMIN)
+if s != 200 or not menu.get("currency"):
+    fail(f"get-menu did not answer on the admin lane: {s} {str(menu)[:200]}")
+print(f"ok: the admin lane reads the menu's currency, {menu['currency']}")
+
+# 1. The price is the base plus the return times the multiplier: one fact a setting, and the same value again appends nothing.
+atexit.register(restore)
+for name in (BASE, RETURN, MULTIPLIER):
+    found[name] = setting(name)["value"]
+before = head(SETTINGS)
+set_amount(BASE, 72_000)
+set_amount(RETURN, 36_000)
+set_amount(MULTIPLIER, 100)
+held_facts = head(SETTINGS) - before
+if held_facts < 2 or held_facts > 3:
+    fail(f"the settings stream moved {held_facts}, not one fact for each change")
+at_one = head(SETTINGS)
+set_amount(BASE, 72_000)
+if head(SETTINGS) != at_one:
+    fail("the same value again appended a fact")
+print(f"ok: {held_facts} facts on the platform's stream for {held_facts} changes, none for the same value again")
+if not close(small_price(), 108_000 / 3_600_000_000):
+    fail(f"get-menu says {small_price()} at 1.00")
+set_amount(MULTIPLIER, 120)
+if not close(small_price(), 115_200 / 3_600_000_000):
+    fail(f"get-menu says {small_price()} at 1.20: a return 20% larger is {115_200 / 3_600_000_000}")
+print("ok: at 1.20 get-menu carries a return 20% larger, not a price 20% higher")
+
+# 2. A new order's receipt carries that price; an account opened through the bus, as every lane opens one.
+tenant, email = new_account()
+atexit.register(Cleanup(tenant).run)
+key = uuid.uuid4().hex + uuid.uuid4().hex
+publish("OnboardIndividual", "onboard-individual/1.0", {"UserId": tenant, "Email": email})
+publish("GenerateApiKey", "generate-api-key/1.0", {"TenantId": tenant, "Hash": hashlib.sha256(key.encode()).hexdigest()})
+eventually(f"{tenant} keyed", lambda: (d := http("GET", f"{ES}/{INDEX}/_doc/{urllib.parse.quote(tenant + ':' + tenant, safe='')}"))[0] == 200
+           and d[1]["_source"].get("keyHash") == hashlib.sha256(key.encode()).hexdigest())
+AS_AGENT = {"X-Api-Key": key, "Content-Type": "application/cloudevents+json"}
+ACCOUNT = f"{API}/api/best/tenants/{tenant}"
+order = str(uuid.uuid4())
+send("run-job", "RunJob", {"CorrelationId": order, "TenantId": tenant, "Size": "small", "Image": "ghcr.io/example/train:1.2", "DeadlineSeconds": 30}, headers=AS_AGENT, surface=ACCOUNT)
+s, orders = http("GET", f"{ACCOUNT}/queries/get-orders", headers=AS_AGENT)
+receipt = [o for o in (orders or {}).get("orders", []) if o.get("id") == order or o.get("order") == order]
+if s != 200 or not receipt or not close(receipt[0]["receipt"]["price_per_second"], 115_200 / 3_600_000_000):
+    fail(f"the order's receipt does not carry the price: {s} {str(receipt)[:300]}")
+print("ok: a new order's receipt carries the price the amounts make")
+
+set_amount(MULTIPLIER, 0)
+if not close(small_price(), 72_000 / 3_600_000_000):
+    fail(f"get-menu says {small_price()} at 0: the base is still paid")
+print("ok: at 0 get-menu still charges the base, never nothing")
+s, orders = http("GET", f"{ACCOUNT}/queries/get-orders", headers=AS_AGENT)
+kept = [o for o in orders["orders"] if o.get("id") == order or o.get("order") == order]
+if not close(kept[0]["receipt"]["price_per_second"], 115_200 / 3_600_000_000):
+    fail(f"a change moved an order placed already: {str(kept)[:300]}")
+print("ok: the order placed already keeps its receipt")
+
+# 3. A price for one account: read back, one fact on its own stream, refused to the account, and ended.
+stream = f"WindletAccounting-ManagingAccount-{tenant}"
+global_value = amount(tenant, OVERRIDE)["global"]
+before = head(stream)
+send("set-account-price", "SetAccountPrice", {"TenantId": tenant, "Name": OVERRIDE, "Value": "20000"})
+held = amount(tenant, OVERRIDE)
+if (held["override"], held["value"], held["global"], held["set_by"]) != (20_000, 20_000, global_value, ADMIN):
+    fail(f"get-account-prices does not hold the override: {held}")
+if head(stream) != before + 1:
+    fail(f"the account's stream went from {before} to {head(stream)}, not one fact on")
+print("ok: the override is one fact on the account's stream, read back as set by its administrator")
+s, listed = http("GET", f"{ACCOUNT}/queries/get-settings", headers=AS_AGENT)
+if s != 200 or OVERRIDE in str(listed):
+    fail(f"the account reads its override on get-settings: {s} {str(listed)[:300]}")
+send("set-setting", "SetSetting", {"TenantId": tenant, "Name": OVERRIDE, "Value": "1"}, headers=AS_AGENT, surface=ACCOUNT, expect=400)
+s, r = http("POST", f"{ACCOUNT}/commands", {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-prices", "type": "SetAccountPrice", "datacontenttype": "application/json",
+                                             "dataschema": "set-account-price/1.0", "data": {"TenantId": tenant, "Name": OVERRIDE, "Value": "1"}}, headers=AS_AGENT)
+if 200 <= s < 300:
+    fail(f"the account sent set-account-price itself: {s} {str(r)[:300]}")
+s, r = http("GET", f"{ACCOUNT}/queries/get-account-prices?account={tenant}", headers=AS_AGENT)
+if 200 <= s < 300:
+    fail(f"the account read get-account-prices: {s}")
+print("ok: the account neither reads nor sets it")
+send("set-account-price", "SetAccountPrice", {"TenantId": "fleet-001", "Name": BASE, "Value": "1"}, expect=400)
+send("set-platform-setting", "SetPlatformSetting", {"Name": BASE, "Value": "0"}, expect=400)
+print("ok: a base of 0 is refused, so no multiplier makes a free job")
+print("ok: the fleet takes no override")
+s, r = http("GET", f"{LANE}/queries/get-account-prices?account=fleet-001", headers=AS_ADMIN)
+if s != 400:
+    fail(f"get-account-prices answered for the fleet: {s} {str(r)[:300]}")
+s, r = http("GET", f"{LANE}/queries/get-account-prices?account=no-such-account", headers=AS_ADMIN)
+if s != 400:
+    fail(f"get-account-prices answered for no account: {s} {str(r)[:300]}")
+print("ok: get-account-prices refuses the fleet and an account that does not exist")
+told = []
+for _ in range(20):
+    s, feed = http("GET", f"{LANE}/events?type=AccountPriceSet&limit=50", headers=AS_ADMIN)
+    told = [e for e in (feed or {}).get("events", []) if e["data"].get("account") == tenant] if s == 200 else []
+    if told:
+        break
+    time.sleep(0.5)
+if [(e["data"].get("name"), e["data"].get("value"), e["data"].get("set_by")) for e in told] != [(OVERRIDE, "20000", ADMIN)]:
+    fail(f"the admin feed did not tell the override once: {s} {str(told)[:300]}")
+s, own = http("GET", f"{ACCOUNT}/events?type=AccountPriceSet&limit=50", headers=AS_AGENT)
+if s == 200 and own.get("events"):
+    fail(f"the account's stream told an override: {str(own)[:300]}")
+print("ok: told on the admin feed, never on the account's stream")
+send("set-account-price", "SetAccountPrice", {"TenantId": tenant, "Name": OVERRIDE, "Value": "default"})
+ended = amount(tenant, OVERRIDE)
+if ended["override"] is not None or ended["value"] != global_value or ended["set_by"] is not None:
+    fail(f"the override did not end: {ended}")
+print("ok: ended, the account holds the global amount again")
+before = head(stream)
+send("set-account-price", "SetAccountPrice", {"TenantId": tenant, "Name": "price.medium.consumer.base", "Value": "default"})
+time.sleep(1)
+if head(stream) != before:
+    fail(f"ending an override never set added a fact: {before} to {head(stream)}")
+print("ok: ending an override it does not hold is no fact")
+print("E2E PRICES GREEN")

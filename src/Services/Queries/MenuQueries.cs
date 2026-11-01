@@ -30,20 +30,21 @@ public static class MenuQueries
         """;
 
     /// <summary>get-menu's answer: what the streams push as the menu too (<see cref="LiveTelemetry"/>).</summary>
-    public static async Task<object> ReadAsync(Menu menu, IMarketStore market, bool counts) => (await TryReadAsync(menu, market, counts)).Answer;
+    public static async Task<object> ReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, bool counts) => (await TryReadAsync(menu, market, accounts, counts)).Answer;
 
     /// <summary>The menu, and whether the store answered. A store that cannot answer leaves the menu readable for a query (nothing
     /// is said to be offered or free that was not seen), but it is not the market's state, so the streams never tell it. The counts
     /// only for a caller a door authenticated (<see cref="Views.MenuView"/>). With it, the disk each node's orders hold
     /// (<see cref="Placement.HeldDisk"/>), by node id, which the streams' feeder weighs a node's next free disk by.</summary>
-    public static async Task<(bool Read, object Answer, IReadOnlyDictionary<string, long> HeldDisk)> TryReadAsync(Menu menu, IMarketStore market, bool counts)
+    public static async Task<(bool Read, object Answer, IReadOnlyDictionary<string, long> HeldDisk)> TryReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, bool counts)
     {
+        var (pricesRead, prices) = await accounts.TryGetPlatformSettingsAsync();
         var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
         var (ordersRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
         var (outputsRead, outputs) = ordersRead ? await market.TryGetPendingOutputOrdersAsync() : (false, []);
-        var read = nodesRead && ordersRead && outputsRead;
+        var read = pricesRead && nodesRead && ordersRead && outputsRead;
         var held = read ? nodes.ToDictionary(n => n.Id, n => Placement.HeldDisk(n.Id, placed, outputs), StringComparer.Ordinal) : new Dictionary<string, long>();
-        return (read, Views.MenuView(menu, size =>
+        return (read, Views.MenuView(pricesRead ? menu.PricedBy(prices) : menu, size =>
         {
             if (!read) return (false, false, 0, 0);
             var (offered, available) = Placement.Room(size, menu, nodes, placed, outputs);
@@ -52,7 +53,7 @@ public static class MenuQueries
         }, counts), held);
     }
 
-    public static void RegisterWith(QueryEndpoint endpoint, Menu menu, IMarketStore market, AppSettings settings)
+    public static void RegisterWith(QueryEndpoint endpoint, Menu menu, IMarketStore market, IAccountStore accounts, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-menu",
@@ -75,7 +76,7 @@ public static class MenuQueries
                   }
                 }
                 """,
-            Execute: async (tenant, _) => QueryResult.Ok(await ReadAsync(menu, market, counts: tenant.Length > 0)),
+            Execute: async (tenant, _) => QueryResult.Ok(await ReadAsync(menu, market, accounts, counts: tenant.Length > 0)),
             Scope: QueryLanes.Public));
 
         endpoint.Register(new QueryRegistration(

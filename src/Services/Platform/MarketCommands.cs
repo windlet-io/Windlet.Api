@@ -175,7 +175,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (disk is { } bytes) payload["DiskBytes"] = bytes;
         else payload.Remove("DiskBytes");
         await ResolveStorageAsync(tenantId, size, disk, payload);
-        payload["PricePerSecond"] = disk is { } held ? menu.PriceWithDisk(size, held) : size.PricePerSecond;
+        var (pricesRead, prices) = await accounts.TryGetPlatformSettingsAsync();
+        if (!pricesRead) throw new PlatformUnavailableException("The menu's prices could not be read; try again in a moment.");
+        var priced = PlatformSettings.Priced(prices, size);
+        payload["PricePerSecond"] = disk is { } held ? menu.PricedBy(prices).PriceWithDisk(priced, held) : priced.PricePerSecond;
         payload["Currency"] = menu.Currency;
         await ForwardAsync(request, "run-job", payload);
         var tenant = Text(payload, "TenantId");
