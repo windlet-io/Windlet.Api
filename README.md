@@ -54,7 +54,7 @@ Administrator (Hanko session, admin project)  ·  the administrator's agent (adm
 
 **The public space** (no credential): the root manifest at `/.well-known/best`, the public surface at
 `/api/best/public` with `get-menu` (the sizes, their floors and prices, and the disk an order may buy past its size's, `max_disk_bytes` and
-`extra_disk_price_per_gib_second`, from `src/Api/menu.json`),
+`extra_disk_price_per_gib_second`, from `src/Api/menu.json`, each size at the price of its `price.*` platform settings once an administrator has set one),
 `get-onboarding-info` and, on a host with a registry signing key, `get-runtimes` (spec#161: the runtimes the nodes keep,
 each its public `from` to build on and the platform's copy a node pulls when it starts unless its owner turned that off,
 and how to layer an image so a node pulls it fast: every layer about 1 GB, a node downloading 8 at once where its
@@ -152,8 +152,8 @@ one). Neither answers an order's args, an email or a key's hash.
 **The admin feed**: the Synchroniser appends, on the reserved tenant `admin-001` of the change stream (never an account's id),
 an admin copy of every order fact and node change across accounts, each with `account` and `node_id` and never `args`;
 `NodeRegistered` (`node_id`, `node`, `owner`); `NodeStatusChanged` (`node_id`, `node`, `status`: `onboarding`, `onboarded`,
-`open`, `closed` or `retired`) for the lifecycle; and `PlatformSettingSet` (`name`, `value`, `set_by`) when an administrator
-sets a platform setting. An administrator's session or agent key reads it on the lane's events
+`open`, `closed` or `retired`) for the lifecycle; `PlatformSettingSet` (`name`, `value`, `set_by`) when an administrator
+sets a platform setting; and `AccountPriceSet` (`account`, `name`, `value`, `set_by`) when one overrides a price for an account or ends it. An administrator's session or agent key reads it on the lane's events
 (`GET /api/best/tenants/platform-001/events/stream` and `/events`; the manifest advertises the capability): no account's
 credential does, the platform's own included, and every account route refuses `admin-001` as a tenant. At most four streams
 are open per administrator, session and agent together; a session's stream closes when its sign-in ends, and an
