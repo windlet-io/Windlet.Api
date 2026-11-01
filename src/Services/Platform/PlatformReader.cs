@@ -63,6 +63,8 @@ public sealed class PlatformReader(IAccountStore store, IMarketStore market, App
     public Task<(bool Success, IReadOnlyList<WorkspaceMember> Members)> TryGetMembersAsync(string workspaceId) => store.TryGetMembersAsync(workspaceId);
     public Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)> TryGetMembershipsAsync(string personId) => store.TryGetMembershipsAsync(personId);
     public Task<(bool Success, Invitation? Invitation)> TryGetInvitationAsync(string invitationId) => store.TryGetInvitationAsync(invitationId);
+    public Task<(bool Success, AccountCash? Cash)> TryGetCashAsync(string tenantId) => store.TryGetCashAsync(tenantId);
+    public Task<(bool Success, IReadOnlyList<CashFact> Facts)> TryGetCashHistoryAsync(string tenantId, DateTime? from, DateTime? to, string? after, int limit) => store.TryGetCashHistoryAsync(tenantId, from, to, after, limit);
     public Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetPendingInvitationsOfWorkspaceAsync(string workspaceId) => store.TryGetPendingInvitationsOfWorkspaceAsync(workspaceId);
     public Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetInvitationsForEmailAsync(string email) => store.TryGetInvitationsForEmailAsync(email);
     public Task<(bool Success, int Count)> TryCountInvitationsByAsync(string workspaceId, string personId, DateTime since) => store.TryCountInvitationsByAsync(workspaceId, personId, since);

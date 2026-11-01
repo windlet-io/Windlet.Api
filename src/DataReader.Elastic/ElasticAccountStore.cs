@@ -261,6 +261,55 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         }
     }
 
+    public async Task<(bool Success, AccountCash? Cash)> TryGetCashAsync(string tenantId)
+    {
+        var (read, doc) = await GetAsync($"{tenantId}:cash", DocTypes.Cash, "cash");
+        return (read, doc is null ? null : new AccountCash(doc.CashBalance ?? 0, doc.Applies is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null));
+    }
+
+    public async Task<(bool Success, CashFact? Fact)> TryGetCashFactAsync(string tenantId, string type, string reference)
+    {
+        var (read, doc) = await GetAsync($"{tenantId}:cash:{type}:{reference}", DocTypes.CashFact, "cash fact");
+        return (read, doc is null ? null : ToCashFact(doc));
+    }
+
+    public async Task<(bool Success, IReadOnlyList<CashFact> Facts)> TryGetCashHistoryAsync(string tenantId, DateTime? from, DateTime? to, string? after, int limit)
+    {
+        try
+        {
+            var filters = new List<Action<QueryDescriptor<PlatformDocument>>>
+            {
+                f => f.Term(t => t.Field("partition.keyword").Value(tenantId)),
+                f => f.Term(t => t.Field("docType.keyword").Value(DocTypes.CashFact))
+            };
+            if (from is { } earliest) filters.Add(f => f.Range(r => r.Date(d => d.Field("applies").Gte(earliest))));
+            if (to is { } latest) filters.Add(f => f.Range(r => r.Date(d => d.Field("applies").Lte(latest))));
+            if (after is not null) filters.Add(f => f.Range(r => r.Term(t => t.Field("cashKey.keyword").Lt(after))));
+            var response = await Client.SearchAsync<PlatformDocument>(s => s
+                .Indices(Index)
+                .IgnoreUnavailable(true)
+                .Size(limit)
+                .Query(q => q.Bool(b => b.Filter(filters.ToArray())))
+                .Sort(so => so.Field("cashKey.keyword", f => f.Order(SortOrder.Desc).UnmappedType(global::Elastic.Clients.Elasticsearch.Mapping.FieldType.Keyword))));
+            if (!response.IsValidResponse)
+            {
+                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
+                logger.LogError("The cash history's read failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+                return (false, []);
+            }
+            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Select(ToCashFact).ToList());
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The cash history's read failed");
+            return (false, []);
+        }
+    }
+
+    private static CashFact ToCashFact(PlatformDocument d) => new(
+        d.CashFactType ?? string.Empty, d.CashRef ?? string.Empty, d.CashAmount ?? 0, d.CashBalance ?? 0, d.Reason,
+        DateTime.SpecifyKind(d.Applies ?? default, DateTimeKind.Utc), d.CashKey ?? string.Empty);
+
     /// <summary>A search of one document type in the platform's partition. A missing index holds nothing; any other failure is the store's.</summary>
     private Task<(bool Success, IReadOnlyList<PlatformDocument> Docs)> SearchPlatformAsync(string docType, string what, int size,
         params Action<QueryDescriptor<PlatformDocument>>[] filters) =>
@@ -331,7 +380,10 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         ChangedAt = d.Applies,
         Kind = d.Kind is { Length: > 0 } kind ? kind : AccountKinds.Individual,
         Name = d.Name,
-        OwnerId = d.OwnerId
+        OwnerId = d.OwnerId,
+        Billing = d.LegalName is { Length: > 0 } legalName
+            ? new BillingIdentity(legalName, d.RegistrationNumber, System.Text.Json.JsonSerializer.Deserialize<List<string>>(d.AddressLinesJson ?? "[]") ?? [], d.Country ?? string.Empty, d.BillingEmail ?? string.Empty, d.BillingSetAt is { } set ? DateTime.SpecifyKind(set, DateTimeKind.Utc) : null)
+            : null
     };
 
     internal static WorkspaceMember ToMember(PlatformDocument d) => new()

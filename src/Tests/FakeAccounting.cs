@@ -23,6 +23,7 @@ public sealed class FakeAccounting : IAccountStore
     private readonly Dictionary<string, Administrator> _administrators = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PlatformSetting> _settings = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Tenant, string Name), PlatformSetting> _tenantSettings = [];
+    private readonly Dictionary<string, List<CashFact>> _cash = new(StringComparer.Ordinal);
     private readonly List<CloudEventRequest> _sent = [];
     private readonly List<CloudEventRequest> _held = [];
     private readonly Dictionary<(string Account, string Key), StoredObject> _objects = new();
@@ -292,6 +293,24 @@ public sealed class FakeAccounting : IAccountStore
                         adminClaimed.ClaimedAt = now;
                     }
                     break;
+                case "grant-cash":
+                    // As the component records it: once by its id, whatever the amount the second says.
+                    if (Text(data, "TenantId") is { } granted && _accounts.ContainsKey(granted))
+                    {
+                        if (!_cash.TryGetValue(granted, out var facts)) _cash[granted] = facts = [];
+                        if (facts.All(f => f.Ref != Text(data, "GrantId")))
+                        {
+                            var amount = data["Amount"]!.GetValue<long>();
+                            facts.Add(new CashFact(CashFactTypes.Granted, Text(data, "GrantId")!, amount, (facts.LastOrDefault()?.Balance ?? 0) + amount, Text(data, "Reason"), now,
+                                $"{now:yyyyMMdd'T'HHmmss.fffffff}:{Text(data, "GrantId")}"));
+                        }
+                    }
+                    break;
+                case "set-billing-identity":
+                    if (Text(data, "TenantId") is { } invoiced && _accounts.TryGetValue(invoiced, out var billed))
+                        billed.Billing = new BillingIdentity(Text(data, "LegalName")!.Trim(), Text(data, "RegistrationNumber"), data["AddressLines"]!.AsArray().Select(l => l!.GetValue<string>()).ToList(),
+                            Text(data, "Country")!.ToUpperInvariant(), Text(data, "BillingEmail")!.ToLowerInvariant(), now);
+                    break;
                 case "set-setting":
                     if (Text(data, "TenantId") is { } settingTenant && _accounts.ContainsKey(settingTenant)
                         && (!_tenantSettings.TryGetValue((settingTenant, Text(data, "Name")!), out var heldSetting) || heldSetting.Value != Text(data, "Value")))
@@ -357,6 +376,30 @@ public sealed class FakeAccounting : IAccountStore
     {
         if (!Readable) return Task.FromResult((false, (IReadOnlyList<WorkspaceMember>)[]));
         lock (_gate) return Task.FromResult((true, (IReadOnlyList<WorkspaceMember>)_members.Values.Where(m => m.MemberId == personId).ToList()));
+    }
+
+    public Task<(bool Success, AccountCash? Cash)> TryGetCashAsync(string tenantId)
+    {
+        if (!Readable) return Task.FromResult((false, (AccountCash?)null));
+        lock (_gate) return Task.FromResult((true, _cash.TryGetValue(tenantId, out var facts) && facts.Count > 0 ? new AccountCash(facts[^1].Balance, facts[^1].At) : null));
+    }
+
+    public Task<(bool Success, CashFact? Fact)> TryGetCashFactAsync(string tenantId, string type, string reference)
+    {
+        if (!Readable) return Task.FromResult((false, (CashFact?)null));
+        lock (_gate) return Task.FromResult((true, _cash.TryGetValue(tenantId, out var facts) ? facts.FirstOrDefault(f => f.Type == type && f.Ref == reference) : null));
+    }
+
+    public Task<(bool Success, IReadOnlyList<CashFact> Facts)> TryGetCashHistoryAsync(string tenantId, DateTime? from, DateTime? to, string? after, int limit)
+    {
+        if (!Readable) return Task.FromResult((false, (IReadOnlyList<CashFact>)[]));
+        lock (_gate)
+        {
+            var held = _cash.TryGetValue(tenantId, out var facts) ? facts : [];
+            return Task.FromResult((true, (IReadOnlyList<CashFact>)held
+                .Where(f => (from is null || f.At >= from) && (to is null || f.At <= to) && (after is null || string.CompareOrdinal(f.Key, after) < 0))
+                .OrderByDescending(f => f.Key, StringComparer.Ordinal).Take(limit).ToList()));
+        }
     }
 
     public Task<(bool Success, Invitation? Invitation)> TryGetInvitationAsync(string invitationId)
@@ -446,7 +489,7 @@ public sealed class FakeAccounting : IAccountStore
     private static Account Copy(Account a) => new()
     {
         Id = a.Id, Email = a.Email, CreatedAt = a.CreatedAt, ClosedAt = a.ClosedAt, KeyHash = a.KeyHash, KeyLabel = a.KeyLabel, KeyCreatedAt = a.KeyCreatedAt,
-        ChangedAt = a.ChangedAt, Kind = a.Kind, Name = a.Name, OwnerId = a.OwnerId
+        ChangedAt = a.ChangedAt, Kind = a.Kind, Name = a.Name, OwnerId = a.OwnerId, Billing = a.Billing
     };
 
     private static Registration Copy(Registration r) => new()

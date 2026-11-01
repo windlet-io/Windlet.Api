@@ -1,0 +1,24 @@
+namespace Windlet.Contracts.Model.Platform;
+
+/// <summary>What an account holds (spec#203), in whole millionths of the menu's currency, and when a fact last changed it. An account that never held any has none.</summary>
+public sealed record AccountCash(long Balance, DateTime? ChangedAt);
+
+/// <summary>
+/// One fact of an account's cash: its type as the stream tells it, what it is for (the id it is taken once by), its amount, what it
+/// left the balance at, why, when, and <paramref name="Key"/>, the place get-cash-history pages by. Who sent it stays in the index.
+/// </summary>
+public sealed record CashFact(string Type, string Ref, long Amount, long Balance, string? Reason, DateTime At, string Key);
+
+/// <summary>The legal entity an account's invoices name (spec#203), as Windlet.Accounting normalised it: the country upper case, the email lower case.</summary>
+public sealed record BillingIdentity(string LegalName, string? RegistrationNumber, IReadOnlyList<string> AddressLines, string Country, string BillingEmail, DateTime? SetAt)
+{
+    public bool Same(BillingIdentity? other) =>
+        other is not null && LegalName == other.LegalName && RegistrationNumber == other.RegistrationNumber
+        && AddressLines.SequenceEqual(other.AddressLines) && Country == other.Country && BillingEmail == other.BillingEmail;
+}
+
+/// <summary>The fact types of an account's cash, as the stream and get-cash-history name them.</summary>
+public static class CashFactTypes
+{
+    public const string Granted = "CashGranted";
+}

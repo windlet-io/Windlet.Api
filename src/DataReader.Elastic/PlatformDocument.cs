@@ -54,6 +54,19 @@ internal sealed class PlatformDocument
     public string? Phase { get; set; }
     public string? Outcome { get; set; }
     public string? Reason { get; set; }
+    // An account's billing identity (spec#203), flat on its document; its address lines one JSON string.
+    public string? LegalName { get; set; }
+    public string? RegistrationNumber { get; set; }
+    public string? AddressLinesJson { get; set; }
+    public string? Country { get; set; }
+    public string? BillingEmail { get; set; }
+    public DateTime? BillingSetAt { get; set; }
+    // An account's Cash and its CashFacts (spec#203), in whole millionths.
+    public long? CashBalance { get; set; }
+    public string? CashFactType { get; set; }
+    public string? CashRef { get; set; }
+    public long? CashAmount { get; set; }
+    public string? CashKey { get; set; }
     public int? Attempt { get; set; }
     public string? AttemptsJson { get; set; }
     public DateTime? RequeuedAt { get; set; }
@@ -151,4 +164,8 @@ internal static class DocTypes
     public const string Membership = "Membership";
     /// <summary>An invitation into a workspace, in the platform's partition.</summary>
     public const string Invitation = "Invitation";
+    /// <summary>An account's cash: id = cash, in its partition.</summary>
+    public const string Cash = "Cash";
+    /// <summary>One fact of an account's cash: id = cash:&lt;type&gt;:&lt;what it is for&gt;, in its partition.</summary>
+    public const string CashFact = "CashFact";
 }

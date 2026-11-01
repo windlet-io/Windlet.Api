@@ -1,0 +1,100 @@
+using Windlet.Contracts;
+using Windlet.Contracts.Model.Platform;
+using Windlet.Services.Platform;
+
+namespace Windlet.Services.Queries;
+
+/// <summary>
+/// An account's cash on its own lane, a person's and a workspace's alike (behavioralstate/spec#203): what it holds and every fact that
+/// changed it, in whole millionths of the menu's currency, never a double. Holds and draws are later slices, so what is available is
+/// the balance, and nothing says how fast it goes or when it runs out until something does.
+/// </summary>
+public static class CashQueries
+{
+    private const int DefaultPage = 100;
+    private const int MaxPage = 1000;
+
+    public static void RegisterWith(QueryEndpoint endpoint, IDataReader reader, Menu menu)
+    {
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-cash",
+            Version: "1.0",
+            Description: "What cash the account has, on the route of a person or a workspace alike: its currency, its balance and what is available, in whole millionths of that currency (25000000 is 25.00), 0 for an account that never held any, and when a fact last changed it. No order holds or draws on cash yet and none is refused for lack of it, so available is the balance. get-cash-history lists the facts behind it, and the event stream tells each as it happens.",
+            ParametersSchema: """
+                {
+                  "description": "The account's cash. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["currency", "balance", "available", "changed_at"],
+                    "properties": {
+                      "currency": { "type": "string", "description": "The menu's currency" },
+                      "balance": { "type": "integer", "description": "What the account holds, in whole millionths of the currency" },
+                      "available": { "type": "integer", "description": "What it can spend, in whole millionths of the currency" },
+                      "changed_at": { "type": ["string", "null"], "format": "date-time", "description": "When a fact last changed it; null for an account that never held any" }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, _) =>
+            {
+                var (read, cash) = await reader.TryGetCashAsync(tenant);
+                if (!read) return QueryResult.Unavailable("UNAVAILABLE", "The account's cash could not be read; try again in a moment.");
+                var balance = cash?.Balance ?? 0;
+                return QueryResult.Ok(new { currency = menu.Currency, balance, available = balance, changed_at = cash?.ChangedAt });
+            }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-cash-history",
+            Version: "1.0",
+            Description: "Every fact that changed the account's cash, newest first, what its balance on get-cash adds up from: each with its type (CashGranted), what it is for (ref, a grant's id), its amount, the balance it left, why, and when, in whole millionths of the currency. Who sent it is not told here. from and to narrow it by time, both included; when next is not null there is more: send it as after.",
+            ParametersSchema: $$"""
+                {
+                  "description": "The account's cash facts, newest first.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "from": { "type": "string", "maxLength": 64, "description": "The earliest fact, RFC 3339; since the first when not said" },
+                      "to": { "type": "string", "maxLength": 64, "description": "The latest fact, RFC 3339; up to now when not said" },
+                      "after": { "type": "string", "maxLength": 128, "description": "The next of the page before: the facts older than it" },
+                      "limit": { "type": "integer", "minimum": 1, "maximum": {{MaxPage}}, "description": "How many at most; {{DefaultPage}} when not said" }
+                    },
+                    "additionalProperties": false
+                  },
+                  "response": {
+                    "type": "object",
+                    "required": ["currency", "entries", "next"],
+                    "properties": {
+                      "currency": { "type": "string" },
+                      "entries": { "type": "array", "items": { "type": "object",
+                        "required": ["type", "ref", "amount", "balance", "at"],
+                        "properties": {
+                          "type": { "type": "string", "enum": ["{{CashFactTypes.Granted}}"] },
+                          "ref": { "type": "string", "description": "What it is for: a grant's id" },
+                          "amount": { "type": "integer", "description": "What it changed the balance by" },
+                          "balance": { "type": "integer", "description": "What it left the balance at" },
+                          "reason": { "type": ["string", "null"] },
+                          "at": { "type": "string", "format": "date-time" } } } },
+                      "next": { "type": ["string", "null"], "description": "Send it as after for the older facts; null when there are none" }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, p) =>
+            {
+                if (!QueryParameters.TryGetTime(p, "from", out var from)) return QueryResult.Error("INVALID_PARAMETER", "from: an RFC 3339 instant, such as 2026-11-01T10:00:00Z.");
+                if (!QueryParameters.TryGetTime(p, "to", out var to)) return QueryResult.Error("INVALID_PARAMETER", "to: an RFC 3339 instant, such as 2026-11-01T10:00:00Z.");
+                var limit = QueryParameters.GetInt(p, "limit", DefaultPage);
+                // One past the page says whether there is more.
+                var (read, facts) = await reader.TryGetCashHistoryAsync(tenant, from, to, QueryParameters.Get(p, "after"), limit + 1);
+                if (!read) return QueryResult.Unavailable("UNAVAILABLE", "The account's cash could not be read; try again in a moment.");
+                var page = facts.Take(limit).ToList();
+                return QueryResult.Ok(new
+                {
+                    currency = menu.Currency,
+                    entries = page.Select(f => new { type = f.Type, @ref = f.Ref, amount = f.Amount, balance = f.Balance, reason = f.Reason, at = f.At }),
+                    next = facts.Count > limit ? page[^1].Key : null
+                });
+            }));
+    }
+}

@@ -353,13 +353,37 @@ public class WorkspaceTests
         }
     }
 
+    // ── its cash and who it is invoiced as (spec#203) ──
+
+    [Test]
+    public async Task A_workspace_holds_one_figure_its_people_share_and_only_its_owner_says_who_it_is_invoiced_as()
+    {
+        var workspace = await WithMemberAsync();
+        using var admin = _factory.WithAdminSession(Guid.NewGuid().ToString());
+        await Created(await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("grant-cash", "GrantCash", new { TenantId = workspace, GrantId = "team-1", Amount = 5_000_000L, Reason = "beta credit" })));
+
+        foreach (var person in new[] { _ownerAgent, _memberAgent })
+        {
+            var cash = await Testbed.Json(await person.GetAsync($"{Route(workspace)}/queries/get-cash"));
+            Assert.That(cash.GetProperty("balance").GetInt64(), Is.EqualTo(5_000_000));
+        }
+        Assert.That((await Testbed.Json(await _ownerAgent.GetAsync($"{Route(_owner)}/queries/get-cash"))).GetProperty("balance").GetInt64(), Is.Zero, "the person's own account is another's");
+        Assert.That((await _strangerAgent.GetAsync($"{Route(workspace)}/queries/get-cash")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+
+        object Identity() => new { TenantId = workspace, LegalName = "Team Ltd", AddressLines = new[] { "1 High Street" }, Country = "GB", BillingEmail = "bills@example.test" };
+        await Refused(await Send(_memberAgent, workspace, "set-billing-identity", "SetBillingIdentity", Identity()), HttpStatusCode.Forbidden);
+        await Created(await Send(_ownerAgent, workspace, "set-billing-identity", "SetBillingIdentity", Identity()));
+        var account = await Testbed.Json(await _memberAgent.GetAsync($"{Route(workspace)}/queries/get-account"));
+        Assert.That(account.GetProperty("billing_identity").GetProperty("legal_name").GetString(), Is.EqualTo("Team Ltd"));
+    }
+
     // ── what each may send ──
 
     [Test]
     public async Task A_member_is_neither_offered_nor_let_do_what_is_the_owners()
     {
         var workspace = await WithMemberAsync();
-        string[] owners = ["remove-member", "hand-over-workspace", "close-workspace", "set-setting"];
+        string[] owners = ["remove-member", "hand-over-workspace", "close-workspace", "set-setting", "set-billing-identity"];
 
         var offered = await Catalogue(_memberAgent, workspace);
         Assert.That(offered, Does.Contain("run-job").And.Contain("invite-member").And.Contain("leave-workspace"));

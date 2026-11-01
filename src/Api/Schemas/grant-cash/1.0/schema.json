@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GrantCash",
+  "description": "USE THIS WHEN AN ADMINISTRATOR SAYS give an account cash, for a test, compensation or beta credit: the account holds it from the moment it is granted. TenantId is the account; one that is not open is refused naming it, and the fleet's account takes none. GrantId is your own id for this grant: the same GrantId and Amount again counts once and answers as the first did, so a retry is safe; the same GrantId with another Amount is a 400 naming GrantId. Amount is whole millionths of the menu's currency (25000000 is 25.00). Reason says why, and the account reads it. Answered once get-cash reads it on the account's route. No order draws on cash or is refused for lack of it yet (spec#203). Produces: CashGrantedV1 on the account's Funding stream, told as CashGranted on its event stream and on the admin feed.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account's id." },
+    "GrantId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?!\\n)$", "minLength": 1, "maxLength": 64, "description": "Your own id for this grant: letters, digits, dots, underscores and hyphens, starting with a letter or digit." },
+    "Amount": { "type": "integer", "minimum": 1, "maximum": 1000000000000, "description": "Whole millionths of the menu's currency, get-cash's currency on the account's route (25000000 is 25.00)." },
+    "Reason": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 256, "description": "Why it is given. The account reads it." }
+  },
+  "required": ["TenantId", "GrantId", "Amount", "Reason"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "admin",
+  "impact": {
+    "categories": ["financial"],
+    "confirmation": "required",
+    "warning": "The account holds this cash from the moment it is granted, and a fact on a stream is never taken back."
+  }
+}

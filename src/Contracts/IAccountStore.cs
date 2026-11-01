@@ -59,6 +59,15 @@ public interface IAccountStore
 
     /// <summary>The invitations still waiting whose email was neither sent nor refused, oldest first.</summary>
     Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetUnsentInvitationsAsync(DateTime now, int limit);
+
+    /// <summary>What the account holds; null for one that never held any (spec#203).</summary>
+    Task<(bool Success, AccountCash? Cash)> TryGetCashAsync(string tenantId);
+
+    /// <summary>The account's cash facts, newest first: from and to included, older than after (the page before's key).</summary>
+    Task<(bool Success, IReadOnlyList<CashFact> Facts)> TryGetCashHistoryAsync(string tenantId, DateTime? from, DateTime? to, string? after, int limit);
+
+    /// <summary>One fact of the account's cash, by its type and what it is for: read by id, so it is current at once.</summary>
+    Task<(bool Success, CashFact? Fact)> TryGetCashFactAsync(string tenantId, string type, string reference);
 }
 
 /// <summary>The components' queues (Windlet.Accounting's, Windlet.Market's): a command sent to one is applied by its component, and its facts reach the store a moment later.</summary>

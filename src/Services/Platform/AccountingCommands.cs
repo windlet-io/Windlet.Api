@@ -39,6 +39,10 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["set-account-price"] = ["TenantId", "Name", "Value"],
         // The account's own settings (spec#148 decision 9): on its own stream, its person or agent the sender.
         ["set-setting"] = ["TenantId", "Name", "Value"],
+        // What an account is invoiced as (spec#203), on its own stream: its owner or their agent.
+        ["set-billing-identity"] = ["TenantId", "LegalName", "RegistrationNumber", "AddressLines", "Country", "BillingEmail"],
+        // An administrator gives an account cash (spec#203): on its Funding stream, the administrator its sender.
+        ["grant-cash"] = ["TenantId", "GrantId", "Amount", "Reason"],
         ["record-object-stored"] = ["TenantId", "Key", "Bytes", "Upload"],
         ["record-object-deleted"] = ["TenantId", "Key", "Upload"],
         ["record-output-failure"] = ["TenantId", "Order", "Reason"],
@@ -86,6 +90,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             case "set-platform-setting": await SetPlatformSettingAsync(request, payload); break;
             case "set-account-price": await SetAccountPriceAsync(request, payload); break;
             case "set-setting": await SetSettingAsync(request, payload); break;
+            case "set-billing-identity": await SetBillingIdentityAsync(request, payload); break;
+            case "grant-cash": await GrantCashAsync(request, payload); break;
             case "create-workspace":
             case "invite-member":
             case "accept-invitation":
@@ -204,6 +210,71 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         if (!await Settle.UntilAsync(async () => (await store.TryGetTenantSettingsAsync(tenant)) is (true, var all) && all.Any(s => s.Name == definition.Name && s.Value == value), Within))
             throw new PlatformUnavailableException($"The new value of {definition.Name} is not confirmed yet: read get-settings in a moment, and set it again if it does not show.");
         upgrades.Forget(tenant);
+    }
+
+    /// <summary>
+    /// The legal entity the account is invoiced as, whole: read as the component normalises it, so what it would drop silently is
+    /// refused here naming the field, the same identity again sends nothing, and a new one is answered once get-account reads it.
+    /// </summary>
+    private async Task SetBillingIdentityAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        var identity = BillingOf(payload);
+        var (read, account) = await store.TryGetAccountAsync(tenant);
+        if (!read) throw new PlatformUnavailableException("The account could not be read; try again in a moment.");
+        if (account is null) throw new InvalidPayloadException("This account is not open yet: sign in on the website once, then try again.");
+        if (account.ClosedAt is not null) throw new InvalidPayloadException("This account is closed, so it takes no billing identity.");
+        if (identity.Same(account.Billing)) return;
+        await ForwardAsync(request, "set-billing-identity", payload);
+        if (!await Settle.UntilAsync(async () => (await store.TryGetAccountAsync(tenant)) is (true, { } a) && identity.Same(a.Billing), Within))
+            throw new PlatformUnavailableException("The billing identity is not confirmed yet: read billing_identity on get-account in a moment, and set it again if it does not show.");
+    }
+
+    private static Contracts.Model.Platform.BillingIdentity BillingOf(JsonObject payload)
+    {
+        const string written = "must hold readable text within its length";
+        var legalName = InputText.Sanitise(Text(payload, "LegalName"), 200) ?? throw new InvalidPayloadException($"LegalName {written}.");
+        var number = Text(payload, "RegistrationNumber") is { } given
+            ? InputText.Sanitise(given, 64) ?? throw new InvalidPayloadException($"RegistrationNumber {written}, or be left out.")
+            : null;
+        var lines = (payload["AddressLines"] as JsonArray ?? []).Select(l => InputText.Sanitise(l?.GetValue<string>(), 120) ?? throw new InvalidPayloadException($"AddressLines: each line {written}.")).ToList();
+        var email = Emails.Normalise(Text(payload, "BillingEmail")) ?? throw new InvalidPayloadException("BillingEmail must be an email address.");
+        return new(legalName, number, lines, Text(payload, "Country")!.ToUpperInvariant(), email, null);
+    }
+
+    /// <summary>
+    /// An administrator gives an account cash (spec#203). The fact is taken once by its id, whatever the amount the second says, so
+    /// the same id for another amount is refused naming it, never answered as if it counted; the same id and amount again sends
+    /// nothing. Answered once get-cash and get-cash-history read it.
+    /// </summary>
+    private async Task GrantCashAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        if (string.Equals(tenant.Trim(), settings.FleetTenantId.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidPayloadException("TenantId: the fleet's account takes no cash: it orders nothing.");
+        if (payload["Amount"] is not JsonValue given || !given.TryGetValue<long>(out var amount))
+            throw new InvalidPayloadException("Amount must be a whole number of millionths of the menu's currency, written without a fraction or an exponent.");
+        if (InputText.Sanitise(Text(payload, "Reason"), 256) is null) throw new InvalidPayloadException("Reason must hold readable text within its length.");
+        var (read, account) = await store.TryGetAccountAsync(tenant);
+        if (!read) throw new PlatformUnavailableException("The account could not be read; try again in a moment.");
+        if (account is null || account.ClosedAt is not null) throw new InvalidPayloadException("TenantId: no open account has this id.");
+
+        var grant = Text(payload, "GrantId")!;
+        async Task<Contracts.Model.Platform.CashFact?> Held()
+        {
+            var (factRead, fact) = await store.TryGetCashFactAsync(tenant, Contracts.Model.Platform.CashFactTypes.Granted, grant);
+            if (!factRead) throw new PlatformUnavailableException("The account's cash could not be read; try again in a moment.");
+            if (fact is not null && fact.Amount != amount)
+                throw new InvalidPayloadException($"GrantId: {grant} already gave this account {fact.Amount}, not {amount}: a grant counts once, so use a new GrantId for another.");
+            return fact;
+        }
+        if (await Held() is not null) return;
+        await ForwardAsync(request, "grant-cash", payload);
+        if (!await Settle.UntilAsync(async () =>
+                await Held() is { } fact
+                && (await store.TryGetCashAsync(tenant)) is (true, { ChangedAt: { } changed }) && changed >= fact.At
+                && (await store.TryGetCashHistoryAsync(tenant, fact.At, fact.At, null, 1000)) is (true, var told) && told.Any(f => f.Ref == grant), Within))
+            throw new PlatformUnavailableException($"The grant {grant} is not confirmed yet: send it again with the same GrantId in a moment, which counts it once.");
     }
 
     /// <summary>

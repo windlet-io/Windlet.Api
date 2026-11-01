@@ -109,6 +109,21 @@ public static class BestWorkflowCatalogue
                 new("query", "get-settings", "Read it again: value is the new one and set_by is this account."),
                 new("query", "get-nodes", "Tell the person what each node will do. held, when not null, says why nothing is placed on that node and what its owner runs (the install command): such a node upgrades only by hand, whatever the setting. draining is true while a node upgrades itself (the orders it runs end first). failed_build, when not null, names a build that once did not come up on that host and was put back to the one it ran: the node never upgrades itself to that build again (the install command, run by hand, does not ask), and the field stays once the node has moved on to a later build, so it tells what happened, not that the node is stuck now.")
             ]),
+        new("io.windlet.workflows.see-your-cash",
+            "See your cash",
+            "Use when the person asks what cash their account has, or where it came from: the same on a person's own account and on a workspace's, in whole millionths of its currency, so 25000000 is 25.00.",
+            [
+                new("query", "get-cash", "balance is what the account holds and available what it can spend, in whole millionths of currency."),
+                new("query", "get-cash-history", "Every fact behind it, newest first: what each changed, why, and the balance it left. Send next as after for the older ones.", Optional: true)
+            ]),
+        new("io.windlet.workflows.set-who-your-invoices-name",
+            "Set who your invoices name",
+            "Use when the person says who their account should be invoiced as: a legal entity, a sole trader too. On a workspace only its owner sets it.",
+            [
+                new("query", "get-account", "billing_identity is what it holds now, or null. The command sets it whole, so what stays is sent with what changes."),
+                new("command", "set-billing-identity", "TenantId = this account, LegalName, AddressLines one line each, Country as two letters, BillingEmail where the invoice goes, RegistrationNumber only when the entity has one. Say it back to the person and send it once they confirm."),
+                new("query", "get-account", "Read it again: billing_identity is the new one, and set_at says when.")
+            ]),
         new("io.windlet.workflows.revoke-this-agent",
             "Revoke this agent's key",
             "Use when the person says to disconnect you, or to end this agent's access: what ends is the agent's key, not the person's own session on the site. A new key always needs the person: registering again, approved on the activation page, or one minted on their account page.",
@@ -158,6 +173,12 @@ public static class BestWorkflowCatalogue
                 new("query", "get-fleet", "To find an account for an override: each node shows the account that hosts it.", Optional: true),
                 new("query", "get-account-prices", "account = the account's id: what holds for it, its global value and any override.", Optional: true),
                 new("command", "set-account-price", "Only when the administrator asks for an exception for one account: TenantId = the account, Name = the amount, Value = the whole number, or default to end the override. Say first that it is held and moves no price until an order is priced by the node it runs on. The fleet takes none: its amounts are the global ones.", Optional: true)
+            ]),
+        new("io.windlet.workflows.give-an-account-cash",
+            "Give an account cash",
+            "Use when the administrator asks to give an account cash, for a test, compensation or beta credit. The account holds it at once and a fact is never taken back, so say the account and the amount first. The account reads it on its get-cash, and the admin feed tells it as CashGranted, with what it left the balance at.",
+            [
+                new("command", "grant-cash", "TenantId = the account, Amount in whole millionths of the menu's currency (25000000 is 25.00), Reason, which the account reads, and a GrantId of your own: keep it, because sending the same GrantId and Amount again counts once, so a retry is safe. Send it only once the administrator agrees.")
             ]),
         new("io.windlet.workflows.revoke-this-admin-agent",
             "Revoke this administrator's agent key",

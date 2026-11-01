@@ -47,6 +47,80 @@ public class ElasticAccountStoreTests
         ["createdAt"] = "2026-10-24T08:00:00Z", ["expiresAt"] = expiresAt, ["tenantId"] = status == "pending" ? null : "t-1"
     };
 
+    private static JsonObject CashFact(string reference, long amount, long balance, string at) => new()
+    {
+        ["id"] = $"cash:CashGranted:{reference}", ["docType"] = "CashFact", ["partition"] = "t-1", ["cashFactType"] = "CashGranted", ["cashRef"] = reference,
+        ["cashAmount"] = amount, ["cashBalance"] = balance, ["reason"] = "beta credit", ["applies"] = at, ["cashKey"] = $"{at}:{reference}", ["senderId"] = "an-admin"
+    };
+
+    [Test]
+    public async Task An_accounts_cash_is_read_by_its_stored_id_and_one_that_never_held_any_holds_none()
+    {
+        _elastic.Docs["t-1:cash"] = new JsonObject { ["id"] = "cash", ["docType"] = "Cash", ["partition"] = "t-1", ["cashBalance"] = 25_000_001L, ["cashPosition"] = 9, ["applies"] = "2026-11-01T10:00:00Z" };
+        var (read, cash) = await _store.TryGetCashAsync("t-1");
+        Assert.That(read, Is.True);
+        Assert.That(cash!.Balance, Is.EqualTo(25_000_001));
+        Assert.That(cash.ChangedAt, Is.EqualTo(new DateTime(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc)));
+        Assert.That(await _store.TryGetCashAsync("t-2"), Is.EqualTo((true, (Windlet.Contracts.Model.Platform.AccountCash?)null)));
+
+        _elastic.Failing = true;
+        Assert.That((await _store.TryGetCashAsync("t-1")).Success, Is.False);
+    }
+
+    [Test]
+    public async Task A_cash_fact_is_read_by_its_type_and_reference_and_a_document_of_another_type_is_none()
+    {
+        _elastic.Docs["t-1:cash:CashGranted:g-1"] = CashFact("g-1", 25_000_000, 25_000_000, "2026-11-01T10:00:00Z");
+        var (_, fact) = await _store.TryGetCashFactAsync("t-1", "CashGranted", "g-1");
+        Assert.That((fact!.Type, fact.Ref, fact.Amount, fact.Balance, fact.Reason), Is.EqualTo(("CashGranted", "g-1", 25_000_000L, 25_000_000L, (string?)"beta credit")));
+        Assert.That((await _store.TryGetCashFactAsync("t-1", "CashGranted", "g-2")).Fact, Is.Null);
+
+        _elastic.Docs["t-1:cash:CashGranted:g-3"] = Account("t-1");
+        Assert.That((await _store.TryGetCashFactAsync("t-1", "CashGranted", "g-3")).Fact, Is.Null);
+    }
+
+    [Test]
+    public async Task The_cash_history_is_held_to_the_account_and_its_range_newest_key_first_and_a_store_that_cannot_answer_is_not_an_empty_history()
+    {
+        _elastic.Hits.Add(CashFact("g-2", 2, 3, "2026-11-01T10:01:00Z"));
+        _elastic.Hits.Add(CashFact("g-1", 1, 1, "2026-11-01T10:00:00Z"));
+
+        var (read, facts) = await _store.TryGetCashHistoryAsync("t-1", new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc), "some-key", 11);
+
+        Assert.That(read, Is.True);
+        Assert.That(facts.Select(f => f.Ref), Is.EqualTo(new[] { "g-2", "g-1" }));
+        var search = _elastic.Bodies.Single(b => b.Contains("cashKey.keyword"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(search, Does.Contain("\"partition.keyword\"").And.Contain("t-1").And.Contain("CashFact").And.Contain("\"applies\"").And.Contain("gte").And.Contain("lte"));
+            Assert.That(search, Does.Contain("\"lt\"").And.Contain("some-key"));
+            Assert.That(search, Does.Contain("\"desc\""));
+            Assert.That(search, Does.Contain("\"size\":11"));
+        });
+
+        _elastic.Failing = true;
+        Assert.That((await _store.TryGetCashHistoryAsync("t-1", null, null, null, 10)).Success, Is.False);
+    }
+
+    [Test]
+    public async Task A_billing_identity_is_read_off_the_accounts_flat_document_and_none_is_null()
+    {
+        var doc = Account("t-1");
+        _elastic.Docs["t-1:t-1"] = doc;
+        Assert.That((await _store.TryGetAccountAsync("t-1")).Account!.Billing, Is.Null);
+
+        doc["legalName"] = "Dinuzzo Ltd";
+        doc["registrationNumber"] = "123";
+        doc["addressLinesJson"] = "[\"1 High Street\",\"London\"]";
+        doc["country"] = "GB";
+        doc["billingEmail"] = "bills@example.test";
+        doc["billingSetAt"] = "2026-11-01T10:00:00Z";
+        var billing = (await _store.TryGetAccountAsync("t-1")).Account!.Billing!;
+        Assert.That((billing.LegalName, billing.RegistrationNumber, billing.Country, billing.BillingEmail), Is.EqualTo(("Dinuzzo Ltd", (string?)"123", "GB", "bills@example.test")));
+        Assert.That(billing.AddressLines, Is.EqualTo(new[] { "1 High Street", "London" }));
+        Assert.That(billing.SetAt, Is.EqualTo(new DateTime(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc)));
+    }
+
     [Test]
     public async Task An_account_is_read_by_its_stored_id_in_the_Synchronisers_shape()
     {

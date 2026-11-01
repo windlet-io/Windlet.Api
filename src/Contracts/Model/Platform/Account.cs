@@ -18,6 +18,8 @@ public sealed class Account
     /// <summary>A workspace's owner: the person who created it, or was handed it.</summary>
     public string? OwnerId { get; set; }
     public bool IsWorkspace => Kind == AccountKinds.Workspace;
+    /// <summary>The legal entity its invoices name (spec#203); null until it is set.</summary>
+    public BillingIdentity? Billing { get; set; }
 
     /// <summary>SHA-256 hex of the current agent key. NEVER served.</summary>
     public string? KeyHash { get; set; }

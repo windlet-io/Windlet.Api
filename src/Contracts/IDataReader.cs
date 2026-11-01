@@ -62,4 +62,10 @@ public interface IDataReader
 
     /// <summary>The invitations still waiting whose email was neither sent nor refused, oldest first.</summary>
     Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetUnsentInvitationsAsync(DateTime now, int limit);
+
+    /// <summary>What the account holds; null for one that never held any (spec#203).</summary>
+    Task<(bool Success, AccountCash? Cash)> TryGetCashAsync(string tenantId);
+
+    /// <summary>The account's cash facts, newest first: from and to included, older than after (the page before's key).</summary>
+    Task<(bool Success, IReadOnlyList<CashFact> Facts)> TryGetCashHistoryAsync(string tenantId, DateTime? from, DateTime? to, string? after, int limit);
 }

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetBillingIdentity",
+  "description": "USE THIS WHEN THE ACCOUNT'S PERSON SAYS who their invoices should name: sets the legal entity the account is invoiced as, WHOLE: every field as it should stand from here, so read billing_identity on get-account first and send what stays with what changes. On a person's own account (a sole trader is invoiced too) or on a workspace's, by its owner. No invoice is made from it yet (spec#203). Answered once get-account reads it. The same identity again changes nothing. Produces: BillingIdentitySetV1 on the account's stream.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account's id." },
+    "LegalName": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 200, "description": "The legal entity the invoice names." },
+    "RegistrationNumber": { "type": ["string", "null"], "pattern": "\\S", "maxLength": 64, "description": "The company registration or VAT number, as the register writes it; leave it out when the entity has none." },
+    "AddressLines": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 120 }, "description": "The invoice address, one line each, as the country orders them." },
+    "Country": { "type": "string", "pattern": "^[A-Za-z]{2}(?!\\n)$", "description": "ISO 3166-1 alpha-2, such as GB." },
+    "BillingEmail": { "type": "string", "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$", "minLength": 3, "maxLength": 256, "description": "Where the invoice is sent." }
+  },
+  "required": ["TenantId", "LegalName", "AddressLines", "Country", "BillingEmail"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "owner",
+  "impact": {
+    "categories": ["financial"],
+    "confirmation": "recommended",
+    "warning": "The next invoice names this entity and goes to this address."
+  }
+}

@@ -109,6 +109,12 @@ public static class Views
     /// <summary>A node's key is used by the node's reports: its last one recorded (to the market's readings bound), once the key was issued.</summary>
     private static DateTime? LastUsed(NodeRecord n) => n.ObservedAt is { } seen && seen >= (n.KeyCreatedAt ?? n.RegisteredAt) ? seen : null;
 
+    private static object? Billing(BillingIdentity? b) => b is null ? null : new
+    {
+        legal_name = b.LegalName, registration_number = b.RegistrationNumber, address_lines = b.AddressLines,
+        country = b.Country, billing_email = b.BillingEmail, set_at = b.SetAt
+    };
+
     public static object Account(Account a, string? role = null, IReadOnlyList<WorkspaceMember>? workspaces = null)
     {
         var keys = new List<object>();
@@ -123,6 +129,7 @@ public static class Views
             email = a.Email,
             kind = a.Kind,
             name = a.Name,
+            billing_identity = Billing(a.Billing),
             owner_id = a.OwnerId,
             role,
             workspaces = (workspaces ?? []).OrderBy(m => m.JoinedAt).Select(m => new { workspace_id = m.WorkspaceId, name = m.WorkspaceName, role = m.Role }).ToArray(),
