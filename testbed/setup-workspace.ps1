@@ -22,8 +22,9 @@ $claude = Join-Path $root 'CLAUDE.md'
 This folder is a Windlet workspace: Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.ProcessManagers,
 Windlet.Api, Windlet.Ui, Windlet.Ui.Admin and Windlet.Node side by side.
 How a change gets from a requirement to windlet.io is `Windlet.Api/SDLC.md`, the one lifecycle of the nine repositories; the
-kinds of component (processing component, process manager, projector, edge) and what an event may record are
-`Windlet.Api/ARCHITECTURE.md`, read before giving any component a new job; the local testbed is `Windlet.Api/TESTBED.md`;
+flow, the kinds of component (processing component, process manager, projector, edge) and what an event may record are
+`Windlet.Api/ARCHITECTURE.md`, which every design and implementation adheres to, read before designing anything or giving any
+component a new job, and raised with the owner when a spec conflicts with it; the local testbed is `Windlet.Api/TESTBED.md`;
 the review gate is `/windlet-review` (`Windlet.Api/.claude/skills`). Each
 repository's own rules are its `.github/instructions/general.instructions.md`, read by its
 `CLAUDE.md`. This file is made by `Windlet.Api/testbed/setup-workspace.ps1`, afresh on every run: change it there,

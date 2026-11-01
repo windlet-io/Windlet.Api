@@ -46,6 +46,10 @@ conversation that wrote the code. Each gets this prompt, filled in (`<branch>` i
 > `git -C <repo> diff HEAD` for what is uncommitted, and every new file `git -C <repo> status --porcelain` lists as `??`,
 > read whole, never a `*-secret.yaml`) and `git -C <repo> log origin/main..<branch>`; read the surrounding code and its tests. The house rules are the repository's `CLAUDE.md`, `README.md` and `.github/instructions/*.md`, the
 > workspace's lifecycle `Windlet.Api/SDLC.md`, its kinds of component `Windlet.Api/ARCHITECTURE.md` and testbed `Windlet.Api/TESTBED.md`, and these:
+> - The architecture wins over a spec or a precedent: the API validates and ingests; a processing component takes commands and
+>   raises events; the Synchroniser projects them; the API answers through queries or the stream; a process manager takes events
+>   and sends commands. Name the kind of each component the change touches, and report a job in the wrong kind as a defect, above
+>   all a command's work or a provider call in the edge beyond the exceptions `ARCHITECTURE.md` names.
 > - BEST is the only surface: a capability is a schema, a catalogue entry, a recipe step where it belongs and a description
 >   an LLM can act on; no resource-style route. A command is in the host allow-list (Windlet.Api `appsettings.json`
 >   `BestToolPolicy`) and under its schema's `x-scope`; one only the person sends carries `x-sender: person`.

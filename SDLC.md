@@ -59,8 +59,15 @@
 
   A fix only the platform's people can apply by hand (a pod, a script, a key used outside the catalogue) is a test, not
   the change. Anything the surface cannot yet express is filed as a gap, as §6 says.
+- **Design and implementation adhere to the architecture, [`ARCHITECTURE.md`](ARCHITECTURE.md), and it wins over a spec,
+  a precedent or a habit.** The API validates against JSON schemas and ingests; processing components listen for commands
+  and raise domain events; the Synchroniser projects them into read models; the API returns results through queries or, for
+  live updates, streams, on the BEST surface; process managers listen for events, wake up and decide to send commands.
+  Every design names the kind of each component it touches and checks the job belongs to it, in the issue, before any code.
+  A spec or an existing shortcut that conflicts is raised with the owner before building. A new exception at the edge is the
+  owner's decision and is named in that document.
 - Every component is one kind: a processing component owns the work, a process manager owns when, the projector owns
-  the read model, the edge validates and routes ([`ARCHITECTURE.md`](ARCHITECTURE.md), with what an event may record).
+  the read model, the edge validates and routes (with what an event may record, in the same document).
 - Facts are events, versioned and never changed; telemetry is never an event; a redelivery is idempotent; nothing is
   clamped silently. Components append under `Windlet*` categories; only Windlet.Synchroniser writes the read model.
   Nothing an account reads names the hardware or a provider, nor another account's node.

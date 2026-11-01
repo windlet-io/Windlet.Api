@@ -1,4 +1,36 @@
-# The kinds of component, and the events they write
+# The architecture: the flow, the kinds of component, and the events they write
+
+Every design and every implementation in Windlet adheres to this document, and it wins over a spec, a precedent in the
+code or a habit. A spec or an existing shortcut that conflicts with it is raised with the owner before anything is built.
+
+## The flow
+
+1. **The API ingests.** A command is validated against its JSON schema and refused in words at the edge, then routed to
+   its component's queue. The edge does none of its work.
+2. **A processing component listens for COMMANDS.** It handles each one and raises domain events as the result.
+3. **The Synchroniser listens for those events** and projects them into the read model.
+4. **The API returns results** through queries over the read model, or on the stream when live updates are needed, both
+   on the BEST surface. The command's own answer is an acknowledgement, not its result.
+5. **A process manager listens for EVENTS.** It wakes up when one happens and decides to send commands for further
+   processing, through the API, so they enter the flow at step 1.
+
+A processing component and a process manager are mirror images, never one thing: commands in and events out; events in
+and commands out.
+
+**The edge's exceptions are named here, and none is a precedent for another.** Each appends nothing and each answers what
+cannot wait for a read model. Anything else that looks like one of them follows the flow.
+
+- A provider's hosted page: `start-top-up` and `open-payment-portal` ask the payment provider for a link and answer it in the
+  201 (`PaymentCommands`), the way DotQuant's API opens Checkout and its portal. Opening a page changes nothing on the
+  platform: money moves only when the provider's signed notification comes back through the flow. Moving money (a refund)
+  is a processing component's work, and so is every other provider call.
+- A signed notification from a provider: the edge verifies its signature and sends commands to the component, and the
+  fact is the component's event. It records nothing itself, and refuses what does not verify.
+- Object storage (`StorageCommands`): the edge signs links and drives uploads and deletes, and what becomes a fact goes on to
+  the component as a command.
+- A key shown once (`CommandAnswers`): held in memory until the 201 collects it, never read again.
+
+## The kinds of component
 
 Every backend component of Windlet is exactly ONE of the kinds below, never two. These are the rules DotQuant and Sudio
 run on (DotQuant's workspace rules, `DotQuant.ProcessManagers`, `Synion.ProcessManagers`, `Synion.Synchroniser`), held
@@ -18,7 +50,13 @@ A processing component owns the WORK.
   decide what to do. A redelivered command is a no-op, by deterministic ids and the aggregate's guards.
 - It writes no read model: only the Synchroniser does.
 - An aggregate exposes its id and its command handlers, nothing else. The Worker tells, it does not ask; tests assert on
-  the events a command raised and on what the next command raises or refuses after replay, never on a field.
+  the events a command raised and on what the next command raises or refuses after replay, never on a field. What two
+  aggregates share lives in `Domain/Services`, never as one aggregate's public member.
+- Whatever a user or an agent can write is hostile until proven otherwise, and the aggregate treats it so even though the
+  edge said no first: normalise, then bound; strip what has no business there; an id is a pattern, never a bare string.
+  Never log the content.
+- A provider answers one of three ways, and the handler treats each differently: accepted is the fact; refused for good is
+  a failure event if a client waits on it; transient appends nothing, so the command can come again.
 - One consumer family per queue. Queues absorb outages: a component that is down delays its work and loses nothing.
   A host fault (the host cannot run its own code, its store does not answer) never dead-letters a message: the message
   stays unacknowledged, the consumer takes no further delivery so none overtakes it, and the host stops. The dead-letter
@@ -56,6 +94,9 @@ polls.
   retry window passes, doubled after each failure in a row up to an hour. There is no dead-letter path.
 - Every step names who it is for: the sender of the event that started the flow, read off its metadata; a step nobody
   started names the process manager itself (`system:<name>`), never nothing.
+- Count the events a loop CAN append before writing the loop, and bound them at the sender and at the aggregate: a command
+  that records nothing is still a command. Whenever absence from a list triggers a command, the list is all-or-nothing:
+  a damaged or partial answer is a failed read and sends nothing. What may never arrive is asked for a bounded number of times.
 - Its decisions live in pure classes (the process state and its folds, the handler table, the alignment's load, the
   due times), unit-tested with the clock passed in, and the API client is tested against a fake wire. The subscriptions
   and the timer only move bytes between them; the whole loop is proven on the testbed.
@@ -73,6 +114,11 @@ The projector owns the read model.
   index. It is the only writer of the read model.
 - It sends no command, keeps no process state, and consumes nothing but the store's events. Commands come from clients:
   a person, an agent, a node, or a process manager.
+- Whatever a projection needs must be ON THE EVENT. A fact the event lacks is a new version of that event, learnt here before
+  the component ships it, never a lookup into another read model. It never creates a document for an unknown parent: a phantom
+  document is worse than a gap.
+- Every fold that changes a document tells its account; a handler stays silent only with the reason written in a comment.
+  "The page re-reads on open" is not a reason.
 - It nudges the account's group on the hub, ids and a status, once the document has landed (and is searchable, where the
   page reads by a search): the pages open now re-read, and a page opened later reads the index. The facts it tells as data on the change stream are a log: like every
   subscriber, the stream resumes from its own checkpoint, so what it tells after a restart starts where telling stopped,
@@ -95,7 +141,9 @@ Telemetry keeps what a node reports that is no fact: its readings, and what its 
 ## The edge (Windlet.Api)
 
 The edge validates and refuses in words, routes each command to its component's queue, serves queries from the read
-model and the account's events from the change stream. It publishes the nodes' readings on the readings exchange and their jobs' output on the logs exchange, and its
+model and the account's events from the change stream. It says no first: every rule a schema can hold is in the schema, so a
+bad payload is a 400 before it touches a queue, and what a caller must not supply (who acted, an amount it derives) the edge
+overwrites. It does nothing else with a command but the exceptions named under "The flow". It publishes the nodes' readings on the readings exchange and their jobs' output on the logs exchange, and its
 own pulse there on an interval (`EdgePulse`, typed apart from a reading), so whoever consumes the exchange knows a silence
 there is the nodes' and not the edge's. It keeps none of the components' state in its memory: what it
 serves comes from the read model, and what it holds is its own bookkeeping, lost on a restart: a key shown once until its
@@ -130,5 +178,6 @@ costs disk, index memory and CPU on every subscription, until the store is slow.
 ## Signs of the tangle
 
 A timer in a processing component. A page or an agent reading a query again on a timer. A provider SDK, a poll, or a store or queue written to, in a process manager. A projector that
-sends a command or consumes anything but the store. An event for something that did not change. Stop when you see one:
-the job belongs to another kind of component.
+sends a command or consumes anything but the store. An event for something that did not change. A command's work in the
+edge, or a provider called from it beyond the exceptions named under "The flow". A result waited for on a broker reply instead of
+read from a query or a stream. Stop when you see one: the job belongs to another kind of component.
