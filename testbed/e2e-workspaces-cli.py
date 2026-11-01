@@ -26,6 +26,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 
@@ -119,18 +120,19 @@ def ask(person, query, tenant=None, **params):
     return holds(["query", person, query, *[x for k, v in params.items() for x in ("--param", f"{k}={v}")]], tenant)
 
 
-def send(person, schema, data, tenant=None, yes=False):
-    return holds(["send", person, schema, "--data", json.dumps(data), *(["--yes"] if yes else [])], tenant)
+def send(person, schema, data, tenant=None):
+    """--yes is a script's answer to the confirmation a high-impact command asks of a person."""
+    return holds(["send", person, schema, "--data", json.dumps(data), "--yes"], tenant)
 
 
-def refused(person, schema, data, tenant, words, yes=False):
-    code, out, err = best("send", person, schema, "--data", json.dumps(data), *(["--yes"] if yes else []), tenant=tenant)
+def refused(person, schema, data, tenant, words):
+    code, out, err = best("send", person, schema, "--data", json.dumps(data), "--yes", tenant=tenant)
     if code == 0 or not all(w in out + err for w in words):
         fail(f"{schema} by {person} should be refused saying {words}, and exited {code}: {(out + err).strip()[:400]}")
 
 
 def catalogue(person, tenant):
-    return {c["schema"] for c in holds(["commands", person], tenant)["commands"]}
+    return {c["schema"] for c in holds(["commands", person], tenant)}
 
 
 def recipes(person, tenant=None):
@@ -237,9 +239,9 @@ if offered & owners or not {"run-job", "invite-member", "leave-workspace", "requ
     fail(f"the member's catalogue is {sorted(offered)}")
 if not owners <= catalogue("e2e-owner", workspace):
     fail("the owner's catalogue does not hold what is theirs")
-for schema, data in (("remove-member", {"MemberId": OWNER}), ("hand-over-workspace", {"NewOwnerId": MARIA}), ("set-setting", {"Name": "node.upgrades", "Value": "auto"})):
-    refused("e2e-maria", schema, {"TenantId": workspace, **data}, workspace, ["OPERATION_NOT_ALLOWED"], yes=True)
-refused("e2e-maria", "close-workspace", {"TenantId": workspace}, workspace, ["OPERATION_NOT_ALLOWED"], yes=True)
+# best-cli sends what the catalogue names, so what is hidden goes no further; the API's own 403 is its tests'.
+for schema, data in (("remove-member", {"MemberId": OWNER}), ("hand-over-workspace", {"NewOwnerId": MARIA}), ("set-setting", {"Name": "node.upgrades", "Value": "auto"}), ("close-workspace", {})):
+    refused("e2e-maria", schema, {"TenantId": workspace, **data}, workspace, ["no command called"])
 print("ok: the member is neither offered nor let remove, hand over, close or change a setting")
 
 # 4. Its image, in its namespace: Docker as get-registry says, the workspace's id and the member's own key.
@@ -309,6 +311,16 @@ def node_up():
 
 
 eventually("the workspace's node up (is market-pm running?)", node_up, seconds=45)
+node_reports = threading.Event()
+
+
+def keep_reporting():
+    # A node that stops reporting is lost and its order failed; this one reports until its order has ended.
+    while not node_reports.wait(5):
+        by_node("report-readings", "ReportReadings", {"Driver": "580.95", "Contract": 2, "Devices": [device], "HostMemoryBytes": 200 << 30, "FreeDiskBytes": 500 << 30})
+
+
+threading.Thread(target=keep_reporting, daemon=True).start()
 order = str(uuid.uuid4())
 send("e2e-maria", "run-job", {"CorrelationId": order, "TenantId": workspace, "Size": "small", "Image": image, "Inputs": ["data/train.bin"], "DeadlineSeconds": 600}, tenant=workspace)
 
@@ -317,11 +329,10 @@ def the_order(person, tenant=None):
     return next((o for o in ask(person, "get-orders", tenant=tenant)["orders"] if o["order"] == order), None)
 
 
-eventually("market-pm placing the member's order", lambda: (o := the_order("e2e-owner", workspace)) and o.get("placed_at"))
-if the_order("e2e-maria"):
-    fail("the workspace's order is on the member's own account")
-print("ok: the member ordered it on the workspace's route, market-pm placed it, the owner reads it, and it is not on the member's own account")
-s, inputs = eventually("the order's inputs", lambda: (r := http("GET", f"{API}/api/best/tenants/{workspace}/queries/get-job-inputs?order={order}", headers={"X-Api-Key": node_key}))[0] == 200 and r)
+if not the_order("e2e-owner", workspace) or the_order("e2e-maria"):
+    fail("the workspace's order is not read on its route, or it is on the member's own account")
+print("ok: the member ordered it on the workspace's route, the owner reads it, and it is not on the member's own account")
+s, inputs = eventually("market-pm placing it, so its node reads its inputs", lambda: (r := http("GET", f"{API}/api/best/tenants/{workspace}/queries/get-job-inputs?order={order}", headers={"X-Api-Key": node_key}))[0] == 200 and r)
 if [i["key"] for i in inputs] != ["data/train.bin"]:
     fail(f"the node reads other inputs than the order's: {inputs}")
 s, body, _ = raw("GET", inputs[0]["url"])
@@ -333,11 +344,12 @@ by_node("report-facts", "ReportFacts", {"Facts": [fact("InputsFetched", order, n
 eventually("the job running", lambda: (o := the_order("e2e-owner", workspace)) and o.get("phase") == "running")
 
 # 7. While it runs the workspace does not close; the bill says who ordered.
-refused("e2e-owner", "close-workspace", {"TenantId": workspace}, workspace, [order, "stop-job"], yes=True)
+refused("e2e-owner", "close-workspace", {"TenantId": workspace}, workspace, [order, "stop-job"])
 print("ok: close-workspace is refused while the order runs, naming it")
 time.sleep(1.2)
 by_node("report-facts", "ReportFacts", {"Facts": [fact("JobFinished", order, node, {"peer": node, "exit_code": 0})]})
 eventually("the job ended", lambda: (o := the_order("e2e-owner", workspace)) and o.get("phase") == "ended")
+node_reports.set()
 job = next((j for j in ask("e2e-owner", "get-usage", tenant=workspace)["jobs"] if j.get("order") == order), None)
 if not job or job["ordered_by"] != MARIA or job["ordered_by_kind"] != "agent":
     fail(f"get-usage on the workspace does not say who ordered it: {job}")
@@ -346,20 +358,23 @@ if any(j.get("order") == order for j in ask("e2e-maria", "get-usage")["jobs"]):
 print("ok: get-usage on the workspace names who ordered it, and it is not on the member's own bill")
 
 # 8. A hand-over moves the owner's powers on the next call, and back.
-send("e2e-owner", "hand-over-workspace", {"TenantId": workspace, "NewOwnerId": MARIA}, tenant=workspace, yes=True)
+send("e2e-owner", "hand-over-workspace", {"TenantId": workspace, "NewOwnerId": MARIA}, tenant=workspace)
 if ask("e2e-maria", "get-account", tenant=workspace)["role"] != "owner" or not owners <= catalogue("e2e-maria", workspace) or catalogue("e2e-owner", workspace) & owners:
     fail("the hand-over did not move the owner's powers on the next call")
-send("e2e-maria", "hand-over-workspace", {"TenantId": workspace, "NewOwnerId": OWNER}, tenant=workspace, yes=True)
+send("e2e-maria", "hand-over-workspace", {"TenantId": workspace, "NewOwnerId": OWNER}, tenant=workspace)
 print("ok: handed over and back, each holding the owner's powers on their next call")
 
 # 9. Someone removed: their stream ends and their key opens it no more; their own account stands.
-follow = subprocess.Popen([BEST, "--tenant", workspace, "events", "e2e-maria", "--follow"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                          env={**os.environ, "BEST_MCP_CREDENTIALS_FILE": credentials})
+# To a file, never a pipe: telemetry comes on the stream too, and a pipe nobody reads would hold the client up on a write.
+followed = os.path.join(home, "followed.txt")
+with open(followed, "w", encoding="utf-8") as out:
+    follow = subprocess.Popen([BEST, "--tenant", workspace, "events", "e2e-maria", "--follow"], stdout=out, stderr=subprocess.STDOUT,
+                              env={**os.environ, "BEST_MCP_CREDENTIALS_FILE": credentials})
 atexit.register(follow.kill)
 time.sleep(2)
 if follow.poll() is not None:
-    fail(f"the member's stream ended before they were removed: {follow.stdout.read()[:300]}")
-send("e2e-owner", "remove-member", {"TenantId": workspace, "MemberId": MARIA}, tenant=workspace, yes=True)
+    fail("the member's stream ended before they were removed")
+send("e2e-owner", "remove-member", {"TenantId": workspace, "MemberId": MARIA}, tenant=workspace)
 code, out, err = best("query", "e2e-maria", "get-account", tenant=workspace)
 if code == 0 or "NOT_A_MEMBER" not in out + err:
     fail(f"the removed member's next call exited {code}: {(out + err).strip()[:300]}")
@@ -367,6 +382,9 @@ try:
     follow.wait(timeout=60)
 except subprocess.TimeoutExpired:
     fail("the removed member's open stream did not end within 60s")
+with open(followed, encoding="utf-8") as f:
+    if "NOT_A_MEMBER" not in f.read():
+        fail("the removed member's client was not told why its stream ended")
 docker("logout", REGISTRY)
 code, out = docker("login", REGISTRY, "--username", workspace, "--password-stdin", stdin=saved_key("e2e-maria"))
 if code == 0:
@@ -378,7 +396,7 @@ if not any(o["order"] == order for o in ask("e2e-owner", "get-orders", tenant=wo
 print("ok: the removed member's stream ended, their next call and registry login were refused, and what they ordered stayed on its bill")
 
 # 10. Closed, it opens for nobody.
-send("e2e-owner", "close-workspace", {"TenantId": workspace}, tenant=workspace, yes=True)
+send("e2e-owner", "close-workspace", {"TenantId": workspace}, tenant=workspace)
 code, out, err = best("query", "e2e-owner", "get-account", tenant=workspace)
 if code == 0:
     fail(f"a closed workspace still opens: {out[:300]}")
