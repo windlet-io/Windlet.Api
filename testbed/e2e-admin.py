@@ -210,9 +210,9 @@ if s != 200 or [a["adminId"] for a in me] != [ADMIN] or key in str(admins):
     fail(f"get-administrators did not name the key's administrator as self: {s} {str(admins)[:300]}")
 print("ok: the admin key opens the admin lane as its administrator")
 s, catalogue = http("GET", f"{LANE}/commands", headers={"X-Api-Key": key})
-if s != 200 or sorted(c["schema"] for c in catalogue["commands"]) != ["close-node", "onboard-node", "open-node", "retire-node", "revoke-admin-key", "set-account-price", "set-platform-setting"]:
-    fail(f"the agent's catalogue is not revoke-admin-key, set-platform-setting, set-account-price and the fleet's commands: {s} {str(catalogue)[:300]}")
-print("ok: the agent's catalogue is revoke-admin-key, set-platform-setting, set-account-price and the fleet's commands, never an approval")
+if s != 200 or sorted(c["schema"] for c in catalogue["commands"]) != ["close-node", "grant-cash", "onboard-node", "open-node", "retire-node", "revoke-admin-key", "set-account-price", "set-platform-setting"]:
+    fail(f"the agent's catalogue is not revoke-admin-key, set-platform-setting, set-account-price, grant-cash and the fleet's commands: {s} {str(catalogue)[:300]}")
+print("ok: the agent's catalogue is revoke-admin-key, set-platform-setting, set-account-price, grant-cash and the fleet's commands, never an approval")
 s, _ = http("GET", f"{API}/api/best/tenants/e2e-{uuid.uuid4()}/queries/get-account", headers={"X-Api-Key": key})
 if s != 401:
     fail(f"the admin key opened an account's route: {s}")

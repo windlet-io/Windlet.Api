@@ -348,7 +348,7 @@ class Cleanup:
             self.registrations |= set(found)
         # The account stream by name whatever the walk finds, so a walk that fails still tombstones the account; each step is
         # tried on its own, so one that fails does not leave the others undone.
-        streams = {f"WindletAccounting-ManagingAccount-{self.tenant}"} | {f"WindletAccounting-Registering-{r}" for r in self.registrations}
+        streams = {f"WindletAccounting-ManagingAccount-{self.tenant}", f"WindletAccounting-Funding-{self.tenant}"} | {f"WindletAccounting-Registering-{r}" for r in self.registrations}
         # The market's streams are named by the order's and the node's ids, which the index holds under the account.
         try:
             market = market_documents(self.tenant)
