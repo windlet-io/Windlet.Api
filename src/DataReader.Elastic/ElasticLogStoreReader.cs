@@ -1,4 +1,6 @@
+using System.Buffers.Text;
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
@@ -17,7 +19,16 @@ public sealed class ElasticLogStoreReader(AppSettings settings, ILogger<ElasticL
 {
     private const string CorrelationField = "windlet.correlationId";
     private const string ErrorLevel = "Error";
+    private const string NoValue = "n";
     private static readonly string[] ErrorLevels = [ErrorLevel, "Critical"];
+    private static readonly Dictionary<string, string> SortFields = new()
+    {
+        ["service"] = "service.name",
+        ["level"] = "log.level",
+        ["correlationId"] = CorrelationField,
+        ["errorType"] = "error.type",
+        ["logger"] = "log.logger"
+    };
     private static readonly TimeSpan MinuteBucketsUnder = TimeSpan.FromHours(2);
 
     private ElasticsearchClient? _client;
@@ -121,10 +132,10 @@ public sealed class ElasticLogStoreReader(AppSettings settings, ILogger<ElasticL
     };
 
     /// <summary>
-    /// A page of lines, newest first. The page after this one continues from the last line's sort values; lines of one millisecond
-    /// go by their sequence number, which a merge never renumbers as it does `_doc`.
+    /// A page of lines, newest first unless an order says otherwise. The page after this one continues from the last line's sort
+    /// values; lines of one millisecond go by their sequence number, which a merge never renumbers as it does `_doc`.
     /// </summary>
-    internal static JsonObject LinesSearch(LogFilter filter, int limit, string? after)
+    internal static JsonObject LinesSearch(LogFilter filter, int limit, string? after, LogOrder? order = null)
     {
         var filters = SharedFilters(filter);
         filters.Add(ServicesFilter(filter));
@@ -133,12 +144,45 @@ public sealed class ElasticLogStoreReader(AppSettings settings, ILogger<ElasticL
             ["size"] = limit,
             ["track_total_hits"] = false,
             ["query"] = new JsonObject { ["bool"] = new JsonObject { ["filter"] = filters } },
-            ["sort"] = new JsonArray(new JsonObject { ["@timestamp"] = "desc" }, new JsonObject { ["_seq_no"] = "desc" })
+            ["sort"] = SortOf(order ?? LogOrder.NewestFirst)
         };
-        if (after is not null && after.Split('_') is [var at, var doc])
-            search["search_after"] = new JsonArray(long.Parse(at, CultureInfo.InvariantCulture), long.Parse(doc, CultureInfo.InvariantCulture));
+        if (after is not null)
+            search["search_after"] = SearchAfter(after);
         return search;
     }
+
+    private static JsonArray SortOf(LogOrder order)
+    {
+        var direction = order.Ascending ? "asc" : "desc";
+        if (order.Column == LogOrder.Time)
+            return new JsonArray(new JsonObject { ["@timestamp"] = direction }, new JsonObject { ["_seq_no"] = direction });
+        // A line with no value comes last in both directions, and within one value the newest comes first.
+        return new JsonArray(
+            new JsonObject { [SortFields[order.Column]] = new JsonObject { ["order"] = direction, ["missing"] = "_last" } },
+            new JsonObject { ["@timestamp"] = "desc" },
+            new JsonObject { ["_seq_no"] = "desc" });
+    }
+
+    /// <summary>`at_seq` newest first, `at_seq_tag` oldest first, `at_seq_tag_nothing` or `at_seq_tag_value` on a column: see <see cref="CursorOf"/>.</summary>
+    private static JsonArray SearchAfter(string after)
+    {
+        var parts = after.Split('_', 4);
+        var at = long.Parse(parts[0], CultureInfo.InvariantCulture);
+        var seq = long.Parse(parts[1], CultureInfo.InvariantCulture);
+        if (parts.Length < 4) return new JsonArray(at, seq);
+        JsonNode? value = parts[3] == NoValue ? null : Encoding.UTF8.GetString(Base64Url.DecodeFromChars(parts[3].AsSpan(1)));
+        return new JsonArray(value, at, seq);
+    }
+
+    /// <summary>A column's value may hold anything, so it travels encoded; a line with no value says so, and "" is still a value.</summary>
+    private static string? CursorOf(JsonArray? sort, LogOrder order) => sort switch
+    {
+        [{ } at, { } seq] => order == LogOrder.NewestFirst ? $"{Number(at)}_{Number(seq)}" : $"{Number(at)}_{Number(seq)}_{order.CursorTag}",
+        [var value, { } at, { } seq] => $"{Number(at)}_{Number(seq)}_{order.CursorTag}_{(value is null ? NoValue : "v" + Base64Url.EncodeToString(Encoding.UTF8.GetBytes(value.GetValue<string>())))}",
+        _ => null
+    };
+
+    private static string Number(JsonNode node) => node.GetValue<long>().ToString(CultureInfo.InvariantCulture);
 
     internal static LogSummary ParseSummary(JsonObject? answer, LogFilter filter)
     {
@@ -168,7 +212,7 @@ public sealed class ElasticLogStoreReader(AppSettings settings, ILogger<ElasticL
         return counts;
     }
 
-    internal static LogLinesPage ParseLines(JsonObject? answer, int limit)
+    internal static LogLinesPage ParseLines(JsonObject? answer, int limit, LogOrder? order = null)
     {
         var lines = new List<LogLine>();
         JsonArray? lastSort = null;
@@ -194,10 +238,7 @@ public sealed class ElasticLogStoreReader(AppSettings settings, ILogger<ElasticL
                 image is null ? null : tag is null ? image : $"{image}:{tag}"));
         }
         // A full page says there may be more; the next read answers with an empty page when there was not.
-        var after = lines.Count == limit && lastSort is [{ } at, { } doc]
-            ? $"{at.GetValue<long>().ToString(CultureInfo.InvariantCulture)}_{doc.GetValue<long>().ToString(CultureInfo.InvariantCulture)}"
-            : null;
-        return new LogLinesPage(lines, after);
+        return new LogLinesPage(lines, lines.Count == limit ? CursorOf(lastSort, order ?? LogOrder.NewestFirst) : null);
     }
 
     private static string? Text(JsonObject source, params string[] path)
@@ -214,10 +255,10 @@ public sealed class ElasticLogStoreReader(AppSettings settings, ILogger<ElasticL
         return (read, ParseSummary(read ? answer : null, filter));
     }
 
-    public async Task<(bool Success, LogLinesPage Page)> TryListLinesAsync(LogFilter filter, int limit, string? after)
+    public async Task<(bool Success, LogLinesPage Page)> TryListLinesAsync(LogFilter filter, LogOrder order, int limit, string? after)
     {
-        var (read, answer) = await SearchAsync(LinesSearch(filter, limit, after), "log lines");
-        return (read, ParseLines(read ? answer : null, limit));
+        var (read, answer) = await SearchAsync(LinesSearch(filter, limit, after, order), "log lines");
+        return (read, ParseLines(read ? answer : null, limit, order));
     }
 
     private async Task<(bool Success, JsonObject? Answer)> SearchAsync(JsonObject search, string what)

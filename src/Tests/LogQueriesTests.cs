@@ -14,6 +14,7 @@ public class LogQueriesTests
         public LogFilter? Filter;
         public int Limit;
         public string? After;
+        public LogOrder? Order;
         public bool Answers = true;
 
         public Task<(bool Success, LogSummary Summary)> TryGetSummaryAsync(LogFilter filter)
@@ -22,9 +23,10 @@ public class LogQueriesTests
             return Task.FromResult((Answers, new LogSummary(3, 1, [new LogCount("pricing", 3)], [new LogCount("Information", 2), new LogCount("Error", 1)], "30m", [new LogBucket(filter.From, 3, 1)])));
         }
 
-        public Task<(bool Success, LogLinesPage Page)> TryListLinesAsync(LogFilter filter, int limit, string? after)
+        public Task<(bool Success, LogLinesPage Page)> TryListLinesAsync(LogFilter filter, LogOrder order, int limit, string? after)
         {
             Filter = filter;
+            Order = order;
             Limit = limit;
             After = after;
             return Task.FromResult((Answers, new LogLinesPage([new LogLine(filter.To, "pricing", "Error", "a1b2c3d4-order", "FetchPriceHistory", "it failed", "System.Exception", "boom", "at X", "Adapter.Worker", "pricing-1", "node-1", "image:sha")], "12_34")));
@@ -119,6 +121,9 @@ public class LogQueriesTests
     [TestCase("limit", "many", "limit")]
     [TestCase("after", "abc", "after")]
     [TestCase("after", "12_34\n", "after")]
+    [TestCase("after", "12_34_n", "after")]
+    [TestCase("sort", "message", "sort")]
+    [TestCase("order", "up", "order")]
     public async Task A_bad_parameter_is_refused_by_name(string name, string value, string named)
     {
         var (endpoint, store) = Bench();
@@ -127,6 +132,54 @@ public class LogQueriesTests
         Assert.That(result.ErrorCode, Is.EqualTo("INVALID_PARAMETER"));
         Assert.That(result.ErrorMessage, Does.Contain(named));
         Assert.That(store.Filter, Is.Null);
+    }
+
+    [TestCase("12_34")]
+    [TestCase("12_34_vcHJpY2luZw")]
+    [TestCase("12_34_x")]
+    [TestCase("12_34_service-a")]
+    [TestCase("12_34_service-a_vA")]
+    [TestCase("12_34_logger-a_vcHJpY2luZw")]
+    [TestCase("12_34_service-d_vcHJpY2luZw")]
+    public async Task A_page_of_a_column_refuses_a_cursor_that_is_not_of_its_column_and_order(string after)
+    {
+        var (endpoint, store) = Bench();
+        var result = await Read(endpoint, "list-log-lines", ("sort", "service"), ("order", "asc"), ("after", after));
+        Assert.That(result.ErrorCode, Is.EqualTo("INVALID_PARAMETER"));
+        Assert.That(result.ErrorMessage, Does.Contain("after"));
+        Assert.That(store.Filter, Is.Null);
+    }
+
+    [TestCase("at", "asc", "12_34")]
+    [TestCase("at", "asc", "12_34_at-d")]
+    [TestCase("at", "asc", "12_34_at-a_n")]
+    [TestCase("at", "desc", "12_34_at-a")]
+    [TestCase("at", "desc", "12_34_service-d_n")]
+    public async Task A_page_in_time_order_refuses_a_cursor_of_another_order(string sort, string order, string after)
+    {
+        var (endpoint, store) = Bench();
+        var result = await Read(endpoint, "list-log-lines", ("sort", sort), ("order", order), ("after", after));
+        Assert.That(result.ErrorCode, Is.EqualTo("INVALID_PARAMETER"));
+        Assert.That(store.Filter, Is.Null);
+    }
+
+    [Test]
+    public async Task A_page_oldest_first_takes_its_own_cursor()
+    {
+        var (endpoint, store) = Bench();
+        await Read(endpoint, "list-log-lines", ("order", "asc"), ("after", "12_34_at-a"));
+        Assert.That(store.After, Is.EqualTo("12_34_at-a"));
+    }
+
+    [Test]
+    public async Task Lines_are_newest_first_unless_asked_otherwise()
+    {
+        var (endpoint, store) = Bench();
+        await Read(endpoint, "list-log-lines");
+        Assert.That(store.Order, Is.EqualTo(LogOrder.NewestFirst));
+        await Read(endpoint, "list-log-lines", ("sort", "service"), ("order", "asc"), ("after", "12_34_service-a_vcHJpY2luZw"));
+        Assert.That(store.Order, Is.EqualTo(new LogOrder("service", true)));
+        Assert.That(store.After, Is.EqualTo("12_34_service-a_vcHJpY2luZw"));
     }
 
     [Test]

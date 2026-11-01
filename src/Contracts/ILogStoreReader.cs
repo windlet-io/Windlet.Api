@@ -34,6 +34,20 @@ public sealed record LogLine(
 
 public sealed record LogLinesPage(IReadOnlyList<LogLine> Lines, string? After);
 
+/// <summary>The order a window's lines are read in. A column goes by the name a line carries it under on the wire.</summary>
+public sealed record LogOrder(string Column, bool Ascending)
+{
+    public const string Time = "at";
+
+    public static readonly LogOrder NewestFirst = new(Time, false);
+
+    /// <summary>The message and the error's text are searched, never ordered: the store keeps no sortable copy of them.</summary>
+    public static readonly IReadOnlyList<string> Columns = [Time, "service", "level", "correlationId", "errorType", "logger"];
+
+    /// <summary>What a cursor carries of the order it was read in: continued under another, it would skip lines without a word.</summary>
+    public string CursorTag => $"{Column}-{(Ascending ? "a" : "d")}";
+}
+
 /// <summary>
 /// This platform's stream in the log store (telemetry, never a read model): what the services logged, kept 14 days. Success
 /// false means the store did not answer, never that nothing was logged; a stream not made yet is an honest empty answer.
@@ -41,5 +55,5 @@ public sealed record LogLinesPage(IReadOnlyList<LogLine> Lines, string? After);
 public interface ILogStoreReader
 {
     Task<(bool Success, LogSummary Summary)> TryGetSummaryAsync(LogFilter filter);
-    Task<(bool Success, LogLinesPage Page)> TryListLinesAsync(LogFilter filter, int limit, string? after);
+    Task<(bool Success, LogLinesPage Page)> TryListLinesAsync(LogFilter filter, LogOrder order, int limit, string? after);
 }

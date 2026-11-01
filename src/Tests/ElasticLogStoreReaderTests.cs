@@ -54,6 +54,52 @@ public class ElasticLogStoreReaderTests
         Assert.That(search["search_after"]![1]!.GetValue<long>(), Is.EqualTo(42));
     }
 
+    [TestCase(true, "asc")]
+    [TestCase(false, "desc")]
+    public void Time_orders_both_ways_with_its_tie_break_alongside(bool ascending, string direction)
+    {
+        var sort = ElasticLogStoreReader.LinesSearch(Filter(), 25, null, new LogOrder(LogOrder.Time, ascending))["sort"]!;
+        Assert.That(sort[0]!["@timestamp"]!.GetValue<string>(), Is.EqualTo(direction));
+        Assert.That(sort[1]!["_seq_no"]!.GetValue<string>(), Is.EqualTo(direction));
+    }
+
+    [TestCase("service", "service.name")]
+    [TestCase("level", "log.level")]
+    [TestCase("correlationId", "windlet.correlationId")]
+    [TestCase("errorType", "error.type")]
+    [TestCase("logger", "log.logger")]
+    public void A_column_orders_by_its_field_with_no_value_last_and_the_newest_first_within_one(string column, string field)
+    {
+        var sort = ElasticLogStoreReader.LinesSearch(Filter(), 25, null, new LogOrder(column, true))["sort"]!;
+        Assert.That(sort[0]![field]!["order"]!.GetValue<string>(), Is.EqualTo("asc"));
+        Assert.That(sort[0]![field]!["missing"]!.GetValue<string>(), Is.EqualTo("_last"));
+        Assert.That(sort[1]!["@timestamp"]!.GetValue<string>(), Is.EqualTo("desc"));
+        Assert.That(sort[2]!["_seq_no"]!.GetValue<string>(), Is.EqualTo("desc"));
+    }
+
+    [TestCase("""["ab_c/é",1761998400000,42]""", "ab_c/é")]
+    [TestCase("""["",1761998400000,42]""", "")]
+    [TestCase("""[null,1761998400000,42]""", null)]
+    public void A_page_on_a_column_continues_from_what_the_last_line_held(string sortValues, string? held)
+    {
+        var page = ElasticLogStoreReader.ParseLines(Answer("""{"hits":{"hits":[{"_source":{"message":"m"},"sort":SORT}]}}""".Replace("SORT", sortValues)), 1, new LogOrder("logger", false));
+        Assert.That(page.After, Does.StartWith("1761998400000_42_logger-d_"));
+        var search = ElasticLogStoreReader.LinesSearch(Filter(), 1, page.After, new LogOrder("logger", false));
+        var after = search["search_after"]!.AsArray();
+        Assert.That(after[0]?.GetValue<string>(), Is.EqualTo(held));
+        Assert.That(after[1]!.GetValue<long>(), Is.EqualTo(1761998400000));
+        Assert.That(after[2]!.GetValue<long>(), Is.EqualTo(42));
+    }
+
+    [Test]
+    public void A_page_oldest_first_names_its_order_and_continues_from_the_time()
+    {
+        var page = ElasticLogStoreReader.ParseLines(Answer("""{"hits":{"hits":[{"_source":{"message":"m"},"sort":[1761998400000,42]}]}}"""), 1, new LogOrder(LogOrder.Time, true));
+        Assert.That(page.After, Is.EqualTo("1761998400000_42_at-a"));
+        var after = ElasticLogStoreReader.LinesSearch(Filter(), 1, page.After, new LogOrder(LogOrder.Time, true))["search_after"]!.AsArray();
+        Assert.That(after.Select(v => v!.GetValue<long>()), Is.EqualTo(new[] { 1761998400000, 42 }));
+    }
+
     private static JsonObject Answer(string json) => JsonNode.Parse(json)!.AsObject();
 
     [Test]
