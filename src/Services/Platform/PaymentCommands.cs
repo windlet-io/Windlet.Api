@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using CloudEventData;
 using Microsoft.Extensions.Logging;
@@ -38,7 +40,7 @@ public sealed class PaymentCommands(IAccountStore store, Menu menu, CommandAnswe
             logger.LogError("{Schema} was refused by the payment provider: {Code}", schema, ex.Message);
             throw ex.Failure switch
             {
-                PaymentFailure.TaxLocation => new InvalidPayloadException("billing_identity: its address does not say where the account is for tax, as the country of this address needs: set-billing-identity with the postal code and the state or province in AddressLines, then send this again."),
+                PaymentFailure.TaxLocation => new InvalidPayloadException("billing_identity: the payment page needs a postal code for this country and a billing identity cannot hold one yet, so this account cannot buy here for now: tell the platform's support. Nothing was charged."),
                 PaymentFailure.ReusedId => new InvalidPayloadException("This command's id already opened a page with something else, or the billing identity changed since: send it again with a new id."),
                 _ => new PlatformUnavailableException("The payment page could not be opened; try again in a moment. Nothing was charged.")
             };
@@ -73,7 +75,7 @@ public sealed class PaymentCommands(IAccountStore store, Menu menu, CommandAnswe
 
         var customer = await payments.SaveCustomerAsync(tenant, cash?.CustomerRef, identity);
         var page = BillPage(tenant);
-        var opened = await payments.OpenTopUpAsync(new TopUpRequest($"start-top-up-{tenant}-{request.Id}", tenant, customer, amount / MillionthsPerCent, menu.Currency,
+        var opened = await payments.OpenTopUpAsync(new TopUpRequest($"start-top-up-{tenant}-{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(request.Id)))}", tenant, customer, amount / MillionthsPerCent, menu.Currency,
             identity.RegistrationNumber, Text(data, CommandSender.IdField) ?? tenant, page, page));
         logger.LogInformation("A payment page was opened for account {Tenant}: {Payment}", tenant, opened.PaymentRef);
         // What the 201 echoes and CashBought is correlated by, so the caller can filter the stream by it.
@@ -94,8 +96,7 @@ public sealed class PaymentCommands(IAccountStore store, Menu menu, CommandAnswe
         var tenant = Text(data, "TenantId") ?? throw new InvalidPayloadException("TenantId: the account.");
         var (read, cash) = await store.TryGetCashAsync(tenant);
         if (!read) throw new PlatformUnavailableException("The account's cash could not be read; try again in a moment.");
-        var customer = cash?.CustomerRef ?? await payments.FindCustomerAsync(tenant)
-            ?? throw new InvalidPayloadException("This account has bought no cash yet, so the portal has nothing to show: start-top-up opens its first payment.");
+        var customer = cash?.CustomerRef ?? throw new InvalidPayloadException("This account has bought no cash yet, so the portal has nothing to show: start-top-up opens its first payment.");
         answers.PutPlain(request.Id, new JsonObject
         {
             ["url"] = await payments.OpenPortalAsync(customer, BillPage(tenant)),

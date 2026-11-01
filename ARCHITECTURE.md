@@ -20,12 +20,13 @@ and commands out.
 **The edge's exceptions are named here, and none is a precedent for another.** Each appends nothing and each answers what
 cannot wait for a read model. Anything else that looks like one of them follows the flow.
 
-- A provider's hosted page: `start-top-up` and `open-payment-portal` ask the payment provider for a link and answer it in the
-  201 (`PaymentCommands`), the way DotQuant's API opens Checkout and its portal. Opening a page changes nothing on the
-  platform: money moves only when the provider's signed notification comes back through the flow. Moving money (a refund)
-  is a processing component's work, and so is every other provider call.
-- A signed notification from a provider: the edge verifies its signature and sends commands to the component, and the
-  fact is the component's event. It records nothing itself, and refuses what does not verify.
+- A provider's hosted page: `start-top-up` and `open-payment-portal` save the account's customer at the payment provider, ask
+  it for a link and answer that in the 201 (`PaymentCommands`), the way DotQuant's API opens Checkout and its portal. Opening a
+  page changes nothing on the platform: money moves only when the provider's signed notification comes back through the flow.
+  Moving money (a refund) is a processing component's work, and so is every provider call not named here.
+- A signed notification from a provider: the edge verifies its signature, reads from the provider which payment it is about when
+  the notification does not say, brings it to the platform's terms (cash before tax) and sends commands to the component, and
+  the fact is the component's event. It records nothing itself, and refuses what does not verify.
 - Object storage (`StorageCommands`): the edge signs links and drives uploads and deletes, and what becomes a fact goes on to
   the component as a command.
 - A key shown once (`CommandAnswers`): held in memory until the 201 collects it, never read again.

@@ -162,6 +162,17 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             ?? throw new InvalidPayloadException($"Name must be a setting get-platform-settings lists: {string.Join(", ", PlatformSettings.All.Select(d => d.Name))}.");
         var (value, refusal) = definition.Canonical(payload["Value"]);
         if (refusal is not null) throw new InvalidPayloadException(refusal);
+        if (definition.Name is PlatformSettings.FundingMinTopUp or PlatformSettings.FundingMaxTopUp)
+        {
+            var (read, set) = await store.TryGetPlatformSettingsAsync();
+            if (!read) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
+            var asked = long.Parse(value!);
+            var (least, most) = definition.Name == PlatformSettings.FundingMinTopUp
+                ? (asked, PlatformSettings.Value(set, PlatformSettings.FundingMaxTopUp))
+                : (PlatformSettings.Value(set, PlatformSettings.FundingMinTopUp), asked);
+            if (least > most)
+                throw new InvalidPayloadException($"Value: this would make the smallest top-up {least} and the largest {most}, so no top-up could open: set the other first.");
+        }
         payload["CorrelationId"] = settings.PlatformTenantId;
         payload["Value"] = value;
         await ForwardAsync(request, "set-platform-setting", payload);
@@ -297,6 +308,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         {
             if (given is not JsonValue number || !number.TryGetValue<long>(out var asked))
                 throw new InvalidPayloadException("Amount must be a whole number of millionths of the menu's currency, written without a fraction or an exponent, or left out for all that is left.");
+            if (asked % PaymentCommands.MillionthsPerCent != 0)
+                throw new InvalidPayloadException($"Amount: {asked} is not a whole cent: send a multiple of {PaymentCommands.MillionthsPerCent} (50000000 is 50.00).");
             amount = asked;
         }
         var (read, bought) = await store.TryGetCashFactAsync(tenant, Contracts.Model.Platform.CashFactTypes.Bought, paymentRef);
@@ -308,7 +321,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         {
             var (restoredRead, restored) = await store.TryGetCashFactAsync(tenant, Contracts.Model.Platform.CashFactTypes.Restored, fact.Ref);
             if (!restoredRead) throw new PlatformUnavailableException("The account's cash could not be read; try again in a moment.");
-            if (restored is null) left -= Math.Abs(fact.Amount);
+            left -= Math.Abs(fact.Amount) - (restored is null ? 0 : Math.Abs(restored.Amount));
         }
         if (left <= 0) throw new InvalidPayloadException($"PaymentRef: nothing is left of this payment to refund: all {bought.Amount} of it has been taken back.");
         if (amount > left) throw new InvalidPayloadException($"Amount: only {left} of this payment is left to refund, of the {bought.Amount} it bought.");

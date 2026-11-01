@@ -312,7 +312,6 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         {
             var response = await Client.SearchAsync<PlatformDocument>(s => s
                 .Indices(Index)
-                .Routing(tenantId)
                 .Size(1000)
                 .Query(q => q.Bool(b => b.Filter(
                     f => f.Term(t => t.Field("partition.keyword").Value(tenantId)),

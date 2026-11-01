@@ -57,9 +57,6 @@ public interface IPaymentProvider
     /// <summary>The account's one customer, created if it has none, holding the billing identity as it stands. Its reference.</summary>
     Task<string> SaveCustomerAsync(string tenant, string? knownRef, BillingIdentity identity);
 
-    /// <summary>The account's customer when it has one.</summary>
-    Task<string?> FindCustomerAsync(string tenant);
-
     Task<OpenedTopUp> OpenTopUpAsync(TopUpRequest request);
 
     /// <summary>A link to the customer's invoices and saved card.</summary>

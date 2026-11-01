@@ -30,12 +30,6 @@ public sealed class FakePayments : IPaymentProvider
         return Task.FromResult(knownRef ?? $"cus_{tenant}");
     }
 
-    public Task<string?> FindCustomerAsync(string tenant)
-    {
-        Answering();
-        return Task.FromResult(Customers.ContainsKey(tenant) ? $"cus_{tenant}" : null);
-    }
-
     public Task<OpenedTopUp> OpenTopUpAsync(TopUpRequest request)
     {
         Answering();

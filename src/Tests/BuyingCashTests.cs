@@ -181,6 +181,56 @@ public class BuyingCashTests
         await Created(TopUp(20_000_000L));
     }
 
+    [Test]
+    public async Task The_bounds_never_cross_and_never_pass_what_one_charge_can_hold()
+    {
+        var set = (string name, string value) => _session.PostAsync($"{Lane}/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = name, Value = value }));
+
+        Assert.That(await Refused(set(PlatformSettings.FundingMinTopUp, "2000000000")), Does.Contain("Value").And.Contain("set the other first"));
+        Assert.That(await Refused(set(PlatformSettings.FundingMaxTopUp, "4000000")), Does.Contain("Value").And.Contain("set the other first"));
+        Assert.That(await Refused(set(PlatformSettings.FundingMaxTopUp, "1000000000000")), Does.Contain("Value"));
+        await Created(set(PlatformSettings.FundingMaxTopUp, "999999990000"));
+    }
+
+    [Test]
+    public async Task A_long_command_id_still_asks_with_a_key_the_provider_takes()
+    {
+        await Created(SetBilling());
+        var envelope = new StringContent(JsonSerializer.Serialize(new
+        {
+            specversion = "1.0", id = new string('x', 400), source = "tests", type = "StartTopUp", datacontenttype = "application/json", dataschema = "start-top-up/1.0",
+            data = new { TenantId = _person, Amount = 50_000_000L }
+        }), System.Text.Encoding.UTF8, "application/cloudevents+json");
+
+        await Created(_agent.PostAsync($"/api/best/tenants/{_person}/commands", envelope));
+
+        Assert.That(_factory.Payments.TopUps.Single().IdempotencyKey.Length, Is.LessThanOrEqualTo(255));
+    }
+
+    [Test]
+    public async Task What_comes_back_before_it_left_keeps_the_two_facts_apart_in_the_history()
+    {
+        await Bought();
+
+        await Ok(Notify(new PaymentGivenBack("evt-rf", At, "re_1", "pi_pay-1", 6100, "the refund failed")));
+
+        var facts = (await History()).Select(f => (f.GetProperty("type").GetString(), f.GetProperty("at").GetString())).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(facts.Select(f => f.Item1), Is.EqualTo(new[] { "CashRestored", "CashTakenBack", "CashBought" }), "newest first, what left before what came back");
+            Assert.That(facts[0].Item2, Is.Not.EqualTo(facts[1].Item2));
+        });
+    }
+
+    [Test]
+    public async Task A_refund_of_less_than_a_whole_cent_is_refused_naming_it()
+    {
+        await Bought();
+
+        Assert.That(await Refused(Refund(amount: 14_999)), Does.Contain("Amount").And.Contain("whole cent"));
+        Assert.That(Sent("refund-cash"), Is.Zero);
+    }
+
     [TestCase(PaymentFailure.TaxLocation, HttpStatusCode.BadRequest, "billing_identity")]
     [TestCase(PaymentFailure.ReusedId, HttpStatusCode.BadRequest, "new id")]
     [TestCase(PaymentFailure.Unavailable, HttpStatusCode.ServiceUnavailable, "Nothing was charged")]
@@ -319,7 +369,7 @@ public class BuyingCashTests
         Assert.That((sent["PaymentRef"]!.GetValue<string>(), sent["Amount"]!.GetValue<long>(), sent[CommandSender.KindField]!.GetValue<string>()), Is.EqualTo(("pay-1", 20_000_000L, CommandSender.Admin)));
 
         await Ok(Notify(new PaymentTakenBack("evt-re", At, "re_1", "pi_pay-1", 2440, "asked for")));
-        Assert.That(await Refused(Refund(amount: 30_000_001, refund: "r-2")), Does.Contain("Amount").And.Contain("30000000"));
+        Assert.That(await Refused(Refund(amount: 30_010_000, refund: "r-2")), Does.Contain("Amount").And.Contain("30000000"));
         Assert.That(await Refused(Refund(payment: "pay-2", refund: "r-3")), Does.Contain("PaymentRef"));
         Assert.That(Sent("refund-cash"), Is.EqualTo(1));
 
@@ -371,6 +421,7 @@ public class BuyingCashTests
         await Created(member.PostAsync($"/api/best/tenants/{workspace}/commands", Testbed.Envelope("start-top-up", "StartTopUp", new { TenantId = workspace, Amount = 50_000_000L })));
         Assert.That(_factory.Payments.TopUps.Single().By, Is.EqualTo(memberId), "who started it, on a workspace's purchase");
         await Refused(member.PostAsync($"/api/best/tenants/{workspace}/commands", Testbed.Envelope("open-payment-portal", "OpenPaymentPortal", new { TenantId = workspace })), HttpStatusCode.Forbidden);
+        await Ok(Notify(Paid(workspace)));
         await Created(_agent.PostAsync($"/api/best/tenants/{workspace}/commands", Testbed.Envelope("open-payment-portal", "OpenPaymentPortal", new { TenantId = workspace })));
     }
 
@@ -379,6 +430,9 @@ public class BuyingCashTests
     {
         var portal = () => _agent.PostAsync($"/api/best/tenants/{_person}/commands", Testbed.Envelope("open-payment-portal", "OpenPaymentPortal", new { TenantId = _person }));
         Assert.That(await Refused(portal()), Does.Contain("start-top-up"));
+        await Created(SetBilling());
+        await Created(TopUp());
+        Assert.That(await Refused(portal()), Does.Contain("start-top-up"), "a page opened and not paid is no purchase, though the customer exists");
 
         await Bought();
 

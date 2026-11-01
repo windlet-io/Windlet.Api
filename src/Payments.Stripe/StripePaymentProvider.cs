@@ -42,8 +42,6 @@ public sealed class StripePaymentProvider(IStripeClient client, PaymentsSettings
         return id;
     });
 
-    public Task<string?> FindCustomerAsync(string tenant) => Asking(() => FindAsync(tenant));
-
     private async Task<string?> FindAsync(string tenant)
     {
         var found = await new CustomerService(client).SearchAsync(new CustomerSearchOptions
