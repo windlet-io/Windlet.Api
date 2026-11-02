@@ -45,8 +45,8 @@ public class LiveStreamTests
         compute = new[] { new { api = "cuda", version = "13.0" } }, utilisation_pct = 90, availability = new { state = "busy" }
     };
 
-    private static Task<HttpResponseMessage> Readings(HttpClient node, string account, string name, object? device = null, long? freeDisk = null, bool? jobLand = null) => node.PostAsync($"/api/best/tenants/{account}/commands",
-        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, JobLand = jobLand, Driver = "580.95", Contract = 2, Devices = new[] { device ?? Rtx }, HostMemoryBytes = 64L * 1024 * 1024 * 1024, FreeDiskBytes = freeDisk }));
+    private static Task<HttpResponseMessage> Readings(HttpClient node, string account, string name, object? device = null, long? freeDisk = null, bool? jobLand = null, bool? jobPort = null) => node.PostAsync($"/api/best/tenants/{account}/commands",
+        Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, JobLand = jobLand, JobPort = jobPort, Driver = "580.95", Contract = 2, Devices = new[] { device ?? Rtx }, HostMemoryBytes = 64L * 1024 * 1024 * 1024, FreeDiskBytes = freeDisk }));
 
     /// <summary>An account watching its stream, a node of another account up with its card free, and the menu told so.</summary>
     private async Task<(Task<List<Testbed.SseEvent>> Watching, HttpClient Node, string Host, HttpClient Agent, string Account)> UpAsync(string name, TimeSpan watch)
@@ -199,6 +199,18 @@ public class LiveStreamTests
         var last = (await watching).Last(e => e.Type() == LiveTelemetry.MenuType);
         node.Dispose();
         Assert.That(last.Data.GetProperty("data").GetProperty("job_land").GetProperty("sizes").GetArrayLength(), Is.GreaterThan(0));
+    }
+
+    [Test]
+    public async Task A_reading_that_only_says_a_nodes_tunnel_is_up_moves_the_menu()
+    {
+        var (watching, node, host, _, _) = await UpAsync("lab-p", TimeSpan.FromSeconds(6));
+        await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
+        Assert.That((await Readings(node, host, "lab-p", jobPort: true)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var last = (await watching).Last(e => e.Type() == LiveTelemetry.MenuType);
+        node.Dispose();
+        Assert.That(last.Data.GetProperty("data").GetProperty("job_port").GetProperty("sizes").GetArrayLength(), Is.GreaterThan(0));
     }
 
     [Test]

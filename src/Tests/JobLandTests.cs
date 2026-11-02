@@ -232,6 +232,16 @@ public class JobLandTests
     }
 
     [Test]
+    public async Task A_completion_whose_sha_ends_in_a_new_line_is_refused_before_anything_is_stored()
+    {
+        var order = await Placed();
+        var upload = (await Ok(Begin(order, "a.bin"))).GetProperty("answer").GetProperty("upload").GetString()!;
+        _factory.Objects.PutSize($"_uploads/stage/{upload}", 10);
+        var message = await Refused(Send(_node, _host, "complete-job-landing", new { TenantId = _host, Node = "lab-a", Order = order, Upload = upload, Sha256 = Sha + "\n" }));
+        Assert.That(message, Does.Contain("Sha256"));
+    }
+
+    [Test]
     public async Task An_order_that_lands_is_refused_where_there_is_no_object_storage()
     {
         using var bare = _factory.WithWebHostBuilder(b => b.UseSetting("Storage:Endpoint", ""));
