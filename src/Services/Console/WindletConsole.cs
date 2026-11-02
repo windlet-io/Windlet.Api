@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -42,15 +44,15 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
         "get-pull-credential", "get-registration"
     };
 
-    /// <summary>The recipes that hand a key to an agent or a node, which the page does itself, are left off the list the Console reads.</summary>
+    /// <summary>The recipes that hand over a key, which the page does itself, are left off the list the Console reads.</summary>
     public static readonly IReadOnlySet<string> NotForThePage = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "io.windlet.workflows.revoke-this-agent", "io.windlet.workflows.connect-a-node", "io.windlet.workflows.onboard-a-node",
+        "io.windlet.workflows.revoke-this-agent", "io.windlet.workflows.connect-a-node", "io.windlet.workflows.onboard-a-node", "io.windlet.workflows.use-your-own-model-key",
         "io.windlet.workflows.approve-an-admin-agent", "io.windlet.workflows.revoke-this-admin-agent"
     };
 
     private const string NotForThePageAnswer =
-        "That workflow hands a key to an agent or a node. The person does that on their own pages: agent keys on Account, node keys under Hosting.";
+        "That workflow hands over a key. The person does that on their own pages: agent keys and their own model key on Account, node keys under Hosting.";
 
     private const string Instructions = """
         You are the Console on Windlet's own page, working with a person who is signed in. Windlet sells GPU workloads by the second:
@@ -86,9 +88,6 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
 
     private readonly ConcurrentDictionary<string, (DateOnly Day, int Turns)> _allowance = new();
     private readonly ConcurrentDictionary<string, IReadOnlySet<string>> _declared = new(StringComparer.OrdinalIgnoreCase);
-    private volatile Catalogue? _catalogue;
-
-    private sealed record Catalogue(DateTime ReadAt, IReadOnlyDictionary<string, JsonObject> Commands);
 
     /// <summary>Runs one turn, writing what happens to <paramref name="events"/> and completing it at the end, whatever happened.</summary>
     public async Task RunAsync(string tenantId, string person, string session, ConsoleTurn turn, ConsoleModel? model, ChannelWriter<ConsoleEvent> events, CancellationToken ct)
@@ -163,7 +162,7 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
         {
             var allowed = turn.Decision is { Allow: true } decision && string.Equals(decision.Id, waitingId, StringComparison.Ordinal);
             var (ok, answer) = allowed
-                ? await CommandAsync(tenantId, session, waiting.Args ?? [], ct)
+                ? await CommandAsync(tenantId, session, waiting.Args ?? [], ct, Correlation(tenantId, waitingId))
                 : (false, "The person did not allow this command, so it was not sent.");
             // Said so the model does not ask again for what the person just gave.
             if (allowed) answer = ok ? $"The person allowed it on the page, and it was sent. {answer}" : $"The person allowed it, but Windlet refused it: {answer}";
@@ -290,8 +289,8 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
     }
 
     /// <summary>One command, sent as the person: the payload as the model wrote it, with the person's account unless it names a
-    /// workspace (the surface refuses one they are not in) and, where the schema asks for one and none was given, a fresh CorrelationId.</summary>
-    private async Task<(bool Ok, string Answer)> CommandAsync(string tenantId, string session, JsonObject args, CancellationToken ct)
+    /// workspace (the surface refuses one they are not in) and, where the schema asks for one and none was given, the one named or a fresh CorrelationId.</summary>
+    private async Task<(bool Ok, string Answer)> CommandAsync(string tenantId, string session, JsonObject args, CancellationToken ct, string? correlation = null)
     {
         var schema = ConsoleTools.Text(args, "schema");
         var version = ConsoleTools.Text(args, "version") ?? "1.0";
@@ -304,7 +303,7 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
         var declared = Declared(schema, version);
         if (declared.Contains("TenantId") && data["TenantId"] is null) data["TenantId"] = tenantId;
         string? minted = null;
-        if (declared.Contains("CorrelationId") && data["CorrelationId"] is null) data["CorrelationId"] = minted = Guid.NewGuid().ToString();
+        if (declared.Contains("CorrelationId") && data["CorrelationId"] is null) data["CorrelationId"] = minted = correlation ?? Guid.NewGuid().ToString();
 
         var envelope = new JsonObject
         {
@@ -321,6 +320,11 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
         return (ok, minted is null ? answer : $"{answer}\n(CorrelationId {minted} was filled in for you.)");
     }
 
+    /// <summary>The CorrelationId of a command the person allowed, made from its step: an Allow pressed again after a turn that broke
+    /// sends the same one, so the surface refuses a second order.</summary>
+    private static string Correlation(string tenantId, string stepId) =>
+        new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"windlet-console:{tenantId}:{stepId}"))[..16]).ToString();
+
     /// <summary>The schema's own warning when the command it names has an impact: the page asks the person with it.</summary>
     private async Task<string?> WarningAsync(string tenantId, string session, JsonObject args, CancellationToken ct)
     {
@@ -332,22 +336,14 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
             : $"{schema} has consequences the person should agree to.";
     }
 
-    /// <summary>The catalogue entry for a command, read through the surface like any agent's and kept for ten minutes: it names the
-    /// envelope type and the impact, and a command missing from it is one this caller may not send.</summary>
+    /// <summary>The catalogue entry for a command, read through the surface like any agent's and never kept, since what a caller may
+    /// send depends on them and the account: it names the envelope type and the impact, and a command missing from it is one this
+    /// caller may not send.</summary>
     private async Task<JsonObject?> EntryAsync(string tenantId, string session, string schema, CancellationToken ct)
     {
-        var catalogue = _catalogue;
-        if (catalogue is null || DateTime.UtcNow - catalogue.ReadAt > TimeSpan.FromMinutes(10))
-        {
-            var answer = await best.GetAsync(tenantId, "commands", session, ct);
-            if (!answer.Ok) return null;
-            var commands = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
-            if (JsonNode.Parse(answer.Body)?["commands"] is JsonArray list)
-                foreach (var node in list.OfType<JsonObject>())
-                    if (node["schema"]?.GetValue<string>() is { } name) commands[name] = node;
-            _catalogue = catalogue = new Catalogue(DateTime.UtcNow, commands);
-        }
-        return catalogue.Commands.TryGetValue(schema, out var entry) ? entry : null;
+        var answer = await best.GetAsync(tenantId, "commands", session, ct);
+        if (!answer.Ok || JsonNode.Parse(answer.Body)?["commands"] is not JsonArray list) return null;
+        return list.OfType<JsonObject>().FirstOrDefault(node => string.Equals(node["schema"]?.GetValue<string>(), schema, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The payload members a command's schema declares, read from the schema file this host validates against.</summary>

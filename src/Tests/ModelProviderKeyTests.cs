@@ -10,6 +10,7 @@ using Windlet.Contracts.Model;
 using Windlet.Contracts.Model.Platform;
 using Windlet.Services;
 using Windlet.Services.Console;
+using Windlet.Services.Platform;
 
 namespace Windlet.Tests;
 
@@ -90,8 +91,10 @@ public class ModelProviderKeyTests
         Assert.That((await Read(agent)).GetProperty("key_hint").GetString(), Is.EqualTo("1234"));
     }
 
-    [TestCase("two words here")]
-    [TestCase("line\nbreak-in-it")]
+    [TestCase("two words here that are long enough")]
+    [TestCase("line\nbreak-in-it that is long enough")]
+    [TestCase("abcd")]
+    [TestCase("nineteen-characters")]
     public async Task What_is_not_one_line_is_a_400_naming_the_field_that_does_not_say_the_key_back(string key)
     {
         using var agent = await Agent();
@@ -173,6 +176,11 @@ public class ModelProviderKeyTests
         var store = new FakeAccounting();
         store.HoldModelKey("own", new ModelProviderKey { Provider = "openai", Ciphertext = Encrypt(TheKey), Hint = "1234" });
         var (models, made) = Models(store);
+
+        store.Readable = false;
+        Assert.That(async () => await models.ForAsync("own"), Throws.TypeOf<PlatformUnavailableException>(), "a store that does not answer never falls back to the platform's key or the default limits");
+        Assert.That(made, Is.Empty);
+        store.Readable = true;
 
         var own = await models.ForAsync("own");
         var platform = await models.ForAsync("other");

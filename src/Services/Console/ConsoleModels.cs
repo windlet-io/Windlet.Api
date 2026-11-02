@@ -14,7 +14,7 @@ public sealed record ConsoleModel(IChatClient Client, int TurnsPerDay, bool OwnK
 
 public interface IConsoleModels
 {
-    /// <summary>What this person's next turn runs on; null when there is no model for them at all, and the Console is off.</summary>
+    /// <summary>What this person's next turn runs on; null when there is no model for them at all, and the Console is off. A store that does not answer is <see cref="PlatformUnavailableException"/>.</summary>
     Task<ConsoleModel?> ForAsync(string person);
 
     /// <summary>Whether a model call failed because the provider refused the key it was given.</summary>
@@ -44,13 +44,15 @@ public sealed class ConsoleModels(IAccountStore store, AppSettings settings, Fun
 
     public async Task<ConsoleModel?> ForAsync(string person)
     {
-        var (_, set) = await store.TryGetPlatformSettingsAsync();
+        var (settingsRead, set) = await store.TryGetPlatformSettingsAsync();
+        if (!settingsRead) throw new PlatformUnavailableException("The Console could not read the platform's settings.");
         var model = PlatformSettings.Text(set, PlatformSettings.ConsoleModel);
         var turns = (int)PlatformSettings.Value(set, PlatformSettings.ConsoleTurnsPerDay);
 
         string? notice = null;
-        var (read, keys) = await store.TryGetModelProviderKeysAsync(person);
-        if (read && keys.FirstOrDefault(k => k.Provider == OpenAi) is { } own)
+        var (keysRead, keys) = await store.TryGetModelProviderKeysAsync(person);
+        if (!keysRead) throw new PlatformUnavailableException("The Console could not read the person's own model keys.");
+        if (keys.FirstOrDefault(k => k.Provider == OpenAi) is { } own)
         {
             if (ProviderKeyCipher.TryDecrypt(settings.Console.EncryptionKey, own.Ciphertext) is { } key)
                 return new ConsoleModel(make(key, model), turns, true, null);

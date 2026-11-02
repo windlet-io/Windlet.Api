@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Windlet.Api.Auth;
 using Windlet.Services;
 using Windlet.Services.Console;
+using Windlet.Services.Platform;
 
 namespace Windlet.Api.Controllers;
 
@@ -44,7 +45,17 @@ public sealed class ConsoleController(WindletConsole console) : ControllerBase
             Response.StatusCode = StatusCodes.Status403Forbidden;
             return;
         }
-        var model = await console.ModelForAsync(person);
+        ConsoleModel? model;
+        try
+        {
+            model = await console.ModelForAsync(person);
+        }
+        catch (PlatformUnavailableException)
+        {
+            Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            await Response.WriteAsJsonAsync(new { error = "The Console can't be reached just now. Try again in a moment." }, ct);
+            return;
+        }
         if (model is null)
         {
             Response.StatusCode = StatusCodes.Status503ServiceUnavailable;

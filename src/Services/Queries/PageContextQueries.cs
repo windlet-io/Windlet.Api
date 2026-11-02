@@ -204,17 +204,21 @@ public static class PageContextQueries
             ]);
     }
 
+    private const int NewestOrders = 500;
+
     private static async Task<Page> OrderPage(PageView view, Func<string, (string, string)[], Task<JsonObject?>> read)
     {
         var id = view.Order!;
-        var orders = await read("get-orders", [("limit", "500")]);
+        var orders = await read("get-orders", [("limit", NewestOrders.ToString())]);
         var order = List(orders?["orders"]).FirstOrDefault(o => string.Equals(Text(o["order"]), id, StringComparison.OrdinalIgnoreCase));
         var shows = new JsonObject
         {
             ["order"] = orders is null ? Unread("get-orders") : order is null ? null : Picked(order, "order", "size", "phase", "attempt", "queued_at", "started_at", "ended_at", "outcome", "reason", "deadline_seconds", "network")
         };
         var says = order is null && orders is not null
-            ? "An order's page, but this account has no such order."
+            ? List(orders["orders"]).Count() >= NewestOrders
+                ? $"An order's page, for an order older than this account's newest {NewestOrders}: get-job-stats and get-job-logs read it by its id."
+                : "An order's page, but this account has no such order."
             : "One order's page, with its phase, its logs under the tab Logs and its device's use under the tab Stats. \"This order\" is this one.";
         return new Page(says, shows,
             order is not null && Text(order["phase"]) != "ended" ? [Stop(id)] : [],

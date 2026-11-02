@@ -6,7 +6,7 @@
   "properties": {
     "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account's id." },
     "Provider": { "type": "string", "enum": ["openai"], "description": "The model provider the key is for." },
-    "ProviderKey": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 512, "writeOnly": true, "description": "The key as the provider gave it: one line, no spaces." }
+    "ProviderKey": { "type": "string", "pattern": "\\S", "minLength": 20, "maxLength": 512, "writeOnly": true, "description": "The key as the provider gave it: one line, no spaces." }
   },
   "required": ["TenantId", "Provider", "ProviderKey"],
   "additionalProperties": false,

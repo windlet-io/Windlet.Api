@@ -145,6 +145,38 @@ public class WindletConsoleTests
             Is.EqualTo(("RunJob", "run-job/1.0", "windlet-console", Tenant)));
         Assert.That(sent["data"]!["CorrelationId"]?.GetValue<string>(), Is.Not.Null.And.Not.Empty, "the schema asks for one and the model gave none");
         Assert.That(ToolAnswer(model.Seen[^1], "c1"), Does.StartWith("The person allowed it").And.Contain("cmd-1"), "so the model does not ask again");
+
+        model.Then(_ => [Words("Sent.")]);
+        await Run(console, new ConsoleTurn { Items = conversation, Decision = new ConsoleDecision { Id = "c1", Allow = true } });
+        Assert.That(best.Posts[1]["data"]!["CorrelationId"]!.GetValue<string>(), Is.EqualTo(sent["data"]!["CorrelationId"]!.GetValue<string>()),
+            "an Allow pressed again after a turn that broke names the same order, so the surface refuses a second one");
+    }
+
+    [Test]
+    public async Task What_a_person_may_send_is_read_each_time_and_never_kept_from_someone_elses_catalogue()
+    {
+        var model = new ScriptedModel();
+        var best = new FakeBest { ["commands"] = new(200, """{"commands":[]}""") };
+        var console = Console(model, best);
+
+        model.Then(_ => [Call("c1", ConsoleTools.SendCommand, new { schema = "stop-job", data = new { } })]);
+        model.Then(_ => [Words("I can't.")]);
+        await Run(console, new ConsoleTurn { Say = "stop it" });
+        Assert.That(ToolAnswer(model.Seen[^1], "c1"), Does.Contain("not a command you can send"));
+
+        best["commands"] = new(200, """{"commands":[{"schema":"stop-job","commandType":"StopJob"}]}""");
+        model.Then(_ => [Call("c2", ConsoleTools.SendCommand, new { schema = "stop-job", data = new { } })]);
+        model.Then(_ => [Words("Stopped.")]);
+        await Run(console, new ConsoleTurn { Say = "stop it" });
+        Assert.That(best.Posts.Single()["type"]!.GetValue<string>(), Is.EqualTo("StopJob"));
+    }
+
+    [Test]
+    public void Every_recipe_with_a_step_the_Console_never_sends_is_kept_off_its_list()
+    {
+        var steps = Windlet.Api.Services.BestWorkflowCatalogue.WorkflowsByCommand.Where(c => WindletConsole.NeverSent.Contains(c.Key)).SelectMany(c => c.Value).Distinct().ToList();
+        Assert.That(steps, Does.Contain("io.windlet.workflows.use-your-own-model-key"));
+        Assert.That(steps.Where(r => !WindletConsole.NotForThePage.Contains(r)), Is.Empty);
     }
 
     [Test]
