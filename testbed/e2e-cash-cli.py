@@ -2,7 +2,8 @@
 
 An administrator's agent, signed in with `best login` on the admin manifest, gives a renter cash. The renter, signed in the same way on
 their own account, reads it on `get-cash` and `get-cash-history` and hears it on their event stream, and the admin feed tells it with who gave
-it. Sent twice it counts once, one event on the account's Funding stream; another amount under the same id, and what a grant cannot take, are
+it. The administrator's agent reads back on `get-account-cash` what the account holds and who gave each grant, which the renter cannot read.
+Sent twice it counts once, one event on the account's Funding stream; another amount under the same id, and what a grant cannot take, are
 refused in words naming the field. The renter is never offered it, and says who their invoices name, read back on `get-account`, the same
 again appending nothing. A workspace's people share one figure, and only its owner sets who it is invoiced as.
 
@@ -289,6 +290,22 @@ if cash["balance"] != 25000000 or len(funding(RENTER)) != 1:
 if len(told("e2e-renter", "beta-1")) != 1:
     fail("the same grant again was told twice")
 print("ok: sent twice it counts once: the balance, the one event, the one told")
+
+# 4b. The administrator's agent reads what the account holds and who gave each grant; the renter cannot, and what it names wrong is refused in words.
+held = ask("e2e-cash-admin", "get-account-cash", account=RENTER)
+entry = held["entries"][0] if len(held["entries"]) == 1 else fail(f"get-account-cash reads {held}")
+if (held["account"], held["currency"], held["balance"], held["available"]) != (RENTER, "EUR", 25000000, 25000000) or not held["changed_at"]:
+    fail(f"get-account-cash reads {held}")
+if (entry["type"], entry["ref"], entry["amount"], entry["granted_by"], entry["granted_by_self"]) != ("CashGranted", "beta-1", 25000000, ADMIN, True):
+    fail(f"get-account-cash's entry reads {entry}")
+print("ok: get-account-cash reads the renter's balance and the grant, with the administrator who gave it")
+for person, tenant, params, words in [("e2e-renter", None, {"account": RENTER}, ["get-account-cash"]),
+                                      ("e2e-cash-admin", None, {"account": f"e2e-{uuid.uuid4()}"}, ["account", "no account"]),
+                                      ("e2e-cash-admin", None, {"account": "fleet-001"}, ["account", "fleet"])]:
+    code, out, err = best("query", person, "get-account-cash", *[x for k, v in params.items() for x in ("--param", f"{k}={v}")], tenant=tenant)
+    if code == 0 or not all(w in out + err for w in words):
+        fail(f"get-account-cash by {person} with {params} should be refused saying {words}, and exited {code}: {(out + err).strip()[:400]}")
+print("ok: the renter is refused get-account-cash, and an unknown account or the fleet's is refused in words")
 
 # 5. What it cannot take is refused in words naming the field, appending nothing.
 refused("e2e-cash-admin", "grant-cash", {"TenantId": RENTER, "GrantId": "beta-1", "Amount": 1, "Reason": "beta credit"}, ["GrantId", "25000000"])

@@ -307,7 +307,7 @@ public sealed class FakeAccounting : IAccountStore
                         {
                             var amount = data["Amount"]!.GetValue<long>();
                             facts.Add(new CashFact(CashFactTypes.Granted, Text(data, "GrantId")!, amount, (facts.LastOrDefault()?.Balance ?? 0) + amount, Text(data, "Reason"), now,
-                                $"{now:yyyyMMdd'T'HHmmss.fffffff}:{Text(data, "GrantId")}"));
+                                $"{now:yyyyMMdd'T'HHmmss.fffffff}:{Text(data, "GrantId")}", SenderId: Text(data, CommandSender.IdField), SenderKind: Text(data, CommandSender.KindField)));
                         }
                     }
                     break;

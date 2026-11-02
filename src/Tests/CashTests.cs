@@ -331,4 +331,85 @@ public class CashTests
         Assert.That(BestEvents.Described, Does.Contain("CashGranted"));
         Assert.That(BestEvents.AdminDescribed, Does.Contain("CashGranted").And.Contain("granted_by"));
     }
+
+    private Task<JsonElement> AccountCash(HttpClient client, string more = "") =>
+        Query(client, "platform-001", $"get-account-cash?account={_person}{more}");
+
+    [Test]
+    public async Task An_administrators_agent_reads_what_an_account_holds_and_who_granted_each_fact()
+    {
+        var other = Guid.NewGuid().ToString();
+        using var otherSession = _factory.WithAdminSession(other);
+        await Created(Grant("beta-1", 25_000_000L));
+        await Created(Grant("beta-2", 5_000_000L, client: otherSession));
+        using var agent = _factory.WithKey(await Testbed.AdminKeyFor(_factory, _admin));
+
+        var cash = await AccountCash(agent);
+        var entries = cash.GetProperty("entries").EnumerateArray().ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(cash.GetProperty("account").GetString(), Is.EqualTo(_person));
+            Assert.That(cash.GetProperty("currency").GetString(), Is.EqualTo("EUR"));
+            Assert.That(cash.GetProperty("balance").GetInt64(), Is.EqualTo(30_000_000));
+            Assert.That(cash.GetProperty("available").GetInt64(), Is.EqualTo(30_000_000));
+            Assert.That(cash.GetProperty("changed_at").ValueKind, Is.EqualTo(JsonValueKind.String));
+            Assert.That(entries.Select(e => e.GetProperty("ref").GetString()), Is.EqualTo(new[] { "beta-2", "beta-1" }));
+            Assert.That(entries.Select(e => e.GetProperty("granted_by").GetString()), Is.EqualTo(new[] { other, _admin }));
+            Assert.That(entries.Select(e => e.GetProperty("granted_by_self").GetBoolean()), Is.EqualTo(new[] { false, true }));
+            Assert.That(cash.GetProperty("next").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        });
+
+        var first = await AccountCash(_session, "&limit=1");
+        Assert.That(first.GetProperty("entries").EnumerateArray().Single().GetProperty("ref").GetString(), Is.EqualTo("beta-2"));
+        var second = await AccountCash(_session, $"&limit=1&after={Uri.EscapeDataString(first.GetProperty("next").GetString()!)}");
+        Assert.That(second.GetProperty("entries").EnumerateArray().Single().GetProperty("ref").GetString(), Is.EqualTo("beta-1"));
+        Assert.That(second.GetProperty("balance").GetInt64(), Is.EqualTo(30_000_000), "a page of the facts still reads the whole balance");
+    }
+
+    [Test]
+    public async Task An_account_never_granted_any_and_a_closed_one_read_what_they_hold()
+    {
+        var never = await AccountCash(_session);
+        Assert.Multiple(() =>
+        {
+            Assert.That(never.GetProperty("balance").GetInt64(), Is.Zero);
+            Assert.That(never.GetProperty("changed_at").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(never.GetProperty("entries").GetArrayLength(), Is.Zero);
+        });
+
+        await Created(Grant());
+        _factory.Accounting.Close(_person);
+        Assert.That((await AccountCash(_session)).GetProperty("balance").GetInt64(), Is.EqualTo(25_000_000), "a closed account's cash can still be refunded, so it is still read");
+    }
+
+    [Test]
+    public async Task An_accounts_own_credential_is_refused_and_an_unknown_or_the_fleets_account_is_refused_in_words()
+    {
+        var own = await _agent.GetAsync($"/api/best/tenants/{_person}/queries/get-account-cash?account={_person}");
+        Assert.That(own.StatusCode, Is.AnyOf(HttpStatusCode.BadRequest, HttpStatusCode.Forbidden, HttpStatusCode.NotFound), await own.Content.ReadAsStringAsync());
+        Assert.That((await _agent.GetAsync($"{Lane}/queries/get-account-cash?account={_person}")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(await Refused(_session.GetAsync($"{Lane}/queries/get-account-cash")), Does.Contain("account"));
+            Assert.That(await Refused(_session.GetAsync($"{Lane}/queries/get-account-cash?account=no-such-account")), Does.Contain("account").And.Contain("no account"));
+            Assert.That(await Refused(_session.GetAsync($"{Lane}/queries/get-account-cash?account=fleet-001")), Does.Contain("account").And.Contain("fleet"));
+            Assert.That(await Refused(_session.GetAsync($"{Lane}/queries/get-account-cash?account={_person}&from=yesterday")), Does.Contain("from"));
+        });
+    }
+
+    [Test]
+    public async Task A_store_that_cannot_answer_an_administrators_read_is_a_503()
+    {
+        _factory.Accounting.Readable = false;
+        await Refused(_session.GetAsync($"{Lane}/queries/get-account-cash?account={_person}"), HttpStatusCode.ServiceUnavailable);
+        _factory.Accounting.Readable = true;
+    }
+
+    [Test]
+    public async Task Giving_an_account_cash_ends_by_reading_it_back()
+    {
+        var recipe = await Testbed.Json(await _session.GetAsync($"{Lane}/workflows/io.windlet.workflows.give-an-account-cash"));
+        Assert.That(recipe.GetProperty("steps").EnumerateArray().Last().GetProperty("dataschema").GetString(), Does.EndWith("/queries/get-account-cash/1.0"));
+    }
 }

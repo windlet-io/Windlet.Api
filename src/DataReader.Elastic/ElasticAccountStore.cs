@@ -344,7 +344,7 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
 
     private static CashFact ToCashFact(PlatformDocument d) => new(
         d.CashFactType ?? string.Empty, d.CashRef ?? string.Empty, d.CashAmount ?? 0, d.CashBalance ?? 0, d.Reason,
-        DateTime.SpecifyKind(d.Applies ?? default, DateTimeKind.Utc), d.CashKey ?? string.Empty, d.CashPaymentRef, d.CashBoughtBy);
+        DateTime.SpecifyKind(d.Applies ?? default, DateTimeKind.Utc), d.CashKey ?? string.Empty, d.CashPaymentRef, d.CashBoughtBy, d.SenderId, d.SenderKind);
 
     /// <summary>A search of one document type in the platform's partition. A missing index holds nothing; any other failure is the store's.</summary>
     private Task<(bool Success, IReadOnlyList<PlatformDocument> Docs)> SearchPlatformAsync(string docType, string what, int size,

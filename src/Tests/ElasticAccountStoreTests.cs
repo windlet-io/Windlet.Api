@@ -50,7 +50,7 @@ public class ElasticAccountStoreTests
     private static JsonObject CashFact(string reference, long amount, long balance, string at) => new()
     {
         ["id"] = $"cash:CashGranted:{reference}", ["docType"] = "CashFact", ["partition"] = "t-1", ["cashFactType"] = "CashGranted", ["cashRef"] = reference,
-        ["cashAmount"] = amount, ["cashBalance"] = balance, ["reason"] = "beta credit", ["applies"] = at, ["cashKey"] = $"{at}:{reference}", ["senderId"] = "an-admin"
+        ["cashAmount"] = amount, ["cashBalance"] = balance, ["reason"] = "beta credit", ["applies"] = at, ["cashKey"] = $"{at}:{reference}", ["senderId"] = "an-admin", ["senderKind"] = "admin"
     };
 
     [Test]
@@ -73,6 +73,7 @@ public class ElasticAccountStoreTests
         _elastic.Docs["t-1:cash:CashGranted:g-1"] = CashFact("g-1", 25_000_000, 25_000_000, "2026-11-01T10:00:00Z");
         var (_, fact) = await _store.TryGetCashFactAsync("t-1", "CashGranted", "g-1");
         Assert.That((fact!.Type, fact.Ref, fact.Amount, fact.Balance, fact.Reason), Is.EqualTo(("CashGranted", "g-1", 25_000_000L, 25_000_000L, (string?)"beta credit")));
+        Assert.That((fact.SenderId, fact.SenderKind), Is.EqualTo(((string?)"an-admin", (string?)"admin")));
         Assert.That((await _store.TryGetCashFactAsync("t-1", "CashGranted", "g-2")).Fact, Is.Null);
 
         _elastic.Docs["t-1:cash:CashGranted:g-3"] = Account("t-1");
