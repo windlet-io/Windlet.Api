@@ -17,8 +17,51 @@ public static class StackQueries
     public static readonly string Layering =
         $"Keep every layer of the image to about 1 GB: a node downloads several layers at once, {LayersAtOnce} where its installer set Docker so and 3, Docker's default, where its owner did not, each on one connection, so the largest layer bounds when the download ends; the layers are then unpacked one after the other. Split a large model file and copy each part in by its own COPY, one layer each, all parts into one directory. A GGUF: in a build stage FROM ghcr.io/ggml-org/llama.cpp:full@sha256:846ee6837e29060357252abcc084b1c51e7f8f8f9081acebfd5ba50a461566b9, which has /app/llama-gguf-split, run /app/llama-gguf-split --split --split-max-size 1G <model.gguf> <dir>/<prefix> (a tensor larger than 1 GB stays one part, so a part can be larger), then COPY --from that stage each part, named <prefix>-00001-of-00012.gguf and on, both numbers five digits; llama.cpp loads the rest from the first part. Safetensors: re-shard to about 1 GB a file first, the weights in their own dtype (for example AutoModelForCausalLM.from_pretrained(<model>, torch_dtype=\"auto\").save_pretrained(<dir>, max_shard_size=\"1GB\"); without torch_dtype=\"auto\" bf16 weights are saved as fp32, twice the size), and copy the config and tokenizer files beside the shards. Put what changes least first and the weights last.";
 
+    /// <summary>How long a stack's template may take: its model loads once, and a first prompt is answered well within this.</summary>
+    private const int StackDeadlineSeconds = 1800;
+
     public static void RegisterWith(QueryEndpoint endpoint, StackCatalogue stacks, Menu menu, IAccountStore accounts, AppSettings settings)
     {
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-templates",
+            Version: "1.0",
+            Description: "Proven starting points for an order: each names what to run and a deadline, to send with run-job on a size of the menu. Use one when the person wants to try the platform or has no image of their own; show its title and description and let them choose. Produces nothing and costs nothing to read.",
+            ParametersSchema: """
+                {
+                  "description": "The order templates. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["templates"],
+                    "properties": {
+                      "templates": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": ["name", "title", "description", "image", "args", "deadline_seconds"],
+                          "properties": {
+                            "name": { "type": "string" },
+                            "title": { "type": "string", "description": "What to show the person" },
+                            "description": { "type": "string", "description": "What it does, in a sentence or two" },
+                            "image": { "type": "string", "description": "run-job's Image, exactly as given" },
+                            "args": { "type": "array", "items": { "type": "string" }, "description": "run-job's Args" },
+                            "deadline_seconds": { "type": "integer", "description": "run-job's DeadlineSeconds: enough for it, and what bounds its cost" },
+                            "size": { "type": "string", "description": "The smallest size it runs on, when it needs more than the smallest: a stack's" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            Execute: (_, _) => Task.FromResult(QueryResult.Ok(new
+            {
+                templates = stacks.Templates.Select(t => new { name = t.Name, title = t.Title, description = t.Description, image = t.Image, args = t.Args, deadline_seconds = t.DeadlineSeconds, size = (string?)null })
+                    .Concat(stacks.Stacks.Select(s => new { name = s.Name, title = s.Model.Name, description = s.Description, image = s.Image, args = s.Usage.ExampleArgs, deadline_seconds = StackDeadlineSeconds, size = (string?)s.Size }))
+                    .ToArray()
+            })),
+            Scope: QueryLanes.Tenant));
+
         if (!settings.Registry.Enabled) return;
         endpoint.Register(new QueryRegistration(
             Schema: "get-stacks",

@@ -114,6 +114,29 @@ public class StackTests
     }
 
     [Test]
+    public async Task A_signed_in_account_reads_a_stack_as_a_template_with_its_smallest_size()
+    {
+        var person = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+
+        var template = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("templates").EnumerateArray().Single();
+
+        Assert.That((template.GetProperty("title").GetString(), template.GetProperty("image").GetString(), template.GetProperty("size").GetString()),
+            Is.EqualTo(("Qwen2.5-Coder-7B-Instruct", Image, "small")));
+        Assert.That(template.GetProperty("args").EnumerateArray().Single().GetString(), Is.EqualTo("Write a test."));
+        Assert.That((await _http.GetAsync("/api/best/public/queries/get-templates")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK), "not on the public surface");
+    }
+
+    [Test]
+    public void The_catalogue_beside_the_host_holds_templates_an_order_can_take_as_they_are()
+    {
+        var templates = StackCatalogue.Load(Testbed.StacksPath()).Templates;
+
+        Assert.That(templates.Select(t => t.Name), Is.EqualTo(new[] { "hello", "device-check" }));
+        Assert.That(templates.All(t => t.Title.Length > 0 && t.Description.Length > 0 && t.Image.Length > 0 && t.Args.Length > 0 && t.DeadlineSeconds is > 0 and <= 604800), Is.True);
+    }
+
+    [Test]
     public async Task A_signed_in_account_reads_the_stacks_with_their_image_licence_size_and_price()
     {
         var person = Guid.NewGuid().ToString();
