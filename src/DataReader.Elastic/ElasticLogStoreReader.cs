@@ -12,8 +12,8 @@ namespace Windlet.DataReader.Elastic;
 
 /// <summary>
 /// This platform's data stream on the telemetry store, read with a user that can read nothing else. The collector writes it
-/// (DotQuant.Iac, upcloud/telemetry/base/logs); the fields are ECS. The store presents a private CA that lives in another
-/// namespace, and the connection stays on the cluster network: the same trust the other readers of that store give it.
+/// (DotQuant.Iac, upcloud/telemetry/base/logs); the fields are ECS. The store presents a private CA, which the IaC mounts at
+/// <see cref="AppSettings.LogStoreCaPath"/>: see <see cref="LogStoreTrust"/>. A plain http link, the testbed's, has no TLS to judge.
 /// </summary>
 public sealed class ElasticLogStoreReader(AppSettings settings, ILogger<ElasticLogStoreReader> logger) : ILogStoreReader
 {
@@ -36,8 +36,9 @@ public sealed class ElasticLogStoreReader(AppSettings settings, ILogger<ElasticL
 
     private ElasticsearchClient CreateClient()
     {
+        var trust = new LogStoreTrust(settings.LogStoreCaPath, logger, TimeProvider.System);
         var config = new ElasticsearchClientSettings(new Uri(settings.LogStore_Link))
-            .ServerCertificateValidationCallback((_, _, _, _) => true);
+            .ServerCertificateValidationCallback((_, certificate, _, errors) => trust.Accepts(certificate, errors));
         if (!string.IsNullOrEmpty(settings.LogStoreUsername))
             config = config.Authentication(new BasicAuthentication(settings.LogStoreUsername, settings.LogStorePassword));
         return new ElasticsearchClient(config);

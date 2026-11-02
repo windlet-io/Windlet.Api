@@ -69,6 +69,7 @@ public class AppSettings
     public string LogStore_Link { get; set; } = string.Empty;
     public string LogStoreUsername { get; set; } = string.Empty;
     public string LogStorePassword { get; set; } = string.Empty;
+    public string LogStoreCaPath { get; set; } = string.Empty;
     public string LogStream { get; set; } = "logs-windlet";
     public string PlatformElasticSearchIndex { get; set; } = "windlet-platform";
     /// <summary>
