@@ -62,18 +62,19 @@ def search(tenant, *terms):
     return hits[0]["_source"] if hits else None
 
 
-def clean_up(tenant):
+def clean_up(cleanup):
+    tenant = cleanup.tenant
     if os.environ.get("KEEP") == "1":
         print(f"KEEP=1: {tenant} left standing")
         return
-    problems = Cleanup(tenant).tidy()
+    problems = cleanup.tidy()
     problem = sweep_prefix(tenant)
     end_cleanup(tenant, problems + [problem] if problem else problems)
 
 
 def keyed_account():
     tenant, email = new_account()
-    atexit.register(clean_up, tenant)
+    atexit.register(clean_up, Cleanup(tenant))
     key = uuid.uuid4().hex + uuid.uuid4().hex
     key_hash = hashlib.sha256(key.encode()).hexdigest()
     publish("OnboardIndividual", "onboard-individual/1.0", {"UserId": tenant, "Email": email})
