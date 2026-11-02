@@ -40,10 +40,12 @@ public class CashTests
     private Task<HttpResponseMessage> Grant(string grantId = "beta-1", object? amount = null, string reason = "beta credit", string? account = null, HttpClient? client = null) =>
         (client ?? _session).PostAsync($"{Lane}/commands", Testbed.Envelope("grant-cash", "GrantCash", new { TenantId = account ?? _person, GrantId = grantId, Amount = amount ?? 25_000_000L, Reason = reason }));
 
-    private Task<HttpResponseMessage> SetBilling(HttpClient client, string? tenant = null, string legalName = "Dinuzzo Ltd", string? number = "12345678", string country = "gb", string email = "Bills@Example.test") =>
+    private Task<HttpResponseMessage> SetBilling(HttpClient client, string? tenant = null, string legalName = "Dinuzzo Ltd", string? number = "12345678", string country = "gb", string email = "Bills@Example.test",
+        string? postalCode = null, string? state = null) =>
         client.PostAsync($"/api/best/tenants/{tenant ?? _person}/commands", Testbed.Envelope("set-billing-identity", "SetBillingIdentity", new
         {
-            TenantId = tenant ?? _person, LegalName = legalName, RegistrationNumber = number, AddressLines = new[] { "1 High Street", "London" }, Country = country, BillingEmail = email
+            TenantId = tenant ?? _person, LegalName = legalName, RegistrationNumber = number, AddressLines = new[] { "1 High Street", "London" }, Country = country, BillingEmail = email,
+            PostalCode = postalCode, State = state
         }));
 
     private static async Task<JsonElement> Query(HttpClient client, string tenant, string query)
@@ -256,6 +258,8 @@ public class CashTests
             Assert.That(billing.GetProperty("address_lines").EnumerateArray().Select(l => l.GetString()), Is.EqualTo(new[] { "1 High Street", "London" }));
             Assert.That(billing.GetProperty("country").GetString(), Is.EqualTo("GB"));
             Assert.That(billing.GetProperty("billing_email").GetString(), Is.EqualTo("bills@example.test"));
+            Assert.That(billing.GetProperty("postal_code").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(billing.GetProperty("state").ValueKind, Is.EqualTo(JsonValueKind.Null));
             Assert.That(billing.GetProperty("set_at").ValueKind, Is.EqualTo(JsonValueKind.String));
         });
         var sent = (JsonObject)_factory.Accounting.Sent.Last(s => s.DataSchema!.ToString() == "set-billing-identity/1.0").Data!;
@@ -273,6 +277,21 @@ public class CashTests
         var billing = (await Query(_agent, _person, "get-account")).GetProperty("billing_identity");
         Assert.That(billing.GetProperty("legal_name").GetString(), Is.EqualTo("Dinuzzo Holdings"));
         Assert.That(billing.GetProperty("registration_number").ValueKind, Is.EqualTo(JsonValueKind.Null));
+    }
+
+    [Test]
+    public async Task A_postal_code_and_state_are_read_back_trimmed_and_another_postal_code_alone_is_a_new_identity()
+    {
+        await Created(SetBilling(_agent, country: "us", postalCode: " 94105", state: "CA"));
+        var billing = (await Query(_agent, _person, "get-account")).GetProperty("billing_identity");
+        Assert.That((billing.GetProperty("country").GetString(), billing.GetProperty("postal_code").GetString(), billing.GetProperty("state").GetString()), Is.EqualTo(("US", "94105", "CA")));
+
+        await Created(SetBilling(_agent, country: "US", postalCode: "94105", state: "CA"));
+        Assert.That(Sent("set-billing-identity"), Is.EqualTo(1));
+
+        await Created(SetBilling(_agent, country: "US", postalCode: "94103", state: "CA"));
+        Assert.That(Sent("set-billing-identity"), Is.EqualTo(2));
+        Assert.That((await Query(_agent, _person, "get-account")).GetProperty("billing_identity").GetProperty("postal_code").GetString(), Is.EqualTo("94103"));
     }
 
     [Test]
@@ -306,6 +325,9 @@ public class CashTests
             Assert.That(await Refused(SetBilling(_agent, country: "GBR")), Does.Contain("Country"));
             Assert.That(await Refused(SetBilling(_agent, country: "G1")), Does.Contain("Country"));
             Assert.That(await Refused(SetBilling(_agent, email: "not-an-email")), Does.Contain("BillingEmail"));
+            Assert.That(await Refused(SetBilling(_agent, postalCode: "\u0001")), Does.Contain("PostalCode"));
+            Assert.That(await Refused(SetBilling(_agent, postalCode: new string('9', 17))), Does.Contain("PostalCode"));
+            Assert.That(await Refused(SetBilling(_agent, state: "\u0001")), Does.Contain("State"));
         });
         Assert.That(Sent("set-billing-identity"), Is.Zero);
     }

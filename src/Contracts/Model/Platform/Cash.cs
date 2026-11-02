@@ -11,11 +11,12 @@ public sealed record AccountCash(long Balance, DateTime? ChangedAt, string? Cust
 public sealed record CashFact(string Type, string Ref, long Amount, long Balance, string? Reason, DateTime At, string Key, string? PaymentRef = null, string? BoughtBy = null, string? SenderId = null, string? SenderKind = null);
 
 /// <summary>The legal entity an account's invoices name (spec#203), as Windlet.Accounting normalised it: the country upper case, the email lower case.</summary>
-public sealed record BillingIdentity(string LegalName, string? RegistrationNumber, IReadOnlyList<string> AddressLines, string Country, string BillingEmail, DateTime? SetAt)
+public sealed record BillingIdentity(string LegalName, string? RegistrationNumber, IReadOnlyList<string> AddressLines, string Country, string BillingEmail, DateTime? SetAt, string? PostalCode = null, string? State = null)
 {
     public bool Same(BillingIdentity? other) =>
         other is not null && LegalName == other.LegalName && RegistrationNumber == other.RegistrationNumber
-        && AddressLines.SequenceEqual(other.AddressLines) && Country == other.Country && BillingEmail == other.BillingEmail;
+        && AddressLines.SequenceEqual(other.AddressLines) && Country == other.Country && BillingEmail == other.BillingEmail
+        && PostalCode == other.PostalCode && State == other.State;
 }
 
 /// <summary>The fact types of an account's cash, as the stream and get-cash-history name them.</summary>

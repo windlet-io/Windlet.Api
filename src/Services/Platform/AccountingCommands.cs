@@ -43,7 +43,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["set-model-provider-key"] = ["TenantId", "Provider", "ProviderKey"],
         ["clear-model-provider-key"] = ["TenantId", "Provider"],
         // What an account is invoiced as (spec#203), on its own stream: its owner or their agent.
-        ["set-billing-identity"] = ["TenantId", "LegalName", "RegistrationNumber", "AddressLines", "Country", "BillingEmail"],
+        ["set-billing-identity"] = ["TenantId", "LegalName", "RegistrationNumber", "AddressLines", "Country", "PostalCode", "State", "BillingEmail"],
         // An administrator gives an account cash (spec#203): on its Funding stream, the administrator its sender.
         ["grant-cash"] = ["TenantId", "GrantId", "Amount", "Reason"],
         // What the payment provider confirms, relayed from its verified webhook, on the same stream; and an administrator's refund, which the provider's webhook then records.
@@ -294,12 +294,15 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
     {
         const string written = "must hold readable text within its length";
         var legalName = InputText.Sanitise(Text(payload, "LegalName"), 200) ?? throw new InvalidPayloadException($"LegalName {written}.");
-        var number = Text(payload, "RegistrationNumber") is { } given
-            ? InputText.Sanitise(given, 64) ?? throw new InvalidPayloadException($"RegistrationNumber {written}, or be left out.")
+        string? Optional(string field, int maxLength) => Text(payload, field) is { } given && !string.IsNullOrWhiteSpace(given)
+            ? InputText.Sanitise(given, maxLength) ?? throw new InvalidPayloadException($"{field} {written}, or be left out.")
             : null;
+        var number = Optional("RegistrationNumber", 64);
+        var postalCode = Optional("PostalCode", 16);
+        var state = Optional("State", 64);
         var lines = (payload["AddressLines"] as JsonArray ?? []).Select(l => InputText.Sanitise(l?.GetValue<string>(), 120) ?? throw new InvalidPayloadException($"AddressLines: each line {written}.")).ToList();
         var email = Emails.Normalise(InputText.Sanitise(Text(payload, "BillingEmail"), 256)) ?? throw new InvalidPayloadException("BillingEmail must be an email address.");
-        return new(legalName, number, lines, Text(payload, "Country")!.ToUpperInvariant(), email, null);
+        return new(legalName, number, lines, Text(payload, "Country")!.ToUpperInvariant(), email, null, postalCode, state);
     }
 
     /// <summary>

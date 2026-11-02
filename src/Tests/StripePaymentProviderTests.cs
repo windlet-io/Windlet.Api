@@ -43,6 +43,7 @@ public class StripePaymentProviderTests
         NullLogger<StripePaymentProvider>.Instance);
 
     private static readonly BillingIdentity Identity = new("Dinuzzo Ltd", "12345678", ["1 High Street", "Floor 2", "London"], "GB", "bills@example.test", null);
+    private static readonly BillingIdentity UsIdentity = new("Dinuzzo Inc", null, ["1 Market Street", "San Francisco"], "US", "bills@example.test", null, "94105", "CA");
 
     private static TopUpRequest Ask(string? number = "12345678") => new("start-top-up-t-1", "t", "cus_1", 5000, "EUR", number, "person-1", "https://site.test/ok", "https://site.test/no");
 
@@ -109,7 +110,19 @@ public class StripePaymentProviderTests
             Assert.That(_wire.Asked[2].Path, Is.EqualTo("/v1/customers/cus_1"));
             foreach (var part in new[] { "name=Dinuzzo Ltd", "email=bills@example.test", "address[line1]=1 High Street", "address[line2]=Floor 2, London", "address[country]=GB" })
                 Assert.That(_wire.Asked[2].Body, Does.Contain(part));
+            Assert.That(_wire.Asked[2].Body, Does.Not.Contain("postal_code").And.Not.Contain("address[state]"));
         });
+    }
+
+    [Test]
+    public async Task A_postal_code_and_state_reach_the_customers_address()
+    {
+        _wire.Answer = _ => (HttpStatusCode.OK, """{"id":"cus_9","object":"customer"}""");
+
+        await Provider().SaveCustomerAsync("t", "cus_9", UsIdentity);
+
+        foreach (var part in new[] { "address[line1]=1 Market Street", "address[line2]=San Francisco", "address[postal_code]=94105", "address[state]=CA", "address[country]=US" })
+            Assert.That(_wire.Asked.Single().Body, Does.Contain(part));
     }
 
     [Test]

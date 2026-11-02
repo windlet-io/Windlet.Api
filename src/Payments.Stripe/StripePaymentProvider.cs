@@ -36,6 +36,8 @@ public sealed class StripePaymentProvider(IStripeClient client, PaymentsSettings
             {
                 Line1 = identity.AddressLines.FirstOrDefault(),
                 Line2 = identity.AddressLines.Count > 1 ? string.Join(", ", identity.AddressLines.Skip(1)) : null,
+                PostalCode = identity.PostalCode,
+                State = identity.State,
                 Country = identity.Country
             }
         });

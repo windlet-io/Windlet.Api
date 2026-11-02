@@ -120,6 +120,12 @@ public class ElasticAccountStoreTests
         Assert.That((billing.LegalName, billing.RegistrationNumber, billing.Country, billing.BillingEmail), Is.EqualTo(("Dinuzzo Ltd", (string?)"123", "GB", "bills@example.test")));
         Assert.That(billing.AddressLines, Is.EqualTo(new[] { "1 High Street", "London" }));
         Assert.That(billing.SetAt, Is.EqualTo(new DateTime(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc)));
+        Assert.That((billing.PostalCode, billing.State), Is.EqualTo(((string?)null, (string?)null)));
+
+        doc["billingPostalCode"] = "94105";
+        doc["billingState"] = "CA";
+        billing = (await _store.TryGetAccountAsync("t-1")).Account!.Billing!;
+        Assert.That((billing.PostalCode, billing.State), Is.EqualTo(((string?)"94105", (string?)"CA")));
     }
 
     [Test]

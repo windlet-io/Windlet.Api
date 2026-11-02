@@ -217,7 +217,7 @@ public class BuyingCashTests
         Assert.That(Sent("refund-cash"), Is.Zero);
     }
 
-    [TestCase(PaymentFailure.TaxLocation, HttpStatusCode.BadRequest, "billing_identity")]
+    [TestCase(PaymentFailure.TaxLocation, HttpStatusCode.BadRequest, "PostalCode")]
     [TestCase(PaymentFailure.ReusedId, HttpStatusCode.BadRequest, "new id")]
     [TestCase(PaymentFailure.Unavailable, HttpStatusCode.ServiceUnavailable, "Nothing was charged")]
     public async Task What_the_provider_will_not_do_is_said_in_the_edges_words_never_its_own(PaymentFailure failure, HttpStatusCode status, string word)

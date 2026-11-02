@@ -122,7 +122,7 @@ public static class Views
     private static object? Billing(BillingIdentity? b) => b is null ? null : new
     {
         legal_name = b.LegalName, registration_number = b.RegistrationNumber, address_lines = b.AddressLines,
-        country = b.Country, billing_email = b.BillingEmail, set_at = b.SetAt
+        country = b.Country, postal_code = b.PostalCode, state = b.State, billing_email = b.BillingEmail, set_at = b.SetAt
     };
 
     public static object Account(Account a, string? role = null, IReadOnlyList<WorkspaceMember>? workspaces = null)

@@ -507,7 +507,7 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         Name = d.Name,
         OwnerId = d.OwnerId,
         Billing = d.LegalName is { Length: > 0 } legalName
-            ? new BillingIdentity(legalName, d.RegistrationNumber, System.Text.Json.JsonSerializer.Deserialize<List<string>>(d.AddressLinesJson ?? "[]") ?? [], d.Country ?? string.Empty, d.BillingEmail ?? string.Empty, d.BillingSetAt is { } set ? DateTime.SpecifyKind(set, DateTimeKind.Utc) : null)
+            ? new BillingIdentity(legalName, d.RegistrationNumber, System.Text.Json.JsonSerializer.Deserialize<List<string>>(d.AddressLinesJson ?? "[]") ?? [], d.Country ?? string.Empty, d.BillingEmail ?? string.Empty, d.BillingSetAt is { } set ? DateTime.SpecifyKind(set, DateTimeKind.Utc) : null, d.BillingPostalCode, d.BillingState)
             : null
     };
 

@@ -63,6 +63,8 @@ internal sealed class PlatformDocument
     public string? AddressLinesJson { get; set; }
     public string? Country { get; set; }
     public string? BillingEmail { get; set; }
+    public string? BillingPostalCode { get; set; }
+    public string? BillingState { get; set; }
     public DateTime? BillingSetAt { get; set; }
     // A Feedback, a SupportReply and a SupportThread (spec#230); Message and Page are the last message's on a thread.
     public string? Message { get; set; }

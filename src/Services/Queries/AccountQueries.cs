@@ -158,7 +158,7 @@ public static class AccountQueries
                       "role": { "type": ["string", "null"], "enum": ["owner", "member", null], "description": "On a workspace, the caller's role in it." },
                       "billing_identity": { "type": ["object", "null"], "description": "The legal entity the account's invoices name, as set-billing-identity set it; null until it is.", "properties": {
                         "legal_name": { "type": "string" }, "registration_number": { "type": ["string", "null"] }, "address_lines": { "type": "array", "items": { "type": "string" } },
-                        "country": { "type": "string" }, "billing_email": { "type": "string" }, "set_at": { "type": ["string", "null"], "format": "date-time" } } },
+                        "country": { "type": "string" }, "postal_code": { "type": ["string", "null"] }, "state": { "type": ["string", "null"] }, "billing_email": { "type": "string" }, "set_at": { "type": ["string", "null"], "format": "date-time" } } },
                       "workspaces": { "type": "array", "description": "On a person's own account, the workspaces they are in: each one's route is /api/best/tenants/{workspace_id}, opened by this same key.", "items": { "type": "object", "properties": {
                         "workspace_id": { "type": "string" }, "name": { "type": ["string", "null"] }, "role": { "type": "string", "enum": ["owner", "member"] } } } },
                       "keys": { "type": "array", "items": { "type": "object", "properties": {

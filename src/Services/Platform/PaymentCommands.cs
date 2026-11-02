@@ -40,7 +40,7 @@ public sealed class PaymentCommands(IAccountStore store, Menu menu, CommandAnswe
             logger.LogError("{Schema} was refused by the payment provider: {Code}", schema, ex.Message);
             throw ex.Failure switch
             {
-                PaymentFailure.TaxLocation => new InvalidPayloadException("billing_identity: the payment page needs a postal code for this country and a billing identity cannot hold one yet, so this account cannot buy here for now: tell the platform's support. Nothing was charged."),
+                PaymentFailure.TaxLocation => new InvalidPayloadException("billing_identity: the payment page cannot place this address for tax: set the billing identity again with its PostalCode, and its State where the country has them (the US and Canada among them), then top up again. Nothing was charged."),
                 PaymentFailure.ReusedId => new InvalidPayloadException("This command's id already opened a page with something else, or the billing identity changed since: send it again with a new id."),
                 _ => new PlatformUnavailableException("The payment page could not be opened; try again in a moment. Nothing was charged.")
             };

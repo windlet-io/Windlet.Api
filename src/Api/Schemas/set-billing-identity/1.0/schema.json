@@ -9,6 +9,8 @@
     "RegistrationNumber": { "type": ["string", "null"], "pattern": "\\S", "maxLength": 64, "description": "The company registration or VAT number, as the register writes it; leave it out when the entity has none." },
     "AddressLines": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 120 }, "description": "The invoice address, one line each, as the country orders them." },
     "Country": { "type": "string", "pattern": "^[A-Za-z]{2}(?!\\n)$", "description": "ISO 3166-1 alpha-2, such as GB." },
+    "PostalCode": { "type": ["string", "null"], "pattern": "\\S", "maxLength": 16, "description": "The postal code or ZIP code, as the country writes it; leave it out where the address has none. A payment's tax needs it in some countries, the US and Canada among them." },
+    "State": { "type": ["string", "null"], "pattern": "\\S", "maxLength": 64, "description": "The state, province or region, such as CA or Ontario; leave it out where the address has none." },
     "BillingEmail": { "type": "string", "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$", "minLength": 3, "maxLength": 256, "description": "Where the invoice is sent." }
   },
   "required": ["TenantId", "LegalName", "AddressLines", "Country", "BillingEmail"],

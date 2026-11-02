@@ -495,4 +495,24 @@ if count(workspace, "CashTakenBackV1") != 1:
     fail("the refund on the closed workspace counted more than once")
 print("ok: a refund reaches a workspace once closed, counted once")
 
+# 11. A US address: without a postal code the page cannot place it for tax, refused in words; with one and a state the page opens, the customer's address carrying both.
+US = {"TenantId": RENTER, "LegalName": "Windlet Test Inc", "AddressLines": ["1 Market Street", "San Francisco"], "Country": "US", "BillingEmail": "bills@example.com"}
+if session["automatic_tax"]["enabled"]:
+    send("e2e-pay-renter", "set-billing-identity", US)
+    eventually("the US identity", lambda: (ask("e2e-pay-renter", "get-account")["billing_identity"] or {}).get("country") == "US")
+    refused("e2e-pay-renter", "start-top-up", {"TenantId": RENTER, "Amount": 10000000}, ["billing_identity", "PostalCode"])
+    print("ok: a US address without a postal code is refused naming PostalCode, nothing charged")
+send("e2e-pay-renter", "set-billing-identity", {**US, "PostalCode": "94105", "State": "CA"})
+billing = eventually("the postal code read back", lambda: (b := ask("e2e-pay-renter", "get-account")["billing_identity"]) and b.get("postal_code") == "94105" and b)
+if (billing["country"], billing["postal_code"], billing["state"]) != ("US", "94105", "CA"):
+    fail(f"get-account reads {billing}")
+answer = send("e2e-pay-renter", "start-top-up", {"TenantId": RENTER, "Amount": 10000000})["answer"]
+if not answer.get("url") or not answer.get("payment_ref"):
+    fail(f"start-top-up with a US address answered {answer}")
+us_session = stripe("get", f"/v1/checkout/sessions/{answer['payment_ref']}")
+address = stripe("get", f"/v1/customers/{us_session['customer']}")["address"]
+if us_session["status"] != "open" or (address["postal_code"], address["state"], address["country"]) != ("94105", "CA", "US"):
+    fail(f"the US page is {us_session['status']}, the customer's address {address}")
+print(f"ok: a US address with its postal code and state opens the payment page (tax {us_session['automatic_tax']['status']}), the customer's address carrying both")
+
 print("ALL GREEN")

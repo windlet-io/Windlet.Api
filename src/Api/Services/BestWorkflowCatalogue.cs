@@ -166,7 +166,7 @@ public static class BestWorkflowCatalogue
             "Use when the person says who their account should be invoiced as: a legal entity, a sole trader too. On a workspace only its owner sets it.",
             [
                 new("query", "get-account", "billing_identity is what it holds now, or null. The command sets it whole, so what stays is sent with what changes."),
-                new("command", "set-billing-identity", "TenantId = this account, LegalName, AddressLines one line each, Country as two letters, BillingEmail where the invoice goes, RegistrationNumber only when the entity has one. Say it back to the person and send it once they confirm."),
+                new("command", "set-billing-identity", "TenantId = this account, LegalName, AddressLines one line each, Country as two letters, PostalCode and State where the address has them (a top-up from the US or Canada needs them), BillingEmail where the invoice goes, RegistrationNumber only when the entity has one. Say it back to the person and send it once they confirm."),
                 new("query", "get-account", "Read it again: billing_identity is the new one, and set_at says when.")
             ]),
         new("io.windlet.workflows.ask-for-support",
