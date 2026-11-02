@@ -22,6 +22,7 @@ public sealed class FakeAccounting : IAccountStore
     private readonly Dictionary<string, AdminRegistration> _adminRegistrations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Administrator> _administrators = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PlatformSetting> _settings = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Tenant, string Provider), ModelProviderKey> _modelKeys = [];
     private readonly Dictionary<(string Tenant, string Name), PlatformSetting> _tenantSettings = [];
     private readonly Dictionary<string, List<CashFact>> _cash = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _customers = new(StringComparer.Ordinal);
@@ -352,6 +353,13 @@ public sealed class FakeAccounting : IAccountStore
                         && (!_tenantSettings.TryGetValue((settingTenant, Text(data, "Name")!), out var heldSetting) || heldSetting.Value != Text(data, "Value")))
                         _tenantSettings[(settingTenant, Text(data, "Name")!)] = new PlatformSetting { Name = Text(data, "Name")!, Value = Text(data, "Value")!, SenderId = Text(data, CommandSender.IdField), SenderKind = Text(data, CommandSender.KindField), SetAt = now };
                     break;
+                case "set-model-provider-key":
+                    if (Text(data, "TenantId") is { } keyTenant && _accounts.ContainsKey(keyTenant))
+                        _modelKeys[(keyTenant, Text(data, "Provider")!)] = new ModelProviderKey { Provider = Text(data, "Provider")!, Ciphertext = "fake-ciphertext", Hint = Text(data, "ProviderKey")![^4..], SetAt = now };
+                    break;
+                case "clear-model-provider-key":
+                    _modelKeys.Remove((Text(data, "TenantId")!, Text(data, "Provider")!));
+                    break;
                 case "set-platform-setting":
                     // As the component records it: the platform's stream alone, a value it already holds changing nothing.
                     if (Text(data, "CorrelationId") == "platform-001" && (!_settings.TryGetValue(Text(data, "Name")!, out var held) || held.Value != Text(data, "Value")))
@@ -516,6 +524,16 @@ public sealed class FakeAccounting : IAccountStore
     {
         if (!Readable) return Task.FromResult((false, (IReadOnlyList<PlatformSetting>)[]));
         lock (_gate) return Task.FromResult((true, (IReadOnlyList<PlatformSetting>)_settings.Values.ToList()));
+    }
+
+    public void HoldModelKey(string tenant, ModelProviderKey key) { lock (_gate) _modelKeys[(tenant, key.Provider)] = key; }
+
+    public void HoldPlatformSetting(string name, string value) { lock (_gate) _settings[name] = new PlatformSetting { Name = name, Value = value }; }
+
+    public Task<(bool Success, IReadOnlyList<ModelProviderKey> Keys)> TryGetModelProviderKeysAsync(string tenantId)
+    {
+        if (!Readable) return Task.FromResult((false, (IReadOnlyList<ModelProviderKey>)[]));
+        lock (_gate) return Task.FromResult((true, (IReadOnlyList<ModelProviderKey>)_modelKeys.Where(k => k.Key.Tenant == tenantId).Select(k => k.Value).ToList()));
     }
 
     public async Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetTenantSettingsAsync(string tenantId)

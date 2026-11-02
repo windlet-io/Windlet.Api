@@ -1,8 +1,11 @@
+using System.ClientModel;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using OpenAI.Responses;
 using Windlet.Api.Auth;
 using Windlet.Api.Controllers;
 using Windlet.Api.Filters;
@@ -10,6 +13,7 @@ using Windlet.Api.Middleware;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
 using Windlet.Services;
+using Windlet.Services.Console;
 using Windlet.Services.Platform;
 using Windlet.Services.Queries;
 
@@ -81,6 +85,13 @@ public class Program
         builder.Services.AddSingleton(_ => StackCatalogue.Load(Path.IsPathRooted(settings.StacksPath) ? settings.StacksPath : Path.Combine(AppContext.BaseDirectory, settings.StacksPath)));
         builder.Services.AddSingleton<IDataReader, PlatformReader>();
         builder.Services.AddSingleton<CommandAnswers>();
+        // The Console (ARCHITECTURE.md, the edge's exceptions): one model seam, made here alone. Every tool call is an ordinary BEST
+        // call on this host: a small read or a 201, so a minute is plenty.
+        builder.Services.AddSingleton<IBestSurface>(_ => new BestSurface(new HttpClient { Timeout = TimeSpan.FromSeconds(60) }, settings));
+        builder.Services.AddSingleton<IConsoleModels>(sp => new ConsoleModels(sp.GetRequiredService<IAccountStore>(), settings, ConsoleModel,
+            error => error is ClientResultException { Status: 401 or 403 or 429 }, sp.GetRequiredService<ILogger<ConsoleModels>>()));
+        builder.Services.AddSingleton(sp => new WindletConsole(
+            sp.GetRequiredService<IConsoleModels>(), sp.GetRequiredService<IBestSurface>(), sp.GetRequiredService<ISchemaProvider>(), settings, sp.GetRequiredService<ILogger<WindletConsole>>()));
         builder.Services.AddSingleton<IStorageStore, Windlet.DataReader.Elastic.ElasticStorageStore>();
         builder.Services.AddSingleton<IObjectStore>(sp => new Windlet.Services.Storage.S3ObjectStore(settings.Storage, new HttpClient { Timeout = TimeSpan.FromSeconds(60) }, TimeProvider.System));
         builder.Services.AddSingleton<Windlet.Services.Storage.StorageCommands>();
@@ -119,6 +130,15 @@ public class Program
             StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), menu, sp.GetRequiredService<IAccountStore>(), settings);
             if (!string.IsNullOrWhiteSpace(settings.LogStore_Link))
                 LogQueries.RegisterPlatform(endpoint, sp.GetRequiredService<ILogStoreReader>(), TimeProvider.System);
+            // Last: a page lists the recipes an account's caller can drive, read from the queries registered above.
+            var commands = sp.GetRequiredService<ISchemaProvider>().GetAvailableSchemas().ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
+            var exposed = settings.BestToolPolicy.Exposes ?? (_ => true);
+            PageContextQueries.RegisterWith(endpoint,
+                Windlet.Api.Services.BestWorkflowCatalogue.Names((kind, schema) => kind == "command"
+                    ? exposed(schema) && commands.TryGetValue(schema, out var command) && (command.IsTenantScoped || command.IsPublic)
+                    : endpoint.GetSchema(schema, "1.0", QueryLanes.Tenant) is not null),
+                exposed,
+                command => commands.GetValueOrDefault(command)?.Workspace);
             return endpoint;
         });
 
@@ -253,4 +273,39 @@ public class Program
         app.MapHealthChecks("/healthz");
         app.Run();
     }
+
+#pragma warning disable OPENAI001
+    /// <summary>The Console's model on OpenAI's Responses API, where its models take function tools with a reasoning effort.</summary>
+    public static IChatClient ConsoleModel(string key, string model) =>
+        new PrivateTurns(new ResponsesClient(new ApiKeyCredential(key)).AsIChatClient(model));
+
+    /// <summary>
+    /// What every request asks of the provider, whatever options the turn passes, since a turn carries the account's reads and the
+    /// person's words. Store false: the Responses API keeps a response by default. Its reasoning comes back encrypted, because with
+    /// nothing stored the next step of a turn has to send it back itself. And the person only by the turn's pseudonym, so the provider's
+    /// safety checks can tell one person from another and stop one, not the whole key, without learning who they are.
+    /// </summary>
+    public static ChatOptions PrivateTurn(ChatOptions? options)
+    {
+        var turn = options?.Clone() ?? new ChatOptions();
+        object? person = null;
+        turn.AdditionalProperties?.Remove(ConsoleModels.SafetyIdentifier, out person);
+        turn.RawRepresentationFactory = _ =>
+        {
+            var request = new CreateResponseOptions { StoredOutputEnabled = false, SafetyIdentifier = person as string };
+            request.IncludedProperties.Add(IncludedResponseProperty.ReasoningEncryptedContent);
+            return request;
+        };
+        return turn;
+    }
+
+    private sealed class PrivateTurns(IChatClient inner) : DelegatingChatClient(inner)
+    {
+        public override Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            base.GetResponseAsync(messages, PrivateTurn(options), cancellationToken);
+
+        public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            base.GetStreamingResponseAsync(messages, PrivateTurn(options), cancellationToken);
+    }
+#pragma warning restore OPENAI001
 }

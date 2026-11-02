@@ -30,6 +30,11 @@ cannot wait for a read model. Anything else that looks like one of them follows 
 - Object storage (`StorageCommands`): the edge signs links and drives uploads and deletes, and what becomes a fact goes on to
   the component as a command.
 - A key shown once (`CommandAnswers`): held in memory until the 201 collects it, never read again.
+- The Console (`ConsoleController`, `Services/Console`), the way Sudio's and DotQuant's API hosts run theirs: a turn calls the model and
+  answers what it says as a stream, which cannot wait for a read model. It appends nothing of its own: every tool call is an ordinary
+  BEST call on this host with the person's session, so what it changes goes through the flow, and only a person's session opens it.
+  It keeps no conversation (the page sends it whole) and only a count of each person's turns today, in memory, lost on a restart.
+  A person's own model key is the one secret it reads: encrypted by Windlet.Accounting, decrypted here for that turn's client alone.
 
 ## The kinds of component
 

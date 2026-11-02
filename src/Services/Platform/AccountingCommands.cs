@@ -39,6 +39,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["set-account-price"] = ["TenantId", "Name", "Value"],
         // The account's own settings (spec#148 decision 9): on its own stream, its person or agent the sender.
         ["set-setting"] = ["TenantId", "Name", "Value"],
+        ["set-model-provider-key"] = ["TenantId", "Provider", "ProviderKey"],
+        ["clear-model-provider-key"] = ["TenantId", "Provider"],
         // What an account is invoiced as (spec#203), on its own stream: its owner or their agent.
         ["set-billing-identity"] = ["TenantId", "LegalName", "RegistrationNumber", "AddressLines", "Country", "BillingEmail"],
         // An administrator gives an account cash (spec#203): on its Funding stream, the administrator its sender.
@@ -65,6 +67,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
     };
 
     public const string Source = "accounting";
+    private const int MostModelKeyChars = 512;
 
     /// <summary>The label a key minted on the account page carries when the person gave none.</summary>
     public const string PageKeyLabel = "account page";
@@ -95,6 +98,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             case "set-platform-setting": await SetPlatformSettingAsync(request, payload); break;
             case "set-account-price": await SetAccountPriceAsync(request, payload); break;
             case "set-setting": await SetSettingAsync(request, payload); break;
+            case "set-model-provider-key": await SetModelProviderKeyAsync(request, payload); break;
+            case "clear-model-provider-key": await ClearModelProviderKeyAsync(request, payload); break;
             case "set-billing-identity": await SetBillingIdentityAsync(request, payload); break;
             case "grant-cash": await GrantCashAsync(request, payload); break;
             case "refund-cash": await RefundCashAsync(request, payload); break;
@@ -211,6 +216,35 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         await ForwardAsync(request, "set-setting", payload);
         if (!await Settle.UntilAsync(async () => (await store.TryGetTenantSettingsAsync(tenant)) is (true, var all) && all.Any(s => s.Name == definition.Name && s.Value == value), Within))
             throw new PlatformUnavailableException($"The new value of {definition.Name} is not confirmed yet: read get-account-prices in a moment, and set it again if it does not show.");
+    }
+
+    /// <summary>
+    /// A person's own model key: refused in words here, encrypted by Windlet.Accounting, and answered once get-model-keys shows it. Nothing
+    /// on this path says the key back, in a refusal or a log.
+    /// </summary>
+    private async Task SetModelProviderKeyAsync(CloudEventRequest request, JsonObject payload)
+    {
+        if (string.IsNullOrWhiteSpace(settings.Console.EncryptionKey))
+            throw new PlatformUnavailableException("This platform holds no encryption key yet, so it cannot keep a key of yours.");
+        var key = Text(payload, "ProviderKey")?.Trim();
+        if (key is not { Length: > 0 and <= MostModelKeyChars } || InputText.Sanitise(key, MostModelKeyChars) != key || key.Any(char.IsWhiteSpace))
+            throw new InvalidPayloadException($"ProviderKey must be one line with no spaces, of at most {MostModelKeyChars} characters: the key as the provider gave it.");
+        payload["ProviderKey"] = key;
+        var (tenant, provider) = (Text(payload, "TenantId")!, Text(payload, "Provider")!);
+        var (_, before) = await store.TryGetModelProviderKeysAsync(tenant);
+        var was = before.FirstOrDefault(k => k.Provider == provider)?.SetAt;
+        await ForwardAsync(request, "set-model-provider-key", payload);
+        var hint = key[^Math.Min(4, key.Length)..];
+        if (!await Settle.UntilAsync(async () => (await store.TryGetModelProviderKeysAsync(tenant)) is (true, var keys) && keys.Any(k => k.Provider == provider && k.Hint == hint && k.SetAt != was), Within))
+            throw new PlatformUnavailableException("The key is not confirmed yet: read get-model-keys in a moment, and set it again if it does not show.");
+    }
+
+    private async Task ClearModelProviderKeyAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var (tenant, provider) = (Text(payload, "TenantId")!, Text(payload, "Provider")!);
+        await ForwardAsync(request, "clear-model-provider-key", payload);
+        if (!await Settle.UntilAsync(async () => (await store.TryGetModelProviderKeysAsync(tenant)) is (true, var keys) && keys.All(k => k.Provider != provider), Within))
+            throw new PlatformUnavailableException("The key is not confirmed gone yet: read get-model-keys in a moment, and clear it again if it still shows.");
     }
 
     /// <summary>

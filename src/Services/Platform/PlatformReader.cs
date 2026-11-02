@@ -97,4 +97,6 @@ public sealed class PlatformReader(IAccountStore store, IMarketStore market, App
     public Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetPlatformSettingsAsync() => store.TryGetPlatformSettingsAsync();
 
     public Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetTenantSettingsAsync(string tenantId) => store.TryGetTenantSettingsAsync(tenantId);
+
+    public Task<(bool Success, IReadOnlyList<ModelProviderKey> Keys)> TryGetModelProviderKeysAsync(string tenantId) => store.TryGetModelProviderKeysAsync(tenantId);
 }

@@ -1,5 +1,6 @@
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
+using Windlet.Services.Console;
 using Windlet.Services.Platform;
 
 namespace Windlet.Services.Queries;
@@ -16,7 +17,7 @@ public static class SettingsQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-platform-settings",
             Version: "1.0",
-            Description: "The platform's settings: what it allows every account, in place of configuration. Each with its name, what it governs, its unit, the value it holds now, its default (held until an administrator sets one), the minimum and maximum set-platform-setting takes, and who set it and when (set_by_self: you). Change one with set-platform-setting. Takes no parameters.",
+            Description: "The platform's settings: what it allows every account, in place of configuration. Each with its name, the category it is read in, what it governs, its unit, the value it holds now, its default (held until an administrator sets one), the minimum and maximum set-platform-setting takes, and who set it and when (set_by_self: you). Change one with set-platform-setting. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The platform's settings. Takes no parameters.",
@@ -29,17 +30,18 @@ public static class SettingsQueries
                         "type": "array",
                         "items": {
                           "type": "object",
-                          "required": ["name", "label", "description", "type", "unit", "value", "default", "minimum", "maximum", "is_default", "set_by", "set_by_self", "set_at"],
+                          "required": ["name", "category", "label", "description", "type", "unit", "value", "default", "minimum", "maximum", "is_default", "set_by", "set_by_self", "set_at"],
                           "properties": {
                             "name": { "type": "string", "description": "The setting, as set-platform-setting's Name takes it" },
+                            "category": { "type": "string", "enum": ["Storage", "Funding", "Console", "Jobs", "Prices", "General"], "description": "The group the setting is read in, in the catalogue's order: the admin page shows one tab for each" },
                             "label": { "type": "string", "description": "The setting in a few words, for a person" },
                             "description": { "type": "string", "description": "What the setting governs and where an account meets it" },
-                            "type": { "type": "string", "enum": ["integer", "sites"] },
+                            "type": { "type": "string", "enum": ["integer", "sites", "text"] },
                             "unit": { "type": "string", "description": "The unit of value, default, minimum and maximum (bytes for the registry quota)" },
-                            "value": { "type": ["integer", "string"], "description": "The value it holds now: a whole number, or for jobs.allowed_sites (type sites) the hosts separated by commas" },
+                            "value": { "type": ["integer", "string"], "description": "The value it holds now: a whole number, for jobs.allowed_sites (type sites) the hosts separated by commas, or for console.model (type text) the model's name" },
                             "default": { "type": ["integer", "string"], "description": "The value it holds while no administrator has set one" },
-                            "minimum": { "type": ["integer", "null"], "description": "Null for jobs.allowed_sites, which holds no number" },
-                            "maximum": { "type": ["integer", "null"], "description": "Null for jobs.allowed_sites, which holds no number" },
+                            "minimum": { "type": ["integer", "null"], "description": "Null for a setting that holds no number" },
+                            "maximum": { "type": ["integer", "null"], "description": "Null for a setting that holds no number" },
                             "is_default": { "type": "boolean", "description": "True while no administrator has set it" },
                             "set_by": { "type": ["string", "null"], "description": "Who set it last: an administrator's id, or platform when the platform's own credential did; null while it is the default" },
                             "set_by_self": { "type": "boolean", "description": "Whether that administrator is you" },
@@ -61,19 +63,20 @@ public static class SettingsQueries
                     settings = PlatformSettings.All.Select(d =>
                     {
                         var held = set.FirstOrDefault(s => s.Name == d.Name);
-                        object value = d.IsSites ? string.Join(',', PlatformSettings.Sites(set)) : d.ValueOf(held);
-                        var isDefault = held is null || (d.IsSites ? held.Value == d.DefaultSites : d.ValueOf(held).ToString(System.Globalization.CultureInfo.InvariantCulture) != held.Value);
+                        object value = d.IsSites ? string.Join(',', PlatformSettings.Sites(set)) : d.IsText ? d.TextOf(held) : d.ValueOf(held);
+                        var isDefault = held is null || (d.IsSites ? held.Value == d.DefaultSites : d.IsText ? d.TextOf(held) != held.Value : d.ValueOf(held).ToString(System.Globalization.CultureInfo.InvariantCulture) != held.Value);
                         return new
                         {
                             name = d.Name,
+                            category = d.Category,
                             label = d.Label,
                             description = d.Description,
-                            type = d.IsSites ? "sites" : "integer",
+                            type = d.IsSites ? "sites" : d.IsText ? "text" : "integer",
                             unit = d.Unit,
                             value,
-                            @default = d.IsSites ? d.DefaultSites : (object)d.Default,
-                            minimum = d.IsSites ? null : (long?)d.Minimum,
-                            maximum = d.IsSites ? null : (long?)d.Maximum,
+                            @default = d.IsSites ? d.DefaultSites : d.IsText ? d.DefaultText : (object)d.Default,
+                            minimum = d.IsSites || d.IsText ? null : (long?)d.Minimum,
+                            maximum = d.IsSites || d.IsText ? null : (long?)d.Maximum,
                             is_default = isDefault,
                             set_by = isDefault ? null : held!.SenderId,
                             set_by_self = !isDefault && caller is not null && held!.SenderKind == CommandSender.Admin && string.Equals(held.SenderId, caller, StringComparison.Ordinal),
@@ -225,6 +228,49 @@ public static class SettingsQueries
                             set_by = isDefault ? null : held!.SenderId,
                             set_at = isDefault ? null : held!.SetAt
                         };
+                    }).ToArray()
+                });
+            }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-model-keys",
+            Version: "1.0",
+            Description: "Whether the account holds its own key for a model provider, which the Console then runs on in place of the platform's. Never the key: only its last four characters and when it was set, which set-model-provider-key and clear-model-provider-key change.",
+            ParametersSchema: """
+                {
+                  "description": "The account's own keys for model providers. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["keys"],
+                    "properties": {
+                      "keys": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": ["provider", "configured", "key_hint", "set_at"],
+                          "properties": {
+                            "provider": { "type": "string", "description": "The model provider, as set-model-provider-key's Provider takes it" },
+                            "configured": { "type": "boolean", "description": "Whether the account holds a key for it" },
+                            "key_hint": { "type": ["string", "null"], "description": "The key's last four characters; null while it holds none" },
+                            "set_at": { "type": ["string", "null"], "format": "date-time" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, _) =>
+            {
+                var (ok, keys) = await reader.TryGetModelProviderKeysAsync(tenant);
+                if (!ok) return QueryResult.Unavailable("UNAVAILABLE", "The account's model keys could not be read; try again in a moment.");
+                return QueryResult.Ok(new
+                {
+                    keys = ConsoleModels.Providers.Select(provider =>
+                    {
+                        var held = keys.FirstOrDefault(k => k.Provider == provider);
+                        return new { provider, configured = held is not null, key_hint = held?.Hint, set_at = held?.SetAt };
                     }).ToArray()
                 });
             }));

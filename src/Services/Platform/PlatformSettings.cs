@@ -8,16 +8,39 @@ namespace Windlet.Services.Platform;
 
 /// <summary>
 /// One platform setting the edge knows: what it governs, its unit, its default until an administrator sets it, and its bounds. A setting
-/// that holds a list of exact host names rather than a number has its default in <paramref name="DefaultSites"/>, and no numeric bounds.
+/// that holds a list of exact host names rather than a number has its default in <paramref name="DefaultSites"/>, one that holds a single
+/// name in <paramref name="DefaultText"/>, and neither has numeric bounds.
 /// </summary>
-public sealed partial record PlatformSettingDefinition(string Name, string Label, string Unit, long Default, long Minimum, long Maximum, string Description, string? DefaultSites = null)
+public sealed partial record PlatformSettingDefinition(string Name, string Label, string Unit, long Default, long Minimum, long Maximum, string Description, string? DefaultSites = null, string? DefaultText = null)
 {
     public bool IsSites => DefaultSites is not null;
+    public bool IsText => DefaultText is not null;
+
+    /// <summary>The group this setting is read in: its name's first part says it, and the registry's quota goes with storage's.</summary>
+    public string Category => Name[..Name.IndexOf('.')] switch
+    {
+        "registry" or "storage" => "Storage",
+        "funding" => "Funding",
+        "console" => "Console",
+        "jobs" => "Jobs",
+        "price" => "Prices",
+        _ => "General"
+    };
+
+    /// <summary>The name this setting holds: the one an administrator set, when it is one this setting takes, else the default.</summary>
+    public string TextOf(PlatformSetting? set) => set?.Value is { } held && TextName().IsMatch(held) ? held : DefaultText!;
+
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9._:-]{0,63}\z")]
+    private static partial Regex TextName();
 
     /// <summary>The value as text, the way Accounting records it, or the refusal naming Value and the bounds.</summary>
     public (string? Value, string? Refusal) Canonical(JsonNode? value)
     {
         if (IsSites) return PlatformSettings.CanonicalSites(value);
+        if (IsText)
+            return value is JsonValue named && named.TryGetValue<string>(out var name) && TextName().IsMatch(name.Trim())
+                ? (name.Trim(), null)
+                : (null, $"Value must be one name of at most 64 lowercase letters, digits, dots, colons or hyphens for {Name}, such as {DefaultText}.");
         var text = value switch
         {
             JsonValue v when v.GetValueKind() == JsonValueKind.Number => v.ToJsonString(),
@@ -61,6 +84,8 @@ public static partial class PlatformSettings
     public const string FundingMinTopUp = "funding.min_top_up";
     public const string FundingMaxTopUp = "funding.max_top_up";
     public const string JobsAllowedSites = "jobs.allowed_sites";
+    public const string ConsoleModel = "console.model";
+    public const string ConsoleTurnsPerDay = "console.turns_per_day";
     public const string Datacenter = "datacenter";
     public const string Consumer = "consumer";
 
@@ -114,6 +139,11 @@ public static partial class PlatformSettings
         new(FundingMaxTopUp, "Largest top-up", Millionths, 1_000_000_000, 500_000, MostOneCharge,
             "The most start-top-up opens a payment page for, before tax, in millionths of the menu's currency (1000000000 is 1000.00), a whole cent and never below the smallest top-up; more is refused naming the bounds."),
         .. Amounts,
+        new(ConsoleModel, "Console model", "name", 0, 0, 0,
+            "The model the Console runs on, for every person, on the platform's key and on a person's own. A name the provider does not know stops every turn with an error until it is set again.",
+            DefaultText: "gpt-5.6-luna"),
+        new(ConsoleTurnsPerDay, "Console turns per person per day", "turns", 100, 1, 100000,
+            "How many turns of the Console one person starts in a day, whichever key pays for them."),
         new(JobsAllowedSites, "Sites a job may reach", "hosts", 0, 0, 0,
             "The sites an order with Network sites may download from over https, as exact host names separated by commas, read when the order is taken: an order already taken keeps its list. No wildcard, address, scheme, port or path, so this can never say the open internet; each host must not resolve to a private address, which the node refuses whatever this says.", DefaultSites),
         new(FleetReturnMultiplier, "The fleet's return multiplier", Hundredths, 100, 0, MostMultiplier,
@@ -177,6 +207,9 @@ public static partial class PlatformSettings
     }
 
     public static PlatformSettingDefinition? FindAccountPrice(string? name) => AccountPrices.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));
+
+    public static string Text(IReadOnlyList<PlatformSetting> set, string name) =>
+        Find(name)!.TextOf(set.FirstOrDefault(s => s.Name == name));
 
     public static long Value(IReadOnlyList<PlatformSetting> set, string name) =>
         Find(name)!.ValueOf(set.FirstOrDefault(s => s.Name == name));

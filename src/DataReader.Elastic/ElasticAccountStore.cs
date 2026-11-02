@@ -179,6 +179,15 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         return (read, read ? docs.Where(d => d.SettingValue is { Length: > 0 } && d.Name is { Length: > 0 }).Select(ToPlatformSetting).ToList() : []);
     }
 
+    public async Task<(bool Success, IReadOnlyList<ModelProviderKey> Keys)> TryGetModelProviderKeysAsync(string tenantId)
+    {
+        var (read, docs) = await SearchPartitionAsync(tenantId, DocTypes.ModelKey, "the account's model keys", 20);
+        return (read, read
+            ? docs.Where(d => d.Name is { Length: > 0 } && d.ModelKeyCiphertext is { Length: > 0 })
+                .Select(d => new ModelProviderKey { Provider = d.Name!, Ciphertext = d.ModelKeyCiphertext!, Hint = d.ModelKeyHint ?? string.Empty, SetAt = d.Applies }).ToList()
+            : []);
+    }
+
     public async Task<(bool Success, WorkspaceMember? Member)> TryGetMemberAsync(string workspaceId, string personId)
     {
         var (read, doc) = await GetAsync($"{workspaceId}:member:{personId}", DocTypes.Member, "member");

@@ -61,8 +61,8 @@ public class AuthFailThrottleMiddleware(RequestDelegate next, ILogger<AuthFailTh
 public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggingMiddleware> logger)
 {
     private static readonly Regex Secrets = new("(access_token=|device_code=|client_secret=|userCode=)[^&]*", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex SecretsInBody = new("(\"(?:UserCode|access_token)\"\\s*:\\s*\")[^\"]*\"", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    /// <summary>A request record without its secrets: a key answered once, the code a person typed.</summary>
+    private static readonly Regex SecretsInBody = new("(\"(?:UserCode|access_token|ProviderKey)\"\\s*:\\s*\")[^\"]*\"", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    /// <summary>A request record without its secrets: a key answered once, the code a person typed, a person's own model key.</summary>
     public static string SafeBody(string body) => SecretsInBody.Replace(body, "$1[REDACTED]\"");
     public static string SafeQuery(string? queryString) => Secrets.Replace(queryString ?? string.Empty, "$1[REDACTED]");
     private static string SafeQuery(HttpContext context) => SafeQuery(context.Request.QueryString.Value);
@@ -94,6 +94,24 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
         if (IsEventStream(context.Request.Path))
         {
             logger.LogInformation("GET Request: {Path}{QueryString} from {RemoteIp} (an event stream — passed through)", context.Request.Path, SafeQuery(context), context.Connection.RemoteIpAddress);
+            var original = context.Response.Body;
+            await using var held = new HeldUntilStreaming(context.Response, original);
+            context.Response.Body = held;
+            try
+            {
+                await next(context);
+                await held.ReleaseAsync();
+            }
+            finally
+            {
+                context.Response.Body = original;
+            }
+            return;
+        }
+
+        if (Controllers.ConsoleController.IsTurn(context.Request.Path))
+        {
+            logger.LogInformation("{Method} Request: {Path} from {RemoteIp} (a Console turn: its conversation is not logged, its stream passed through)", context.Request.Method, context.Request.Path, context.Connection.RemoteIpAddress);
             var original = context.Response.Body;
             await using var held = new HeldUntilStreaming(context.Response, original);
             context.Response.Body = held;

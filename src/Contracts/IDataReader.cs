@@ -38,6 +38,9 @@ public interface IDataReader
     /// <summary>Every one of the account's own settings it has set (spec#148 decision 9), in a platform setting's shape; one never set holds its catalogue default.</summary>
     Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetTenantSettingsAsync(string tenantId);
 
+    /// <summary>The account's own keys for model providers, encrypted: one per provider it holds a key for.</summary>
+    Task<(bool Success, IReadOnlyList<ModelProviderKey> Keys)> TryGetModelProviderKeysAsync(string tenantId);
+
     // ── workspaces (spec#200): the people of one, in its partition and each person's, and the invitations, in the platform's ──
 
     /// <summary>The person's Member document in the workspace: what every gate reads, by id, so it is current at once.</summary>

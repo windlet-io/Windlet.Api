@@ -105,6 +105,21 @@ public class AppSettings
     public RegistrySettings Registry { get; set; } = new();
     public StorageSettings Storage { get; set; } = new();
     public PaymentsSettings Payments { get; set; } = new();
+    public ConsoleSettings Console { get; set; } = new();
+}
+
+public class ConsoleSettings
+{
+    /// <summary>The model provider's key, from the environment or the host's user secrets, never a file. Empty = the Console runs only for a person with their own key.</summary>
+    public string OpenAiApiKey { get; set; } = string.Empty;
+    /// <summary>Reads a person's own key back (32 bytes, base64): Windlet.Accounting's ENCRYPTION_KEY. Empty = no such key is taken or read.</summary>
+    public string EncryptionKey { get; set; } = string.Empty;
+    /// <summary>The BEST root as this host reaches itself: every tool call is an ordinary call on it, as the person.</summary>
+    public string BestBaseUrl { get; set; } = "http://localhost:8080/api/best";
+    public int MaxStepsPerTurn { get; set; } = 20;
+    /// <summary>The most of a tool's answer the model reads, and the most the page keeps for the next turn.</summary>
+    public int MaxAnswerChars { get; set; } = 40_000;
+    public int KeptAnswerChars { get; set; } = 8_000;
 }
 
 public class SchemaSettings

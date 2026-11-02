@@ -145,6 +145,53 @@ public class PlatformSettingsTests
     }
 
     [Test]
+    public async Task The_Consoles_model_is_a_name_an_administrator_sets_and_its_turns_a_number_with_bounds()
+    {
+        using var session = _factory.WithAdminSession(_admin);
+
+        foreach (var refused in new object[] { "two words", "UPPER", 5, "" })
+            Assert.That((await Set(session, refused, "console.model")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), $"{refused}");
+        Assert.That((await Set(session, 0, "console.turns_per_day")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+
+        Assert.That((await Set(session, "gpt-next.1", "console.model")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That((await Set(session, 7, "console.turns_per_day")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var all = (await Testbed.Json(await session.GetAsync($"{Lane}/queries/get-platform-settings"))).GetProperty("settings").EnumerateArray().ToList();
+        var model = all.Single(s => s.GetProperty("name").GetString() == "console.model");
+        var turns = all.Single(s => s.GetProperty("name").GetString() == "console.turns_per_day");
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.GetProperty("type").GetString(), Is.EqualTo("text"));
+            Assert.That(model.GetProperty("value").GetString(), Is.EqualTo("gpt-next.1"));
+            Assert.That(model.GetProperty("default").GetString(), Is.EqualTo("gpt-5.6-luna"));
+            Assert.That(model.GetProperty("is_default").GetBoolean(), Is.False);
+            Assert.That(model.GetProperty("minimum").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(turns.GetProperty("type").GetString(), Is.EqualTo("integer"));
+            Assert.That(turns.GetProperty("value").GetInt64(), Is.EqualTo(7));
+        });
+    }
+
+    [Test]
+    public async Task Each_setting_is_served_with_the_category_it_is_read_in()
+    {
+        using var session = _factory.WithAdminSession(_admin);
+        var all = (await Testbed.Json(await session.GetAsync($"{Lane}/queries/get-platform-settings"))).GetProperty("settings").EnumerateArray().ToList();
+        var categoryOf = all.ToDictionary(s => s.GetProperty("name").GetString()!, s => s.GetProperty("category").GetString());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(categoryOf["registry.quota_bytes"], Is.EqualTo("Storage"));
+            Assert.That(categoryOf["storage.url_seconds"], Is.EqualTo("Storage"));
+            Assert.That(categoryOf["funding.min_top_up"], Is.EqualTo("Funding"));
+            Assert.That(categoryOf["console.model"], Is.EqualTo("Console"));
+            Assert.That(categoryOf["jobs.allowed_sites"], Is.EqualTo("Jobs"));
+            Assert.That(categoryOf["price.small.datacenter.base"], Is.EqualTo("Prices"));
+            Assert.That(categoryOf["price.fleet_return_multiplier"], Is.EqualTo("Prices"));
+            Assert.That(categoryOf.Values, Has.None.EqualTo("General"), "a new setting's first name part is given a category");
+        });
+    }
+
+    [Test]
     public async Task An_account_neither_reads_nor_sets_the_platforms_settings()
     {
         var person = Guid.NewGuid().ToString();

@@ -74,6 +74,7 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
         builder.UseSetting("MenuPath", Testbed.MenuPath());
         builder.UseSetting("StacksPath", Testbed.StacksPath());
         builder.UseSetting("Onboarding:PollIntervalSeconds", "1");
+        builder.UseSetting("Console:EncryptionKey", Convert.ToBase64String(new byte[32]));
         builder.UseSetting("Onboarding:VerificationUri", "https://windlet.test/activate");
         builder.UseSetting("SiteUrl", "https://windlet.test");
         builder.UseSetting("PlatformApiKey", PlatformKey);

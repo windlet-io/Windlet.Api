@@ -44,6 +44,9 @@ internal sealed class PlatformDocument
     public string? AdminId { get; set; }
     /// <summary>A PlatformSetting's value as text; its name is Name, who set it SenderId and SenderKind, when Applies.</summary>
     public string? SettingValue { get; set; }
+    /// <summary>A ModelKey's key, encrypted, and its last four characters; its provider is Name, when Applies.</summary>
+    public string? ModelKeyCiphertext { get; set; }
+    public string? ModelKeyHint { get; set; }
     /// <summary>Who sent the command a document's fact came from (spec#149), where the Synchroniser keeps it.</summary>
     public string? SenderId { get; set; }
     public string? SenderKind { get; set; }
@@ -163,6 +166,8 @@ internal static class DocTypes
     public const string PlatformSetting = "PlatformSetting";
     /// <summary>One of an account's own settings (spec#148 decision 9): id = setting:&lt;name&gt;, in the account's partition.</summary>
     public const string TenantSetting = "TenantSetting";
+    /// <summary>An account's own key for a model provider: id = model-key:&lt;provider&gt;, in the account's partition.</summary>
+    public const string ModelKey = "ModelKey";
     public const string StorageObject = "StorageObject";
     /// <summary>A person in a workspace: id = member:&lt;person&gt;, in the workspace's partition.</summary>
     public const string Member = "Member";
