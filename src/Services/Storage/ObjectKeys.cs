@@ -9,6 +9,8 @@ public static partial class ObjectKeys
     public const int MaxSegments = 32;
     public const string OrdersPrefix = "orders/";
     public const string ArchiveName = "output.tar.gz";
+    public const string LandedPrefix = "landed/";
+    public const int MaxLandedName = 200;
 
     [GeneratedRegex(@"^[A-Za-z0-9._\-/]+\z")]
     private static partial Regex Allowed();
@@ -42,6 +44,18 @@ public static partial class ObjectKeys
     public static string AccountPrefix(string account) => $"{account}/";
 
     public static string OutputKey(string account, string order) => $"{account}/{OrdersPrefix}{order}/{ArchiveName}";
+
+    /// <summary>The account's key of a file an order's job landed: its own object, under the order, so it lists, reads, deletes and counts as any other.</summary>
+    public static string Landed(string order, string name) => $"{LandedPrefix}{order}/{name}";
+
+    /// <summary>Why a file's name in /land cannot be a name of its own under the order: one path segment, never a dot name, which a job keeps for itself.</summary>
+    public static string? LandedNameRefusal(string? name, string field)
+    {
+        if (string.IsNullOrEmpty(name)) return $"{field}: name the file in /land.";
+        if (name.Length > MaxLandedName) return $"{field}: a file in /land has a name of at most {MaxLandedName} characters.";
+        if (name.Contains('/') || name.StartsWith('.')) return $"{field}: a file in /land is one name, with no / and no leading dot.";
+        return Refusal(name, field);
+    }
 
     public static string? OrderOfPrefix(string entry) => OrderPrefix().Match(entry) is { Success: true } m ? m.Groups[1].Value : null;
 

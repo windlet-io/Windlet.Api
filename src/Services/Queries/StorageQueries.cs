@@ -172,7 +172,8 @@ public static class StorageQueries
                       "files_truncated": { "type": "boolean" },
                       "reason": { "type": ["string", "null"] },
                       "url": { "type": "string" },
-                      "url_expires_at": { "type": "string", "format": "date-time" }
+                      "url_expires_at": { "type": "string", "format": "date-time" },
+                      "landed": { "type": "object", "description": "For an order that asked with Land: how many files of /land are stored so far, their bytes, and the prefix get-storage lists them under. They stand whatever the order's end.", "properties": { "count": { "type": "integer" }, "bytes": { "type": "integer" }, "prefix": { "type": "string" } } }
                     }
                   }
                 }
@@ -196,6 +197,7 @@ public static class StorageQueries
                     ["files_truncated"] = stored && (order.OutputFilesTruncated || order.OutputFiles.Count < order.OutputFileCount),
                     ["reason"] = order.OutputState == OutputStates.Failed ? order.OutputReason : null
                 };
+                if (order.Land) answer["landed"] = new { count = order.LandedCount, bytes = order.LandedBytes, prefix = $"{ObjectKeys.LandedPrefix}{order.Id}/" };
                 if (!stored) return QueryResult.Ok(answer);
                 answer["url"] = objects.PresignGet(ObjectKeys.OutputKey(order.AccountId, order.Id), expires);
                 answer["url_expires_at"] = DateTime.UtcNow + expires;

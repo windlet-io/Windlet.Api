@@ -85,6 +85,7 @@ public static partial class PlatformSettings
     public const string FundingMaxTopUp = "funding.max_top_up";
     public const string JobsAllowedSites = "jobs.allowed_sites";
     public const string JobsRelayGibPerOrder = "jobs.relay_gib_per_order";
+    public const string JobsLandedPerOrder = "jobs.landed_per_order";
     public const string ConsoleModel = "console.model";
     public const string ConsoleTurnsPerDay = "console.turns_per_day";
     public const string Datacenter = "datacenter";
@@ -145,6 +146,8 @@ public static partial class PlatformSettings
             DefaultText: "gpt-5.6-luna"),
         new(ConsoleTurnsPerDay, "Console turns per person per day", "turns", 100, 1, 100000,
             "How many turns of the Console one person starts in a day, whichever key pays for them."),
+        new(JobsLandedPerOrder, "Files a job may land", "files", 1000, 1, 100_000,
+            "How many files of /land one order may store: each is a fact on the order's stream, so a stream stays small. Past it a file stays on the order's disk and the job's logs say why."),
         new(JobsAllowedSites, "Sites a job may reach", "hosts", 0, 0, 0,
             "The sites an order with Network sites may download from over https, as exact host names separated by commas, read when the order is taken: an order already taken keeps its list. No wildcard, address, scheme, port or path, so this can never say the open internet; each host must not resolve to a private address, which the node refuses whatever this says.", DefaultSites),
         new(JobsRelayGibPerOrder, "Traffic an order's port may carry", "GiB", 100, 1, 1024 * 1024,

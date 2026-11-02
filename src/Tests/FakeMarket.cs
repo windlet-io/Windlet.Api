@@ -21,6 +21,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
     private readonly object _gate = new();
     private readonly Dictionary<string, Order> _orders = new(StringComparer.Ordinal);
     private readonly List<Order> _ordersInOrder = [];
+    private readonly HashSet<(string Order, string Name)> _landed = [];
     private readonly Dictionary<string, NodeRecord> _nodes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, JsonObject> _runs = new(StringComparer.Ordinal);
     private readonly List<CloudEventRequest> _sent = [];
@@ -102,6 +103,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 node.Draining = readings.Draining;
                 node.JobNetwork = readings.JobNetwork;
                 node.JobPort = readings.JobPort;
+                node.JobLand = readings.JobLand;
                 node.Contract = readings.Contract;
                 node.FailedBuild = readings.FailedBuild;
             }
@@ -152,7 +154,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                     OrderedBy = Text(data, CommandSender.IdField), OrderedByKind = Text(data, CommandSender.KindField),
                     MemoryBytes = data["MemoryBytes"]!.GetValue<long>(), ComputeApi = Text(data, "ComputeApi")!, ComputeVersion = Text(data, "ComputeVersion"),
                     HostMemoryBytes = data["HostMemoryBytes"]?.GetValue<long>(), DiskBytes = data["DiskBytes"]?.GetValue<long>(), ImageBytes = data["ImageBytes"]?.GetValue<long>(),
-                    Network = Text(data, "Network"), Sites = (data["Sites"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList(),
+                    Network = Text(data, "Network"), Land = data["Land"] is JsonValue land && land.GetValue<bool>(), Sites = (data["Sites"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList(),
                     Port = data["Port"]?.GetValue<int>(), Endpoint = Text(data, "Endpoint"),
                     Inputs = (data["Inputs"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList(),
                     ResolvedInputs = (data["ResolvedInputs"] as JsonArray ?? []).OfType<JsonObject>().Select(i => new InputObject(Text(i, "Key")!, i["Bytes"]!.GetValue<long>())).ToList()
@@ -223,6 +225,13 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                     toStore.OutputFiles = files; toStore.OutputFilesTruncated = data["FilesTruncated"]!.GetValue<bool>(); toStore.OutputSeconds = data["Seconds"]!.GetValue<int>();
                     Feed.Tell(tenant, "OutputsStored", new JsonObject { ["order"] = toStore.Id, ["bytes"] = toStore.OutputBytes, ["files"] = new JsonArray(files.Take(100).Select(f => (JsonNode)new JsonObject { ["path"] = f.Path, ["bytes"] = f.Bytes }).ToArray()),
                         ["files_truncated"] = toStore.OutputFilesTruncated, ["seconds"] = toStore.OutputSeconds }, toStore.Id, now);
+                }
+                break;
+            case "land-job-result":
+                if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var landing) && landing.AccountId == tenant && landing.Land && _landed.Add((landing.Id, Text(data, "Name")!)))
+                {
+                    landing.LandedCount++; landing.LandedBytes += data["Bytes"]!.GetValue<long>();
+                    Feed.Tell(tenant, "ResultLanded", new JsonObject { ["order"] = landing.Id, ["name"] = Text(data, "Name"), ["bytes"] = data["Bytes"]!.GetValue<long>(), ["sha256"] = Text(data, "Sha256"), ["key"] = $"landed/{landing.Id}/{Text(data, "Name")}" }, landing.Id, now);
                 }
                 break;
             case "fail-job-output":
@@ -484,7 +493,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
     {
         Id = o.Id, AccountId = o.AccountId, Size = o.Size, Image = o.Image, DeadlineSeconds = o.DeadlineSeconds, PricePerSecond = o.PricePerSecond, Currency = o.Currency,
         MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion, HostMemoryBytes = o.HostMemoryBytes,
-        DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Network = o.Network, Sites = o.Sites, Port = o.Port, Endpoint = o.Endpoint, ListeningAt = o.ListeningAt, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount,
+        DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Network = o.Network, Land = o.Land, LandedCount = o.LandedCount, LandedBytes = o.LandedBytes, Sites = o.Sites, Port = o.Port, Endpoint = o.Endpoint, ListeningAt = o.ListeningAt, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount,
         OutputFiles = o.OutputFiles, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason,
         OrderedBy = o.OrderedBy, OrderedByKind = o.OrderedByKind, Phase = o.Phase, Attempt = o.Attempt, Attempts = o.Attempts, RequeuedAt = o.RequeuedAt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, Outcome = o.Outcome,
         Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince
@@ -496,7 +505,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         Id = n.Id, Name = n.Name, AccountId = n.AccountId, KeyHash = n.KeyHash, KeyCreatedAt = n.KeyCreatedAt, KeyRevokedAt = n.KeyRevokedAt, KeyLabel = n.KeyLabel, RegisteredAt = n.RegisteredAt, State = n.State,
         Driver = withReadings ? n.Driver : null, ObservedAt = withReadings ? n.ObservedAt : null, Devices = withReadings ? (JsonArray)n.Devices.DeepClone() : [],
         HostMemoryBytes = withReadings ? n.HostMemoryBytes : null, Build = withReadings ? n.Build : null, SmallestSize = withReadings ? n.SmallestSize : null,
-        DownloadBytesPerSecond = withReadings ? n.DownloadBytesPerSecond : null, DownloadMeasuredAt = withReadings ? n.DownloadMeasuredAt : null, LinkMbps = withReadings ? n.LinkMbps : null, FreeDiskBytes = withReadings ? n.FreeDiskBytes : null, ImageBoundBytes = withReadings ? n.ImageBoundBytes : null, JobPort = withReadings && n.JobPort, JobNetwork = withReadings && n.JobNetwork, Draining = withReadings && n.Draining, Contract = withReadings ? n.Contract : null, FailedBuild = withReadings ? n.FailedBuild : null, Status = n.Status, TokenHash = n.TokenHash, ExpiresAt = n.ExpiresAt, OnboardedAt = n.OnboardedAt,
+        DownloadBytesPerSecond = withReadings ? n.DownloadBytesPerSecond : null, DownloadMeasuredAt = withReadings ? n.DownloadMeasuredAt : null, LinkMbps = withReadings ? n.LinkMbps : null, FreeDiskBytes = withReadings ? n.FreeDiskBytes : null, ImageBoundBytes = withReadings ? n.ImageBoundBytes : null, JobPort = withReadings && n.JobPort, JobNetwork = withReadings && n.JobNetwork, JobLand = withReadings && n.JobLand, Draining = withReadings && n.Draining, Contract = withReadings ? n.Contract : null, FailedBuild = withReadings ? n.FailedBuild : null, Status = n.Status, TokenHash = n.TokenHash, ExpiresAt = n.ExpiresAt, OnboardedAt = n.OnboardedAt,
         RetiredAt = n.RetiredAt
     };
 

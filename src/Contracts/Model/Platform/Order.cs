@@ -67,6 +67,10 @@ public sealed class Order
     public long? ImageBytes { get; init; }
     /// <summary>What the order asked to reach (spec#211): sites; null for no network at all.</summary>
     public string? Network { get; init; }
+    /// <summary>Whether what the order's job moves into /land reaches the account's storage as it runs (spec#218), and how many files and bytes have.</summary>
+    public bool Land { get; init; }
+    public int LandedCount { get; set; }
+    public long LandedBytes { get; set; }
     /// <summary>The sites the order may reach, as the platform listed them when it was taken.</summary>
     public IReadOnlyList<string> Sites { get; init; } = [];
     /// <summary>The one port the order's job answers on (spec#211); null for none.</summary>

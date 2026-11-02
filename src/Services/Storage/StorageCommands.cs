@@ -13,7 +13,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
 {
     public static readonly IReadOnlySet<string> Commands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "request-upload", "complete-upload", "abort-upload", "delete-objects", "forget-job-output", "begin-job-output", "complete-job-output", "fail-job-output"
+        "request-upload", "complete-upload", "abort-upload", "delete-objects", "forget-job-output", "begin-job-output", "complete-job-output", "fail-job-output", "begin-job-landing", "complete-job-landing"
     };
 
     public static bool Takes(string? schema) => schema is not null && Commands.Contains(schema);
@@ -49,6 +49,8 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                 case "begin-job-output": await BeginOutputAsync(request, data); break;
                 case "complete-job-output": await CompleteOutputAsync(request, data); break;
                 case "fail-job-output": await FailOutputAsync(request, data); break;
+                case "begin-job-landing": await BeginLandingAsync(request, data); break;
+                case "complete-job-landing": await CompleteLandingAsync(request, data); break;
             }
         }
         catch (ObjectStoreException ex)
@@ -128,20 +130,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var bytes = Whole(data, "Bytes");
         var single = Text(data, "Shape") == "single";
         await EnsureOpenAsync(account);
-        var (quota, urlSeconds, _) = await PlatformAsync();
-        var (setRead, set) = await accounts.TryGetPlatformSettingsAsync();
-        if (!setRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
-        var cap = PlatformSettings.Value(set, PlatformSettings.StorageMaxOpenUploads);
-        if ((await OpenRecordsAsync(account)).Count(r => r.Record.CompletedAt is null) >= cap)
-            throw new InvalidPayloadException($"Upload: the account has {cap} uploads open, the most it may (storage.max_open_uploads). Complete or abort some (abort-upload) first.", new { field = "Upload", max_open_uploads = cap });
-        var (used, _) = await UsageAsync(account, quota);
-        if (used >= quota)
-            throw new CommandRefusedException(QuotaExceeded, $"The account's storage is full: it holds {used} bytes of its {quota}. Delete objects (delete-objects) or outputs (forget-job-output) first, then upload.", new { field = "Bytes", used_bytes = used, quota_bytes = quota });
-        var (read, held) = await storage.TryGetObjectAsync(account, key!);
-        if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
-        var left = quota - used + (held?.Bytes ?? 0);
-        if (bytes > left)
-            throw new InvalidPayloadException($"Bytes: {bytes} bytes is more than the {left} the account's quota leaves it. Delete objects first, or upload less.", new { field = "Bytes", quota_left_bytes = left });
+        var urlSeconds = await RoomForAsync(account, key!, bytes);
 
         var upload = UploadRecord.NewId();
         var expires = TimeSpan.FromSeconds(urlSeconds);
@@ -173,6 +162,26 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         answers.PutPlain(request.Id, answer);
     }
 
+    /// <summary>Whether the account may open one more upload of these bytes: its open uploads, its quota, what the key holds now. The answer is how long a url lasts.</summary>
+    private async Task<long> RoomForAsync(string account, string key, long bytes)
+    {
+        var (quota, urlSeconds, _) = await PlatformAsync();
+        var (setRead, set) = await accounts.TryGetPlatformSettingsAsync();
+        if (!setRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
+        var cap = PlatformSettings.Value(set, PlatformSettings.StorageMaxOpenUploads);
+        if ((await OpenRecordsAsync(account)).Count(r => r.Record.CompletedAt is null) >= cap)
+            throw new InvalidPayloadException($"Upload: the account has {cap} uploads open, the most it may (storage.max_open_uploads). Complete or abort some (abort-upload) first.", new { field = "Upload", max_open_uploads = cap });
+        var (used, _) = await UsageAsync(account, quota);
+        if (used >= quota)
+            throw new CommandRefusedException(QuotaExceeded, $"The account's storage is full: it holds {used} bytes of its {quota}. Delete objects (delete-objects) or outputs (forget-job-output) first, then upload.", new { field = "Bytes", used_bytes = used, quota_bytes = quota });
+        var (read, held) = await storage.TryGetObjectAsync(account, key);
+        if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
+        var left = quota - used + (held?.Bytes ?? 0);
+        if (bytes > left)
+            throw new InvalidPayloadException($"Bytes: {bytes} bytes is more than the {left} the account's quota leaves it. Delete objects first, or upload less.", new { field = "Bytes", quota_left_bytes = left });
+        return urlSeconds;
+    }
+
     private async Task CompleteUploadAsync(CloudEventRequest request, JsonObject data)
     {
         var account = Text(data, "TenantId")!;
@@ -180,6 +189,12 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var record = await UploadRecord.ReadAsync(objects, UploadRecord.KeyOf(account, upload));
         if (record is null || record.Account != account || record.Kind != UploadRecord.ObjectKind)
             throw new InvalidPayloadException("Upload: no upload of this account with this id. request-upload opens one.", new { field = "Upload" });
+        await FinishObjectAsync(request, data, account, upload, record);
+    }
+
+    /// <summary>An object's upload ends: read back, held to the quota, copied into place and recorded. Completing again is safe.</summary>
+    private async Task FinishObjectAsync(CloudEventRequest request, JsonObject data, string account, string upload, UploadRecord record)
+    {
         var stage = UploadRecord.StageKey(upload);
         var objectKey = ObjectKeys.Stored(account, record.Key);
         if (record.CompletedAt is null)
@@ -344,6 +359,56 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var current = order;
         await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { } o) && (current = o) is not null && o.Output == OutputStates.Pending, Windlet.Services.Queries.RegistryQueries.Placed);
         return current;
+    }
+
+    // ── what a job lands ──
+
+    /// <summary>
+    /// For the node an order runs on: one presigned PUT for one file its job moved into /land, under the order's own prefix of the ordering
+    /// account, with its size signed in (spec#218). The url stays with the node: it is on no event and in no log.
+    /// </summary>
+    private async Task BeginLandingAsync(CloudEventRequest request, JsonObject data)
+    {
+        var order = await OrderForCallerAsync(data);
+        if (!order.Land) throw new InvalidPayloadException($"Order: {order.Id} did not ask to land its results.", new { field = "Order" });
+        var name = Text(data, "Name");
+        if (ObjectKeys.LandedNameRefusal(name, "Name") is { } refused) throw new InvalidPayloadException(refused, new { field = "Name" });
+        var bytes = Whole(data, "Bytes");
+        if (bytes > SingleMaxBytes)
+            throw new InvalidPayloadException($"Bytes: a file in /land is at most {SingleMaxBytes} bytes; write a larger one to /output, which is stored when the job ends.", new { field = "Bytes" });
+        var (_, _, outputSeconds) = await PlatformAsync();
+        if (order.EndedAt is { } ended && DateTime.UtcNow - ended > TimeSpan.FromSeconds(outputSeconds))
+            throw new InvalidPayloadException($"Order: the {outputSeconds} seconds a file has after the end are over.", new { field = "Order" });
+        var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
+        if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
+        var most = PlatformSettings.Value(set, PlatformSettings.JobsLandedPerOrder);
+        if (order.LandedCount >= most)
+            throw new InvalidPayloadException($"Name: this order has landed {order.LandedCount} files, the most it may (jobs.landed_per_order). Write the rest to /output.", new { field = "Name" });
+        var key = ObjectKeys.Landed(order.Id, name!);
+        var (read, held) = await storage.TryGetObjectAsync(order.AccountId, key);
+        if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
+        if (held is not null) throw new InvalidPayloadException($"Name: {name} has landed already; a landed file is never replaced. Give the new one another name.", new { field = "Name" });
+        await EnsureOpenAsync(order.AccountId);
+        var urlSeconds = await RoomForAsync(order.AccountId, key, bytes);
+        var upload = UploadRecord.NewId();
+        var expires = TimeSpan.FromSeconds(urlSeconds);
+        await objects.PutAsync(UploadRecord.KeyOf(order.AccountId, upload), new UploadRecord(order.AccountId, key, bytes, null, 0, UploadRecord.ObjectKind, order.Id, DateTime.UtcNow).ToJson());
+        answers.PutPlain(request.Id, new JsonObject { ["upload"] = upload, ["url"] = objects.PresignPut(UploadRecord.StageKey(upload), expires, bytes), ["expires_at"] = (DateTime.UtcNow + expires).ToString("O") });
+    }
+
+    /// <summary>The file is uploaded: read back and held to its size as any object, then told to the order. The same completion twice stores and tells once.</summary>
+    private async Task CompleteLandingAsync(CloudEventRequest request, JsonObject data)
+    {
+        var order = await OrderForCallerAsync(data);
+        var upload = Text(data, "Upload")!;
+        var record = await UploadRecord.ReadAsync(objects, UploadRecord.KeyOf(order.AccountId, upload));
+        if (record is null || record.Kind != UploadRecord.ObjectKind || record.Order != order.Id || !record.Key.StartsWith($"{ObjectKeys.LandedPrefix}{order.Id}/", StringComparison.Ordinal))
+            throw new InvalidPayloadException("Upload: no landing of this order with this id. begin-job-landing opens one.", new { field = "Upload" });
+        await FinishObjectAsync(request, data, order.AccountId, upload, record);
+        await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "land-job-result", new JsonObject
+        {
+            ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Name"] = record.Key[(record.Key.LastIndexOf('/') + 1)..], ["Bytes"] = record.Bytes, ["Sha256"] = Text(data, "Sha256")
+        });
     }
 
     private async Task BeginOutputAsync(CloudEventRequest request, JsonObject data)

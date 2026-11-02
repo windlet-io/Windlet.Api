@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BeginJobLanding",
+  "description": "For a node, for an order placed on it that asked to land its results: opens the upload of one file its job moved into /land. The answer (in the 201) has upload, url (one presigned PUT for this object alone, its size signed in) and expires_at: PUT the file's exact bytes, then send complete-job-landing. The url is never logged. Refused naming Name for a name that is not one segment of A-Z a-z 0-9 . _ - with no leading dot, for one that landed already, or past jobs.landed_per_order; naming Bytes past 5 GiB or past what the account's storage quota leaves; QUOTA_EXCEEDED for a full account; naming Order for an order not placed on this node, one that did not ask, or past storage.output_seconds after its end. A file refused stays on the order's disk, and the node says why in the job's logs.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64 },
+    "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+    "Order": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The order's id." },
+    "Name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The file's name in /land." },
+    "Bytes": { "type": "integer", "minimum": 0, "description": "The file's exact size." }
+  },
+  "required": ["TenantId", "Order", "Name", "Bytes"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "node"
+}

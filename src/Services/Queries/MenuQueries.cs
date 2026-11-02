@@ -53,7 +53,8 @@ public static class MenuQueries
         }, counts, pricesRead ? PlatformSettings.Sites(prices) : PlatformSettings.DefaultSites.Split(','),
             read ? [.. menu.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, menu) && Placement.GivesNetwork(n, MarketCommands.Sites))).Select(s => s.Name)] : [],
             read ? [.. menu.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, menu) && Placement.GivesPort(n, MarketCommands.AnyPort))).Select(s => s.Name)] : [],
-            PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.JobsRelayGibPerOrder)), held);
+            PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.JobsRelayGibPerOrder),
+            read ? [.. menu.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, menu) && Placement.GivesLand(n, true))).Select(s => s.Name)] : []), held);
     }
 
     public static void RegisterWith(QueryEndpoint endpoint, Menu menu, IMarketStore market, IAccountStore accounts, AppSettings settings)
@@ -83,6 +84,11 @@ public static class MenuQueries
                         "type": "object",
                         "description": "What run-job's Port gives: the sizes a node on the market that offers ports serves now, whose tunnel to the gateway is up; an order for a size it does not list waits for one and ends unplaced at its deadline, at no charge. And how much one order's port may carry, both directions counted, in GiB",
                         "properties": { "sizes": { "type": "array", "items": { "type": "string" } }, "relay_gib_per_order": { "type": "integer" } }
+                      },
+                      "job_land": {
+                        "type": "object",
+                        "description": "What run-job's Land gives: the sizes a node on the market that offers it serves now; an order for another size waits, or ends unplaced at no charge.",
+                        "properties": { "sizes": { "type": "array", "items": { "type": "string" } } }
                       },
                       "sizes": { "type": "array", "items": {{SizeSchema}} }
                     }

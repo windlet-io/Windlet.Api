@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CompleteJobLanding",
+  "description": "For a node: the file begin-job-landing opened is uploaded. The platform reads its size back, discards it if it is not the size begun or the account's quota no longer holds it, stores it as the account's object landed/<order>/<name> and records ResultLandedV1 on the order, whatever the order's phase. Completing again is safe.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64 },
+    "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+    "Order": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The order's id." },
+    "Upload": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The upload begin-job-landing answered." },
+    "Sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the bytes the node sent, in lowercase hex: the node's word." }
+  },
+  "required": ["TenantId", "Order", "Upload", "Sha256"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "node"
+}

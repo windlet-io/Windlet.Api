@@ -24,7 +24,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Network", "Sites", "Port", "Endpoint", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
+        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Network", "Sites", "Port", "Endpoint", "Land", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
         ["stop-job"] = ["CorrelationId", "TenantId"],
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
@@ -42,7 +42,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["retire-node"] = ["TenantId", "Node"],
         ["store-job-output"] = ["CorrelationId", "TenantId", "Bytes", "Files", "FilesTruncated", "Seconds"],
         ["fail-job-output"] = ["CorrelationId", "TenantId", "Reason"],
-        ["forget-job-output"] = ["CorrelationId", "TenantId"]
+        ["forget-job-output"] = ["CorrelationId", "TenantId"],
+        ["land-job-result"] = ["CorrelationId", "TenantId", "Name", "Bytes", "Sha256"]
     };
 
     /// <summary>The administrator's commands on a node (x-scope admin): a node of the fleet unless TenantId names another account's.</summary>
@@ -55,7 +56,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "JobNetwork", "JobPort", "Draining", "Contract", "FailedBuild"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "JobNetwork", "JobPort", "JobLand", "Draining", "Contract", "FailedBuild"];
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";
@@ -190,6 +191,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var disk = OrderDisk(size, payload["DiskBytes"]);
         if (disk is { } bytes) payload["DiskBytes"] = bytes;
         else payload.Remove("DiskBytes");
+        if (payload["Land"] is not JsonValue land || !land.TryGetValue<bool>(out var lands) || !lands) payload.Remove("Land");
+        else if (disk is null)
+            throw new InvalidPayloadException($"Land: size {size.Name} sells no disk, and what a job lands waits on its disk. Order a size with a disk_bytes.", new { field = "Land" });
         await ResolveStorageAsync(tenantId, size, disk, payload);
         var (pricesRead, prices) = await accounts.TryGetPlatformSettingsAsync();
         if (!pricesRead) throw new PlatformUnavailableException("The menu's prices could not be read; try again in a moment.");
@@ -509,7 +513,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 payload["Draining"] is JsonValue drains && drains.TryGetValue<bool>(out var draining) && draining,
                 contract, NodeContract.Held(contract), Text(payload, "FailedBuild"),
                 payload["JobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork,
-                payload["JobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort));
+                payload["JobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort,
+                payload["JobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand));
         }
         catch (Exception ex)
         {

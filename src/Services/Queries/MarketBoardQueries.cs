@@ -29,13 +29,13 @@ public static class MarketBoardQueries
                       "orders": { "type": "array", "items": { "type": "object", "properties": {
                         "order": { "type": "string" }, "tenant_id": { "type": "string" }, "queued_at": { "type": "string", "format": "date-time" },
                         "deadline_seconds": { "type": ["integer", "null"] }, "memory_bytes": { "type": "integer" }, "compute_api": { "type": "string" },
-                        "compute_version": { "type": ["string", "null"] }, "host_memory_bytes": { "type": ["integer", "null"] }, "disk_bytes": { "type": ["integer", "null"] }, "image_bytes": { "type": ["integer", "null"] }, "network": { "type": ["string", "null"] }, "port": { "type": ["integer", "null"] }, "placed_at": { "type": ["string", "null"], "format": "date-time" }, "node_id": { "type": ["string", "null"] }, "device": { "type": ["string", "null"] },
+                        "compute_version": { "type": ["string", "null"] }, "host_memory_bytes": { "type": ["integer", "null"] }, "disk_bytes": { "type": ["integer", "null"] }, "image_bytes": { "type": ["integer", "null"] }, "network": { "type": ["string", "null"] }, "port": { "type": ["integer", "null"] }, "land": { "type": "boolean" }, "placed_at": { "type": ["string", "null"], "format": "date-time" }, "node_id": { "type": ["string", "null"] }, "device": { "type": ["string", "null"] },
                         "started_at": { "type": ["string", "null"], "format": "date-time" }, "stopping_since": { "type": ["string", "null"], "format": "date-time" },
                         "attempt": { "type": "integer" }, "requeued_at": { "type": ["string", "null"], "format": "date-time" }, "tried_nodes": { "type": "array", "items": { "type": "string" } } } } },
                       "nodes": { "type": "array", "items": { "type": "object", "properties": {
                         "node_id": { "type": "string" }, "tenant_id": { "type": "string" }, "name": { "type": "string" }, "state": { "type": "string" }, "status": { "type": ["string", "null"] },
                         "holds_key": { "type": "boolean" }, "heard_at": { "type": ["string", "null"], "format": "date-time" }, "driver": { "type": ["string", "null"] }, "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha. Null: the node did not say (one built before it did)." },
-                        "devices": { "type": "array" }, "host_memory_bytes": { "type": ["integer", "null"] }, "smallest_memory_bytes": { "type": ["integer", "null"] }, "free_disk_bytes": { "type": ["integer", "null"] }, "image_bound_bytes": { "type": ["integer", "null"] }, "job_network": { "type": "boolean" }, "job_port": { "type": "boolean" }, "draining": { "type": "boolean", "description": "Draining to upgrade itself (spec#134): nothing is placed on it" }, "held": { "type": "boolean", "description": "Held for a contract below the platform's (spec#134): nothing is placed on it" } } } },
+                        "devices": { "type": "array" }, "host_memory_bytes": { "type": ["integer", "null"] }, "smallest_memory_bytes": { "type": ["integer", "null"] }, "free_disk_bytes": { "type": ["integer", "null"] }, "image_bound_bytes": { "type": ["integer", "null"] }, "job_network": { "type": "boolean" }, "job_port": { "type": "boolean" }, "job_land": { "type": "boolean" }, "draining": { "type": "boolean", "description": "Draining to upgrade itself (spec#134): nothing is placed on it" }, "held": { "type": "boolean", "description": "Held for a contract below the platform's (spec#134): nothing is placed on it" } } } },
                       "outputs": { "type": "array", "items": { "type": "object", "properties": {
                         "order": { "type": "string" }, "tenant_id": { "type": "string" }, "ended_at": { "type": "string", "format": "date-time" }, "node_id": { "type": ["string", "null"] }, "disk_bytes": { "type": ["integer", "null"] } } } },
                       "settings": { "type": "object", "properties": { "storage_input_seconds": { "type": "integer" }, "storage_output_seconds": { "type": "integer" } } },
@@ -72,7 +72,7 @@ public static class MarketBoardQueries
     private static object Order(Order o) => new
     {
         order = o.Id, tenant_id = o.AccountId, queued_at = o.QueuedAt, deadline_seconds = o.DeadlineSeconds, memory_bytes = o.MemoryBytes,
-        compute_api = o.ComputeApi, compute_version = o.ComputeVersion, host_memory_bytes = o.HostMemoryBytes, disk_bytes = o.DiskBytes, image_bytes = o.ImageBytes, network = o.Network, port = o.Port, placed_at = o.PlacedAt, node_id = o.NodeId, device = o.Device, started_at = o.StartedAt,
+        compute_api = o.ComputeApi, compute_version = o.ComputeVersion, host_memory_bytes = o.HostMemoryBytes, disk_bytes = o.DiskBytes, image_bytes = o.ImageBytes, network = o.Network, port = o.Port, land = o.Land, placed_at = o.PlacedAt, node_id = o.NodeId, device = o.Device, started_at = o.StartedAt,
         stopping_since = o.StoppingSince, attempt = o.Attempt, requeued_at = o.RequeuedAt,
         tried_nodes = o.Attempts.Select(a => a.NodeId).OfType<string>().Distinct().ToArray()
     };
@@ -80,6 +80,6 @@ public static class MarketBoardQueries
     private static object Node(NodeRecord n, Menu menu) => new
     {
         node_id = n.Id, tenant_id = n.AccountId, name = n.Name, state = n.State, status = n.Status, holds_key = n.KeyHash is not null, heard_at = n.ObservedAt,
-        driver = n.Driver, build = n.Build, devices = n.Devices.DeepClone(), host_memory_bytes = n.HostMemoryBytes, smallest_memory_bytes = Placement.SmallestFloor(n, menu), free_disk_bytes = n.FreeDiskBytes, image_bound_bytes = n.ImageBoundBytes, job_network = n.JobNetwork, job_port = n.JobPort, draining = n.Draining, held = NodeContract.Held(n)
+        driver = n.Driver, build = n.Build, devices = n.Devices.DeepClone(), host_memory_bytes = n.HostMemoryBytes, smallest_memory_bytes = Placement.SmallestFloor(n, menu), free_disk_bytes = n.FreeDiskBytes, image_bound_bytes = n.ImageBoundBytes, job_network = n.JobNetwork, job_port = n.JobPort, job_land = n.JobLand, draining = n.Draining, held = NodeContract.Held(n)
     };
 }

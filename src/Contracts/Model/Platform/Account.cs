@@ -85,6 +85,8 @@ public sealed class NodeRecord
     public bool JobNetwork { get; set; }
     /// <summary>Whether the node offers an order a port, as its latest readings said (spec#211), which it says while it holds its tunnel to the gateway: an order that asks for one goes only to a node that does.</summary>
     public bool JobPort { get; set; }
+    /// <summary>Whether the node takes what a job moves into /land as it runs, as its latest readings said (spec#218): an order that asks goes only to a node that does.</summary>
+    public bool JobLand { get; set; }
     /// <summary>The node's contract its latest readings spoke (spec#134), as the edge read it: null for readings kept before it said. Held or served by the API's NodeContract.</summary>
     public int? Contract { get; set; }
     /// <summary>The last build the node's installer put back because it did not come up, as its latest readings said (spec#134). Null: they said none.</summary>

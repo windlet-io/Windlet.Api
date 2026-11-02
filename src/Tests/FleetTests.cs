@@ -124,7 +124,7 @@ public class FleetTests
         using var node = _factory.WithKey("own-key");
         Assert.That((await Readings(node)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var commands = await Testbed.Json(await node.GetAsync($"/api/best/tenants/{Fleet}/commands"));
-        Assert.That(commands.GetProperty("commands").EnumerateArray().Select(c => c.GetProperty("schema").GetString()), Is.EquivalentTo(new[] { "report-readings", "report-logs", "report-node-logs", "report-facts", "begin-job-output", "complete-job-output", "fail-job-output" }));
+        Assert.That(commands.GetProperty("commands").EnumerateArray().Select(c => c.GetProperty("schema").GetString()), Is.EquivalentTo(new[] { "report-readings", "report-logs", "report-node-logs", "report-facts", "begin-job-output", "complete-job-output", "fail-job-output", "begin-job-landing", "complete-job-landing" }));
         Assert.That((await node.GetAsync($"/api/best/tenants/{Fleet}/events?limit=1")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "the fleet's stream opens to its node");
 
         var shown = await FleetNode();

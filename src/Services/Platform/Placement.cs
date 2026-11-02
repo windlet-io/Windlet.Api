@@ -37,6 +37,9 @@ public static class Placement
     /// </summary>
     public static bool GivesNetwork(NodeRecord node, string? network) => network is null || node.JobNetwork;
 
+    /// <summary>Whether a node gives an order the landing it asked for (spec#218): any node for an order that did not ask; for one that did, only a node whose readings said so. The same as market-pm's Fit.</summary>
+    public static bool GivesLand(NodeRecord node, bool land) => !land || node.JobLand;
+
     /// <summary>
     /// Whether a node gives an order the port it asked for (spec#211): any node for an order that asked for none; for one that did, only a
     /// node whose readings said it offers ports, which it says while it holds its tunnel to the gateway. A node that said nothing offers none.
