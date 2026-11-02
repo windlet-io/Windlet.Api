@@ -299,6 +299,14 @@ second = str(uuid.UUID(asked["device_code"].split(".", 1)[0]))
 registrations.add(second)
 command("approve-admin-registration", "ApproveAdminRegistration", {"CorrelationId": second, "AdminId": ADMIN, "UserCode": asked["user_code"]})
 key = poll(asked["device_code"], lambda s, a: s == 200, "a second admin key")["access_token"]
+deadline, told = time.time() + 30, []
+while not told and time.time() < deadline:
+    s, feed = http("GET", f"{LANE}/events?type=AdminKeyRevoked&limit=50", headers={"X-Api-Key": key})
+    told = [e for e in (feed or {}).get("events", []) if e.get("data", {}).get("admin") == ADMIN] if s == 200 else []
+    time.sleep(0 if told else 1)
+if not told or "hash" in str(told[0]).lower():
+    fail(f"the admin feed did not tell the revoke, with the administrator's id alone: {s} {str(told)[:300]}")
+print("ok: the admin feed told the revoke")
 command("forget-apikey", "ForgetApiKey", {"User": f"{uuid.uuid4()}@example.test"}, expect=400)
 command("forget-apikey", "ForgetApiKey", {"User": ADMIN})
 s, _ = http("GET", f"{LANE}/queries/get-administrators", headers={"X-Api-Key": key})
