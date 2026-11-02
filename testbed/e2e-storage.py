@@ -298,6 +298,34 @@ s, storage = query(owner, "get-storage", owner_key)
 if storage["used_bytes"] != len(data) + output["bytes"]:
     fail(f"the output does not count toward the storage: {storage}")
 print("ok: another account reads none of it, and the output counts toward the storage")
+
+failed, s, r = run_order(owner, owner_key, stranger, node_id, node_name, DiskBytes=small["disk_bytes"])
+if s != 201:
+    fail(f"run-job refused an order with its size's disk: {s} {r}")
+place(failed, owner, stranger, node_id, node_name)
+ok(stranger, "report-facts", "ReportFacts", {"TenantId": stranger, "Node": node_name, "Facts": [
+    fact("JobStarted", failed), fact("JobFailed", failed, {"job": failed, "reason": "the container engine says its container failed", "output_follows": True})]}, node_key)
+eventually("a failed job's output pending", lambda: query(owner, f"get-job-output?order={failed}", owner_key)[1].get("state") == "pending")
+ok(stranger, "begin-job-output", "BeginJobOutput", {"TenantId": stranger, "Order": failed}, node_key)
+s, part = query(stranger, f"get-job-output-part?order={failed}&part=1", node_key)
+if s != 200:
+    fail(f"get-job-output-part answered {s} for a failed job's output: {part}")
+s, _, headers = raw("PUT", part["url"], b"what the job left")
+if s != 200 or "ETag" not in headers:
+    fail(f"the store refused a failed job's output: {s} {headers}")
+ok(stranger, "complete-job-output", "CompleteJobOutput", {"TenantId": stranger, "Order": failed, "Parts": [{"Number": 1, "ETag": headers["ETag"]}],
+                                                          "Files": [{"Path": "left.txt", "Bytes": 17}], "FilesTruncated": False, "Seconds": 1}, node_key)
+eventually("a failed job's output stored", lambda: query(owner, f"get-job-output?order={failed}", owner_key)[1].get("state") == "stored")
+silent, s, r = run_order(owner, owner_key, stranger, node_id, node_name, DiskBytes=small["disk_bytes"])
+if s != 201:
+    fail(f"run-job refused an order with its size's disk: {s} {r}")
+place(silent, owner, stranger, node_id, node_name)
+ok(stranger, "report-facts", "ReportFacts", {"TenantId": stranger, "Node": node_name, "Facts": [
+    fact("JobStarted", silent), fact("JobFailed", silent, {"job": silent, "reason": "the node that ran it was stopped by its owner"})]}, node_key)
+eventually("the failure folded", lambda: next((o for o in query(owner, "get-orders", owner_key)[1].get("orders", []) if o["order"] == silent and o["phase"] == "ended"), None))
+if query(owner, f"get-job-output?order={silent}", owner_key)[1].get("state") != "none":
+    fail("a failure that says nothing of its output left one pending")
+print("ok: a job that failed on a node that lives has its output stored, and a failure that says nothing of it has none")
 s, theirs = query(stranger, "get-storage", stranger_key)
 if theirs["used_bytes"] != len(theirs_data):
     fail(f"another account's stored output counts toward this one's storage: {theirs}")
@@ -314,6 +342,7 @@ if [(i["key"], i["unpack"]) for i in chained] != [(f"orders/{order}/output.tar.g
 print("ok: an order resumes from an earlier order's output, the node told to unpack it")
 
 ok(owner, "forget-job-output", "ForgetJobOutput", {"TenantId": owner, "Order": order}, owner_key)
+ok(owner, "forget-job-output", "ForgetJobOutput", {"TenantId": owner, "Order": failed}, owner_key)
 s, output = query(owner, f"get-job-output?order={order}", owner_key)
 if output["state"] != "forgotten":
     fail(f"a forgotten output reads {output}")

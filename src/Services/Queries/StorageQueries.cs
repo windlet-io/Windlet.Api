@@ -156,7 +156,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-job-output",
             Version: "1.0",
-            Description: "What an order's job left in its /output: state (none: it never started or ended failed; pending: stored once its node has uploaded it; stored; failed, with reason; forgotten: deleted by forget-job-output), the archive's bytes, its files (path, bytes; files_truncated when the list was cut) and, once stored, a short-lived download url (GET it with curl, no credential; the archive is one output.tar.gz) and url_expires_at. The listing is the node's own word. Parameter: order (its id). ORDER_NOT_FOUND for an order that is not the account's.",
+            Description: "What an order's job left in its /output: state (none: it never started, or it failed where nothing could be packed: its node lost, stopping or restarted, or the container engine gone; pending: stored once its node has uploaded it; stored; failed, with reason; forgotten: deleted by forget-job-output), the archive's bytes, its files (path, bytes; files_truncated when the list was cut) and, once stored, a short-lived download url (GET it with curl, no credential; the archive is one output.tar.gz) and url_expires_at. The listing is the node's own word. Parameter: order (its id). ORDER_NOT_FOUND for an order that is not the account's.",
             ParametersSchema: """
                 {
                   "description": "An order's output.",

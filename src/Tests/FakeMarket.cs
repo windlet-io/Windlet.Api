@@ -302,7 +302,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
             case "JobStarted": order.Phase = OrderPhases.Running; order.StartedAt ??= now; order.Job = d is null ? order.Id : BestEvents.Text(d, "job") ?? order.Id; break;
             case "JobListening" when order.Port is not null && order.StartedAt is not null: order.ListeningAt ??= now; break;
             case "JobFinished": Close(order, OrderOutcomes.Finished, null, now); break;
-            case "JobFailed": Close(order, OrderOutcomes.Failed, d is null ? null : BestEvents.Text(d, "reason"), now); break;
+            case "JobFailed": Close(order, OrderOutcomes.Failed, d is null ? null : BestEvents.Text(d, "reason"), now, d?["output_follows"]?.GetValue<bool>() == true); break;
             case "JobStopped": Close(order, OrderOutcomes.Stopped, d is null ? null : BestEvents.Text(d, "reason") ?? "stopped by its client", now); break;
         }
         var same = order.NodeTenantId == order.AccountId;
@@ -385,16 +385,16 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         TellNode(order, outcome == OrderOutcomes.Stopped ? "JobStopped" : "JobFailed", new JsonObject { ["job"] = order.Job ?? order.Id, ["order"] = order.Id, ["peer"] = order.Node, ["reason"] = reason }, now);
     }
 
-    private static void Close(Order order, string outcome, string? reason, DateTime now)
+    private static void Close(Order order, string outcome, string? reason, DateTime now, bool followsAFailure = false)
     {
         var wasLive = order.IsLive;
         order.Phase = OrderPhases.Ended; order.Outcome = outcome; order.Reason = reason; order.EndedAt = now;
-        ExpectOutput(order, wasLive);
+        ExpectOutput(order, wasLive, followsAFailure);
     }
 
-    private static void ExpectOutput(Order order, bool wasLive)
+    private static void ExpectOutput(Order order, bool wasLive, bool followsAFailure)
     {
-        if (wasLive && !order.IsLive && order.StartedAt is not null && order.Outcome is OrderOutcomes.Finished or OrderOutcomes.Stopped) order.OutputState = OutputStates.Pending;
+        if (wasLive && !order.IsLive && order.StartedAt is not null && (order.Outcome is OrderOutcomes.Finished or OrderOutcomes.Stopped || followsAFailure)) order.OutputState = OutputStates.Pending;
     }
 
     private void SetState(NodeRecord node, string state, DateTime now)

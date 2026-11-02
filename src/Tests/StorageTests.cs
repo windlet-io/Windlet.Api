@@ -456,6 +456,21 @@ public class StorageTests
     }
 
     [Test]
+    public async Task A_job_that_failed_on_a_node_that_lives_has_its_output_stored_and_one_that_says_nothing_has_none()
+    {
+        var order = await Order(_agent, _account);
+        _factory.Market.Up(_host, "lab-a");
+        _factory.Market.Place(order, _host, "lab-a");
+        await Ok(Send(_node, _host, "report-facts", new { TenantId = _host, Node = "lab-a", Facts = new[] { Fact("JobStarted", order), Fact("JobFailed", order, new { job = order, reason = "the container engine says its container failed", output_follows = true }) } }));
+        Assert.That((await Query(_agent, _account, $"get-job-output?order={order}")).GetProperty("state").GetString(), Is.EqualTo("pending"));
+        await BeginAndComplete(order, 4096);
+        Assert.That((await Query(_agent, _account, $"get-job-output?order={order}")).GetProperty("state").GetString(), Is.EqualTo("stored"));
+
+        var other = await RunToEnd(await Order(_agent, _account), "JobFailed");
+        Assert.That((await Query(_agent, _account, $"get-job-output?order={other}")).GetProperty("state").GetString(), Is.EqualTo("none"));
+    }
+
+    [Test]
     public async Task A_finished_run_leaves_a_pending_output_the_node_uploads_in_parts_and_the_renter_downloads()
     {
         var order = await RunToEnd(await Order(_agent, _account));
