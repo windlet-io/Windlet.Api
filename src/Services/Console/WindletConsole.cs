@@ -92,9 +92,10 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
     /// <summary>Runs one turn, writing what happens to <paramref name="events"/> and completing it at the end, whatever happened.</summary>
     public async Task RunAsync(string tenantId, string person, string session, ConsoleTurn turn, ConsoleModel? model, ChannelWriter<ConsoleEvent> events, CancellationToken ct)
     {
+        var added = new List<ConsoleItem>();
         try
         {
-            await TurnAsync(tenantId, person, session, turn, model, events, ct);
+            await TurnAsync(tenantId, person, session, turn, model, added, events, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -103,11 +104,13 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
         catch (Exception ex) when (model is { OwnKey: true } && models.IsKeyRefusal(ex))
         {
             logger.LogInformation("The model provider refused a person's own key");
+            KeepWhatHappened(added, events);
             events.TryWrite(new ConsoleEvent("error", new { message = "OpenAI refused your own key. Check it, or clear it, on the account page." }));
         }
         catch (Exception ex)
         {
             logger.LogError("The Console stopped on {Error}", ex.GetType().Name);
+            KeepWhatHappened(added, events);
             events.TryWrite(new ConsoleEvent("error", new { message = "The Console stopped on an error. Send your message again." }));
         }
         finally
@@ -116,7 +119,13 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
         }
     }
 
-    private async Task TurnAsync(string tenantId, string person, string session, ConsoleTurn turn, ConsoleModel? model, ChannelWriter<ConsoleEvent> events, CancellationToken ct)
+    /// <summary>What a turn that broke did before it broke, so the next turn knows it: above all a command that went out.</summary>
+    private static void KeepWhatHappened(List<ConsoleItem> added, ChannelWriter<ConsoleEvent> events)
+    {
+        if (added.Count > 0) events.TryWrite(new ConsoleEvent("items", new { items = added }));
+    }
+
+    private async Task TurnAsync(string tenantId, string person, string session, ConsoleTurn turn, ConsoleModel? model, List<ConsoleItem> added, ChannelWriter<ConsoleEvent> events, CancellationToken ct)
     {
         // A person's own key lives only in this turn's client; the platform's clients are kept.
         using var ownClient = model is { OwnKey: true } ? model.Client : null;
@@ -149,7 +158,6 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
         }
 
         var messages = History(items);
-        var added = new List<ConsoleItem>();
         if (model.Notice is { } notice)
         {
             added.Add(new ConsoleItem { Kind = ConsoleItem.Reply, Text = notice });
@@ -167,7 +175,10 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
             // Said so the model does not ask again for what the person just gave.
             if (allowed) answer = ok ? $"The person allowed it on the page, and it was sent. {answer}" : $"The person allowed it, but Windlet refused it: {answer}";
             messages.Add(Result(waitingId, Cut(answer, c.MaxAnswerChars)));
-            added.Add(Answered(waiting, ok, answer));
+            var settled = Answered(waiting, ok, answer);
+            added.Add(settled);
+            // Told at once: the person may press Stop during the model's reply, and the page must not hold a sent command as still waiting.
+            if (allowed) await Send(events, "items", new { items = new[] { settled } }, ct);
             await Send(events, "answer", new { id = waitingId, ok, label = waiting.Label }, ct);
         }
 
@@ -320,8 +331,8 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
         return (ok, minted is null ? answer : $"{answer}\n(CorrelationId {minted} was filled in for you.)");
     }
 
-    /// <summary>The CorrelationId of a command the person allowed, made from its step: an Allow pressed again after a turn that broke
-    /// sends the same one, so the surface refuses a second order.</summary>
+    /// <summary>The CorrelationId of a command the person allowed, made from its step: the same step sent again names the same one, so
+    /// the surface refuses a second order.</summary>
     private static string Correlation(string tenantId, string stepId) =>
         new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"windlet-console:{tenantId}:{stepId}"))[..16]).ToString();
 

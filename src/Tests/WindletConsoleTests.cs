@@ -153,6 +153,41 @@ public class WindletConsoleTests
     }
 
     [Test]
+    public async Task A_turn_that_breaks_after_the_person_allowed_a_command_still_says_it_was_sent()
+    {
+        var best = new FakeBest { ["commands"] = new(200, Catalogue) };
+        var order = new { schema = "run-job", data = new { Size = "small", Image = "busybox", DeadlineSeconds = 300 } };
+        var model = new ScriptedModel(_ => [Call("c1", ConsoleTools.SendCommand, order)]);
+        var console = Console(model, best);
+        var asked = await Run(console, new ConsoleTurn { Say = "run it" });
+        var conversation = Items(asked).Select(i => i.Deserialize<ConsoleItem>(JsonSerializerOptions.Web)!).ToList();
+
+        model.Then(_ => throw new HttpRequestException("model down"));
+        var broke = await Run(console, new ConsoleTurn { Items = conversation, Decision = new ConsoleDecision { Id = "c1", Allow = true } });
+
+        var told = broke.Where(e => e.Name == "items").Select(e => Data(e)["items"]!.AsArray().Single()!.AsObject()).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(best.Posts, Has.Count.EqualTo(1));
+            Assert.That(broke.TakeWhile(e => e.Name != "answer").Count(e => e.Name == "items"), Is.EqualTo(1), "told before the model is asked, so a Stop during its reply cannot lose it");
+            Assert.That(told.All(i => i["id"]!.GetValue<string>() == "c1" && i["answer"]!.GetValue<string>().StartsWith("The person allowed it")), Is.True);
+            Assert.That(broke[^1].Name, Is.EqualTo("error"));
+        });
+    }
+
+    [Test]
+    public async Task A_turn_that_breaks_keeps_what_it_did_before_it_broke()
+    {
+        var best = new FakeBest { ["queries/get-menu"] = new(200, """{"sizes":[]}""") };
+        var model = new ScriptedModel(_ => [Call("c1", ConsoleTools.ExecuteQuery, new { schema = "get-menu" })], _ => throw new HttpRequestException("model down"));
+
+        var broke = await Run(Console(model, best), new ConsoleTurn { Say = "what is on offer?" });
+
+        Assert.That(Items(broke).Select(i => i["kind"]!.GetValue<string>()), Is.EqualTo(new[] { ConsoleItem.Said, ConsoleItem.Step }));
+        Assert.That(broke[^1].Name, Is.EqualTo("error"));
+    }
+
+    [Test]
     public async Task What_a_person_may_send_is_read_each_time_and_never_kept_from_someone_elses_catalogue()
     {
         var model = new ScriptedModel();
@@ -221,7 +256,7 @@ public class WindletConsoleTests
     {
         var events = await Run(Console(new ScriptedModel(_ => throw new HttpRequestException("model down")), new FakeBest()), new ConsoleTurn { Say = "hi" });
 
-        Assert.That(events.Single().Name, Is.EqualTo("error"));
+        Assert.That(events[^1].Name, Is.EqualTo("error"));
     }
 
     [Test]
@@ -283,9 +318,9 @@ public class WindletConsoleTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(Data(own.Single())["message"]!.GetValue<string>(), Does.Contain("your own key"));
-            Assert.That(Data(own.Single()).ToJsonString(), Does.Not.Contain("sk-secret"));
-            Assert.That(Data(platform.Single())["message"]!.GetValue<string>(), Does.Not.Contain("your own key"));
+            Assert.That(Data(own.Single(e => e.Name == "error"))["message"]!.GetValue<string>(), Does.Contain("your own key"));
+            Assert.That(Data(own.Single(e => e.Name == "error")).ToJsonString(), Does.Not.Contain("sk-secret"));
+            Assert.That(Data(platform.Single(e => e.Name == "error"))["message"]!.GetValue<string>(), Does.Not.Contain("your own key"));
         });
     }
 
