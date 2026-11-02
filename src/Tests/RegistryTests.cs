@@ -187,6 +187,7 @@ public class RegistryTests
         Assert.That(registry.GetProperty("host").GetString(), Is.EqualTo(WindletServerFactory.RegistryHost));
         Assert.That(registry.GetProperty("namespace").GetString(), Is.EqualTo(person));
         Assert.That(registry.GetProperty("login").GetProperty("command").GetString(), Is.EqualTo($"docker login {WindletServerFactory.RegistryHost} --username {person} --password-stdin"));
+        Assert.That(registry.GetProperty("login").GetProperty("password").GetString(), Does.Contain("best credential <connection>"));
         Assert.That(registry.GetProperty("quota_bytes").GetInt64(), Is.EqualTo(50L * 1024 * 1024 * 1024));
         Assert.That(registry.GetProperty("untagged").GetString(), Does.Contain("every Sunday from 03:30 UTC"));
 
