@@ -110,8 +110,18 @@ public class StripePaymentProviderTests
             Assert.That(_wire.Asked[2].Path, Is.EqualTo("/v1/customers/cus_1"));
             foreach (var part in new[] { "name=Dinuzzo Ltd", "email=bills@example.test", "address[line1]=1 High Street", "address[line2]=Floor 2, London", "address[country]=GB" })
                 Assert.That(_wire.Asked[2].Body, Does.Contain(part));
-            Assert.That(_wire.Asked[2].Body, Does.Not.Contain("postal_code").And.Not.Contain("address[state]"));
+            Assert.That(_wire.Asked[2].Body.Split('&'), Does.Contain("address[postal_code]=").And.Contain("address[state]="), "none is sent empty, so what an earlier identity held is cleared");
         });
+    }
+
+    [Test]
+    public async Task An_address_of_one_line_clears_the_second_line_an_earlier_identity_held()
+    {
+        _wire.Answer = _ => (HttpStatusCode.OK, """{"id":"cus_9","object":"customer"}""");
+
+        await Provider().SaveCustomerAsync("t", "cus_9", Identity with { AddressLines = ["1 High Street"] });
+
+        Assert.That(_wire.Asked.Single().Body.Split('&'), Does.Contain("address[line1]=1 High Street").And.Contain("address[line2]="));
     }
 
     [Test]

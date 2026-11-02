@@ -35,9 +35,9 @@ public sealed class StripePaymentProvider(IStripeClient client, PaymentsSettings
             Address = new AddressOptions
             {
                 Line1 = identity.AddressLines.FirstOrDefault(),
-                Line2 = identity.AddressLines.Count > 1 ? string.Join(", ", identity.AddressLines.Skip(1)) : null,
-                PostalCode = identity.PostalCode,
-                State = identity.State,
+                Line2 = identity.AddressLines.Count > 1 ? string.Join(", ", identity.AddressLines.Skip(1)) : string.Empty,
+                PostalCode = identity.PostalCode ?? string.Empty,
+                State = identity.State ?? string.Empty,
                 Country = identity.Country
             }
         });

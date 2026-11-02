@@ -514,5 +514,13 @@ address = stripe("get", f"/v1/customers/{us_session['customer']}")["address"]
 if us_session["status"] != "open" or (address["postal_code"], address["state"], address["country"]) != ("94105", "CA", "US"):
     fail(f"the US page is {us_session['status']}, the customer's address {address}")
 print(f"ok: a US address with its postal code and state opens the payment page (tax {us_session['automatic_tax']['status']}), the customer's address carrying both")
+send("e2e-pay-renter", "set-billing-identity", {"TenantId": RENTER, "LegalName": LEGAL_NAME, "AddressLines": ["1 High Street"], "Country": "GB", "BillingEmail": "bills@example.com"})
+eventually("the GB identity", lambda: (ask("e2e-pay-renter", "get-account")["billing_identity"] or {}).get("country") == "GB")
+answer = send("e2e-pay-renter", "start-top-up", {"TenantId": RENTER, "Amount": 10000000})["answer"]
+gb_session = stripe("get", f"/v1/checkout/sessions/{answer['payment_ref']}")
+address = stripe("get", f"/v1/customers/{gb_session['customer']}")["address"]
+if address["postal_code"] or address["state"] or address["line2"] or address["country"] != "GB":
+    fail(f"back on a GB address of one line, the customer's address keeps {address}")
+print("ok: back on a GB address of one line, the customer's postal code, state and second line are cleared")
 
 print("ALL GREEN")
