@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SubmitFeedback",
+  "description": "USE THIS WHEN THE PERSON WANTS TO TELL THE PEOPLE WHO RUN WINDLET SOMETHING: a problem, a confusion, a request. It lands on their own account's support thread, sent on their own account's route (a workspace has no thread: on its route it is refused, naming the route to use). Tell them what you are about to send. Attach what you can see of the moment, so the answer does not start with twenty questions: the words are the point, and an unusable context entry is dropped, never the message. FeedbackId is your own UUID for this message: the same id and words again counts once and answers as the first did, so a retry is safe; the same id with other words is a 400 naming FeedbackId. An account may leave 20 messages unanswered: past that it is refused in words until an answer comes. Answered once get-support-thread reads it. The answer comes on that same thread, told as SupportReplyPosted on the event stream, and by email to the person's address. Produces: FeedbackSubmittedV2 on the account's ManagingAccount stream, told as FeedbackSubmitted on its event stream and on the admin feed.",
+  "type": "object",
+  "properties": {
+    "FeedbackId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "A UUID you mint for this message; re-sending the same id records nothing twice." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The person's own account." },
+    "Message": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 4000, "description": "What they want to say, in prose. Newlines are kept." },
+    "Page": { "type": ["string", "null"], "maxLength": 300, "pattern": "^/[^?#]*$", "description": "The route it is about. A path only, never a query string, which can carry a signed URL." },
+    "Context": {
+      "type": ["object", "null"],
+      "description": "What was true at that moment, as plain key/value strings: pageTitle, order, appVersion, viewport, theme, live, language, timezone. At most 24 entries are kept; a key must be letters, digits, dot, dash or underscore, others are dropped.",
+      "maxProperties": 64,
+      "additionalProperties": { "type": "string", "maxLength": 300 }
+    },
+    "Trail": {
+      "type": ["array", "null"],
+      "description": "What was done just before, oldest first: at most 20 lines of at most 160 characters.",
+      "items": { "type": "string", "maxLength": 160 },
+      "maxItems": 20
+    }
+  },
+  "required": ["FeedbackId", "TenantId", "Message"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-workspace": "personal"
+}

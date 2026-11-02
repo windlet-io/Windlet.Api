@@ -342,6 +342,95 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         }
     }
 
+    public async Task<(bool Success, SupportMessage? Message)> TryGetSupportMessageAsync(string tenantId, string messageId)
+    {
+        var (read, doc) = await GetAsync($"{tenantId}:{messageId}", DocTypes.Feedback, "support message");
+        if (read && doc is null) (read, doc) = await GetAsync($"{tenantId}:{messageId}", DocTypes.SupportReply, "support message");
+        return (read, doc is null ? null : ToSupportMessage(doc));
+    }
+
+    public async Task<(bool Success, SupportThread? Thread)> TryGetSupportThreadAsync(string tenantId)
+    {
+        var (read, doc) = await GetAsync($"{tenantId}:support-thread", DocTypes.SupportThread, "support thread");
+        return (read, doc is null ? null : ToSupportThread(doc));
+    }
+
+    public async Task<(bool Success, IReadOnlyList<SupportMessage> Messages)> TryGetSupportMessagesAsync(string tenantId, int limit)
+    {
+        var (read, docs, _) = await SearchSupportAsync("support thread", limit, b => b.Filter(
+            f => f.Term(t => t.Field("partition.keyword").Value(tenantId)),
+            f => f.Terms(t => t.Field("docType.keyword").Terms(new TermsQueryField([DocTypes.Feedback, DocTypes.SupportReply])))),
+            "createdAt", SortOrder.Desc, global::Elastic.Clients.Elasticsearch.Mapping.FieldType.Date);
+        return (read, docs.Select(ToSupportMessage).Reverse().ToList());
+    }
+
+    public async Task<(bool Success, IReadOnlyList<SupportThread> Threads, long Waiting)> TryGetOpenSupportThreadsAsync(int limit)
+    {
+        // The key is text, as a cash fact's: an index keeps the mapping it was created with, so a date field added since is no date there, and one sorted by would refuse.
+        var (read, docs, total) = await SearchSupportAsync("open support threads", limit, b => b
+            .Filter(
+                f => f.Term(t => t.Field("docType.keyword").Value(DocTypes.SupportThread)),
+                f => f.Exists(e => e.Field("supportWaitingKey")))
+            .MustNot(m => m.Exists(e => e.Field("closedAt"))),
+            "supportWaitingKey.keyword", SortOrder.Asc, global::Elastic.Clients.Elasticsearch.Mapping.FieldType.Keyword);
+        return (read, docs.Select(ToSupportThread).ToList(), total);
+    }
+
+    public async Task<(bool Success, IReadOnlyList<SupportMessage> Messages)> TryGetFeedbacksAsync(string? account, int limit)
+    {
+        var filters = new List<Action<QueryDescriptor<PlatformDocument>>> { f => f.Term(t => t.Field("docType.keyword").Value(DocTypes.Feedback)) };
+        if (account is not null) filters.Add(f => f.Term(t => t.Field("partition.keyword").Value(account)));
+        var (read, docs, _) = await SearchSupportAsync("feedbacks", limit, b => b.Filter(filters.ToArray()), "createdAt", SortOrder.Desc, global::Elastic.Clients.Elasticsearch.Mapping.FieldType.Date);
+        return (read, docs.Select(ToSupportMessage).ToList());
+    }
+
+    public async Task<(bool Success, IReadOnlyList<SupportMessage> Replies)> TryGetUnsentSupportRepliesAsync(DateTime since, int limit)
+    {
+        var (read, docs, _) = await SearchSupportAsync("unsent support replies", limit, b => b.Filter(
+            f => f.Term(t => t.Field("docType.keyword").Value(DocTypes.SupportReply)),
+            f => f.Term(t => t.Field("supportEmail.keyword").Value(SupportEmailStates.Pending)),
+            f => f.Range(r => r.Date(d => d.Field("createdAt").Gte(since)))),
+            "createdAt", SortOrder.Asc, global::Elastic.Clients.Elasticsearch.Mapping.FieldType.Date);
+        return (read, docs.Select(ToSupportMessage).ToList());
+    }
+
+    private async Task<(bool Success, IReadOnlyList<PlatformDocument> Docs, long Total)> SearchSupportAsync(string what, int limit, Action<BoolQueryDescriptor<PlatformDocument>> query, string sortBy, SortOrder order, global::Elastic.Clients.Elasticsearch.Mapping.FieldType unmapped)
+    {
+        try
+        {
+            var response = await Client.SearchAsync<PlatformDocument>(s => s
+                .Indices(Index)
+                .IgnoreUnavailable(true)
+                .Size(limit)
+                .TrackTotalHits(new global::Elastic.Clients.Elasticsearch.Core.Search.TrackHits(true))
+                .Query(q => q.Bool(query))
+                .Sort(so => so.Field(sortBy, f => f.Order(order).UnmappedType(unmapped))));
+            if (!response.IsValidResponse)
+            {
+                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, [], 0);
+                logger.LogError("The {What} read failed: {Status}", what, response.ApiCallDetails?.HttpStatusCode);
+                return (false, [], 0);
+            }
+            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().ToList(), response.Total);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The {What} read failed", what);
+            return (false, [], 0);
+        }
+    }
+
+    private static SupportMessage ToSupportMessage(PlatformDocument d) => new(
+        d.Id, d.TenantId ?? d.Partition ?? string.Empty, d.DocType == DocTypes.Feedback ? SupportAuthors.User : SupportAuthors.Support, d.Message ?? string.Empty, d.Page,
+        string.IsNullOrEmpty(d.ContextJson) ? null : System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(d.ContextJson),
+        string.IsNullOrEmpty(d.TrailJson) ? null : System.Text.Json.JsonSerializer.Deserialize<List<string>>(d.TrailJson),
+        DateTime.SpecifyKind(d.CreatedAt ?? d.Applies ?? default, DateTimeKind.Utc), d.SenderId, d.SenderKind, d.SupportEmail);
+
+    private static SupportThread ToSupportThread(PlatformDocument d) => new(
+        d.TenantId ?? d.Partition ?? string.Empty, d.SupportLastAuthor, Utc(d.SupportLastMessageAt), Utc(d.SupportWaitingSince), d.Message, d.Page, d.SupportMessages ?? 0, d.SupportUnanswered ?? 0, Utc(d.ClosedAt));
+
+    private static DateTime? Utc(DateTime? at) => at is { } value ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : null;
+
     private static CashFact ToCashFact(PlatformDocument d) => new(
         d.CashFactType ?? string.Empty, d.CashRef ?? string.Empty, d.CashAmount ?? 0, d.CashBalance ?? 0, d.Reason,
         DateTime.SpecifyKind(d.Applies ?? default, DateTimeKind.Utc), d.CashKey ?? string.Empty, d.CashPaymentRef, d.CashBoughtBy, d.SenderId, d.SenderKind);

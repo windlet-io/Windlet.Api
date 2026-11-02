@@ -316,7 +316,7 @@ public class BestController(
     {
         if (!IsAdminCaller || schemaName is null) return null;
         // The market's admin commands and a platform setting name no administrator: the sender, stamped as for every command, says who.
-        if (MarketCommands.AdminNodeCommands.Contains(schemaName) || string.Equals(schemaName, "set-platform-setting", StringComparison.OrdinalIgnoreCase) || string.Equals(schemaName, "set-account-price", StringComparison.OrdinalIgnoreCase) || string.Equals(schemaName, "grant-cash", StringComparison.OrdinalIgnoreCase) || string.Equals(schemaName, "refund-cash", StringComparison.OrdinalIgnoreCase)) return null;
+        if (MarketCommands.AdminNodeCommands.Contains(schemaName) || string.Equals(schemaName, "set-platform-setting", StringComparison.OrdinalIgnoreCase) || string.Equals(schemaName, "set-account-price", StringComparison.OrdinalIgnoreCase) || string.Equals(schemaName, "grant-cash", StringComparison.OrdinalIgnoreCase) || string.Equals(schemaName, "refund-cash", StringComparison.OrdinalIgnoreCase) || string.Equals(schemaName, "submit-support-reply", StringComparison.OrdinalIgnoreCase)) return null;
         // forget-apikey names the administrator whose key ends, any of them: the payload's User, never the caller.
         if (string.Equals(schemaName, "forget-apikey", StringComparison.OrdinalIgnoreCase)) return null;
         if (CloudEventTenant.AsObject((object?)ce.Data) is not { } data) return null;

@@ -64,6 +64,17 @@ internal sealed class PlatformDocument
     public string? Country { get; set; }
     public string? BillingEmail { get; set; }
     public DateTime? BillingSetAt { get; set; }
+    // A Feedback, a SupportReply and a SupportThread (spec#230); Message and Page are the last message's on a thread.
+    public string? Message { get; set; }
+    public string? Page { get; set; }
+    public string? ContextJson { get; set; }
+    public string? TrailJson { get; set; }
+    public string? SupportEmail { get; set; }
+    public string? SupportLastAuthor { get; set; }
+    public DateTime? SupportLastMessageAt { get; set; }
+    public DateTime? SupportWaitingSince { get; set; }
+    public int? SupportMessages { get; set; }
+    public int? SupportUnanswered { get; set; }
     // An account's Cash and its CashFacts (spec#203), in whole millionths.
     public long? CashBalance { get; set; }
     public string? CashCustomerRef { get; set; }
@@ -189,4 +200,7 @@ internal static class DocTypes
     public const string Cash = "Cash";
     /// <summary>One fact of an account's cash: id = cash:&lt;type&gt;:&lt;what it is for&gt;, in its partition.</summary>
     public const string CashFact = "CashFact";
+    public const string Feedback = "Feedback";
+    public const string SupportReply = "SupportReply";
+    public const string SupportThread = "SupportThread";
 }

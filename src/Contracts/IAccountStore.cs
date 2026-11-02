@@ -38,6 +38,26 @@ public interface IAccountStore
     /// <summary>The account's own keys for model providers, encrypted: one per provider it holds a key for.</summary>
     Task<(bool Success, IReadOnlyList<ModelProviderKey> Keys)> TryGetModelProviderKeysAsync(string tenantId);
 
+    // ── the support thread (spec#230): one document per message and one saying where it stands, in the account's partition ──
+
+    /// <summary>One message of the account's thread by its id, read at once, whoever wrote it; null when it holds none.</summary>
+    Task<(bool Success, SupportMessage? Message)> TryGetSupportMessageAsync(string tenantId, string messageId);
+
+    /// <summary>Where the account's thread stands, read at once; null for an account that never wrote.</summary>
+    Task<(bool Success, SupportThread? Thread)> TryGetSupportThreadAsync(string tenantId);
+
+    /// <summary>The newest messages of the account's thread, up to the limit, oldest first.</summary>
+    Task<(bool Success, IReadOnlyList<SupportMessage> Messages)> TryGetSupportMessagesAsync(string tenantId, int limit);
+
+    /// <summary>The open accounts someone waits on, the longest wait first, up to the limit, with how many wait in all.</summary>
+    Task<(bool Success, IReadOnlyList<SupportThread> Threads, long Waiting)> TryGetOpenSupportThreadsAsync(int limit);
+
+    /// <summary>What people wrote, newest first, of one account or of them all.</summary>
+    Task<(bool Success, IReadOnlyList<SupportMessage> Messages)> TryGetFeedbacksAsync(string? account, int limit);
+
+    /// <summary>The answers posted since then whose email was neither sent nor refused, oldest first.</summary>
+    Task<(bool Success, IReadOnlyList<SupportMessage> Replies)> TryGetUnsentSupportRepliesAsync(DateTime since, int limit);
+
     // ── workspaces (spec#200): the people of one, in its partition and each person's, and the invitations, in the platform's ──
 
     /// <summary>The person's Member document in the workspace: what every gate reads, by id, so it is current at once.</summary>

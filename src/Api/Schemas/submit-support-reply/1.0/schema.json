@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SubmitSupportReply",
+  "description": "USE THIS WHEN AN ADMINISTRATOR AGREES AN ANSWER to a person waiting on their support thread: read the conversation with get-account-support-thread, show the administrator your draft, and send it only once they agree. TenantId is the account; one that is not an open person's account is refused naming it. ReplyId is your own UUID for this answer: the same id and words again counts once and answers as the first did, so a retry is safe; the same id with other words is a 400 naming ReplyId. The person reads it as Windlet's answer and is told by email, once; the record keeps who wrote it as this command's sender, never a field. Answered once get-account-support-thread reads it. The answer stands in the thread whatever comes of its email, which get-account-support-thread says. Produces: SupportReplyPostedV3 on the account's ManagingAccount stream, told as SupportReplyPosted on its event stream and on the admin feed.",
+  "type": "object",
+  "properties": {
+    "ReplyId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "A UUID you mint for this reply; re-sending the same id posts nothing twice." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account being answered." },
+    "Message": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 4000, "description": "The answer, as the person will read it. Newlines are kept." }
+  },
+  "required": ["ReplyId", "TenantId", "Message"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "admin",
+  "impact": {
+    "categories": ["communication"],
+    "confirmation": "required",
+    "warning": "Sends words to a person on their support thread, in Windlet's name, at once, and emails them to the person's address. A message on a stream is never taken back."
+  }
+}

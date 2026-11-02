@@ -3,6 +3,7 @@ using CloudEventData;
 using Microsoft.Extensions.Logging;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
 
 namespace Windlet.Services.Platform;
 
@@ -63,7 +64,11 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["leave-workspace"] = ["CorrelationId", "TenantId", "MemberId"],
         ["hand-over-workspace"] = ["CorrelationId", "TenantId", "NewOwnerId", "HandedBy"],
         ["close-workspace"] = ["CorrelationId", "TenantId", "ClosedBy", "Reason"],
-        ["send-invitation-email"] = ["CorrelationId", "TenantId", "InvitationId"]
+        ["send-invitation-email"] = ["CorrelationId", "TenantId", "InvitationId"],
+        // The support thread (spec#230), on the person's own stream: their words, an administrator's answer, its email; who wrote is the sender.
+        ["submit-feedback"] = ["TenantId", "FeedbackId", "Message", "Page", "Context", "Trail"],
+        ["submit-support-reply"] = ["TenantId", "ReplyId", "Message"],
+        ["send-support-reply-email"] = ["TenantId", "ReplyId"]
     };
 
     public const string Source = "accounting";
@@ -102,6 +107,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             case "clear-model-provider-key": await ClearModelProviderKeyAsync(request, payload); break;
             case "set-billing-identity": await SetBillingIdentityAsync(request, payload); break;
             case "grant-cash": await GrantCashAsync(request, payload); break;
+            case "submit-feedback": await SubmitFeedbackAsync(request, payload); break;
+            case "submit-support-reply": await SubmitSupportReplyAsync(request, payload); break;
             case "refund-cash": await RefundCashAsync(request, payload); break;
             case "create-workspace":
             case "invite-member":
@@ -328,6 +335,63 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
                 && (await store.TryGetCashAsync(tenant)) is (true, { ChangedAt: { } changed }) && changed >= fact.At
                 && (await store.TryGetCashHistoryAsync(tenant, fact.At, fact.At, null, 1000)) is (true, var told) && told.Any(f => f.Ref == grant), Within))
             throw new PlatformUnavailableException($"The grant {grant} is not confirmed yet: send it again with the same GrantId in a moment, which counts it once.");
+    }
+
+    /// <summary>A person writes to the people who run Windlet: refused in words where Windlet.Accounting would record nothing in silence.</summary>
+    private async Task SubmitFeedbackAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        var (read, account) = await store.TryGetAccountAsync(tenant);
+        if (!read) throw new PlatformUnavailableException("The account could not be read; try again in a moment.");
+        if (account is null) throw new InvalidPayloadException("This account is not open yet: sign in on the website once, then try again.");
+        if (account.ClosedAt is not null) throw new InvalidPayloadException("This account is closed, so it takes no more messages.");
+        if (account.IsWorkspace) throw new InvalidPayloadException("TenantId: a workspace has no support thread: write from your own account's route.");
+        await PutSupportMessageAsync(request, "submit-feedback", "FeedbackId", SupportAuthors.User, payload, tenant, async () =>
+        {
+            var (threadRead, thread) = await store.TryGetSupportThreadAsync(tenant);
+            if (!threadRead) throw new PlatformUnavailableException("The conversation could not be read; try again in a moment.");
+            if (thread?.Unanswered >= SupportThread.MaxUnanswered)
+                throw new InvalidPayloadException($"This account has {SupportThread.MaxUnanswered} messages unanswered, so it takes no more until an answer comes: get-support-thread shows them.");
+        });
+    }
+
+    /// <summary>An administrator answers a person: on an open person's account only, since a thread is a person's, with an address to answer to.</summary>
+    private async Task SubmitSupportReplyAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        var (read, account) = await store.TryGetAccountAsync(tenant);
+        if (!read) throw new PlatformUnavailableException("The account could not be read; try again in a moment.");
+        if (account is null || account.ClosedAt is not null) throw new InvalidPayloadException("TenantId: no open account has this id.");
+        if (account.IsWorkspace) throw new InvalidPayloadException("TenantId: a workspace has no support thread: its people write from their own accounts.");
+        await PutSupportMessageAsync(request, "submit-support-reply", "ReplyId", SupportAuthors.Support, payload, tenant, () => Task.CompletedTask);
+    }
+
+    /// <summary>
+    /// One message on the thread, once by its id: the same id and words again answers as the first did, the same id with other words is refused naming it.
+    /// Answered once the thread's own read, a search, shows it.
+    /// </summary>
+    private async Task PutSupportMessageAsync(CloudEventRequest request, string schema, string idField, string author, JsonObject payload, string tenant, Func<Task> mayWrite)
+    {
+        var id = Text(payload, idField)!.ToLowerInvariant();
+        payload[idField] = id;
+        if (InputText.Sanitise(Text(payload, "Message"), SupportThread.MaxWords, multiline: true) is not { } words)
+            throw new InvalidPayloadException("Message must hold readable text within its length.");
+
+        async Task<SupportMessage?> Held()
+        {
+            var (read, message) = await store.TryGetSupportMessageAsync(tenant, id);
+            if (!read) throw new PlatformUnavailableException("The conversation could not be read; try again in a moment.");
+            if (message is not null && (message.Author != author || message.Message != words))
+                throw new InvalidPayloadException($"{idField}: {id} is already a message with other words on this thread: a message counts once, so use a new {idField} for another.");
+            return message;
+        }
+        if (await Held() is not null) return;
+        await mayWrite();
+        await ForwardAsync(request, schema, payload);
+        if (!await Settle.UntilAsync(async () =>
+                await Held() is not null
+                && (await store.TryGetSupportMessagesAsync(tenant, 50)) is (true, var newest) && newest.Any(m => m.Id == id), Within))
+            throw new PlatformUnavailableException($"The message {id} is not confirmed yet: send it again with the same {idField} in a moment, which counts it once.");
     }
 
     /// <summary>

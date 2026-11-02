@@ -69,6 +69,12 @@ public sealed class PlatformReader(IAccountStore store, IMarketStore market, App
     public Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetInvitationsForEmailAsync(string email) => store.TryGetInvitationsForEmailAsync(email);
     public Task<(bool Success, int Count)> TryCountInvitationsByAsync(string workspaceId, string personId, DateTime since) => store.TryCountInvitationsByAsync(workspaceId, personId, since);
     public Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetUnsentInvitationsAsync(DateTime now, int limit) => store.TryGetUnsentInvitationsAsync(now, limit);
+    public Task<(bool Success, SupportMessage? Message)> TryGetSupportMessageAsync(string tenantId, string messageId) => store.TryGetSupportMessageAsync(tenantId, messageId);
+    public Task<(bool Success, SupportThread? Thread)> TryGetSupportThreadAsync(string tenantId) => store.TryGetSupportThreadAsync(tenantId);
+    public Task<(bool Success, IReadOnlyList<SupportMessage> Messages)> TryGetSupportMessagesAsync(string tenantId, int limit) => store.TryGetSupportMessagesAsync(tenantId, limit);
+    public Task<(bool Success, IReadOnlyList<SupportThread> Threads, long Waiting)> TryGetOpenSupportThreadsAsync(int limit) => store.TryGetOpenSupportThreadsAsync(limit);
+    public Task<(bool Success, IReadOnlyList<SupportMessage> Messages)> TryGetFeedbacksAsync(string? account, int limit) => store.TryGetFeedbacksAsync(account, limit);
+    public Task<(bool Success, IReadOnlyList<SupportMessage> Replies)> TryGetUnsentSupportRepliesAsync(DateTime since, int limit) => store.TryGetUnsentSupportRepliesAsync(since, limit);
 
     public Task<(bool Success, Registration? Registration)> TryGetRegistrationAsync(string registrationId) => store.TryGetRegistrationAsync(registrationId);
 

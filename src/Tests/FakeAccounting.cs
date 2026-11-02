@@ -33,6 +33,7 @@ public sealed class FakeAccounting : IAccountStore
     private readonly List<(string Account, string Order, string Reason)> _outputFailures = [];
     private readonly Dictionary<(string Workspace, string Person), WorkspaceMember> _members = [];
     private readonly Dictionary<string, Invitation> _invitations = new(StringComparer.Ordinal);
+    private readonly List<SupportMessage> _messages = [];
 
     /// <summary>The address a person's sign-in verified, for the test that needs two people: every session's first sign-in reads the same one.</summary>
     public void SetEmail(string id, string email) { lock (_gate) _accounts[id].Email = email; }
@@ -298,6 +299,23 @@ public sealed class FakeAccounting : IAccountStore
                         adminClaimed.ClaimedAt = now;
                     }
                     break;
+                case "submit-feedback":
+                    // As the component records it: a person's open account, once by its id, and no more than it may leave unanswered.
+                    if (_accounts.TryGetValue(Text(data, "TenantId")!, out var writer) && writer is { ClosedAt: null, IsWorkspace: false } && _messages.All(m => m.Id != Text(data, "FeedbackId"))
+                        && UnansweredOf(writer.Id) < SupportThread.MaxUnanswered)
+                        _messages.Add(new SupportMessage(Text(data, "FeedbackId")!, writer.Id, SupportAuthors.User, Text(data, "Message")!, Text(data, "Page"),
+                            data["Context"]?.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>()), data["Trail"]?.AsArray().Select(l => l!.GetValue<string>()).ToList(),
+                            now.AddTicks(_messages.Count), Text(data, CommandSender.IdField), Text(data, CommandSender.KindField)));
+                    break;
+                case "submit-support-reply":
+                    if (_accounts.TryGetValue(Text(data, "TenantId")!, out var answered) && answered is { ClosedAt: null, IsWorkspace: false } && _messages.All(m => m.Id != Text(data, "ReplyId")))
+                        _messages.Add(new SupportMessage(Text(data, "ReplyId")!, answered.Id, SupportAuthors.Support, Text(data, "Message")!, null, null, null,
+                            now.AddTicks(_messages.Count), Text(data, CommandSender.IdField), Text(data, CommandSender.KindField), SupportEmailStates.Pending));
+                    break;
+                case "send-support-reply-email":
+                    if (_messages.FindIndex(m => m.Id == Text(data, "ReplyId") && m.Email == SupportEmailStates.Pending) is >= 0 and var due)
+                        _messages[due] = _messages[due] with { Email = SupportEmailStates.Sent };
+                    break;
                 case "grant-cash":
                     // As the component records it: once by its id, whatever the amount the second says.
                     if (Text(data, "TenantId") is { } granted && _accounts.ContainsKey(granted))
@@ -474,6 +492,56 @@ public sealed class FakeAccounting : IAccountStore
     {
         var (read, sent) = await Invitations(i => i.WorkspaceId == workspaceId && i.InvitedBy == personId && i.CreatedAt >= since);
         return (read, sent.Count);
+    }
+
+    private int UnansweredOf(string account) => _messages.Where(m => m.Account == account).Reverse().TakeWhile(m => m.Author == SupportAuthors.User).Count();
+
+    public Task<(bool Success, SupportMessage? Message)> TryGetSupportMessageAsync(string tenantId, string messageId)
+    {
+        if (!Readable) return Task.FromResult((false, (SupportMessage?)null));
+        lock (_gate) return Task.FromResult((true, _messages.FirstOrDefault(m => m.Account == tenantId && m.Id == messageId)));
+    }
+
+    private SupportThread? ThreadOf(string account)
+    {
+        var all = _messages.Where(m => m.Account == account).ToList();
+        if (all.Count == 0) return null;
+        var waiting = all.AsEnumerable().Reverse().TakeWhile(m => m.Author == SupportAuthors.User).ToList();
+        return new SupportThread(account, all[^1].Author, all[^1].At, waiting.Count > 0 ? waiting[^1].At : null, all[^1].Message, all[^1].Page, all.Count, waiting.Count, _accounts.GetValueOrDefault(account)?.ClosedAt);
+    }
+
+    public Task<(bool Success, SupportThread? Thread)> TryGetSupportThreadAsync(string tenantId)
+    {
+        if (!Readable) return Task.FromResult((false, (SupportThread?)null));
+        lock (_gate) return Task.FromResult((true, ThreadOf(tenantId)));
+    }
+
+    public Task<(bool Success, IReadOnlyList<SupportMessage> Messages)> TryGetSupportMessagesAsync(string tenantId, int limit)
+    {
+        if (!Readable) return Task.FromResult((false, (IReadOnlyList<SupportMessage>)[]));
+        lock (_gate) return Task.FromResult((true, (IReadOnlyList<SupportMessage>)_messages.Where(m => m.Account == tenantId).TakeLast(limit).ToList()));
+    }
+
+    public Task<(bool Success, IReadOnlyList<SupportThread> Threads, long Waiting)> TryGetOpenSupportThreadsAsync(int limit)
+    {
+        if (!Readable) return Task.FromResult((false, (IReadOnlyList<SupportThread>)[], 0L));
+        lock (_gate)
+        {
+            var open = _messages.Select(m => m.Account).Distinct().Select(ThreadOf).OfType<SupportThread>().Where(t => t.WaitingSince is not null && t.ClosedAt is null).OrderBy(t => t.WaitingSince).ToList();
+            return Task.FromResult((true, (IReadOnlyList<SupportThread>)open.Take(limit).ToList(), (long)open.Count));
+        }
+    }
+
+    public Task<(bool Success, IReadOnlyList<SupportMessage> Messages)> TryGetFeedbacksAsync(string? account, int limit)
+    {
+        if (!Readable) return Task.FromResult((false, (IReadOnlyList<SupportMessage>)[]));
+        lock (_gate) return Task.FromResult((true, (IReadOnlyList<SupportMessage>)_messages.Where(m => m.Author == SupportAuthors.User && (account is null || m.Account == account)).Reverse().Take(limit).ToList()));
+    }
+
+    public Task<(bool Success, IReadOnlyList<SupportMessage> Replies)> TryGetUnsentSupportRepliesAsync(DateTime since, int limit)
+    {
+        if (!Readable) return Task.FromResult((false, (IReadOnlyList<SupportMessage>)[]));
+        lock (_gate) return Task.FromResult((true, (IReadOnlyList<SupportMessage>)_messages.Where(m => m.Email == SupportEmailStates.Pending && m.At >= since).Take(limit).ToList()));
     }
 
     public async Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetUnsentInvitationsAsync(DateTime now, int limit)

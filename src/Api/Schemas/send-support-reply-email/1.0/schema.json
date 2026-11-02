@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SendSupportReplyEmail",
+  "description": "Emails an answer to the address of the account it was written to. The support email process manager sends it for each answer; a person or an agent never does. Sends nothing for one already emailed or refused, or on an account closed. Produces: SupportReplyEmailedV1, or SupportReplyEmailRejectedV1 when the provider refuses the address for good or the account has none; nothing when the provider decided nothing, so it is tried again.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account answered. The route binds it." },
+    "ReplyId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The answer, as list-unsent-support-replies names it." }
+  },
+  "required": ["TenantId", "ReplyId"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "platform"
+}

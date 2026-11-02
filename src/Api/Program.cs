@@ -122,6 +122,7 @@ public class Program
             SettingsQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), settings);
             CashQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), menu, settings);
             WorkspaceQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>());
+            SupportQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>());
             MarketBoardQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>());
             GatewayQueries.RegisterWith(endpoint, market, sp.GetRequiredService<IDataReader>());
             FleetQueries.RegisterWith(endpoint, market, menu, settings);

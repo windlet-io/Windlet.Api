@@ -246,6 +246,70 @@ public class ElasticAccountStoreTests
         Assert.That((await _store.TryGetUnsentInvitationsAsync(DateTime.UtcNow, 10)).Success, Is.False);
     }
 
+    [Test]
+    public async Task A_support_thread_is_read_by_its_documents_and_the_inbox_by_a_key_that_sorts_on_any_index()
+    {
+        _elastic.Docs["t-1:f-1"] = new JsonObject
+        {
+            ["id"] = "f-1", ["docType"] = "Feedback", ["partition"] = "t-1", ["tenantId"] = "t-1", ["message"] = "line one\nline two", ["page"] = "/orders",
+            ["contextJson"] = "{\"pageTitle\":\"Orders\"}", ["trailJson"] = "[\"09:00:00 open orders\"]", ["createdAt"] = "2026-11-02T09:00:00Z", ["senderId"] = "t-1", ["senderKind"] = "person"
+        };
+        _elastic.Docs["t-1:r-1"] = new JsonObject
+        {
+            ["id"] = "r-1", ["docType"] = "SupportReply", ["partition"] = "t-1", ["tenantId"] = "t-1", ["message"] = "looking now", ["createdAt"] = "2026-11-02T09:05:00Z",
+            ["senderId"] = "admin-7", ["senderKind"] = "admin", ["supportEmail"] = "pending"
+        };
+        _elastic.Docs["t-1:support-thread"] = new JsonObject
+        {
+            ["id"] = "support-thread", ["docType"] = "SupportThread", ["partition"] = "t-1", ["tenantId"] = "t-1", ["supportLastAuthor"] = "user", ["message"] = "line one", ["page"] = "/orders",
+            ["supportLastMessageAt"] = "2026-11-02T09:00:00Z", ["supportWaitingSince"] = "2026-11-02T09:00:00Z", ["supportMessages"] = 3, ["supportUnanswered"] = 2
+        };
+
+        var message = (await _store.TryGetSupportMessageAsync("t-1", "f-1")).Message!;
+        Assert.Multiple(() =>
+        {
+            Assert.That((message.Author, message.Message, message.Page, message.Context!["pageTitle"], message.Trail![0]), Is.EqualTo(("user", "line one\nline two", "/orders", "Orders", "09:00:00 open orders")));
+            Assert.That(message.At, Is.EqualTo(new DateTime(2026, 11, 2, 9, 0, 0, DateTimeKind.Utc)));
+        });
+        var reply = (await _store.TryGetSupportMessageAsync("t-1", "r-1")).Message!;
+        Assert.That((reply.Author, reply.SenderId, reply.Email, reply.Context), Is.EqualTo(("support", (string?)"admin-7", (string?)"pending", (IReadOnlyDictionary<string, string>?)null)));
+        Assert.That(await _store.TryGetSupportMessageAsync("t-1", "support-thread"), Is.EqualTo((true, (Contracts.Model.Platform.SupportMessage?)null)), "the thread is no message");
+
+        var thread = (await _store.TryGetSupportThreadAsync("t-1")).Thread!;
+        Assert.That((thread.Account, thread.LastAuthor, thread.Messages, thread.Unanswered, thread.LastMessage), Is.EqualTo(("t-1", (string?)"user", 3, 2, (string?)"line one")));
+
+        _elastic.Hits.Add(_elastic.Docs["t-1:support-thread"].DeepClone().AsObject());
+        var open = await _store.TryGetOpenSupportThreadsAsync(10);
+        var body = _elastic.Bodies.Last();
+        Assert.Multiple(() =>
+        {
+            Assert.That(open.Threads.Single().WaitingSince, Is.EqualTo(new DateTime(2026, 11, 2, 9, 0, 0, DateTimeKind.Utc)));
+            Assert.That(body, Does.Contain("supportWaitingKey.keyword").And.Contain("closedAt").And.Contain("SupportThread"));
+        });
+
+        _elastic.Hits.Clear();
+        _elastic.Hits.Add(_elastic.Docs["t-1:r-1"].DeepClone().AsObject());
+        Assert.That((await _store.TryGetUnsentSupportRepliesAsync(DateTime.UtcNow.AddDays(-7), 10)).Replies.Single().Id, Is.EqualTo("r-1"));
+        Assert.That(_elastic.Bodies.Last(), Does.Contain("supportEmail.keyword").And.Contain("pending"));
+
+        _elastic.Hits.Clear();
+        _elastic.Hits.Add(_elastic.Docs["t-1:r-1"].DeepClone().AsObject());
+        _elastic.Hits.Add(_elastic.Docs["t-1:f-1"].DeepClone().AsObject());
+        Assert.That((await _store.TryGetSupportMessagesAsync("t-1", 10)).Messages.Select(m => m.Id), Is.EqualTo(new[] { "f-1", "r-1" }), "the search reads the newest first, the thread the oldest first");
+
+        _elastic.Hits.Clear();
+        _elastic.Hits.Add(_elastic.Docs["t-1:f-1"].DeepClone().AsObject());
+        Assert.That((await _store.TryGetFeedbacksAsync("t-1", 10)).Messages.Single().Id, Is.EqualTo("f-1"));
+
+        _elastic.Failing = true;
+        Assert.That((await _store.TryGetSupportMessageAsync("t-1", "f-1")).Success, Is.False);
+        Assert.That((await _store.TryGetSupportThreadAsync("t-1")).Success, Is.False);
+        Assert.That((await _store.TryGetSupportMessagesAsync("t-1", 10)).Success, Is.False);
+        Assert.That((await _store.TryGetOpenSupportThreadsAsync(10)).Success, Is.False);
+        Assert.That((await _store.TryGetFeedbacksAsync(null, 10)).Success, Is.False);
+        Assert.That((await _store.TryGetUnsentSupportRepliesAsync(DateTime.UtcNow, 10)).Success, Is.False);
+    }
+
     private static JsonObject AdminRegistration(string id, string status = "pending", string userCode = "CDFGHJKM") => new()
     {
         ["id"] = id, ["docType"] = "AdminRegistration", ["partition"] = "platform-001", ["status"] = status, ["userCode"] = userCode,
