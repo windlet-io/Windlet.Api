@@ -103,7 +103,7 @@ public static class SupportQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-account-support-thread",
             Version: "1.0",
-            Description: $"One account's whole support conversation, read by an administrator, oldest first: each message with who spoke, the page, the context and the trail its client attached, and each answer with the administrator who wrote it (answered_by; answered_by_self: you), which the person never reads, and what came of its email (email: sent, refused, or null while it waits). Read before answering. A closed account's is read too. Parameter: account=, as list-open-support-threads names it. {Data}",
+            Description: $"One account's whole support conversation, read by an administrator, oldest first: each message with who spoke, the page, the context and the trail its client attached, and each answer with the administrator who wrote it (answered_by; answered_by_self: you), which the person never reads, and what came of its email (email: sent, refused, closed when the account closed before it went so none will go, or null while it waits). Read before answering. A closed account's is read too. Parameter: account=, as list-open-support-threads names it. {Data}",
             ParametersSchema: $$"""
                 {
                   "description": "One account's support conversation, oldest first.",
@@ -133,7 +133,7 @@ public static class SupportQueries
                           "at": { "type": "string", "format": "date-time" },
                           "answered_by": { "type": ["string", "null"], "description": "The administrator who wrote an answer; null on the person's own" },
                           "answered_by_self": { "type": "boolean", "description": "Whether that administrator is you" },
-                          "email": { "type": ["string", "null"], "enum": ["sent", "refused", null], "description": "What came of an answer's email; null while it waits, and on the person's own" } } } },
+                          "email": { "type": ["string", "null"], "enum": ["sent", "refused", "closed", null], "description": "What came of an answer's email: closed when the account closed before it went; null while it waits, and on the person's own" } } } },
                       "last_message_at": { "type": ["string", "null"], "format": "date-time" },
                       "last_author": { "type": ["string", "null"], "enum": ["user", "support", null] }
                     }
@@ -161,7 +161,7 @@ public static class SupportQueries
                             id = m.Id, author = m.Author, message = m.Message, page = m.Page, context = m.Context, trail = m.Trail, at = m.At,
                             answered_by = answeredBy,
                             answered_by_self = answeredBy is not null && caller is not null && string.Equals(answeredBy, caller, StringComparison.Ordinal),
-                            email = m.Email is SupportEmailStates.Sent or SupportEmailStates.Refused ? m.Email : null
+                            email = m.Email is SupportEmailStates.Sent or SupportEmailStates.Refused or SupportEmailStates.Closed ? m.Email : null
                         };
                     }).ToArray(),
                     last_message_at = messages.Count > 0 ? messages[^1].At : (DateTime?)null,
@@ -214,7 +214,7 @@ public static class SupportQueries
         endpoint.Register(new QueryRegistration(
             Schema: "list-unsent-support-replies",
             Version: "1.0",
-            Description: "The answers whose email was neither sent nor refused, posted in the last seven days, oldest first: the support email process manager sends send-support-reply-email for each.",
+            Description: "The answers whose email was neither sent nor refused, on an account still open, posted in the last seven days, oldest first: the support email process manager sends send-support-reply-email for each.",
             ParametersSchema: """
                 {
                   "description": "Answers not yet emailed, across accounts.",

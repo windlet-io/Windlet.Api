@@ -373,6 +373,9 @@ print("ok: the answer waits for its email, neither the renter nor the administra
 # 10. Closing the account ends what waited on it.
 close(RENTER)
 eventually("the closed account's answer off the unsent", lambda: not [r for r in unsent() if r["account"] == RENTER])
+closed = [m for m in ask("e2e-support-admin", "get-account-support-thread", account=RENTER)["messages"] if m["id"] == REPLY]
+if [m["email"] for m in closed] != ["closed"]:
+    fail(f"the closed account's answer reads {closed}")
 refused("e2e-support-admin", "submit-support-reply", {"ReplyId": str(uuid.uuid4()), "TenantId": RENTER, "Message": "too late"}, ["TenantId"])
 print("ok: a closed account's answer waits for no email, and it takes no more answers")
 

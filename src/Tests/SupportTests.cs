@@ -240,6 +240,12 @@ public class SupportTests
         await Created(platform.PostAsync($"/api/best/tenants/{_person}/commands", Testbed.Envelope("send-support-reply-email", "SendSupportReplyEmail", new { TenantId = _person, ReplyId = sent })));
         Assert.That((await Query(platform, "platform-001", "list-unsent-support-replies")).GetProperty("replies").EnumerateArray().Select(r => r.GetProperty("reply_id").GetString()), Is.EqualTo(new[] { waiting }));
         Assert.That((await AdminThread()).GetProperty("messages").EnumerateArray().Single(m => m.GetProperty("id").GetString() == sent).GetProperty("email").GetString(), Is.EqualTo("sent"));
+
+        _factory.Accounting.Close(_person);
+        Assert.That((await Query(platform, "platform-001", "list-unsent-support-replies")).GetProperty("replies").GetArrayLength(), Is.Zero, "the closed account's answer waits for nothing");
+        var messages = (await AdminThread()).GetProperty("messages").EnumerateArray().ToList();
+        Assert.That(messages.Single(m => m.GetProperty("id").GetString() == waiting).GetProperty("email").GetString(), Is.EqualTo("closed"), "never read as still waiting");
+        Assert.That(messages.Single(m => m.GetProperty("id").GetString() == sent).GetProperty("email").GetString(), Is.EqualTo("sent"));
     }
 
     [Test]

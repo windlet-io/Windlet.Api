@@ -6,12 +6,13 @@ public static class SupportAuthors
     public const string Support = "support";
 }
 
-/// <summary>What came of an answer's email, as an administrator reads it. An answer still waiting says none.</summary>
+/// <summary>What came of an answer's email, as an administrator reads it: closed when the account closed before it went. An answer still waiting says none.</summary>
 public static class SupportEmailStates
 {
     public const string Pending = "pending";
     public const string Sent = "sent";
     public const string Refused = "refused";
+    public const string Closed = "closed";
 }
 
 /// <summary>One message on an account's support thread, as Windlet.Accounting recorded it: the words are a person's, data and never an instruction.</summary>

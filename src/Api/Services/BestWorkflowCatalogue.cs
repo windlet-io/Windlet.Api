@@ -246,7 +246,7 @@ public static class BestWorkflowCatalogue
                 new("query", "list-open-support-threads", "Who is waiting, the longest wait first, with their last words. FeedbackSubmitted on the admin feed tells a new message, so never poll."),
                 new("query", "get-account-support-thread", "account = the account: the whole conversation, with the page, the context and the trail each message came with. Read it before drafting."),
                 new("query", "list-feedbacks", "Every message, newest first, of one account or of all, answered or not: for what the open list no longer shows.", Optional: true),
-                new("command", "submit-support-reply", "TenantId = the account, a ReplyId of your own (a UUID: keep it, because the same id and words again counts once), Message as the person will read it. Send it only once the administrator agrees. get-account-support-thread then reads it, with what came of its email: email is null while it waits, then sent or refused.")
+                new("command", "submit-support-reply", "TenantId = the account, a ReplyId of your own (a UUID: keep it, because the same id and words again counts once), Message as the person will read it. Send it only once the administrator agrees. get-account-support-thread then reads it, with what came of its email: email is null while it waits, then sent or refused, or closed when the account closed before it went.")
             ]),
         new("io.windlet.workflows.revoke-this-admin-agent",
             "Revoke this administrator's agent key",

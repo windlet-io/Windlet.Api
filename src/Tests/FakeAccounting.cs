@@ -113,7 +113,18 @@ public sealed class FakeAccounting : IAccountStore
     public Administrator? Administrator(string id) { lock (_gate) return _administrators.TryGetValue(id, out var a) ? Copy(a) : null; }
 
     /// <summary>Closes an account, as an administrator's close-account would.</summary>
-    public void Close(string id) { lock (_gate) { var a = _accounts[id]; a.ClosedAt = DateTime.UtcNow; a.KeyHash = null; a.ChangedAt = a.ClosedAt; } }
+    public void Close(string id)
+    {
+        lock (_gate)
+        {
+            var a = _accounts[id];
+            a.ClosedAt = DateTime.UtcNow;
+            a.KeyHash = null;
+            a.ChangedAt = a.ClosedAt;
+            for (var i = 0; i < _messages.Count; i++)
+                if (_messages[i].Account == id && _messages[i].Email == SupportEmailStates.Pending) _messages[i] = _messages[i] with { Email = SupportEmailStates.Closed };
+        }
+    }
     /// <summary>An admin registration's device code past its expiry, whatever its status.</summary>
     public void ExpireAdminRegistration(string id) { lock (_gate) _adminRegistrations[id] = Copy(_adminRegistrations[id], DateTime.UtcNow.AddSeconds(-1)); }
 
