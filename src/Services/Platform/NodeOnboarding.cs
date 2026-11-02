@@ -16,7 +16,7 @@ public static class NodeOnboarding
     public const string Installer = "https://erske.upcloudobjects.com/windlet-releases/windlet-node/install.sh";
 
     /// <summary>What a machine needs for the startup script to install the node and join.</summary>
-    public const string Needs = "Linux on x86_64 with systemd (glibc 2.35 and Linux 5.8 or later, as Ubuntu 22.04 has), an NVIDIA driver, Docker with the NVIDIA container runtime, and curl, openssl and mkfs.ext4 (e2fsprogs)";
+    public const string Needs = "Linux on x86_64 with systemd (glibc 2.35 and Linux 5.8 or later, as Ubuntu 22.04 has), an NVIDIA driver, Docker with the NVIDIA container runtime, and curl, openssl and mkfs.ext4 (e2fsprogs), at least 24 GiB of memory (8 GiB stay with the host and the smallest size needs 16 GiB for its job) and a disk of 200 GB or more (50 GiB stay free, a runtime the node keeps takes about 25 GiB, and images and orders' disks share the rest: a 100 GB disk has no room for a large model server's image)";
     private const string TokenField = "onboarding_token";
 
     /// <summary>What a fleet machine keeps of its host memory for itself; its jobs share the rest, since it runs nothing but the node.</summary>
