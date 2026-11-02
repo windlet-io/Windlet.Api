@@ -214,10 +214,19 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
         for (var steps = 0; ;)
         {
             var updates = new List<ChatResponseUpdate>();
-            await foreach (var update in model.Client.GetStreamingResponseAsync(messages, options, ct))
+            try
             {
-                updates.Add(update);
-                if (!string.IsNullOrEmpty(update.Text)) await Send(events, "reply", new { delta = update.Text }, ct);
+                await foreach (var update in model.Client.GetStreamingResponseAsync(messages, options, ct))
+                {
+                    updates.Add(update);
+                    if (!string.IsNullOrEmpty(update.Text)) await Send(events, "reply", new { delta = update.Text }, ct);
+                }
+            }
+            catch (Exception)
+            {
+                // The person has read this much, so it stays when the turn's items are told.
+                if (updates.ToChatResponse().Text?.Trim() is { Length: > 0 } part) added.Add(new ConsoleItem { Kind = ConsoleItem.Reply, Text = part });
+                throw;
             }
             var response = updates.ToChatResponse();
             messages.AddRange(response.Messages);

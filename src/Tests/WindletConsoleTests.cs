@@ -188,6 +188,21 @@ public class WindletConsoleTests
     }
 
     [Test]
+    public async Task A_reply_cut_off_stays_as_far_as_the_person_read_it()
+    {
+        static IEnumerable<ChatResponseUpdate> Cut()
+        {
+            yield return Words("The cheapest is sm");
+            throw new HttpRequestException("connection lost");
+        }
+
+        var broke = await Run(Console(new ScriptedModel(_ => Cut()), new FakeBest()), new ConsoleTurn { Say = "which is cheapest?" });
+
+        Assert.That(Items(broke).Select(i => i["text"]!.GetValue<string>()), Is.EqualTo(new[] { "which is cheapest?", "The cheapest is sm" }));
+        Assert.That(broke[^1].Name, Is.EqualTo("error"));
+    }
+
+    [Test]
     public async Task What_a_person_may_send_is_read_each_time_and_never_kept_from_someone_elses_catalogue()
     {
         var model = new ScriptedModel();
