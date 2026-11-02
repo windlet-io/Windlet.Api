@@ -54,7 +54,9 @@ def clean_up():
     if workspace:
         if delete_invitations(workspace) is None:
             problems.append("the workspace's invitations could not be deleted")
-        sweep_prefix(workspace)
+        problem = sweep_prefix(workspace)
+        if problem:
+            problems.append(problem)
         problem = remove_repositories(workspace)
         if problem:
             problems.append(f"the registry's cleanup failed: {problem}")

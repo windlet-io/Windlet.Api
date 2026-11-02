@@ -32,8 +32,8 @@ import urllib.parse
 import uuid
 
 from e2e_storage_support import BUCKET, ENDPOINT, ensure_bucket, raw, s3, sweep_prefix
-from e2e_support import (API, ES, INDEX, MARKET_QUEUE, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer,
-                         sweep)
+from e2e_support import (API, ES, INDEX, MARKET_QUEUE, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, Cleanup, end_cleanup, fail, http, new_account,
+                         require_consumer, sweep)
 
 last_ms = 0
 
@@ -52,10 +52,28 @@ def publish(kind, schema, data, source="accounting", queue=QUEUE):
         fail(f"{kind} was not routed to {queue}: {s} {r}")
 
 
+cleanups = []
+
+
+def clean_up():
+    if os.environ.get("KEEP") == "1":
+        print(f"KEEP=1: {[cleanup.tenant for cleanup in cleanups]} left standing")
+        return
+    problems = []
+    for cleanup in cleanups:
+        problems += cleanup.tidy()
+        problem = sweep_prefix(cleanup.tenant)
+        if problem:
+            problems.append(problem)
+    end_cleanup("the run's accounts", problems)
+
+
+atexit.register(clean_up)
+
+
 def keyed_account():
     tenant, email = new_account()
-    atexit.register(Cleanup(tenant).run)
-    atexit.register(sweep_prefix, tenant)
+    cleanups.append(Cleanup(tenant))
     key = uuid.uuid4().hex + uuid.uuid4().hex
     key_hash = hashlib.sha256(key.encode()).hexdigest()
     publish("OnboardIndividual", "onboard-individual/1.0", {"UserId": tenant, "Email": email})

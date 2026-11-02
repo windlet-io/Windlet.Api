@@ -11,12 +11,12 @@ amount as the run found it.
 import atexit
 import hashlib
 import json
-import sys
+import os
 import time
 import urllib.parse
 import uuid
 
-from e2e_support import API, ES, INDEX, KURRENT, ATOM, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
+from e2e_support import API, ES, INDEX, KURRENT, ATOM, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, Cleanup, end_cleanup, fail, http, new_account, require_consumer, sweep
 
 ADMIN = "e2e-prices-testbed"
 LANE = f"{API}/api/best/tenants/{PLATFORM}"
@@ -30,6 +30,7 @@ AS_ADMIN = {"X-Api-Key": PLATFORM_KEY, "X-On-Behalf-Of": f"admin:{ADMIN}", "Cont
 GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 registrations = set()
 found = {}
+account = []
 last_ms = 0
 
 
@@ -131,15 +132,31 @@ def close(actual, wanted):
 
 
 def restore():
+    """Every amount tried on its own; what could not go back, in words."""
+    problems = []
     for name, value in found.items():
         try:
             set_amount(name, value)
-        except SystemExit:
-            print(f"CLEANUP RED: {name} could not be put back to {value}")
-            sys.stdout.flush()
-            raise
-    if found:
+        except (SystemExit, Exception):
+            problems.append(f"{name} could not be put back to {value}")
+    if found and not problems:
         print(f"put back {sorted(found)}")
+    return problems
+
+
+def clean_up():
+    problems = []
+    if os.environ.get("KEEP") == "1":
+        print(f"KEEP=1: {[cleanup.tenant for cleanup in account]} left standing")
+    else:
+        for cleanup in account:
+            problems += cleanup.tidy()
+    problems += restore()
+    try:
+        forget_agent()
+    except Exception as e:
+        problems.append(f"{ADMIN}'s admin key could not be revoked: {e}")
+    end_cleanup("the run's account, amounts and key", problems)
 
 
 s, _ = http("GET", f"{API}/healthz")
@@ -149,7 +166,7 @@ require_consumer()
 sweep()
 
 # An administrator's agent, keyed by the admin device flow: everything below is sent with its key, as an outsider would.
-atexit.register(forget_agent)
+atexit.register(clean_up)
 s, asked = http("POST", f"{API}/api/best/admin/auth/device", form={"client_id": "e2e-prices", "agent_label": "e2e-prices lane"})
 if s != 200:
     fail(f"the admin device endpoint answered {s}: {str(asked)[:300]}")
@@ -170,15 +187,16 @@ if s != 200 or not menu.get("currency"):
 print(f"ok: the admin lane reads the menu's currency, {menu['currency']}")
 
 # 1. The price is the base plus the return times the multiplier: one fact a setting, and the same value again appends nothing.
-atexit.register(restore)
-for name in (BASE, RETURN, MULTIPLIER):
+wanted = {BASE: 72_000, RETURN: 36_000, MULTIPLIER: 100}
+for name, value in wanted.items():
     found[name] = setting(name)["value"]
+    if float(found[name]) == value:
+        set_amount(name, value + 1)
 before = head(SETTINGS)
-set_amount(BASE, 72_000)
-set_amount(RETURN, 36_000)
-set_amount(MULTIPLIER, 100)
+for name, value in wanted.items():
+    set_amount(name, value)
 held_facts = head(SETTINGS) - before
-if held_facts < 2 or held_facts > 3:
+if held_facts != len(wanted):
     fail(f"the settings stream moved {held_facts}, not one fact for each change")
 at_one = head(SETTINGS)
 set_amount(BASE, 72_000)
@@ -194,7 +212,7 @@ print("ok: at 1.20 get-menu carries a return 20% larger, not a price 20% higher"
 
 # 2. A new order's receipt carries that price; an account opened through the bus, as every lane opens one.
 tenant, email = new_account()
-atexit.register(Cleanup(tenant).run)
+account.append(Cleanup(tenant))
 key = uuid.uuid4().hex + uuid.uuid4().hex
 publish("OnboardIndividual", "onboard-individual/1.0", {"UserId": tenant, "Email": email})
 publish("GenerateApiKey", "generate-api-key/1.0", {"TenantId": tenant, "Hash": hashlib.sha256(key.encode()).hexdigest()})

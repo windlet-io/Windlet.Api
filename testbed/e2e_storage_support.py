@@ -67,14 +67,16 @@ def ensure_bucket():
 
 
 def sweep_prefix(tenant):
+    """Everything under the account's prefix and the unfinished uploads off the bucket. Answers what went wrong, or None."""
     if os.environ.get("KEEP") == "1":
-        return
-    s, body, _ = s3("GET", f"/{BUCKET}/", {"list-type": "2", "prefix": f"{tenant}/"})
-    if s != 200:
-        return
-    for key in [e.text for e in ET.fromstring(body).iter() if e.tag.endswith("Key")]:
-        s3("DELETE", f"/{BUCKET}/{key}")
-    s, body, _ = s3("GET", f"/{BUCKET}/", {"list-type": "2", "prefix": "_uploads/"})
-    if s == 200:
-        for key in [e.text for e in ET.fromstring(body).iter() if e.tag.endswith("Key")]:
-            s3("DELETE", f"/{BUCKET}/{key}")
+        return None
+    try:
+        for prefix in (f"{tenant}/", "_uploads/"):
+            s, body, _ = s3("GET", f"/{BUCKET}/", {"list-type": "2", "prefix": prefix})
+            if s != 200:
+                return f"the bucket did not list {prefix}: {s}"
+            for key in [e.text for e in ET.fromstring(body).iter() if e.tag.endswith("Key")]:
+                s3("DELETE", f"/{BUCKET}/{key}")
+    except Exception as e:
+        return f"the bucket could not be swept: {e}"
+    return None

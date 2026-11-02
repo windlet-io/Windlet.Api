@@ -32,11 +32,12 @@ import time
 import urllib.parse
 import uuid
 
-from e2e_support import (API, ES, INDEX, MARKET_QUEUE, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, REGISTRY, Cleanup, Docker, fail, http,
+from e2e_support import (API, ES, INDEX, MARKET_QUEUE, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, REGISTRY, Cleanup, Docker, end_cleanup, fail, http,
                          new_account, remove_repositories, require_consumer, sweep)
 
 SOURCE = "busybox:1.36"
 last_ms = 0
+cleanups = []
 
 
 def stamp():
@@ -57,7 +58,7 @@ def publish(kind, schema, data, source="accounting", queue=QUEUE):
 def keyed_account():
     """An e2e account with a key of the run's: onboarded and keyed through the bus, read back from the projection."""
     tenant, email = new_account()
-    atexit.register(Cleanup(tenant).run)
+    cleanups.append(Cleanup(tenant))
     key = uuid.uuid4().hex + uuid.uuid4().hex
     key_hash = hashlib.sha256(key.encode()).hexdigest()
     publish("OnboardIndividual", "onboard-individual/1.0", {"UserId": tenant, "Email": email})
@@ -75,21 +76,32 @@ def keyed_account():
 docker = Docker()
 
 
-def cleanup_registry(tenant):
+def clean_up():
     if os.environ.get("KEEP") == "1":
+        print(f"KEEP=1: {[cleanup.tenant for cleanup in cleanups]} left standing")
         return
-    docker.forget()
-    problem = remove_repositories(tenant)
-    if problem:
-        print(f"E2E RED: the registry's cleanup failed: {problem}")
-        os._exit(1)
+    problems = []
+    try:
+        docker.forget()
+    except Exception as e:
+        problems.append(f"the run's logins and tags could not be forgotten: {e}")
+    if cleanups:
+        try:
+            problem = remove_repositories(cleanups[0].tenant)
+        except Exception as e:
+            problem = str(e)
+        if problem:
+            problems.append(f"the registry's cleanup failed: {problem}")
+    for cleanup in cleanups:
+        problems += cleanup.tidy()
+    end_cleanup("the run's accounts", problems)
 
 
 require_consumer()
 sweep()
+atexit.register(clean_up)
 owner, owner_key = keyed_account()
 stranger, stranger_key = keyed_account()
-atexit.register(cleanup_registry, owner)
 
 s, registry = http("GET", f"{API}/api/best/tenants/{owner}/queries/get-registry", headers={"X-API-Key": owner_key})
 if s != 200:
