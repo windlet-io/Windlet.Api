@@ -58,7 +58,7 @@ On Linux or macOS the components run however the contributor starts them, on the
 Windlet's ports are **5180–5189**: the API 5180, the API gate's own host 5181 (`scripts/gate.ps1`), the UI 5182, the
 admin UI 5184 (Windlet.Ui.Admin's dev server, not started by the script: on its fixtures, or against the API on 5180 with
 DotQuanto Local, which must allow `http://localhost:5184`), the Synchroniser 5185, the UI on its fixtures 5186, the
-registry 5187, the telemetry's store 5188 and the storage 5189, and past the block, since all of it is held, the gateway 5194 (`Windlet.Gateway`, `cargo run`, its domain `localhost`, so an order answers at `http://<order>.localhost:5194`; a yes is remembered 2 seconds here, so a revoked key stops at once). Sudio holds 5300/7300, 5164/7275, 5065, 3399, 5173, 5174 (its admin UI), 5176 and 5190–5193;
+registry 5187, the telemetry's store 5188 and the storage 5189, and past the block, since all of it is held, the gateway 5194 (`Windlet.Gateway`, `cargo run`, its domain `localhost`, so an order answers at `http://<order>.localhost:5194`; a yes is remembered 2 seconds here, so a revoked key stops within seconds). Sudio holds 5300/7300, 5164/7275, 5065, 3399, 5173, 5174 (its admin UI), 5176 and 5190–5193;
 DotQuant 5041/7220, 5064/7175, 5196/7180, 5055, 5067, 5099, 5198/5199 (its live UIs 5174/5175). Never move a Windlet
 process outside its block, a preview in the workspace's `.claude/launch.json` included. One sibling reaches in:
 the desktop preview of Sudio's workspace (its `.claude/launch.json`) serves a DotQuant UI on 5183, so Windlet leaves
