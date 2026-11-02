@@ -80,11 +80,7 @@ def clean_up():
     if os.environ.get("KEEP") == "1":
         print(f"KEEP=1: {[cleanup.tenant for cleanup in cleanups]} left standing")
         return
-    problems = []
-    try:
-        docker.forget()
-    except Exception as e:
-        problems.append(f"the run's logins and tags could not be forgotten: {e}")
+    problems = docker.forget()
     if cleanups:
         try:
             problem = remove_repositories(cleanups[0].tenant)

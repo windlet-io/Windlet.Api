@@ -116,15 +116,28 @@ def poll(device_code, until, what):
 
 
 def forget_agent():
+    """The run's admin key and registrations, each step tried on its own. Answers what could not go."""
+    problems = []
+
+    def step(what, call, fine):
+        try:
+            s = call()
+            print(f"{what}: {s}")
+            if s not in fine:
+                problems.append(f"{what} answered {s}")
+        except Exception as e:
+            problems.append(f"{what} did not answer: {e}")
+
     envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-prices", "type": "RevokeAdminKey", "datacontenttype": "application/json",
                 "dataschema": "revoke-admin-key/1.0", "data": {"CorrelationId": ADMIN, "AdminId": ADMIN}}
-    s, _ = http("POST", f"{LANE}/commands", envelope, headers={"X-Api-Key": PLATFORM_KEY, "Content-Type": "application/cloudevents+json"})
-    print(f"revoked {ADMIN}'s admin key: {s}")
+    step(f"revoked {ADMIN}'s admin key", lambda: http("POST", f"{LANE}/commands", envelope, headers={"X-Api-Key": PLATFORM_KEY, "Content-Type": "application/cloudevents+json"})[0], (201,))
     for rid in registrations:
-        s, _ = http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(f'WindletAccounting-AdminRegistering-{rid}', safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
-        print(f"tombstoned WindletAccounting-AdminRegistering-<registration>: {s}")
-        http("POST", f"{ES}/{INDEX}/_refresh")
-        http("POST", f"{ES}/{INDEX}/_delete_by_query?refresh=true", {"query": {"bool": {"filter": [{"term": {"partition.keyword": PLATFORM}}, {"term": {"docType.keyword": "AdminRegistration"}}, {"term": {"id.keyword": rid}}]}}})
+        step("tombstoned WindletAccounting-AdminRegistering-<registration>",
+             lambda: http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(f'WindletAccounting-AdminRegistering-{rid}', safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")[0], (204, 404, 410))
+        step("refreshed the index", lambda: http("POST", f"{ES}/{INDEX}/_refresh")[0], (200,))
+        step("deleted the registration's document",
+             lambda: http("POST", f"{ES}/{INDEX}/_delete_by_query?refresh=true", {"query": {"bool": {"filter": [{"term": {"partition.keyword": PLATFORM}}, {"term": {"docType.keyword": "AdminRegistration"}}, {"term": {"id.keyword": rid}}]}}})[0], (200,))
+    return problems
 
 
 def close(actual, wanted):
@@ -152,10 +165,7 @@ def clean_up():
         for cleanup in account:
             problems += cleanup.tidy()
     problems += restore()
-    try:
-        forget_agent()
-    except Exception as e:
-        problems.append(f"{ADMIN}'s admin key could not be revoked: {e}")
+    problems += forget_agent()
     end_cleanup("the run's account, amounts and key", problems)
 
 

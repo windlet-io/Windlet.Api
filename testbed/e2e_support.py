@@ -447,10 +447,19 @@ class Docker:
         return self("tag", source, target)
 
     def forget(self):
-        """The run's local tags and its config, logins included."""
+        """The run's local tags and its config, logins included, each tried on its own. Answers what could not go."""
+        problems = []
         for tag in self.tags:
-            self("rmi", "-f", tag)
+            try:
+                self("rmi", "-f", tag)
+                if self("image", "inspect", tag)[0] == 0:
+                    problems.append(f"the tag {tag} still stands")
+            except Exception as e:
+                problems.append(f"the tag {tag} could not be removed: {e}")
         shutil.rmtree(self.config, ignore_errors=True)
+        if os.path.exists(self.config):
+            problems.append("the run's docker config, with its logins, still stands")
+        return problems
 
 
 def remove_repositories(*paths):

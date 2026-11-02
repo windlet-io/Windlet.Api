@@ -13,7 +13,7 @@ its own key, and it is registered on the bus because `register-node` is a signed
 
     python Windlet.Api/testbed/e2e-workspaces-cli.py           (KEEP=1 leaves it all standing)
 
-`WINDLET_BEST` names the best-cli to run, by default `best` on the PATH: it must know `--tenant`.
+`WINDLET_BEST` names the best-cli to run, by default `best` on the PATH: it must know `--tenant` and `credential`.
 
 THE RULE: the run cleans up after itself, whatever happens (atexit, `e2e_support.Cleanup`, the invitations by their workspace, the
 workspace's objects and images, the run's Docker logins and its credential file).
@@ -52,16 +52,24 @@ def clean_up():
     for tenant, cleanup in cleanups.items():
         problems += cleanup.tidy()
     if workspace:
-        if delete_invitations(workspace) is None:
-            problems.append("the workspace's invitations could not be deleted")
+        try:
+            if delete_invitations(workspace) is None:
+                problems.append("the workspace's invitations could not be deleted")
+        except Exception as e:
+            problems.append(f"the workspace's invitations could not be deleted: {e}")
         problem = sweep_prefix(workspace)
         if problem:
             problems.append(problem)
-        problem = remove_repositories(workspace)
+        try:
+            problem = remove_repositories(workspace)
+        except Exception as e:
+            problem = str(e)
         if problem:
             problems.append(f"the registry's cleanup failed: {problem}")
-    docker.forget()
+    problems += docker.forget()
     shutil.rmtree(home, ignore_errors=True)
+    if os.path.exists(home):
+        problems.append("the run's credential file still stands")
     end_cleanup("a workspace's people", problems)
 
 
@@ -162,9 +170,11 @@ def sign_in(connection, tenant, email):
 
 
 def saved_key(connection):
-    """Where best-cli saved the key, as get-registry says to read it: Docker's password, through stdin."""
-    with open(credentials, encoding="utf-8") as f:
-        return json.load(f)[connection]["apiKey"]
+    """The key, as get-registry says to take it: `best credential`, for Docker's password through stdin."""
+    p = subprocess.run([BEST, "credential", connection], capture_output=True, text=True, timeout=30, env={**os.environ, "BEST_MCP_CREDENTIALS_FILE": credentials})
+    if p.returncode != 0 or not p.stdout.strip():
+        fail(f"best credential {connection} exited {p.returncode}: {p.stderr[:200]}")
+    return p.stdout.strip()
 
 
 def fact(kind, order, node, data=None):
@@ -251,7 +261,7 @@ print("ok: the member is neither offered nor let remove, hand over, close or cha
 
 # 4. Its image, in its namespace: Docker as get-registry says, the workspace's id and the member's own key.
 registry = ask("e2e-maria", "get-registry", tenant=workspace)
-if registry["namespace"] != workspace or registry["host"] != REGISTRY or "--password-stdin" not in registry["login"]["command"]:
+if registry["namespace"] != workspace or registry["host"] != REGISTRY or "--password-stdin" not in registry["login"]["command"] or "best credential" not in registry["login"]["password"]:
     fail(f"get-registry on the workspace reads {registry}")
 image = f"{REGISTRY}/{workspace}/job:1"
 code, out = docker("pull", IMAGE_SOURCE)

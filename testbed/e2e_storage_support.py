@@ -72,11 +72,17 @@ def sweep_prefix(tenant):
         return None
     try:
         for prefix in (f"{tenant}/", "_uploads/"):
-            s, body, _ = s3("GET", f"/{BUCKET}/", {"list-type": "2", "prefix": prefix})
-            if s != 200:
-                return f"the bucket did not list {prefix}: {s}"
-            for key in [e.text for e in ET.fromstring(body).iter() if e.tag.endswith("Key")]:
-                s3("DELETE", f"/{BUCKET}/{key}")
+            while True:
+                s, body, _ = s3("GET", f"/{BUCKET}/", {"list-type": "2", "prefix": prefix})
+                if s != 200:
+                    return f"the bucket did not list {prefix}: {s}"
+                keys = [e.text for e in ET.fromstring(body).iter() if e.tag.endswith("Key")]
+                if not keys:
+                    break
+                for key in keys:
+                    s, _, _ = s3("DELETE", f"/{BUCKET}/{key}")
+                    if s not in (200, 204):
+                        return f"the bucket did not delete {key}: {s}"
     except Exception as e:
         return f"the bucket could not be swept: {e}"
     return None
