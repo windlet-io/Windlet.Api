@@ -104,6 +104,14 @@ def settings_head():
     return -1 if newest is None else newest["eventNumber"]
 
 
+def revokes_told(key):
+    """The admin feed's newest AdminKeyRevoked events of this administrator, by id."""
+    s, r = http("GET", f"{LANE}/events?type=AdminKeyRevoked&limit=50", headers={"X-Api-Key": key})
+    if s != 200:
+        fail(f"the admin feed answered {s}: {str(r)[:300]}")
+    return {e["id"]: e for e in r["events"] if e.get("data", {}).get("admin") == ADMIN}
+
+
 def settings_told(key):
     """The admin feed's newest PlatformSettingSet events, by id."""
     s, r = http("GET", f"{LANE}/events?type=PlatformSettingSet&limit=50", headers={"X-Api-Key": key})
@@ -285,6 +293,7 @@ if code == 0:
 print("ok: and nothing into an account's namespace")
 
 # 7. Revoked by the agent itself: the 201 comes once the administrator no longer holds it.
+told_before = revokes_told(key)
 command("revoke-admin-key", "RevokeAdminKey", {}, key=key)
 s, _ = http("GET", f"{LANE}/queries/get-administrators", headers={"X-Api-Key": key})
 if s != 401:
@@ -299,13 +308,12 @@ second = str(uuid.UUID(asked["device_code"].split(".", 1)[0]))
 registrations.add(second)
 command("approve-admin-registration", "ApproveAdminRegistration", {"CorrelationId": second, "AdminId": ADMIN, "UserCode": asked["user_code"]})
 key = poll(asked["device_code"], lambda s, a: s == 200, "a second admin key")["access_token"]
-deadline, told = time.time() + 30, []
+deadline, told = time.time() + 30, {}
 while not told and time.time() < deadline:
-    s, feed = http("GET", f"{LANE}/events?type=AdminKeyRevoked&limit=50", headers={"X-Api-Key": key})
-    told = [e for e in (feed or {}).get("events", []) if e.get("data", {}).get("admin") == ADMIN] if s == 200 else []
+    told = {i: e for i, e in revokes_told(key).items() if i not in told_before}
     time.sleep(0 if told else 1)
-if not told or "hash" in str(told[0]).lower():
-    fail(f"the admin feed did not tell the revoke, with the administrator's id alone: {s} {str(told)[:300]}")
+if not told or any(e.get("data") != {"admin": ADMIN} for e in told.values()):
+    fail(f"the admin feed did not tell this run's revoke, with the administrator's id alone: {str(told)[:300]}")
 print("ok: the admin feed told the revoke")
 command("forget-apikey", "ForgetApiKey", {"User": f"{uuid.uuid4()}@example.test"}, expect=400)
 command("forget-apikey", "ForgetApiKey", {"User": ADMIN})
