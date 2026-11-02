@@ -103,6 +103,7 @@ public class AppSettings
     public BestAuthSettings BestAuth { get; set; } = new();
     public OnboardingSettings Onboarding { get; set; } = new();
     public RegistrySettings Registry { get; set; } = new();
+    public GatewaySettings Gateway { get; set; } = new();
     public StorageSettings Storage { get; set; } = new();
     public PaymentsSettings Payments { get; set; } = new();
     public ConsoleSettings Console { get; set; } = new();
@@ -140,6 +141,26 @@ public class BestAuthSettings
 /// The account's image registry (spec#144): an OCI registry an account pushes its images to under its own id, logging in with its
 /// key. This host issues the registry's tokens (Docker token authentication). Inert while the signing key is empty.
 /// </summary>
+/// <summary>Windlet.Gateway, the relay that answers an order's port (spec#211): what the edge writes on an order that asks for one, and tells a node to tunnel to.</summary>
+public class GatewaySettings
+{
+    /// <summary>The gateway's domain as a URL, such as https://run.synion.io. Empty: the platform serves no port, and an order that asks for one is refused.</summary>
+    public string Url { get; set; } = string.Empty;
+
+    /// <summary>Whether the platform serves a port at all.</summary>
+    public bool Serves => Address is not null;
+
+    /// <summary>The address the gateway answers an order at: its id as the first label of the gateway's domain.</summary>
+    public string Endpoint(string order) => At(order);
+
+    /// <summary>The address a node holds its tunnel to; null when the platform serves no port.</summary>
+    public string? Tunnel => Serves ? At("tunnel") : null;
+
+    private Uri? Address => Uri.TryCreate(Url, UriKind.Absolute, out var url) && url.Scheme is "https" or "http" ? url : null;
+
+    private string At(string label) => $"{Address!.Scheme}://{label}.{Address.Authority}";
+}
+
 public class RegistrySettings
 {
     /// <summary>The registry's host, and the service its tokens are for.</summary>

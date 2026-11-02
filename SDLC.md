@@ -189,4 +189,4 @@
 `Windlet.Ui`, `Windlet.Ui.Admin`, `Windlet.Node`, `Windlet.Gateway` (all under
 `Amarcode-Studios`), cloned side by side by `testbed/setup-workspace.ps1`. `DotQuant.Iac` (shared with DotQuant and
 Sudio) holds the deployment under `upcloud/windlet`; its CI pull requests are merged by `testbed/deploy-prod.sh`.
-`Windlet.Gateway` has no testbed lane yet (behavioralstate/spec#211): its gate's fake platform, node and job stand for one.
+`Windlet.Gateway`'s testbed lane is `testbed/e2e-job-port.py`.

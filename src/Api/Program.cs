@@ -123,6 +123,7 @@ public class Program
             CashQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), menu, settings);
             WorkspaceQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>());
             MarketBoardQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>());
+            GatewayQueries.RegisterWith(endpoint, market, sp.GetRequiredService<IDataReader>());
             FleetQueries.RegisterWith(endpoint, market, menu, settings);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
             RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>(), sp.GetRequiredService<StackCatalogue>());

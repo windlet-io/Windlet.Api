@@ -42,6 +42,7 @@ public sealed class RabbitMqReadingsBus(AppSettings settings, ILogger<RabbitMqRe
             ["imageBoundBytes"] = readings.ImageBoundBytes,
             ["draining"] = readings.Draining,
             ["jobNetwork"] = readings.JobNetwork,
+            ["jobPort"] = readings.JobPort,
             ["contract"] = readings.Contract,
             ["held"] = readings.Held,
             ["failedBuild"] = readings.FailedBuild,

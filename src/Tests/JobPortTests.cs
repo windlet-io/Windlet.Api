@@ -1,0 +1,287 @@
+using System.Net;
+using System.Text.Json;
+using Windlet.Services.Platform;
+
+namespace Windlet.Tests;
+
+/// <summary>
+/// An order that answers on a port (spec#211): run-job takes Port, requires a named disk and writes the address the gateway answers it at;
+/// a node says it offers ports in its readings; get-orders gives the address once the job answers and until the order ends; and the gateway's
+/// two queries say which node a caller's key reaches, refusing anyone else the same as an order that does not exist.
+/// </summary>
+[TestFixture]
+public class JobPortTests
+{
+    private const string Lane = "/api/best/tenants/platform-001";
+    private WindletServerFactory _factory = null!;
+    private string _renter = null!;
+    private string _renterKey = null!;
+    private HttpClient _agent = null!;
+    private string _operator = null!;
+
+    private static readonly object A100 = new
+    {
+        id = "GPU-a100", vendor = "nvidia", name = "NVIDIA A100 80GB PCIe",
+        memory = new { total_bytes = 80L * 1024 * 1024 * 1024, free_bytes = 80L * 1024 * 1024 * 1024 },
+        compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
+    };
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _factory = new WindletServerFactory();
+        _renter = Guid.NewGuid().ToString();
+        _operator = Guid.NewGuid().ToString();
+        _renterKey = await Testbed.KeyFor(_factory, _renter);
+        _agent = _factory.WithKey(_renterKey);
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _agent.Dispose();
+        _factory.Dispose();
+    }
+
+    private Task<HttpResponseMessage> RunJob(string order, object extra)
+    {
+        var body = new Dictionary<string, object?> { ["CorrelationId"] = order, ["TenantId"] = _renter, ["Size"] = "small", ["Image"] = "ollama/ollama", ["DeadlineSeconds"] = 600 };
+        foreach (var property in extra.GetType().GetProperties()) body[property.Name] = property.GetValue(extra);
+        return _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob", body));
+    }
+
+    private async Task<(string Key, string Node)> Node(string name, bool? ports)
+    {
+        var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, name);
+        using var client = _factory.WithKey(key);
+        var sent = await client.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-readings", "ReportReadings",
+            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024, JobPort = ports }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        return (key, node);
+    }
+
+    private async Task<JsonElement> Menu() =>
+        await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
+
+    private async Task<long> DiskOfSmall() =>
+        (await Menu()).GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small").GetProperty("disk_bytes").GetInt64();
+
+    private async Task<JsonElement> ReadOrder(string order) =>
+        (await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-orders"))).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order);
+
+    private Task<HttpResponseMessage> Route(string order, string key) =>
+        _factory.AsPlatform().GetAsync($"{Lane}/queries/get-gateway-route?order={order}&key_hash={Keys.Sha256Hex(key)}");
+
+    [Test]
+    public async Task An_order_with_a_port_carries_the_address_the_gateway_answers_it_at_and_no_network_unless_it_asked()
+    {
+        var order = Guid.NewGuid().ToString();
+        var sent = await RunJob(order, new { Port = 11434, DiskBytes = await DiskOfSmall() });
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+
+        var (_, held) = await _factory.Market.TryGetOrderAsync(order);
+        Assert.That((held!.Port, held.Endpoint, held.Network), Is.EqualTo(((int?)11434, $"https://{order}.run.windlet.test", (string?)null)));
+
+        var read = await ReadOrder(order);
+        Assert.That(read.GetProperty("port").GetInt32(), Is.EqualTo(11434));
+        Assert.That(read.GetProperty("endpoint").ValueKind, Is.EqualTo(JsonValueKind.Null), "no address until the job answers");
+        var board = await Testbed.Json(await _factory.AsPlatform().GetAsync($"{Lane}/queries/get-market-board"));
+        Assert.That(board.GetProperty("orders").EnumerateArray().Single().GetProperty("port").GetInt32(), Is.EqualTo(11434));
+    }
+
+    [Test]
+    public async Task An_order_that_names_its_own_address_is_refused_since_only_the_edge_writes_it()
+    {
+        var refused = await RunJob(Guid.NewGuid().ToString(), new { Port = 8080, DiskBytes = await DiskOfSmall(), Endpoint = "https://elsewhere.example" });
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), await refused.Content.ReadAsStringAsync());
+    }
+
+    [Test]
+    public async Task An_order_with_a_port_that_names_no_disk_is_refused_in_words_and_nothing_is_ordered()
+    {
+        var order = Guid.NewGuid().ToString();
+        var refused = await RunJob(order, new { Port = 8080 });
+        var said = await refused.Content.ReadAsStringAsync();
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
+        Assert.That(said, Does.Contain("DiskBytes").And.Contain("/work"));
+        Assert.That((await _factory.Market.TryGetOrderAsync(order)).Item2, Is.Null);
+    }
+
+    [TestCase(1023)]
+    [TestCase(65536)]
+    [TestCase(0)]
+    public async Task A_port_outside_what_the_job_may_bind_is_refused_naming_the_field(int port)
+    {
+        var refused = await RunJob(Guid.NewGuid().ToString(), new { Port = port, DiskBytes = await DiskOfSmall() });
+        var said = await refused.Content.ReadAsStringAsync();
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
+        Assert.That(said, Does.Contain("Port"));
+    }
+
+    [Test]
+    public async Task An_id_in_capitals_cannot_be_a_host_name_so_an_order_with_a_port_says_to_send_it_in_lowercase()
+    {
+        var order = Guid.NewGuid().ToString().ToUpperInvariant();
+        var refused = await RunJob(order, new { Port = 8080, DiskBytes = await DiskOfSmall() });
+        var said = await refused.Content.ReadAsStringAsync();
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
+        Assert.That(said, Does.Contain("CorrelationId").And.Contain("lowercase"));
+
+        var batch = await RunJob(order, new { });
+        Assert.That(batch.StatusCode, Is.EqualTo(HttpStatusCode.Created), "without a port the id is in no host name");
+    }
+
+    [Test]
+    public async Task A_node_says_it_offers_ports_and_the_fleet_the_board_and_the_menu_read_it_back()
+    {
+        await Node("no-ports", false);
+        Assert.That((await Menu()).GetProperty("job_port").GetProperty("sizes").GetArrayLength(), Is.Zero);
+
+        await Node("ports", true);
+        var menu = await Menu();
+        Assert.That(menu.GetProperty("job_port").GetProperty("sizes").EnumerateArray().Select(s => s.GetString()), Does.Contain("small"));
+        Assert.That(menu.GetProperty("job_port").GetProperty("relay_gib_per_order").GetInt64(), Is.EqualTo(100));
+
+        var board = await Testbed.Json(await _factory.AsPlatform().GetAsync($"{Lane}/queries/get-market-board"));
+        var nodes = board.GetProperty("nodes").EnumerateArray().ToDictionary(n => n.GetProperty("name").GetString()!, n => n.GetProperty("job_port").GetBoolean());
+        Assert.That((nodes["ports"], nodes["no-ports"]), Is.EqualTo((true, false)));
+    }
+
+    [Test]
+    public async Task Readings_are_answered_with_where_the_node_holds_its_tunnel()
+    {
+        var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, "lab-a");
+        using var client = _factory.WithKey(key);
+        var sent = await client.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-readings", "ReportReadings",
+            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 } }));
+        var answer = (await Testbed.Json(sent)).GetProperty("answer");
+        Assert.That(answer.GetProperty("tunnel").GetString(), Is.EqualTo("https://tunnel.run.windlet.test"));
+    }
+
+    [Test]
+    public async Task A_stranger_a_missing_order_and_an_order_with_no_port_all_answer_the_same_nothing()
+    {
+        await Node("ports", true);
+        var order = Guid.NewGuid().ToString();
+        Assert.That((await RunJob(order, new { Port = 8080, DiskBytes = await DiskOfSmall() })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var queued = await Route(order, _renterKey);
+        Assert.That(queued.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "not running yet");
+
+        var stranger = await Testbed.KeyFor(_factory, Guid.NewGuid().ToString());
+        var missing = await Route(Guid.NewGuid().ToString(), _renterKey);
+        var refused = await Route(order, stranger);
+        Assert.That((missing.StatusCode, refused.StatusCode), Is.EqualTo((HttpStatusCode.NotFound, HttpStatusCode.NotFound)));
+        var label = await Route("not-a-uuid-at-all", _renterKey);
+        Assert.That(label.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "a host name that reads as no order is no refusal of the query's own: it would answer a stranger 503");
+    }
+
+    private async Task<(string Order, string NodeId, Func<string, object, Task> Tell)> Running(string tenant, HttpClient orderer)
+    {
+        var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, "ports");
+        var order = Guid.NewGuid().ToString();
+        var sent = await orderer.PostAsync($"/api/best/tenants/{tenant}/commands", Testbed.Envelope("run-job", "RunJob",
+            new { CorrelationId = order, TenantId = tenant, Size = "small", Image = "ollama/ollama", DeadlineSeconds = 600, Port = 11434, DiskBytes = await DiskOfSmall() }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        var nodeId = _factory.Market.Node(_operator, node)!.Id;
+        var placed = await _factory.AsPlatform().PostAsync($"/api/best/tenants/{tenant}/commands", Testbed.Envelope("place-job", "PlaceJob",
+            new { CorrelationId = order, TenantId = tenant, NodeId = nodeId, Node = node, NodeTenantId = _operator, Device = "GPU-a100" }));
+        Assert.That(placed.StatusCode, Is.EqualTo(HttpStatusCode.Created), await placed.Content.ReadAsStringAsync());
+        async Task Tell(string type, object data)
+        {
+            using var peer = _factory.WithKey(key);
+            var told = await peer.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-facts", "ReportFacts", new
+            {
+                TenantId = _operator, Node = node,
+                Facts = new[] { new { specversion = "1.0", id = Guid.NewGuid().ToString(), source = $"best-peer/{node}", type, time = DateTime.UtcNow.ToString("O"), correlationid = order, data } }
+            }));
+            Assert.That(told.StatusCode, Is.EqualTo(HttpStatusCode.Created), await told.Content.ReadAsStringAsync());
+        }
+        await Tell("JobStarted", new { job = order, order, peer = node, device = "GPU-a100" });
+        return (order, nodeId, Tell);
+    }
+
+    [Test]
+    public async Task The_address_shows_once_the_job_answers_routes_the_accounts_key_alone_and_stops_with_the_order()
+    {
+        var (order, nodeId, tell) = await Running(_renter, _agent);
+        Assert.That((await ReadOrder(order)).GetProperty("endpoint").ValueKind, Is.EqualTo(JsonValueKind.Null), "started, and not answering yet");
+
+        await tell("JobListening", new { job = order, order, port = 11434 });
+        Assert.That((await ReadOrder(order)).GetProperty("endpoint").GetString(), Is.EqualTo($"https://{order}.run.windlet.test"));
+
+        var routed = await Route(order, _renterKey);
+        Assert.That(routed.StatusCode, Is.EqualTo(HttpStatusCode.OK), await routed.Content.ReadAsStringAsync());
+        var route = await Testbed.Json(routed);
+        Assert.That((route.GetProperty("order").GetString(), route.GetProperty("node").GetString(), route.GetProperty("relay_gib").GetInt64()), Is.EqualTo((order, nodeId, 100L)));
+
+        var another = await Testbed.KeyFor(_factory, Guid.NewGuid().ToString());
+        Assert.That((await Route(order, another)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "another account's key");
+
+        await tell("JobFinished", new { job = order, order, peer = "ports", exit_code = 0 });
+        Assert.That((await ReadOrder(order)).GetProperty("endpoint").ValueKind, Is.EqualTo(JsonValueKind.Null), "the address stops with the order");
+        Assert.That((await Route(order, _renterKey)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
+    [Test]
+    public async Task A_revoked_key_no_longer_routes()
+    {
+        var (order, _, _) = await Running(_renter, _agent);
+        Assert.That((await Route(order, _renterKey)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+        using var session = _factory.WithSession(_renter);
+        var revoked = await session.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("revoke-api-key", "RevokeApiKey", new { TenantId = _renter }));
+        Assert.That(revoked.StatusCode, Is.EqualTo(HttpStatusCode.Created), await revoked.Content.ReadAsStringAsync());
+        Assert.That((await Route(order, _renterKey)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
+    [Test]
+    public async Task A_workspaces_order_routes_the_key_of_a_person_in_it_and_no_one_elses()
+    {
+        var created = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("create-workspace", "CreateWorkspace", new { TenantId = _renter, Name = "Acme" }));
+        Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.Created), await created.Content.ReadAsStringAsync());
+        var workspace = (await Testbed.Json(created)).GetProperty("id").GetString()!;
+
+        var (order, _, _) = await Running(workspace, _agent);
+        Assert.That((await Route(order, _renterKey)).StatusCode, Is.EqualTo(HttpStatusCode.OK), "its owner's own key");
+        var stranger = await Testbed.KeyFor(_factory, Guid.NewGuid().ToString());
+        Assert.That((await Route(order, stranger)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
+    [Test]
+    public async Task The_gateways_two_queries_are_the_platforms_alone()
+    {
+        var hash = Keys.Sha256Hex(_renterKey);
+        var denied = await _agent.GetAsync($"{Lane}/queries/get-gateway-route?order=abc&key_hash={hash}");
+        Assert.That(denied.StatusCode, Is.AnyOf(HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized));
+        var own = await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-gateway-node?key_hash={hash}");
+        Assert.That(own.IsSuccessStatusCode, Is.False, "not on a renter's own route either");
+    }
+
+    [Test]
+    public async Task A_tunnels_key_names_its_node_and_a_renters_key_names_none()
+    {
+        var (key, node) = await Node("ports", true);
+        var found = await _factory.AsPlatform().GetAsync($"{Lane}/queries/get-gateway-node?key_hash={Keys.Sha256Hex(key)}");
+        Assert.That(found.StatusCode, Is.EqualTo(HttpStatusCode.OK), await found.Content.ReadAsStringAsync());
+        var (_, record) = await _factory.Market.TryGetNodeAsync(_operator, node);
+        Assert.That((await Testbed.Json(found)).GetProperty("node").GetString(), Is.EqualTo(record!.Id));
+
+        var none = await _factory.AsPlatform().GetAsync($"{Lane}/queries/get-gateway-node?key_hash={Keys.Sha256Hex(_renterKey)}");
+        Assert.That(none.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
+    [Test]
+    public async Task The_recipes_say_it_is_an_order_and_what_a_host_can_read()
+    {
+        foreach (var said in new[]
+        {
+            await (await _agent.GetAsync($"/api/best/tenants/{_renter}/workflows/io.windlet.workflows.serve-a-model")).Content.ReadAsStringAsync(),
+            await (await _agent.GetAsync($"/api/best/tenants/{_renter}/commands/run-job/1.0")).Content.ReadAsStringAsync()
+        })
+        {
+            Assert.That(said, Does.Contain("not a managed endpoint").And.Contain("no failover").And.Contain("On the consumer tier, the host can read this traffic as it happens, prompts and answers included."));
+            Assert.That(said, Does.Contain("0.0.0.0"), "a server bound to loopback is never reached");
+        }
+    }
+}

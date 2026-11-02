@@ -27,6 +27,8 @@ public static class AccountQueries
             "reason": { "type": ["string", "null"] },
             "deadline_seconds": { "type": ["integer", "null"] },
             "network": { "type": "string", "enum": ["none", "sites"], "description": "What the order asked to reach: none, or the sites get-menu's job_network lists" },
+            "port": { "type": ["integer", "null"], "description": "The one port the order's job answers on; null for none" },
+            "endpoint": { "type": ["string", "null"], "description": "The address the order's port answers at, once its job first answered and until the order ends, with the account's key on every request (X-Api-Key or Authorization: Bearer); null otherwise" },
             "receipt": { "type": ["object", "null"], "properties": { "size": { "type": "string" }, "price_per_second": { "type": "number", "description": "The size's price, with the order's disk past the size's at the extra disk's price" }, "currency": { "type": "string" }, "disk_bytes": { "type": ["integer", "null"], "description": "The order's disk: the size's, or what DiskBytes asked for" } } }
           }
         }
@@ -98,6 +100,7 @@ public static class AccountQueries
             "observed_at": { "type": ["string", "null"], "format": "date-time" },
             "devices": { "type": "array", "items": {{DeviceSchema}} },
             "host_memory_bytes": { "type": ["integer", "null"], "description": "The host memory the node's jobs share, as its latest readings said. Null: they said none, and it takes no size with a host memory floor (a build from before it said, which the platform holds: see held)." },
+            "job_port": { "type": "boolean", "description": "Whether the node offers an order a port, as its latest readings said, which it says while it holds its tunnel to the gateway (its WINDLET_JOB_NETWORK, on a platform that serves ports): an order with Port goes only to a node that does" },
             "job_network": { "type": "boolean", "description": "Whether the node offers an order a network, as its latest readings said (its WINDLET_JOB_NETWORK, on an engine that holds it closed): an order with Network sites goes only to a node that does, and its downloads leave through the node's connection" },
             "draining": { "type": "boolean", "description": "Whether the node is draining to upgrade itself, as its latest readings said (spec#134): no new order is placed on it while it is, and the ones it runs run to their end. False while it takes orders." },
             "contract": { "type": ["integer", "null"], "description": "The node's contract its latest readings spoke (spec#134): the platform serves the current one and the one before. Null before its first readings." },

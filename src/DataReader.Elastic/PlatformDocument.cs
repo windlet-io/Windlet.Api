@@ -98,6 +98,9 @@ internal sealed class PlatformDocument
     public long? ImageBytes { get; set; }
     public string? Network { get; set; }
     public string? SitesJson { get; set; }
+    public int? Port { get; set; }
+    public string? Endpoint { get; set; }
+    public DateTime? ListeningAt { get; set; }
     public string? InputsJson { get; set; }
     public string? ResolvedInputsJson { get; set; }
     public int? FetchedObjects { get; set; }
@@ -148,6 +151,7 @@ internal sealed class TelemetryDocument
     public long? ImageBoundBytes { get; set; }
     public bool? Draining { get; set; }
     public bool? JobNetwork { get; set; }
+    public bool? JobPort { get; set; }
     public int? Contract { get; set; }
     public string? FailedBuild { get; set; }
 

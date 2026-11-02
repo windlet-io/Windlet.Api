@@ -69,6 +69,12 @@ public sealed class Order
     public string? Network { get; init; }
     /// <summary>The sites the order may reach, as the platform listed them when it was taken.</summary>
     public IReadOnlyList<string> Sites { get; init; } = [];
+    /// <summary>The one port the order's job answers on (spec#211); null for none.</summary>
+    public int? Port { get; init; }
+    /// <summary>The address the gateway answers the order at, as the edge wrote it; null without a port.</summary>
+    public string? Endpoint { get; init; }
+    /// <summary>When the order's job first answered on its port, as its node told; null until it did.</summary>
+    public DateTime? ListeningAt { get; set; }
     public IReadOnlyList<string> Inputs { get; init; } = [];
     public IReadOnlyList<InputObject> ResolvedInputs { get; init; } = [];
     public string? OutputState { get; set; }

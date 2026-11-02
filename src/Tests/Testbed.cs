@@ -77,6 +77,7 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
         builder.UseSetting("Console:EncryptionKey", Convert.ToBase64String(new byte[32]));
         builder.UseSetting("Onboarding:VerificationUri", "https://windlet.test/activate");
         builder.UseSetting("SiteUrl", "https://windlet.test");
+        builder.UseSetting("Gateway:Url", "https://run.windlet.test");
         builder.UseSetting("PlatformApiKey", PlatformKey);
         builder.UseSetting("BestAuth:TokenSigningSecret", TokenSecret);
         builder.UseSetting("JwtSettings:Issuer", Issuer);

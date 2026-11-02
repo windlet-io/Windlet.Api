@@ -24,7 +24,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Network", "Sites", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
+        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Network", "Sites", "Port", "Endpoint", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
         ["stop-job"] = ["CorrelationId", "TenantId"],
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
@@ -55,7 +55,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "JobNetwork", "Draining", "Contract", "FailedBuild"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "JobNetwork", "JobPort", "Draining", "Contract", "FailedBuild"];
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";
@@ -175,6 +175,18 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!sited) payload.Remove("Network");
         if (sited && payload["DiskBytes"] is not JsonValue)
             throw new InvalidPayloadException($"DiskBytes: an order with Network {Sites} keeps what it downloads on its disk, under /work, so it names a DiskBytes that holds that, from size {size.Name}'s disk_bytes up to get-menu's max_disk_bytes.", new { field = "DiskBytes" });
+        var port = payload["Port"] is JsonValue portAsked && portAsked.TryGetValue<double>(out var portNumber) ? (int?)portNumber : null;
+        if (port is { } answers)
+        {
+            if (!settings.Gateway.Serves)
+                throw new InvalidPayloadException("Port: the platform answers no job's port yet, so this order would never be reached. Leave Port out.", new { field = "Port" });
+            if (id != id.ToLowerInvariant())
+                throw new InvalidPayloadException("CorrelationId: an order with Port is answered at its id as a host name, which reads in lowercase. Send the id in lowercase.", new { field = "CorrelationId" });
+            if (payload["DiskBytes"] is not JsonValue)
+                throw new InvalidPayloadException($"DiskBytes: an order with Port keeps what its job writes on its disk, under /work, so it names a DiskBytes that holds that, from size {size.Name}'s disk_bytes up to get-menu's max_disk_bytes.", new { field = "DiskBytes" });
+            payload["Port"] = answers;
+            payload["Endpoint"] = settings.Gateway.Endpoint(id);
+        }
         var disk = OrderDisk(size, payload["DiskBytes"]);
         if (disk is { } bytes) payload["DiskBytes"] = bytes;
         else payload.Remove("DiskBytes");
@@ -214,6 +226,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>What run-job's Network takes for the listed sites; none, and an order that says nothing, is no network at all.</summary>
     public const string Sites = "sites";
+
+    /// <summary>Any port, for asking whether a node gives an order one at all: <see cref="Placement.GivesPort"/> reads only whether there is one.</summary>
+    public const int AnyPort = 1024;
 
     /// <summary>
     /// The order's disk: the size's own, or the DiskBytes it asks for, from the size's disk up to the menu's most
@@ -493,7 +508,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 Number(payload, "DownloadBytesPerSecond"), Instant(payload, "DownloadMeasuredAt"), Number(payload, "LinkMbps"), Number(payload, "FreeDiskBytes"), Number(payload, "ImageBoundBytes"),
                 payload["Draining"] is JsonValue drains && drains.TryGetValue<bool>(out var draining) && draining,
                 contract, NodeContract.Held(contract), Text(payload, "FailedBuild"),
-                payload["JobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork));
+                payload["JobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork,
+                payload["JobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort));
         }
         catch (Exception ex)
         {
@@ -502,7 +518,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         }
         answers.PutPlain(request.Id, new JsonObject
         {
-            ["wanted_build"] = await releases.TryGetWantedBuildAsync(), ["upgrades"] = await upgrades.ModeAsync(node.AccountId), ["held"] = NodeContract.Why(contract)
+            ["wanted_build"] = await releases.TryGetWantedBuildAsync(), ["upgrades"] = await upgrades.ModeAsync(node.AccountId), ["held"] = NodeContract.Why(contract), ["tunnel"] = settings.Gateway.Tunnel
         });
     }
 

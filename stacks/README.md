@@ -2,8 +2,8 @@
 
 A stack is a ready image with an open model and its runner baked in (spec#154). A renter's agent finds it with
 `get-stacks`, orders it with `run-job` by the image the catalogue pins, gives it the prompts as `Args`, and reads the
-answers from the job's logs. A job has no network and no inbound port, so a stack answers a batch and ends; it serves no
-endpoint.
+answers from the job's logs. A stack's runner answers a batch and ends, on no network and no port; an image that serves a model
+behind an address is the recipe `serve-a-model`, an order with `Port`.
 
 | Folder | What it is |
 |---|---|

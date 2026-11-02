@@ -214,6 +214,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         node.ImageBoundBytes = readings.ImageBoundBytes;
         node.Draining = readings.Draining == true;
         node.JobNetwork = readings.JobNetwork == true;
+        node.JobPort = readings.JobPort == true;
         node.Contract = readings.Contract;
         node.FailedBuild = readings.FailedBuild;
     }
@@ -272,6 +273,9 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         ImageBytes = d.ImageBytes,
         Network = d.Network,
         Sites = Parse<List<string>>(d.SitesJson) ?? [],
+        Port = d.Port,
+        Endpoint = d.Endpoint,
+        ListeningAt = d.ListeningAt,
         Inputs = Parse<List<string>>(d.InputsJson) ?? [],
         ResolvedInputs = Parse<List<InputObject>>(d.ResolvedInputsJson) ?? [],
         OutputState = d.OutputState,

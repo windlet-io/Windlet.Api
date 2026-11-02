@@ -68,7 +68,8 @@ public sealed class RabbitMqReadingsFeed(AppSettings settings) : IReadingsFeed
             return new NodeReadings(tenant, nodeId, node, Text("driver"), devices, received, Number("hostMemoryBytes"), Text("build"), Text("smallestSize"), Number("smallestMemoryBytes"),
                 Number("downloadBytesPerSecond"), Instant("downloadMeasuredAt"), Number("linkMbps"), Number("freeDiskBytes"), Number("imageBoundBytes"), m["draining"] is JsonValue drains && drains.TryGetValue<bool>(out var draining) && draining,
                 m["contract"] is JsonValue c && c.TryGetValue<int>(out var contract) ? contract : null, m["held"] is JsonValue h && h.TryGetValue<bool>(out var held) && held, Text("failedBuild"),
-                m["jobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork);
+                m["jobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork,
+                m["jobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort);
         }
         catch (System.Text.Json.JsonException)
         {

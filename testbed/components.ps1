@@ -1,5 +1,5 @@
 # The Windlet testbed's components, one table for start-testbed.ps1, restart-component.ps1 and check-testbed.ps1.
-# Windlet's ports are 5180-5189: the API 5180 (its gate's own host 5181), the UI 5182, the Synchroniser 5185. They are clear of
+# Windlet's ports are 5180-5189, all held, and 5194 for the gateway: the API 5180 (its gate's own host 5181), the UI 5182, the Synchroniser 5185. They are clear of
 # Sudio's (5300/7300, 5164/7275, 5065, 3399, 5173) and DotQuant's (5041/7220, 5064/7175, 5196/7180, 5055, 5067, 5099,
 # 5198/5199), so the three testbeds run side by side on the shared docker infra.
 # The workspace: the folder the repositories are cloned into side by side (testbed\setup-workspace.ps1), whatever its name.
@@ -35,6 +35,8 @@ $Components = [ordered]@{
                       Cmd = 'dotnet run' }
     api          = @{ Dir = "$WindletRoot\Windlet.Api"; Port = 5180; Match = 'Windlet\.Api\\src\\Api\\bin\\Debug\\[^\\]+\\Api\.exe"?\s*$'
                       Cmd = "set JwtSettings__Issuer=$Hanko&& set JwtSettings__Audience=localhost&& set JwtSettings__JwksEndpoint=$Hanko/.well-known/jwks.json&& set AdminJwtSettings__Issuer=$Hanko&& set AdminJwtSettings__Audience=localhost&& set AdminJwtSettings__JwksEndpoint=$Hanko/.well-known/jwks.json&& set Registry__SigningKeyFile=$RegistryDir\signing-key.pem&& dotnet run --project src/Api --launch-profile http" }
+    gateway      = @{ Dir = "$WindletRoot\Windlet.Gateway"; Port = 5194; Match = 'Windlet\.Gateway\\target\\debug\\windlet-gateway\.exe"?\s*$'
+                      Cmd = "set WINDLET_GATEWAY_LISTEN=127.0.0.1:5194&& set WINDLET_GATEWAY_DOMAIN=localhost&& set WINDLET_URL=http://localhost:5180&& set WINDLET_PLATFORM_KEY=$PlatformKey&& set WINDLET_GATEWAY_KEY_BOUND_S=2&& cargo run" }
     'market-pm'  = @{ Dir = "$WindletRoot\Windlet.ProcessManagers\src\MarketPm"; Port = 0; Ready = 'market-pm: event-driven on'; Match = 'Windlet\.ProcessManagers\\src\\MarketPm\\bin\\Debug\\[^\\]+\\MarketPm\.exe"?\s*$'
                       Cmd = "set ProcessManager__BaasApiKey=$PlatformKey&& dotnet run" }
     ui           = @{ Dir = $(if ($env:WINDLET_UI_DIR) { $env:WINDLET_UI_DIR } else { "$WindletRoot\Windlet.Ui\frontend" }); Port = 5182; Match = 'vite(\.js"?)?\s+dev\s+--port 5182\s'
