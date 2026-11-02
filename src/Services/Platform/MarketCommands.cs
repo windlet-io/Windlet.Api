@@ -264,6 +264,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!settings.Storage.Enabled)
         {
             if (entries.Count > 0) throw new PlatformUnavailableException("The platform's object storage is not configured on this host, so an order takes no inputs here.");
+            if (payload["Land"] is not null) throw new PlatformUnavailableException("The platform's object storage is not configured on this host, so an order lands nothing here.");
             return;
         }
         var (setRead, set) = await accounts.TryGetPlatformSettingsAsync();

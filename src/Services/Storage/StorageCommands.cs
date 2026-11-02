@@ -382,13 +382,18 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
         if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
         var most = PlatformSettings.Value(set, PlatformSettings.JobsLandedPerOrder);
-        if (order.LandedCount >= most)
-            throw new InvalidPayloadException($"Name: this order has landed {order.LandedCount} files, the most it may (jobs.landed_per_order). Write the rest to /output.", new { field = "Name" });
+        // The order's count is the fold's, a moment behind a fast job; the store holds each file before its completion answers, and a file deleted since still counted.
+        var landed = Math.Max(order.LandedCount, (await objects.ListAsync(ObjectKeys.Stored(order.AccountId, $"{ObjectKeys.LandedPrefix}{order.Id}/"))).Count);
+        if (landed >= most)
+            throw new InvalidPayloadException($"Name: this order has landed {landed} files, the most it may (jobs.landed_per_order). Write the rest to /output.", new { field = "Name" });
         var key = ObjectKeys.Landed(order.Id, name!);
         var (read, held) = await storage.TryGetObjectAsync(order.AccountId, key);
         if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
         if (held is not null) throw new InvalidPayloadException($"Name: {name} has landed already; a landed file is never replaced. Give the new one another name.", new { field = "Name" });
         await EnsureOpenAsync(order.AccountId);
+        // A node asks again for a file whose last try failed: that try holds no room and no open upload any more, since only the node ever knew its id.
+        foreach (var (id, earlier) in await OpenRecordsAsync(order.AccountId))
+            if (earlier.CompletedAt is null && earlier.Order == order.Id && earlier.Key == key) await DiscardAsync(order.AccountId, id, earlier);
         var urlSeconds = await RoomForAsync(order.AccountId, key, bytes);
         var upload = UploadRecord.NewId();
         var expires = TimeSpan.FromSeconds(urlSeconds);

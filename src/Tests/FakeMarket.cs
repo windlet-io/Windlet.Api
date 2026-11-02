@@ -69,6 +69,8 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
 
     /// <summary>How long a reading takes to show in a read, as the telemetry index shows a write only after its refresh: none by default.</summary>
     public TimeSpan IndexLag { get; set; } = TimeSpan.Zero;
+    /// <summary>The fold has not reached what a node just landed: land-job-result changes nothing yet.</summary>
+    public bool LandingsBehind { get; set; }
 
     /// <summary>A node's readings as the telemetry keeps them: its latest driver and devices, and when the edge took them.</summary>
     public Task PublishAsync(NodeReadings readings)
@@ -228,7 +230,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 }
                 break;
             case "land-job-result":
-                if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var landing) && landing.AccountId == tenant && landing.Land && _landed.Add((landing.Id, Text(data, "Name")!)))
+                if (!LandingsBehind && _orders.TryGetValue(Text(data, "CorrelationId")!, out var landing) && landing.AccountId == tenant && landing.Land && _landed.Add((landing.Id, Text(data, "Name")!)))
                 {
                     landing.LandedCount++; landing.LandedBytes += data["Bytes"]!.GetValue<long>();
                     Feed.Tell(tenant, "ResultLanded", new JsonObject { ["order"] = landing.Id, ["name"] = Text(data, "Name"), ["bytes"] = data["Bytes"]!.GetValue<long>(), ["sha256"] = Text(data, "Sha256"), ["key"] = $"landed/{landing.Id}/{Text(data, "Name")}" }, landing.Id, now);

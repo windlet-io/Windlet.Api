@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
 
 namespace Windlet.Tests;
 
@@ -202,6 +203,41 @@ public class JobLandTests
         var order = await Placed();
         await Land(order, "a.bin");
         Assert.That(await Refused(Begin(order, "b.bin")), Does.Contain("jobs.landed_per_order"));
+    }
+
+    [Test]
+    public async Task A_job_faster_than_the_fold_is_held_to_the_setting_all_the_same()
+    {
+        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
+        await Ok(admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "jobs.landed_per_order", Value = 1 })));
+        var order = await Placed();
+        _factory.Market.LandingsBehind = true;
+        await Land(order, "a.bin");
+        Assert.That(await Refused(Begin(order, "b.bin")), Does.Contain("jobs.landed_per_order"));
+    }
+
+    [Test]
+    public async Task Asking_again_for_a_name_replaces_the_earlier_try_so_retries_hold_no_room_and_no_open_upload()
+    {
+        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
+        await Ok(admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "storage.max_open_uploads", Value = 1 })));
+        var order = await Placed();
+        var first = (await Ok(Begin(order, "big.bin"))).GetProperty("answer").GetProperty("upload").GetString()!;
+        var second = (await Ok(Begin(order, "big.bin"))).GetProperty("answer").GetProperty("upload").GetString()!;
+        Assert.That(second, Is.Not.EqualTo(first));
+        Assert.That(await Refused(Complete(order, first)), Does.Contain("Upload"), "the earlier try is gone");
+        _factory.Objects.PutSize($"_uploads/stage/{second}", 10);
+        await Ok(Complete(order, second));
+    }
+
+    [Test]
+    public async Task An_order_that_lands_is_refused_where_there_is_no_object_storage()
+    {
+        using var bare = _factory.WithWebHostBuilder(b => b.UseSetting("Storage:Endpoint", ""));
+        using var agent = bare.CreateClient();
+        agent.DefaultRequestHeaders.Add(AuthConstants.ApiKeyHeaderName, await Testbed.KeyFor(_factory, _renter));
+        var message = await Refused(agent.PostAsync($"{Surface(_renter)}/commands", Testbed.Envelope("run-job", "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _renter, Size = "small", Image = "ghcr.io/example/train:1.2", DeadlineSeconds = 600, Land = true })));
+        Assert.That(message, Does.Contain("lands nothing here"));
     }
 
     [Test]

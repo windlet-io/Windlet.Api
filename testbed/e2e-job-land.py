@@ -12,7 +12,7 @@ about a minute.
 
     python Windlet.Api/testbed/e2e-job-land.py           (KEEP=1 leaves the account standing)
 
-THE RULE: the run cleans up after itself, whatever happens (atexit): the account, its nodes, its orders and its objects (`e2e_support.Cleanup`)
+THE RULE: the run cleans up after itself, whatever happens (atexit): the account, its nodes and its orders (`e2e_support.Cleanup`), and everything under its prefix in the bucket (`sweep_prefix`)
 """
 import atexit
 import datetime
@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from e2e_storage_support import sweep_prefix
 from e2e_support import API, ES, INDEX, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
 
 last_ms = 0
@@ -63,6 +64,7 @@ def search(tenant, *terms):
 def keyed_account():
     tenant, email = new_account()
     atexit.register(Cleanup(tenant).run)
+    atexit.register(lambda: print(problem) if (problem := sweep_prefix(tenant)) else None)
     key = uuid.uuid4().hex + uuid.uuid4().hex
     key_hash = hashlib.sha256(key.encode()).hexdigest()
     publish("OnboardIndividual", "onboard-individual/1.0", {"UserId": tenant, "Email": email})

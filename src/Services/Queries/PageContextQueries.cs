@@ -213,7 +213,7 @@ public static class PageContextQueries
         var order = List(orders?["orders"]).FirstOrDefault(o => string.Equals(Text(o["order"]), id, StringComparison.OrdinalIgnoreCase));
         var shows = new JsonObject
         {
-            ["order"] = orders is null ? Unread("get-orders") : order is null ? null : Picked(order, "order", "size", "phase", "attempt", "queued_at", "started_at", "ended_at", "outcome", "reason", "deadline_seconds", "network", "port", "endpoint")
+            ["order"] = orders is null ? Unread("get-orders") : order is null ? null : Picked(order, "order", "size", "phase", "attempt", "queued_at", "started_at", "ended_at", "outcome", "reason", "deadline_seconds", "network", "port", "endpoint", "land", "landed_count")
         };
         var says = order is null && orders is not null
             ? List(orders["orders"]).Count() >= NewestOrders
