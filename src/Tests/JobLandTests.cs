@@ -225,7 +225,7 @@ public class JobLandTests
         var first = (await Ok(Begin(order, "big.bin"))).GetProperty("answer").GetProperty("upload").GetString()!;
         var second = (await Ok(Begin(order, "big.bin"))).GetProperty("answer").GetProperty("upload").GetString()!;
         Assert.That(second, Is.Not.EqualTo(first));
-        Assert.That(await Refused(Complete(order, first)), Does.Contain("Upload"), "the earlier try is gone");
+        Assert.That(await Refused(Complete(order, first)), Does.Contain("no landing of this order"), "the earlier try is gone");
         _factory.Objects.PutSize($"_uploads/stage/{second}", 10);
         await Ok(Complete(order, second));
     }

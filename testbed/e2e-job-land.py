@@ -18,13 +18,14 @@ import atexit
 import datetime
 import hashlib
 import json
+import os
 import time
 import urllib.parse
 import urllib.request
 import uuid
 
 from e2e_storage_support import sweep_prefix
-from e2e_support import API, ES, INDEX, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
+from e2e_support import API, ES, INDEX, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, end_cleanup, fail, http, new_account, require_consumer, sweep
 
 last_ms = 0
 
@@ -61,10 +62,18 @@ def search(tenant, *terms):
     return hits[0]["_source"] if hits else None
 
 
+def clean_up(tenant):
+    if os.environ.get("KEEP") == "1":
+        print(f"KEEP=1: {tenant} left standing")
+        return
+    problems = Cleanup(tenant).tidy()
+    problem = sweep_prefix(tenant)
+    end_cleanup(tenant, problems + [problem] if problem else problems)
+
+
 def keyed_account():
     tenant, email = new_account()
-    atexit.register(Cleanup(tenant).run)
-    atexit.register(lambda: print(problem) if (problem := sweep_prefix(tenant)) else None)
+    atexit.register(clean_up, tenant)
     key = uuid.uuid4().hex + uuid.uuid4().hex
     key_hash = hashlib.sha256(key.encode()).hexdigest()
     publish("OnboardIndividual", "onboard-individual/1.0", {"UserId": tenant, "Email": email})
