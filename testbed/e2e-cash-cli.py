@@ -371,6 +371,19 @@ billing = ask("e2e-renter", "get-account")["billing_identity"]
 if (billing["legal_name"], billing["registration_number"], billing["country"]) != ("Windlet Test Holdings", None, "IE") or len(billing_facts(RENTER)) != 2:
     fail(f"another identity did not replace it whole: {billing}")
 print("ok: the same identity again appends nothing, what an invoice cannot carry is refused naming the field, and another replaces it whole")
+us = {"TenantId": RENTER, "LegalName": "Windlet Test Inc", "AddressLines": ["1 Market Street", "San Francisco"], "Country": "US", "BillingEmail": "bills@example.com", "PostalCode": " 94105", "State": "CA"}
+send("e2e-renter", "set-billing-identity", us)
+billing = ask("e2e-renter", "get-account")["billing_identity"]
+if (billing["country"], billing["postal_code"], billing["state"]) != ("US", "94105", "CA") or len(billing_facts(RENTER)) != 3:
+    fail(f"a US identity reads {billing}")
+facts = [json.loads(f["data"]) if isinstance(f.get("data"), str) else f.get("data", {}) for f in billing_facts(RENTER)]
+if (facts[-1].get("PostalCode"), facts[-1].get("State")) != ("94105", "CA") or facts[-2].get("PostalCode") is not None:
+    fail(f"the facts carry {[(f.get('PostalCode'), f.get('State')) for f in facts]}")
+refused("e2e-renter", "set-billing-identity", {**us, "PostalCode": "9" * 17}, ["PostalCode"])
+send("e2e-renter", "set-billing-identity", {**us, "PostalCode": "94103"})
+if ask("e2e-renter", "get-account")["billing_identity"]["postal_code"] != "94103" or len(billing_facts(RENTER)) != 4:
+    fail("another postal code alone did not set a new identity")
+print("ok: a US identity holds its postal code and state, trimmed, on get-account and on its fact; one too long is refused naming it, and another alone is a new identity")
 
 # 9. A workspace's people share one figure, and only its owner says who it is invoiced as.
 workspace = send("e2e-renter", "create-workspace", {"TenantId": RENTER, "Name": "Cash Lane Ltd"})["correlationId"]
