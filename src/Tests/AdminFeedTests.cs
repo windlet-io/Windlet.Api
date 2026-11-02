@@ -80,11 +80,11 @@ public class AdminFeedTests
     }
 
     [Test]
-    public async Task NodeRegistered_NodeStatusChanged_PlatformSettingSet_AccountPriceSet_and_AdminKeyRevoked_are_the_admin_feeds_alone_and_an_accounts_stream_refuses_to_filter_by_them()
+    public async Task NodeRegistered_NodeStatusChanged_PlatformSettingSet_AccountPriceSet_AdminKeyRevoked_and_what_came_of_support_are_the_admin_feeds_alone_and_an_accounts_stream_refuses_to_filter_by_them()
     {
         var account = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
-        foreach (var type in new[] { "NodeRegistered", "NodeStatusChanged", "PlatformSettingSet", "AccountPriceSet", "AdminKeyRevoked" })
+        foreach (var type in new[] { "NodeRegistered", "NodeStatusChanged", "PlatformSettingSet", "AccountPriceSet", "AdminKeyRevoked", "SupportReplyEmailed", "SupportReplyEmailRejected", "SupportThreadClosed" })
             Assert.That((await agent.GetAsync($"/api/best/tenants/{account}/events/stream?type={type}")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), type);
     }
 
@@ -98,6 +98,18 @@ public class AdminFeedTests
         Assert.That(typed.Select(e => e.Type()), Is.EqualTo(new[] { "AdminKeyRevoked" }));
         Assert.That(typed[0].Data.GetProperty("data").GetProperty("admin").GetString(), Is.EqualTo(_admin));
         Assert.That(await (await client.GetAsync("/.well-known/best/admin")).Content.ReadAsStringAsync(), Does.Contain("AdminKeyRevoked"));
+    }
+
+    [Test]
+    public async Task An_administrator_hears_a_waiting_persons_account_closed_by_type_and_the_manifest_names_the_event()
+    {
+        Tell("SupportThreadClosed", new JsonObject { ["account"] = "a-1" }, "a-1");
+
+        using var client = _factory.WithAdminSession(_admin);
+        var typed = await Read(client, e => e.Count >= 1, lastEventId: "0", query: "?type=SupportThreadClosed");
+        Assert.That(typed.Select(e => e.Type()), Is.EqualTo(new[] { "SupportThreadClosed" }));
+        Assert.That(typed[0].Data.GetProperty("data").GetProperty("account").GetString(), Is.EqualTo("a-1"));
+        Assert.That(await (await client.GetAsync("/.well-known/best/admin")).Content.ReadAsStringAsync(), Does.Contain("SupportThreadClosed"));
     }
 
     [Test]
