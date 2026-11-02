@@ -1,7 +1,7 @@
 # One-screen health check of the Windlet local testbed.
 . "$PSScriptRoot\components.ps1"
 foreach ($i in $Infra) { Write-Host ("{0,-14} :{1,-5} {2}" -f $i.Name, $i.Port, $(if (Test-Port $i.Port) { 'up' } else { 'DOWN' })) }
-foreach ($name in $Components.Keys) {
+foreach ($name in @($Components.Keys | Where-Object { -not $Components[$_].OnDemand })) {
     $c = $Components[$name]
     if ($c.Port -gt 0) { Write-Host ("{0,-14} :{1,-5} {2}" -f $name, $c.Port, $(if (Test-Port $c.Port) { 'up' } else { 'DOWN' })) }
 }

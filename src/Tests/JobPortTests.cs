@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Windlet.Services;
 using Windlet.Services.Platform;
 
 namespace Windlet.Tests;
@@ -199,6 +200,20 @@ public class JobPortTests
         }
         await Tell("JobStarted", new { job = order, order, peer = node, device = "GPU-a100" });
         return (order, nodeId, Tell);
+    }
+
+    [Test]
+    public async Task The_stream_carries_the_fact_to_anyone_following_only_it()
+    {
+        var (order, _, tell) = await Running(_renter, _agent);
+        var following = Testbed.ReadStreamAsync(_agent, $"/api/best/tenants/{_renter}/events/stream?type=JobListening", events => events.Any(e => e.Type() == "JobListening"), TimeSpan.FromSeconds(10));
+        await Task.Delay(150);
+
+        await tell("JobListening", new { job = order, order, port = 11434 });
+
+        var heard = (await following).Single(e => e.Type() == "JobListening");
+        Assert.That(heard.Data.GetProperty("data").GetProperty("order").GetString(), Is.EqualTo(order));
+        Assert.That(BestEvents.Described, Does.Contain("JobListening"));
     }
 
     [Test]

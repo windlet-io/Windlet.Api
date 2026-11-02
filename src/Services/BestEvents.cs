@@ -11,7 +11,7 @@ public static class BestEvents
     /// <summary>What a stream may carry; a <c>?type=</c> filter names some of these.</summary>
     public static readonly string[] Types =
     [
-        "JobQueued", "JobPlaced", "ImagePulling", "ImagePulled", "JobStarted", "JobFinished", "JobFailed", "JobStopped", "JobStopping",
+        "JobQueued", "JobPlaced", "ImagePulling", "ImagePulled", "JobStarted", "JobListening", "JobFinished", "JobFailed", "JobStopped", "JobStopping",
         "NodeStateChanged", "CashGranted", "CashBought", "CashTakenBack", "CashRestored", LiveTelemetry.MenuType
     ];
 
@@ -20,7 +20,7 @@ public static class BestEvents
 
     public const string Described =
         "JobQueued (an order was taken: its size, image and receipt; again, with attempt 2 or 3 and the reason, when its node failed it before it started and the market places it on another node), JobPlaced (it went to a node: the node, the device, what to run), ImagePulling and ImagePulled, " +
-        "JobStarted (the job runs: its receipt), JobFinished (exit_code), JobFailed (reason), JobStopped (stopped by its client, or past its deadline), " +
+        "JobStarted (the job runs: its receipt), JobListening (an order with a Port first answers on it: job, order, port, endpoint, the address to call), JobFinished (exit_code), JobFailed (reason), JobStopped (stopped by its client, or past its deadline), " +
         "JobStopping (the platform asks a node to stop a job), NodeStateChanged (a node of the account came up or was lost: node, state), CashGranted (an administrator gave the account cash: grant_id, amount and balance in whole millionths of get-cash's currency, reason), CashBought (a payment was confirmed, correlated by start-top-up's payment_ref: payment_ref, amount before tax, currency, balance, kind, bought_by, customer_ref, invoice_ref), CashTakenBack (a refund or a dispute took cash back, correlated by its ref: ref, payment_ref, amount, balance, which can be below zero, reason), CashRestored (a dispute was won or a refund failed: ref, amount, balance, reason), and on the stream " + LiveTelemetry.MenuDescribed;
 
     public const string AdminDescribed =

@@ -8,7 +8,7 @@ readings' answer names, and says JobPort: get-menu names the size it serves, the
 JobPlaced it hears carries the port and never the address. JobStarted, then JobListening told by the node: the account hears the endpoint
 on its stream and reads it on get-orders. A caller then reaches the job through the gateway: the answer streams, and the key never
 reaches the node. No key, another account's key and a revoked key are refused, and the address stops when the order ends. What the door
-and the engine do is the node's, proven on a GPU host (Windlet.Node/acceptance/job-port.md). Free, about two minutes.
+and the engine do is the node's, on its fakes in its own gate; this lane proves neither. Free, about two minutes.
 
     python Windlet.Api/testbed/e2e-job-port.py           (KEEP=1 leaves the account standing)
 

@@ -148,7 +148,7 @@ public static partial class PlatformSettings
         new(JobsAllowedSites, "Sites a job may reach", "hosts", 0, 0, 0,
             "The sites an order with Network sites may download from over https, as exact host names separated by commas, read when the order is taken: an order already taken keeps its list. No wildcard, address, scheme, port or path, so this can never say the open internet; each host must not resolve to a private address, which the node refuses whatever this says.", DefaultSites),
         new(JobsRelayGibPerOrder, "Traffic an order's port may carry", "GiB", 100, 1, 1024 * 1024,
-            "How much one order's port may carry through the gateway, both directions counted, read when the gateway routes a request: past it, its requests are refused in words. Not priced yet: the gateway's logs say what orders carry, so a price can be set from real figures.", null),
+            "How much one order's port may carry through the gateway, both directions counted, read when the gateway routes a request: past it, its requests are refused in words, and one open is cut. The gateway counts afresh when it restarts, so this is a guard and not a meter. Not priced yet: the gateway's logs say what orders carry, so a price can be set from real figures.", null),
         new(FleetReturnMultiplier, "The fleet's return multiplier", Hundredths, 100, 0, MostMultiplier,
             "What the fleet's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Each size's datacenter price per second is its base plus its return times this, on get-menu and on every order placed from then on; an order placed already keeps the price on its receipt.")
     ];

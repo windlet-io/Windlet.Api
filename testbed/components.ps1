@@ -24,6 +24,7 @@ Initialize-RegistryKey $RegistryDir
 # manager that drives the market through it, the page.
 # Match: the repository's apphost (bin\...) in a process command line, for restart and stop. Ready: a line of its log that
 # says a component with neither a port nor a queue of its own is running.
+# OnDemand: started by restart-component.ps1 for the lane that needs it, never by start-testbed.ps1 and not checked by check-testbed.ps1.
 $Components = [ordered]@{
     accounting   = @{ Dir = "$WindletRoot\Windlet.Accounting\src\Host"; Port = 0; Queue = 'sbq-windlet-accounting'; Match = 'Windlet\.Accounting\\src\\Host\\bin\\Debug\\[^\\]+\\Host\.exe"?\s*$'
                       Cmd = 'dotnet run' }
@@ -35,7 +36,7 @@ $Components = [ordered]@{
                       Cmd = 'dotnet run' }
     api          = @{ Dir = "$WindletRoot\Windlet.Api"; Port = 5180; Match = 'Windlet\.Api\\src\\Api\\bin\\Debug\\[^\\]+\\Api\.exe"?\s*$'
                       Cmd = "set JwtSettings__Issuer=$Hanko&& set JwtSettings__Audience=localhost&& set JwtSettings__JwksEndpoint=$Hanko/.well-known/jwks.json&& set AdminJwtSettings__Issuer=$Hanko&& set AdminJwtSettings__Audience=localhost&& set AdminJwtSettings__JwksEndpoint=$Hanko/.well-known/jwks.json&& set Registry__SigningKeyFile=$RegistryDir\signing-key.pem&& dotnet run --project src/Api --launch-profile http" }
-    gateway      = @{ Dir = "$WindletRoot\Windlet.Gateway"; Port = 5194; Match = 'Windlet\.Gateway\\target\\debug\\windlet-gateway\.exe"?\s*$'
+    gateway      = @{ OnDemand = $true; Dir = "$WindletRoot\Windlet.Gateway"; Port = 5194; Match = 'Windlet\.Gateway\\target\\debug\\windlet-gateway\.exe"?\s*$'
                       Cmd = "set WINDLET_GATEWAY_LISTEN=127.0.0.1:5194&& set WINDLET_GATEWAY_DOMAIN=localhost&& set WINDLET_URL=http://localhost:5180&& set WINDLET_PLATFORM_KEY=$PlatformKey&& set WINDLET_GATEWAY_KEY_BOUND_S=2&& cargo run" }
     'market-pm'  = @{ Dir = "$WindletRoot\Windlet.ProcessManagers\src\MarketPm"; Port = 0; Ready = 'market-pm: event-driven on'; Match = 'Windlet\.ProcessManagers\\src\\MarketPm\\bin\\Debug\\[^\\]+\\MarketPm\.exe"?\s*$'
                       Cmd = "set ProcessManager__BaasApiKey=$PlatformKey&& dotnet run" }

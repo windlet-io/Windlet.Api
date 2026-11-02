@@ -14,15 +14,16 @@ foreach ($i in $Infra) {
 }
 
 # 1. Nothing of Windlet's may be running already: a second Accounting or Market is a second consumer on its queue.
-foreach ($name in $Components.Keys) {
+$Started = @($Components.Keys | Where-Object { -not $Components[$_].OnDemand })
+foreach ($name in $Started) {
     $c = $Components[$name]
     if ($c.Port -gt 0 -and (Test-Port $c.Port)) { Write-Host "STOP: :$($c.Port) is taken ($name); run stop-testbed.ps1 first"; exit 1 }
     if ($c.Queue -and (Get-Consumers $c.Queue) -gt 0) { Write-Host "STOP: $($c.Queue) has a consumer already ($name); run stop-testbed.ps1 first"; exit 1 }
 }
 
 # 2. Each in the order a change ships in; the .NET hosts build on start (separate solutions, so in parallel is safe).
-foreach ($name in $Components.Keys) { Start-Component $name }
-$down = @($Components.Keys | Where-Object { -not (Wait-Component $_) })
+foreach ($name in $Started) { Start-Component $name }
+$down = @($Started | Where-Object { -not (Wait-Component $_) })
 if ($down.Count -gt 0) { Write-Host "STOP: $($down -join ', ') did not come up; its log is in testbed\logs"; exit 1 }
 
 Write-Host 'Launched. Verify with check-testbed.ps1: sbq-windlet-accounting and sbq-windlet-market consumers=1, the manifest on :5180, the site on :5182.'
