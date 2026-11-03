@@ -1,7 +1,7 @@
 namespace Windlet.Contracts.Model.Platform;
 
 /// <summary>
-/// An account: a person's own (the Hanko user id is the tenant id), holding ONE agent key at a time, its nodes and what it ordered;
+/// An account: a person's own (the Hanko user id is the tenant id), holding up to <see cref="MaxAgentKeys"/> agent keys, its nodes and what it ordered;
 /// or a workspace (<see cref="IsWorkspace"/>, spec#200), an account of its own that several people work in with their own credentials,
 /// which holds no key of its own yet.
 /// </summary>

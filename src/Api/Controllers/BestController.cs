@@ -315,6 +315,7 @@ public class BestController(
         if (schemaName != "revoke-api-key" || AuthType != AuthTypes.ApiKey || CloudEventTenant.AsObject((object?)ce.Data) is not { } data) return null;
         var (read, account) = await dataReader.TryGetAccountAsync(tenantId);
         if (!read) return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", "The account could not be read; try again in a moment."));
+        if (account?.IsWorkspace == true) return null; // Holds no key: the workspace's own edge says which route the command belongs on.
         var own = account?.AgentKeyOf(AuthConstants.Sha256Hex(Request.Headers[AuthConstants.ApiKeyHeaderName].ToString()))?.Id;
         var named = CloudEventTenant.ExtractString(data, "KeyId");
         if (own is null || (named is not null && named != own))

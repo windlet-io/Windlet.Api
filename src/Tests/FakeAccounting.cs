@@ -124,6 +124,16 @@ public sealed class FakeAccounting : IAccountStore
         }
     }
 
+    /// <summary>The account filled to the most keys, as if they had landed while something else waited in the queue.</summary>
+    public void FillKeys(string id)
+    {
+        lock (_gate)
+        {
+            var a = _accounts[id];
+            while (!a.HoldsMostKeys) a.ApiKeys.Add(new AgentKey($"{a.ApiKeys.Count:x16}", $"key {a.ApiKeys.Count}", $"{a.ApiKeys.Count:x64}", DateTime.UtcNow));
+        }
+    }
+
     /// <summary>Closes an account, as an administrator's close-account would.</summary>
     public void Close(string id)
     {
@@ -419,11 +429,13 @@ public sealed class FakeAccounting : IAccountStore
                     break;
                 case "claim-registration":
                     // As the component claims: an approved registration for this account completes, and the account records
-                    // the key only while it is open (a closed one: the registration completes with nothing to redeem).
+                    // the key only while it is open (a closed one: the registration completes with nothing to redeem); one holding
+                    // the most keys records nothing and the registration stays approved.
                     if (_registrations.TryGetValue(Text(data, "CorrelationId")!, out var claimed)
                         && claimed.EffectiveStatus(now) == RegistrationStatus.Approved
                         && claimed.TenantId == Text(data, "TenantId")
-                        && _accounts.TryGetValue(Text(data, "TenantId")!, out var holder))
+                        && _accounts.TryGetValue(Text(data, "TenantId")!, out var holder)
+                        && !holder.HoldsMostKeys)
                     {
                         claimed.Status = RegistrationStatus.Claimed;
                         claimed.ClaimedAt = now;

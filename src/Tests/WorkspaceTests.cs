@@ -414,6 +414,8 @@ public class WorkspaceTests
         Assert.That(await Catalogue(session, workspace), Does.Not.Contain("generate-api-key"), "a workspace holds no key of its own");
         Assert.That(await Refused(await Send(session, workspace, "generate-api-key", "GenerateApiKey", new { TenantId = workspace, Label = "x" }), HttpStatusCode.Forbidden), Does.Contain(_owner));
 
+        Assert.That(await Refused(await Send(_ownerAgent, workspace, "revoke-api-key", "RevokeApiKey", new { TenantId = workspace }), HttpStatusCode.Forbidden), Does.Contain("your own account"), "told which route, never a refusal it cannot follow");
+
         var onOwn = await Catalogue(_ownerAgent, _owner);
         foreach (var command in new[] { "invite-member", "remove-member", "close-workspace", "leave-workspace" }) Assert.That(onOwn, Does.Not.Contain(command));
         Assert.That(await Refused(await Send(_ownerAgent, _owner, "invite-member", "InviteMember", new { TenantId = _owner, Email = "joan@example.test" }), HttpStatusCode.Forbidden), Does.Contain("create-workspace"));

@@ -182,6 +182,28 @@ public class DeviceFlowTests
     }
 
     [Test]
+    public async Task A_claim_that_found_the_account_full_ends_the_polling_saying_to_revoke_one()
+    {
+        var person = Guid.NewGuid().ToString();
+        var (deviceCode, registrationId, userCode) = await Asked(person, "raced to the last place");
+        var approved = await Decide(person, "approve-registration", "ApproveRegistration", registrationId, userCode);
+        Assert.That(approved.StatusCode, Is.EqualTo(HttpStatusCode.Created), await approved.Content.ReadAsStringAsync());
+
+        // The claim waits in Accounting's queue while the account fills, so it lands on an account with no room.
+        _factory.Accounting.Applies = false;
+        var waiting = await Testbed.Json(await Redeem(deviceCode));
+        Assert.That(waiting.GetProperty("error").GetString(), Is.EqualTo("authorization_pending"));
+        _factory.Accounting.FillKeys(person);
+        _factory.Accounting.Deliver();
+
+        await Task.Delay(1100);
+        var refused = await Testbed.Json(await Redeem(deviceCode));
+        Assert.That(refused.GetProperty("error").GetString(), Is.EqualTo("access_denied"), refused.GetRawText());
+        Assert.That(refused.GetProperty("error_description").GetString(), Does.Contain("Revoke one first"));
+        Assert.That(_factory.Accounting.Registration(registrationId)!.Status, Is.EqualTo(Windlet.Contracts.Model.Platform.RegistrationStatus.Approved));
+    }
+
+    [Test]
     public async Task A_denied_registration_ends_in_access_denied_and_a_wrong_code_is_counted_against_the_person()
     {
         var person = Guid.NewGuid().ToString();

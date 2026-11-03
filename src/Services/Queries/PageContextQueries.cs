@@ -258,19 +258,18 @@ public static class PageContextQueries
     {
         var settings = await read("get-settings", []);
         var modelKeys = await read("get-model-keys", []);
-        var agentKey = List(profile?["keys"]).FirstOrDefault(k => Text(k["kind"]) == "agent");
         var shows = new JsonObject
         {
             ["since"] = profile?["created_at"]?.DeepClone(),
             ["billingIdentitySet"] = profile is null ? null : profile["billing_identity"] is JsonObject,
-            ["agentKey"] = profile is null ? Unread("get-account") : agentKey is null ? null : Picked(agentKey, "created_at", "last_used_at"),
+            ["agentKeys"] = profile is null ? Unread("get-account") : Picked(List(profile["keys"]).Where(k => Text(k["kind"]) == "agent"), "id", "label", "created_at", "last_used_at"),
             ["ownModelKey"] = modelKeys is null ? null : List(modelKeys["keys"]).Any(k => k["configured"] is JsonValue v && v.TryGetValue<bool>(out var on) && on),
             ["settings"] = settings is null ? Unread("get-settings") : Picked(List(settings["settings"]), "name", "label", "values", "value", "is_default")
         };
         var offered = List(settings?["settings"]).Select(s => Text(s["name"])).OfType<string>()
             .Select(name => Action("Settings", "set-setting", name, new JsonObject { ["Name"] = name }, "Sets this setting to one of its values; send Value with it.")).ToArray();
         return new Page(
-            "The person's account page. Its tabs: Details (this account and how they sign in), Agent (the key their own agent holds), Console (what you run on) and Settings.",
+            "The person's account page. Its tabs: Details (this account and how they sign in), Agent (the keys their agents hold, each revoked by its id), Console (what you run on) and Settings.",
             shows,
             offered,
             [

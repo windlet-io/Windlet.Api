@@ -147,7 +147,7 @@ public class ApiKeyAuthenticationHandler(
         await Response.WriteAsJsonAsync(BestError.From(
             key ? "INVALID_API_KEY" : "NO_API_KEY",
             key
-                ? $"That {AuthConstants.ApiKeyHeaderName} is no longer valid for this account. An account holds ONE agent key, so a key issued anywhere else - on the account page, or to the person's agent on another machine - replaced the one you hold; a node's key that was revoked or replaced opens nothing either. Do NOT suggest a new account. Register yourself again - {how}"
+                ? $"That {AuthConstants.ApiKeyHeaderName} is no longer valid for this account: it was revoked, or the account was closed. An account holds up to {Windlet.Contracts.Model.Platform.Account.MaxAgentKeys} agent keys, and a new sign-in elsewhere cuts off none of them; a node's key that was revoked or replaced opens nothing either. Do NOT suggest a new account. Register yourself again - {how}"
                 : $"This is an account's own surface and needs that account's key in the {AuthConstants.ApiKeyHeaderName} header, or the person's own session. If you hold none, register yourself as the person's agent - {how}",
             new
             {

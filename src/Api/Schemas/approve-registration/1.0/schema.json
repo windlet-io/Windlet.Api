@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ApproveRegistration",
-  "description": "The person's approval of an agent that asked to be their agent: sent by the activation page with the person's own session, never by an agent, naming the pending registration (from get-registration) and the code the agent showed them. The agent's next poll of the token endpoint then receives the account's key, replacing the key the account held. A wrong code counts against the person: five in fifteen minutes refuse further tries for the window.",
+  "description": "The person's approval of an agent that asked to be their agent: sent by the activation page with the person's own session, never by an agent, naming the pending registration (from get-registration) and the code the agent showed them. The agent's next poll of the token endpoint then receives a key of its own, beside the others the account holds, none of which stops working. An account holding 10 keys, the most it may, is refused: the person revokes one first. A wrong code counts against the person: five in fifteen minutes refuse further tries for the window.",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The registration id, from get-registration." },

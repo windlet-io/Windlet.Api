@@ -120,7 +120,15 @@ public class BestAuthController(
 
         // A key already on its way (an earlier poll timed out, or its caller went away): this poll collects it, never a second one.
         if (tracker.Issuing(registrationId) is { } issuing)
+        {
+            // Filled up before its claim landed: Accounting recorded nothing and the registration stays approved, so nothing is coming.
+            if (account?.HoldsMostKeys == true && !account.OpensWith(AuthConstants.Sha256Hex(issuing)))
+            {
+                tracker.Abandon(registrationId, issuing);
+                return Refused(registrationId, "access_denied", "the account holds the most keys", new { error = "access_denied", error_description = Account.KeysFull });
+            }
             return await HandOverAsync(registrationId, issuing, tenantId, registration);
+        }
 
         // Approval refuses this first; an account that filled up since is told here, and the registration stays approved.
         if (account?.HoldsMostKeys == true)
@@ -180,7 +188,7 @@ public class BestAuthController(
                 return Refused(registrationId, "invalid_grant", "claimed with a key the account does not open with", new
                 {
                     error = "invalid_grant",
-                    error_description = "This device code was exchanged, but the account does not open with the key it was exchanged for (it was revoked or replaced first). Start a new registration."
+                    error_description = "This device code was exchanged, but the account does not open with the key it was exchanged for (it was revoked first). Start a new registration."
                 });
             }
             logger.LogWarning("Token exchange: the claimed key did not reach the store within {Seconds}s; the next poll collects it", settings.SettleSeconds);
