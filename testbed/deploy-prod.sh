@@ -5,7 +5,7 @@
 # runs; then, once windlet.io answers its /healthz and /.well-known/best, the site lane on windlet.io, and, when the admin UI
 # was deployed, that admin.windlet.io answers.
 #   bash Windlet.Api/testbed/deploy-prod.sh ui                          # the sha is the checkout's origin/main, as pushed
-#   bash Windlet.Api/testbed/deploy-prod.sh synchroniser api ui         # the order a change ships in: accounting, market, synchroniser, telemetry, api, market-pm, gateway, ui, ui-admin
+#   bash Windlet.Api/testbed/deploy-prod.sh synchroniser api ui         # the order a change ships in: accounting, market, fleet, synchroniser, telemetry, api, market-pm, gateway, ui, ui-admin
 #   bash Windlet.Api/testbed/deploy-prod.sh api=<full sha>              # a sha of its own
 # One component is live and checked before the next one's pull request is merged. Stops at a red CI run, and at a pull
 # request that is not CI's own image bump.
@@ -13,14 +13,14 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 iac=Amarcode-Studios/DotQuant.Iac
-declare -A repo=([accounting]=Windlet.Accounting [market]=Windlet.Market [synchroniser]=Windlet.Synchroniser [telemetry]=Windlet.Telemetry [api]=Windlet.Api [market-pm]=Windlet.ProcessManagers [ui]=Windlet.Ui [ui-admin]=Windlet.Ui.Admin [gateway]=Windlet.Gateway)
+declare -A repo=([accounting]=Windlet.Accounting [market]=Windlet.Market [fleet]=Windlet.Fleet [synchroniser]=Windlet.Synchroniser [telemetry]=Windlet.Telemetry [api]=Windlet.Api [market-pm]=Windlet.ProcessManagers [ui]=Windlet.Ui [ui-admin]=Windlet.Ui.Admin [gateway]=Windlet.Gateway)
 # Windlet.Ui.Admin's CI names its pull request's branch update-windlet-admin-ui-image-<sha>; every other one's is the component's.
 declare -A branch_name=([ui-admin]=admin-ui)
 
 comps=() shas=()
 for arg in "$@"; do
   comp=${arg%%=*}
-  [ -n "${repo[$comp]:-}" ] || { echo "unknown component '$comp'; one of accounting market synchroniser telemetry api market-pm ui ui-admin gateway"; exit 1; }
+  [ -n "${repo[$comp]:-}" ] || { echo "unknown component '$comp'; one of accounting market fleet synchroniser telemetry api market-pm ui ui-admin gateway"; exit 1; }
   if [[ "$arg" == *=* ]]; then sha=${arg#*=}; else git -C "$root/${repo[$comp]}" fetch -q origin; sha=$(git -C "$root/${repo[$comp]}" rev-parse origin/main); fi
   [ ${#sha} -eq 40 ] || { echo "$comp: '$sha' is not a full sha"; exit 1; }
   comps+=("$comp"); shas+=("$sha")
