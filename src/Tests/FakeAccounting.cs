@@ -112,6 +112,18 @@ public sealed class FakeAccounting : IAccountStore
 
     public Administrator? Administrator(string id) { lock (_gate) return _administrators.TryGetValue(id, out var a) ? Copy(a) : null; }
 
+    /// <summary>The one key an account held before it could hold several, as the read model keeps it: no rebuild moved it.</summary>
+    public void KeyFromBefore(string id, string hash, string label)
+    {
+        lock (_gate)
+        {
+            var a = _accounts[id];
+            a.KeyHash = hash;
+            a.KeyLabel = label;
+            a.KeyCreatedAt = DateTime.UtcNow;
+        }
+    }
+
     /// <summary>Closes an account, as an administrator's close-account would.</summary>
     public void Close(string id)
     {
@@ -120,6 +132,7 @@ public sealed class FakeAccounting : IAccountStore
             var a = _accounts[id];
             a.ClosedAt = DateTime.UtcNow;
             a.KeyHash = null;
+            a.ApiKeys.Clear();
             a.ChangedAt = a.ClosedAt;
             for (var i = 0; i < _messages.Count; i++)
                 if (_messages[i].Account == id && _messages[i].Email == SupportEmailStates.Pending) _messages[i] = _messages[i] with { Email = SupportEmailStates.Closed };
@@ -231,18 +244,20 @@ public sealed class FakeAccounting : IAccountStore
                 case "generate-api-key":
                     if (_accounts.TryGetValue(Text(data, "TenantId")!, out var keyed) && keyed.ClosedAt is null)
                     {
-                        keyed.KeyHash = Text(data, "Hash");
-                        keyed.KeyLabel = Text(data, "Label") ?? string.Empty;
-                        keyed.KeyCreatedAt = now;
+                        keyed.ApiKeys.Add(new AgentKey(Text(data, "Hash")![..16], Text(data, "Label") ?? string.Empty, Text(data, "Hash")!, now));
                         keyed.ChangedAt = now;
                     }
                     break;
                 case "revoke-api-key":
                     if (_accounts.TryGetValue(Text(data, "TenantId")!, out var revoked))
                     {
-                        revoked.KeyHash = null;
-                        revoked.KeyLabel = string.Empty;
-                        revoked.KeyCreatedAt = null;
+                        if (Text(data, "KeyId") == Windlet.Contracts.Model.Platform.Account.DefaultKeyId)
+                        {
+                            revoked.KeyHash = null;
+                            revoked.KeyLabel = string.Empty;
+                            revoked.KeyCreatedAt = null;
+                        }
+                        revoked.ApiKeys.RemoveAll(k => k.Id == Text(data, "KeyId"));
                         revoked.ChangedAt = now;
                     }
                     break;
@@ -415,7 +430,7 @@ public sealed class FakeAccounting : IAccountStore
                         if (holder.ClosedAt is null)
                         {
                             var (hash, label) = (Text(data, "KeyHash"), Text(data, "KeyLabel") ?? string.Empty);
-                            void Fold() { holder.KeyHash = hash; holder.KeyLabel = label; holder.KeyCreatedAt = now; holder.ChangedAt = now; }
+                            void Fold() { holder.ApiKeys.Add(new AgentKey(hash![..16], label, hash, now)); holder.ChangedAt = now; }
                             if (AccountFoldLags) _lagging.Add(Fold);
                             else Fold();
                         }
@@ -628,7 +643,7 @@ public sealed class FakeAccounting : IAccountStore
 
     private static Account Copy(Account a) => new()
     {
-        Id = a.Id, Email = a.Email, CreatedAt = a.CreatedAt, ClosedAt = a.ClosedAt, KeyHash = a.KeyHash, KeyLabel = a.KeyLabel, KeyCreatedAt = a.KeyCreatedAt,
+        Id = a.Id, Email = a.Email, CreatedAt = a.CreatedAt, ClosedAt = a.ClosedAt, KeyHash = a.KeyHash, KeyLabel = a.KeyLabel, KeyCreatedAt = a.KeyCreatedAt, ApiKeys = [.. a.ApiKeys],
         ChangedAt = a.ChangedAt, Kind = a.Kind, Name = a.Name, OwnerId = a.OwnerId, Billing = a.Billing
     };
 

@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "GenerateApiKey",
-  "description": "Mints the account's agent key on the account page: sent by the person themselves, signed in, never by an agent. The 201 answers the key once (answer.access_token); only its hash is kept, and the key the account held before stops working. An agent that needs a key registers and is approved instead.",
+  "description": "Mints an agent key on the account page, beside those the account holds: sent by the person themselves, signed in, never by an agent. The 201 answers the key once (answer.access_token) with its id (answer.key_id); only its hash is kept, and the keys the account holds keep working. An account holds 10 at most: past that this is refused, and the person revokes one first with revoke-api-key. An agent that needs a key registers and is approved instead.",
   "type": "object",
   "properties": {
     "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
-    "Label": { "type": "string", "minLength": 1, "maxLength": 80, "description": "What the account page shows next to the key." }
+    "Label": { "type": "string", "minLength": 1, "maxLength": 80, "description": "The key's name: what the account's keys show next to it, such as the machine or service that holds it." }
   },
   "required": ["TenantId"],
   "additionalProperties": false,
@@ -16,6 +16,6 @@
   "impact": {
     "categories": ["compliance"],
     "confirmation": "required",
-    "warning": "The key the account holds now stops working at once; the agent holding it is signed out."
+    "warning": "A new key that opens the whole account; the keys it already holds keep working."
   }
 }

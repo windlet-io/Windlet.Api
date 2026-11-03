@@ -82,7 +82,7 @@ def keyed_account():
     deadline = time.time() + 30
     while time.time() < deadline:
         s, r = http("GET", f"{ES}/{INDEX}/_doc/{urllib.parse.quote(tenant + ':' + tenant, safe='')}")
-        if s == 200 and r["_source"].get("keyHash") == key_hash:
+        if s == 200 and key_hash in (r["_source"].get("keyHashes") or []):
             print(f"account {tenant}: onboarded and keyed")
             return tenant, key
         time.sleep(0.5)

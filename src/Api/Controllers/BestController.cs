@@ -180,6 +180,7 @@ public class BestController(
             return BadRequest(BestError.From("INVALID_PARAMETER", $"{CommandSender.OnBehalfOfHeader} must be kind:id, the kind one of person, agent, node, admin or system and the id 1 to {CommandSender.IdMaxLength} characters; leave it out for a command of the platform's own."));
         if (NodeEdge(normalized.SchemaName, ce) is { } notThisNode) return notThisNode;
         if (AdminEdge(normalized.SchemaName, ce) is { } notThisAdmin) return notThisAdmin;
+        if (await AgentKeyEdgeAsync(normalized.SchemaName, ce, tenantId) is { } notItsKey) return notItsKey;
         if (await RegistrationDecisionEdgeAsync(normalized.SchemaName, ce, tenantId) is { } wrongCode) return wrongCode;
         if (await AdminDecisionEdgeAsync(normalized.SchemaName, ce) is { } wrongAdminCode) return wrongAdminCode;
         if (await WorkspaceEdge.EnrichAsync(normalized.SchemaName, ce, tenantId, IsPlatformCaller ? null : CallerPerson, dataReader, market, DateTime.UtcNow) is { } refusal)
@@ -305,6 +306,21 @@ public class BestController(
         if (pending is null || pending.EffectiveStatus(DateTime.UtcNow) != RegistrationStatus.Pending
             || !string.Equals(pending.Id, CloudEventTenant.ExtractString((object?)ce.Data, "CorrelationId"), StringComparison.OrdinalIgnoreCase))
             return WrongCode(tenantId);
+        return null;
+    }
+
+    /// <summary>An agent ends its own key and no other: KeyId is the one it presented, written here, whatever else it names.</summary>
+    private async Task<IActionResult?> AgentKeyEdgeAsync(string? schemaName, CloudEventRequest ce, string tenantId)
+    {
+        if (schemaName != "revoke-api-key" || AuthType != AuthTypes.ApiKey || CloudEventTenant.AsObject((object?)ce.Data) is not { } data) return null;
+        var (read, account) = await dataReader.TryGetAccountAsync(tenantId);
+        if (!read) return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", "The account could not be read; try again in a moment."));
+        var own = account?.AgentKeyOf(AuthConstants.Sha256Hex(Request.Headers[AuthConstants.ApiKeyHeaderName].ToString()))?.Id;
+        var named = CloudEventTenant.ExtractString(data, "KeyId");
+        if (own is null || (named is not null && named != own))
+            return StatusCode(StatusCodes.Status403Forbidden, BestError.From("FORBIDDEN", "KeyId: an agent may end only the key it holds on this account, by leaving KeyId out. The person revokes any other on the account page."));
+        data["KeyId"] = own;
+        ce.Data = data;
         return null;
     }
 

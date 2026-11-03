@@ -140,7 +140,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-account",
             Version: "1.0",
-            Description: "The account itself: its id (the tenant), when it was created, the email its sign-in verified, and the keys it holds: the one agent key (label, when it was issued, when it was last used) and one per registered node. Never the keys themselves. Takes no parameters.",
+            Description: "The account itself: its id (the tenant), when it was created, the email its sign-in verified, and the keys it holds: up to 10 agent keys (each its id for revoke-api-key, its label, when it was issued, when it was last used) and one per registered node. Never the keys themselves. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The account. Takes no parameters.",
@@ -162,7 +162,8 @@ public static class AccountQueries
                       "workspaces": { "type": "array", "description": "On a person's own account, the workspaces they are in: each one's route is /api/best/tenants/{workspace_id}, opened by this same key.", "items": { "type": "object", "properties": {
                         "workspace_id": { "type": "string" }, "name": { "type": ["string", "null"] }, "role": { "type": "string", "enum": ["owner", "member"] } } } },
                       "keys": { "type": "array", "items": { "type": "object", "properties": {
-                        "label": { "type": "string" }, "kind": { "type": "string", "enum": ["agent", "node"] }, "node": { "type": "string" },
+                        "id": { "type": "string", "description": "An agent key's id, what revoke-api-key's KeyId names; a key from before an account could hold several is default." },
+                        "label": { "type": "string", "description": "The key's name: the machine or service it was issued to, or the node's." }, "kind": { "type": "string", "enum": ["agent", "node"] }, "node": { "type": "string" },
                         "created_at": { "type": ["string", "null"], "format": "date-time" }, "last_used_at": { "type": ["string", "null"], "format": "date-time" } } } }
                     }
                   }

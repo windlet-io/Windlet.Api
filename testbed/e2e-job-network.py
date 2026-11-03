@@ -66,7 +66,7 @@ def keyed_account():
     publish("OnboardIndividual", "onboard-individual/1.0", {"UserId": tenant, "Email": email})
     publish("GenerateApiKey", "generate-api-key/1.0", {"TenantId": tenant, "Hash": key_hash})
     eventually(f"{tenant} keyed", lambda: (s := http("GET", f"{ES}/{INDEX}/_doc/{urllib.parse.quote(tenant + ':' + tenant, safe='')}"))[0] == 200
-               and s[1]["_source"].get("keyHash") == key_hash)
+               and key_hash in (s[1]["_source"].get("keyHashes") or []))
     return tenant, key
 
 

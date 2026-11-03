@@ -105,8 +105,80 @@ public class DeviceFlowTests
         Assert.That(account.StatusCode, Is.EqualTo(HttpStatusCode.OK), await account.Content.ReadAsStringAsync());
         var view = await Testbed.Json(account);
         Assert.That(view.GetProperty("account_id").GetString(), Is.EqualTo(person));
-        Assert.That(view.GetProperty("keys").EnumerateArray().Single(k => k.GetProperty("kind").GetString() == "agent").GetProperty("label").GetString(), Is.EqualTo("windlet-dev"));
+        Assert.That(view.GetProperty("keys").EnumerateArray().Single(k => k.GetProperty("kind").GetString() == "agent").GetProperty("label").GetString(), Is.EqualTo("Claude on Ada's laptop"), "named for what holds it: two machines can share a connection's name");
         Assert.That((await agent.GetAsync($"/api/best/tenants/{Guid.NewGuid()}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "a key resolves against the route's account alone");
+    }
+
+    private async Task<(string DeviceCode, string RegistrationId, string UserCode)> Asked(string person, string label)
+    {
+        var answer = await Testbed.Json(await Ask(("client_id", "best-mcp"), ("connection", "windlet-dev"), ("agent_label", label)));
+        var userCode = answer.GetProperty("user_code").GetString()!;
+        using var session = _factory.WithSession(person);
+        var registrationId = (await Testbed.Json(await session.GetAsync($"/api/best/tenants/{person}/queries/get-registration?userCode={userCode}"))).GetProperty("registrationId").GetString()!;
+        return (answer.GetProperty("device_code").GetString()!, registrationId, userCode);
+    }
+
+    private async Task<string> SignedIn(string person, string label)
+    {
+        var (deviceCode, registrationId, userCode) = await Asked(person, label);
+        var approved = await Decide(person, "approve-registration", "ApproveRegistration", registrationId, userCode);
+        Assert.That(approved.StatusCode, Is.EqualTo(HttpStatusCode.Created), await approved.Content.ReadAsStringAsync());
+        var token = await Redeem(deviceCode);
+        Assert.That(token.StatusCode, Is.EqualTo(HttpStatusCode.OK), await token.Content.ReadAsStringAsync());
+        return (await Testbed.Json(token)).GetProperty("access_token").GetString()!;
+    }
+
+    [Test]
+    public async Task Two_machines_under_one_connection_name_each_sign_in_and_neither_cuts_off_the_other()
+    {
+        var person = Guid.NewGuid().ToString();
+        var one = await SignedIn(person, "best-cli on one");
+        var two = await SignedIn(person, "best-cli on two");
+
+        using var withOne = _factory.WithKey(one);
+        using var withTwo = _factory.WithKey(two);
+        Assert.That((await withOne.GetAsync($"/api/best/tenants/{person}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "the earlier sign-in still opens the account");
+        Assert.That((await withTwo.GetAsync($"/api/best/tenants/{person}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var view = await Testbed.Json(await withTwo.GetAsync($"/api/best/tenants/{person}/queries/get-account"));
+        var agents = view.GetProperty("keys").EnumerateArray().Where(k => k.GetProperty("kind").GetString() == "agent").ToList();
+        Assert.That(agents.Select(k => k.GetProperty("label").GetString()), Is.EquivalentTo(new[] { "best-cli on one", "best-cli on two" }));
+        Assert.That(agents.Select(k => k.GetProperty("id").GetString()).Distinct().Count(), Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task A_sign_in_past_the_most_keys_is_refused_at_approval_saying_what_to_do_and_a_person_still_holds_their_place()
+    {
+        var person = Guid.NewGuid().ToString();
+        for (var i = 0; i < Windlet.Contracts.Model.Platform.Account.MaxAgentKeys; i++) await Testbed.KeyFor(_factory, person, $"key {i}");
+
+        var (_, registrationId, userCode) = await Asked(person, "one too many");
+        var refused = await Decide(person, "approve-registration", "ApproveRegistration", registrationId, userCode);
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), await refused.Content.ReadAsStringAsync());
+        Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("Revoke one first"));
+
+        using var session = _factory.WithSession(person);
+        var revoked = await session.PostAsync($"/api/best/tenants/{person}/commands",
+            Testbed.Envelope("revoke-api-key", "RevokeApiKey", new { TenantId = person, KeyId = _factory.Accounting.Account(person)!.ApiKeys[0].Id }));
+        Assert.That(revoked.StatusCode, Is.EqualTo(HttpStatusCode.Created), await revoked.Content.ReadAsStringAsync());
+        var approved = await Decide(person, "approve-registration", "ApproveRegistration", registrationId, userCode);
+        Assert.That(approved.StatusCode, Is.EqualTo(HttpStatusCode.Created), "room made, the same code goes through: " + await approved.Content.ReadAsStringAsync());
+    }
+
+    [Test]
+    public async Task An_account_that_filled_up_after_approving_is_told_at_the_token_and_no_key_is_minted()
+    {
+        var person = Guid.NewGuid().ToString();
+        var (deviceCode, registrationId, userCode) = await Asked(person, "approved in time");
+        var approved = await Decide(person, "approve-registration", "ApproveRegistration", registrationId, userCode);
+        Assert.That(approved.StatusCode, Is.EqualTo(HttpStatusCode.Created), await approved.Content.ReadAsStringAsync());
+        for (var i = 0; i < Windlet.Contracts.Model.Platform.Account.MaxAgentKeys; i++) await Testbed.KeyFor(_factory, person, $"key {i}");
+
+        var refused = await Redeem(deviceCode);
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), await refused.Content.ReadAsStringAsync());
+        var body = await Testbed.Json(refused);
+        Assert.That(body.GetProperty("error").GetString(), Is.EqualTo("access_denied"));
+        Assert.That(body.GetProperty("error_description").GetString(), Does.Contain("Revoke one first"));
+        Assert.That(_factory.Accounting.Account(person)!.ApiKeys, Has.Count.EqualTo(Windlet.Contracts.Model.Platform.Account.MaxAgentKeys), "no claim went");
     }
 
     [Test]

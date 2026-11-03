@@ -65,7 +65,9 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
                 .Query(q => q.Bool(b => b
                     .Filter(
                         f => f.Term(t => t.Field("docType.keyword").Value(DocTypes.Account)),
-                        f => f.Term(t => t.Field("keyHash.keyword").Value(apiKeyHash)))
+                        f => f.Bool(k => k.MinimumShouldMatch(1).Should(
+                            s => s.Term(t => t.Field("keyHash.keyword").Value(apiKeyHash)),
+                            s => s.Term(t => t.Field("keyHashes.keyword").Value(apiKeyHash)))))
                     .MustNot(m => m.Exists(e => e.Field("closedAt"))))));
             if (!response.IsValidResponse)
             {
@@ -502,6 +504,7 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         KeyHash = d.KeyHash is { Length: > 0 } ? d.KeyHash : null,
         KeyLabel = d.KeyLabel ?? string.Empty,
         KeyCreatedAt = d.KeyCreatedAt,
+        ApiKeys = d.ApiKeysJson is { Length: > 0 } keys ? System.Text.Json.JsonSerializer.Deserialize<List<AgentKey>>(keys) ?? [] : [],
         ChangedAt = d.Applies,
         Kind = d.Kind is { Length: > 0 } kind ? kind : AccountKinds.Individual,
         Name = d.Name,

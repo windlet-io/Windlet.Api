@@ -128,8 +128,8 @@ public static class Views
     public static object Account(Account a, string? role = null, IReadOnlyList<WorkspaceMember>? workspaces = null)
     {
         var keys = new List<object>();
-        if (a.KeyHash is { Length: > 0 })
-            keys.Add(new { label = a.KeyLabel, kind = "agent", created_at = a.KeyCreatedAt, last_used_at = a.KeyLastUsedAt });
+        foreach (var k in a.AgentKeys)
+            keys.Add(new { id = k.Id, label = k.Label is { Length: > 0 } ? k.Label : k.Id, kind = "agent", created_at = k.CreatedAt, last_used_at = k.Id == Windlet.Contracts.Model.Platform.Account.DefaultKeyId ? a.KeyLastUsedAt : null });
         foreach (var n in a.Nodes.Where(n => n.KeyHash is { Length: > 0 }))
             keys.Add(new { label = n.Name, kind = "node", node = n.Name, created_at = n.KeyCreatedAt ?? n.RegisteredAt, last_used_at = LastUsed(n) });
         return new

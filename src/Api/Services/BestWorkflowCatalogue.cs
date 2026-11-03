@@ -178,9 +178,9 @@ public static class BestWorkflowCatalogue
             ]),
         new("io.windlet.workflows.revoke-this-agent",
             "Revoke this agent's key",
-            "Use when the person says to disconnect you, or to end this agent's access: what ends is the agent's key, not the person's own session on the site. A new key always needs the person: registering again, approved on the activation page, or one minted on their account page.",
+            "Use when the person says to disconnect you, or to end this agent's access: what ends is this agent's own key, not the person's session on the site nor the keys other agents hold. A new key always needs the person: registering again, approved on the activation page, or one minted on their account page.",
             [
-                new("command", "revoke-api-key", "TenantId = this account. The key stops opening the account at once; the event stream open under it ends.")
+                new("command", "revoke-api-key", "TenantId = this account, and leave KeyId out: it ends the key you hold. That key stops opening the account at once and the event stream open under it ends; the account's other keys and their streams stand.")
             ]),
         // The admin lane's (spec#129): published on the platform tenant's route to the credential that may send their commands.
         new("io.windlet.workflows.approve-an-admin-agent",

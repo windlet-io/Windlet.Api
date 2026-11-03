@@ -1,10 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RevokeApiKey",
-  "description": "USE THIS WHEN THE PERSON SAYS disconnect this agent (the revoke-this-agent workflow walks it): what ends is the AGENT's key, not the person's session on the website. Drops the account's current agent key: it stops opening the account at once, and an event stream open under it ends. Callable by the person on the account page and by the agent holding the key: an agent may end its own key, it may never mint one. Idempotent: no key, no change.",
+  "description": "USE THIS WHEN THE PERSON SAYS disconnect this agent (the revoke-this-agent workflow walks it): what ends is the AGENT's key, not the person's session on the website. Drops one of the account's agent keys: it stops opening the account at once, an event stream open under it ends, and the other keys and their streams stand. The person names the key by KeyId, from get-account's keys. An agent leaves KeyId out to end its own key, and may end no other, nor mint one. Refused naming KeyId when the account holds no such key, as when it was revoked already.",
   "type": "object",
   "properties": {
-    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The account: the route binds it to the caller." }
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The account: the route binds it to the caller." },
+    "KeyId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Which key: its id in get-account's keys. An agent leaves it out to end its own, and may name no other." }
   },
   "required": ["TenantId"],
   "additionalProperties": false,
@@ -14,6 +15,6 @@
   "impact": {
     "categories": ["compliance"],
     "confirmation": "required",
-    "warning": "The account's agent key stops working at once and cannot be recovered; only a person can issue a new one."
+    "warning": "The agent holding that key is signed out at once, and it cannot be recovered; the other keys keep working."
   }
 }

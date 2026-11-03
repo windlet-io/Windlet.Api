@@ -174,6 +174,25 @@ public class ElasticAccountStoreTests
     }
 
     [Test]
+    public async Task An_accounts_several_keys_are_read_beside_the_one_from_before_and_a_key_is_searched_in_both_fields()
+    {
+        var doc = Account("t-1", keyHash: "from-before");
+        doc["keyHashes"] = new JsonArray("hash-one", "hash-two");
+        doc["apiKeysJson"] = """[{"Id":"k1","Label":"best-cli on one","Hash":"hash-one","CreatedAt":"2026-11-03T09:00:00Z"},{"Id":"k2","Label":"best-cli on two","Hash":"hash-two","CreatedAt":"2026-11-03T10:00:00Z"}]""";
+        _elastic.Docs["t-1:t-1"] = doc;
+
+        var (_, account) = await _store.TryGetAccountAsync("t-1");
+        Assert.That(account!.AgentKeys.Select(k => (k.Id, k.Label)), Is.EqualTo(new[] { ("default", "windlet-dev"), ("k1", "best-cli on one"), ("k2", "best-cli on two") }));
+        Assert.That(account.AgentKeyOf("hash-two")?.Id, Is.EqualTo("k2"));
+        Assert.That(account.OpensWith("from-before"), Is.True, "the one from before still opens it");
+        Assert.That(account.OpensWith("hash-other"), Is.False);
+
+        _elastic.Hits.Add(doc);
+        Assert.That(await _store.TryFindTenantByApiKeyHashAsync("hash-two"), Is.EqualTo((true, (string?)"t-1")));
+        Assert.That(_elastic.Bodies.Single(b => b.Contains("keyHash.keyword")), Does.Contain("keyHashes.keyword"));
+    }
+
+    [Test]
     public async Task A_key_is_found_across_the_accounts_and_confirmed_on_the_account_itself()
     {
         _elastic.Docs["t-1:t-1"] = Account("t-1", keyHash: "abc123");

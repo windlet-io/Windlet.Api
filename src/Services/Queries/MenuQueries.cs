@@ -158,7 +158,7 @@ public static class MenuQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-onboarding-info",
             Version: "1.0",
-            Description: "What a person should hear before they approve an agent on their Windlet account, and the facts of the registration: what an account is, that approving an agent replaces the agent key the account already holds, the terms and privacy notice, how long a code lives and how often to poll. Takes no parameters; needs no credential.",
+            Description: "What a person should hear before they approve an agent on their Windlet account, and the facts of the registration: what an account is, that approving an agent adds a key beside those the account holds, the terms and privacy notice, how long a code lives and how often to poll. Takes no parameters; needs no credential.",
             ParametersSchema: """
                 {
                   "description": "Static onboarding facts. Takes no parameters.",
@@ -191,8 +191,8 @@ public static class MenuQueries
                     pollIntervalSeconds = o.PollIntervalSeconds,
                     termsUrl = o.TermsUrl,
                     privacyUrl = o.PrivacyUrl,
-                    keyModel = "single-key: approving a registration replaces the account's existing agent key. Tell the person.",
-                    existingAccount = "Nothing changes for you: register the same way. The activation page offers sign in as well as sign up; the key you receive is for the person's existing account, and its previous agent key, if any, stops working."
+                    keyModel = "several-keys: approving a registration adds a key, named for this agent, and the account's other keys keep working. It holds 10 at most: past that the person revokes one first. Tell the person.",
+                    existingAccount = "Nothing changes for you: register the same way. The activation page offers sign in as well as sign up; the key you receive is for the person's existing account, and its other agent keys keep working."
                 }));
             },
             Scope: QueryLanes.Public));

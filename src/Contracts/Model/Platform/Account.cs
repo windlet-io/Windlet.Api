@@ -21,25 +21,45 @@ public sealed class Account
     /// <summary>The legal entity its invoices name (spec#203); null until it is set.</summary>
     public BillingIdentity? Billing { get; set; }
 
-    /// <summary>SHA-256 hex of the current agent key. NEVER served.</summary>
+    /// <summary>SHA-256 hex of the one key the account held before it could hold several, its <see cref="DefaultKeyId"/>. NEVER served.</summary>
     public string? KeyHash { get; set; }
-    /// <summary>Who the key was issued to (an agent's label; the connection's name when it gave one).</summary>
+    /// <summary>Who that key was issued to.</summary>
     public string KeyLabel { get; set; } = string.Empty;
     public DateTime? KeyCreatedAt { get; set; }
     public DateTime? KeyLastUsedAt { get; set; }
+    /// <summary>The keys added since, each with its own id.</summary>
+    public List<AgentKey> ApiKeys { get; init; } = [];
+    /// <summary>The most agent keys an account holds at once.</summary>
+    public const int MaxAgentKeys = 10;
+    /// <summary>The id of the key <see cref="KeyHash"/> holds.</summary>
+    public const string DefaultKeyId = "default";
+    /// <summary>What an account at <see cref="MaxAgentKeys"/> is told when a new key is asked of it.</summary>
+    public static readonly string KeysFull = $"This account holds {MaxAgentKeys} agent keys, the most it may. Revoke one first: revoke-api-key with its KeyId from get-account's keys, or on the account page. Then ask again.";
     /// <summary>The instant of the account's last change, as the store folded it: what tells a fold that has not caught up from one that moved on.</summary>
     public DateTime? ChangedAt { get; set; }
 
     public List<NodeRecord> Nodes { get; } = [];
 
-    /// <summary>Whether a key (by its SHA-256 hex) opens this account as its agent: only while it is the current key and the account is open.</summary>
-    public bool OpensWith(string apiKeyHash) =>
-        ClosedAt is null && KeyHash is { Length: > 0 } current && string.Equals(current, apiKeyHash, StringComparison.Ordinal);
+    /// <summary>Every agent key the account holds, oldest first.</summary>
+    public IReadOnlyList<AgentKey> AgentKeys =>
+        KeyHash is { Length: > 0 } hash ? [new AgentKey(DefaultKeyId, KeyLabel, hash, KeyCreatedAt), .. ApiKeys] : ApiKeys;
+
+    public bool HoldsMostKeys => AgentKeys.Count >= MaxAgentKeys;
+
+    /// <summary>The agent key a hash is, while the account is open; null when it holds no such key.</summary>
+    public AgentKey? AgentKeyOf(string apiKeyHash) =>
+        ClosedAt is null ? AgentKeys.FirstOrDefault(k => string.Equals(k.Hash, apiKeyHash, StringComparison.Ordinal)) : null;
+
+    /// <summary>Whether a key (by its SHA-256 hex) opens this account as its agent: only while the account holds it and is open.</summary>
+    public bool OpensWith(string apiKeyHash) => AgentKeyOf(apiKeyHash) is not null;
 
     /// <summary>The node a key (by its hash) opens on this account, or null.</summary>
     public NodeRecord? NodeOpenedBy(string apiKeyHash) =>
         ClosedAt is null ? Nodes.FirstOrDefault(n => n.KeyHash is { Length: > 0 } h && string.Equals(h, apiKeyHash, StringComparison.Ordinal)) : null;
 }
+
+/// <summary>One of an account's agent keys: its id, who it was issued to, and its SHA-256 hex, which is NEVER served.</summary>
+public sealed record AgentKey(string Id, string Label, string Hash, DateTime? CreatedAt);
 
 /// <summary>A machine at the edge that registered with the platform as this account's node, with a node-scoped key of its own: Windlet.Market's, read from the index.</summary>
 public sealed class NodeRecord

@@ -54,7 +54,7 @@ public static class RegistrationQueries
                     userCode = UserCode.Format(UserCode.Normalize(r.UserCode)),
                     expiresAt = r.ExpiresAt,
                     credentialLifetime = r.CredentialLifetime,
-                    keyModel = "single-key: approving replaces the account's existing agent key."
+                    keyModel = "several-keys: approving adds a key, and the account's other keys keep working."
                 });
             }));
     }

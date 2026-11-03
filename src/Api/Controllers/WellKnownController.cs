@@ -29,7 +29,7 @@ public class WellKnownController(AppSettings settings) : ControllerBase
     private const string ServiceDescription =
         "Windlet sells GPU workloads by the second: a job is ordered by a size from the menu, runs on a machine the person is told nothing about, " +
         "scales to zero and is billed for the seconds it ran. An account is the person's own: its orders, its usage and the nodes they connect. " +
-        "The person's agent holds the account's key; a node holds a key of its own and speaks the same protocol both ways.";
+        "The person's agent holds one of the account's keys; a node holds a key of its own and speaks the same protocol both ways.";
 
     private const string PublicDescription =
         "What anyone may read before holding an account: the menu of sizes with their floors and prices, and what a person should hear before they approve an agent. It needs no credential.";

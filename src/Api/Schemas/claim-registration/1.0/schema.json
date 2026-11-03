@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ClaimRegistration",
-  "description": "The token endpoint's claim of an approved registration for the account's one agent key: carries the key's SHA-256 hash (never the key) and the label the key is issued to. Single use. Replaces whatever key the account held.",
+  "description": "The token endpoint's claim of an approved registration for an agent key: carries the key's SHA-256 hash (never the key) and the label the key is issued to. Single use. Adds it beside the keys the account holds, up to 10.",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The registration id." },

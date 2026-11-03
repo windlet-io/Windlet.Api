@@ -31,6 +31,7 @@ internal sealed class PlatformDocument
     public string? KeyHash { get; set; }
     public string? KeyLabel { get; set; }
     public DateTime? KeyCreatedAt { get; set; }
+    public string? ApiKeysJson { get; set; }
     public DateTime? ClosedAt { get; set; }
 
     public string? UserCode { get; set; }

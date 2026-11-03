@@ -64,11 +64,11 @@ account(lambda d: d.get("docType") == "Account" and d.get("kind") == "individual
 
 key_hash = hashlib.sha256(uuid.uuid4().bytes).hexdigest()
 publish("GenerateApiKey", "generate-api-key/1.0", {"TenantId": TENANT, "Hash": key_hash})
-account(lambda d: d.get("keyHash") == key_hash, "a key: its hash on the Account, never the key")
+account(lambda d: key_hash in (d.get("keyHashes") or []), "a key: its hash on the Account, never the key")
 
 publish("CloseAccount", "close-account/1.0", {"TenantId": TENANT, "Reason": "e2e run"})
 doc = account(lambda d: d.get("closedAt"), "closed: closedAt set and the key cleared")
-if doc.get("keyHash"):
-    fail("the closed account still carries its key's hash")
+if doc.get("keyHash") or doc.get("keyHashes") or doc.get("apiKeysJson"):
+    fail("the closed account still carries a key's hash")
 
 print("E2E GREEN: onboarded, keyed and closed through the bus, each step read back from the projection")

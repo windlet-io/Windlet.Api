@@ -2,10 +2,11 @@
 
 A throwaway account (`e2e-<uuid>`, an @example.com address) is opened through the API, the way a first sign-in opens it;
 a key is minted for it as on the account page; an agent registers by the device flow (RFC 8628), the registration is
-approved for the account, and the token endpoint hands the agent its key, which replaces the first; the tenants root finds
-it; with it the agent opts the account's nodes into automatic upgrades (spec#134), read back on get-settings as set by the
+approved for the account, and the token endpoint hands the agent its key, beside the first, which keeps working (spec#243);
+the tenants root finds it; the person revokes the page key by its id, ending only that key and the stream open under it; an
+agent may not end another's key; past 10 keys a new one is refused, naming what to do; with it the agent opts the account's nodes into automatic upgrades (spec#134), read back on get-settings as set by the
 account, one TenantSettingSetV1 on the account's stream and none for the same value again, a value it does not take
-refused; it is revoked. The person's acts are sent with the platform's dev credential, the one thing here that stands in for
+refused; it ends its own key. The person's acts are sent with the platform's dev credential, the one thing here that stands in for
 them. Every answer comes from Accounting's store, never the API's memory. Free, seconds.
 
     python Windlet.Api/testbed/e2e-device.py           (KEEP=1 leaves the account standing)
@@ -15,6 +16,7 @@ registration it opened.
 """
 import atexit
 import json
+import subprocess
 import time
 import uuid
 
@@ -34,6 +36,12 @@ def command(schema, kind, data, key=PLATFORM_KEY, expect=201):
         fail(f"{schema} answered {s}, not {expect}: {str(r)[:300]}")
     print(f"ok: {schema} answered {s}")
     return r
+
+
+def command_raw(schema, kind, data, key=PLATFORM_KEY):
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-device", "type": kind,
+                "datacontenttype": "application/json", "dataschema": f"{schema}/1.0", "data": data}
+    return http("POST", f"{SURFACE}/commands", envelope, headers={"X-Api-Key": key, "Content-Type": "application/cloudevents+json"})
 
 
 def account_with(key):
@@ -89,11 +97,11 @@ print("ok: get-account reads the account from the store")
 first = command("generate-api-key", "GenerateApiKey", {"TenantId": TENANT, "Label": "e2e page key"})["answer"]["access_token"]
 s, view = account_with(first)
 if s != 200 or [k["label"] for k in view["keys"] if k["kind"] == "agent"] != ["e2e page key"]:
-    fail(f"the page key does not open the account as its one agent key: {s} {str(view)[:300]}")
+    fail(f"the page key does not open the account as its agent key: {s} {str(view)[:300]}")
 print("ok: the page key opens the account")
 
 # 3. An agent registers; the code it shows is Accounting's.
-s, asked = http("POST", f"{API}/api/best/auth/device", form={"client_id": "e2e-lane", "connection": "e2e-lane", "agent_label": f"{TENANT} device lane"})
+s, asked = http("POST", f"{API}/api/best/auth/device", form={"client_id": "e2e-lane", "connection": "e2e-lane", "agent_label": "e2e-lane on a second machine"})
 if s != 200:
     fail(f"the device endpoint answered {s}: {str(asked)[:300]}")
 device_code, user_code = asked["device_code"], asked["user_code"]
@@ -109,7 +117,7 @@ print("ok: a forged device code is refused")
 registration_id = next(iter(cleanup.registrations))
 command("approve-registration", "ApproveRegistration", {"CorrelationId": registration_id, "TenantId": TENANT, "UserCode": user_code})
 
-# 5. The token endpoint hands the agent its key once the account opens with it: one key per account, so the page key goes.
+# 5. The token endpoint hands the agent its key once the account opens with it, beside the page key, which keeps working.
 token = poll(device_code, lambda s, a: s == 200, "the agent's key, once")
 second = token["access_token"]
 if json.dumps(token).count(second) != 1 or "<access_token>" not in json.dumps(token["mcp"]):
@@ -117,11 +125,14 @@ if json.dumps(token).count(second) != 1 or "<access_token>" not in json.dumps(to
 if token.get("tenant_id") != TENANT or token.get("name") != "e2e-lane":
     fail(f"the credential block names {token.get('tenant_id')} / {token.get('name')}")
 s, view = account_with(second)
-if s != 200 or [k["label"] for k in view["keys"] if k["kind"] == "agent"] != ["e2e-lane"]:
-    fail(f"the agent's key does not open the account under the connection's name: {s} {str(view)[:300]}")
-if account_with(first)[0] != 401:
-    fail("the page key still opens the account after the agent's replaced it")
-print("ok: the agent's key replaced the page key")
+agents = {k["label"]: k for k in view["keys"] if k["kind"] == "agent"} if s == 200 else {}
+if sorted(agents) != ["e2e page key", "e2e-lane on a second machine"] or any("hash" in json.dumps(k).lower() for k in agents.values()):
+    fail(f"the account does not list both keys by name, and no hash: {s} {str(view)[:300]}")
+if json.dumps(view).find(first) >= 0 or json.dumps(view).find(second) >= 0:
+    fail("get-account read a key back")
+if account_with(first)[0] != 200:
+    fail("the page key stopped opening the account when an agent signed in")
+print("ok: both keys open the account, each listed by name, and neither is read back")
 s, root = http("GET", f"{API}/api/best/tenants", headers={"X-Api-Key": second})
 if s != 200 or root["tenants"][0]["tenant_id"] != TENANT:
     fail(f"the tenants root did not find the account by its key: {s} {str(root)[:300]}")
@@ -130,6 +141,40 @@ s, again = http("POST", f"{API}/api/best/auth/token", form={"grant_type": GRANT,
 if s != 400 or again.get("error") != "invalid_grant":
     fail(f"the device code was redeemed twice: {s} {again.get('error') if isinstance(again, dict) else ''}")  # never the answer: a 200 carries a key
 print("ok: the device code is redeemed once")
+
+# 5b. One key's end touches no other: each key holds a stream open, the person revokes the page key by its id, and only its stream ends.
+streams = {name: subprocess.Popen(["curl", "-sN", "-H", f"X-Api-Key: {key}", "-H", "Accept: text/event-stream", "--max-time", "120", f"{API}/api/best/tenants/{TENANT}/events/stream"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for name, key in (("page", first), ("agent", second))}
+time.sleep(3)
+if any(p.poll() is not None for p in streams.values()):
+    fail("a stream did not stay open under its key")
+command("revoke-api-key", "RevokeApiKey", {"TenantId": TENANT, "KeyId": agents["e2e-lane on a second machine"]["id"]}, key=first, expect=403)
+print("ok: an agent may not end another's key")
+command("revoke-api-key", "RevokeApiKey", {"TenantId": TENANT, "KeyId": agents["e2e page key"]["id"]})
+if account_with(first)[0] != 401:
+    fail("the revoked page key still opens the account")
+if account_with(second)[0] != 200:
+    fail("revoking the page key stopped the agent's")
+deadline = time.time() + 60
+while streams["page"].poll() is None and time.time() < deadline:
+    time.sleep(1)
+if streams["page"].poll() is None:
+    fail("the stream open under the revoked key did not end")
+if streams["agent"].poll() is not None:
+    fail("the stream open under the other key ended")
+streams["agent"].terminate()
+print("ok: revoking one key ended it and its stream, and the other key and its stream stand")
+command("revoke-api-key", "RevokeApiKey", {"TenantId": TENANT, "KeyId": agents["e2e page key"]["id"]}, expect=400)
+print("ok: a key the account no longer holds is refused by KeyId")
+
+# 5c. The bound: ten keys are the most, and the eleventh is refused in words naming what to do.
+extra = [command("generate-api-key", "GenerateApiKey", {"TenantId": TENANT, "Label": f"e2e key {i}"})["answer"] for i in range(9)]
+s, refused = command_raw("generate-api-key", "GenerateApiKey", {"TenantId": TENANT, "Label": "e2e one too many"})
+if s != 400 or "revoke" not in str(refused).lower() or "keys" not in str(refused).lower():
+    fail(f"the eleventh key was not refused naming what to do: {s} {str(refused)[:300]}")
+print("ok: past 10 keys a new one is refused, saying to revoke one")
+for issued in extra:
+    command("revoke-api-key", "RevokeApiKey", {"TenantId": TENANT, "KeyId": issued["key_id"]})
+print("ok: each of them is revoked by the id it was answered with")
 
 # 6. The agent opts the account's nodes into automatic upgrades (spec#134, spec#148 decision 9): one fact on the account's
 # stream, its sender the account, read back on get-settings; the same value again appends nothing; a value it does not take is a 400.
@@ -153,10 +198,10 @@ if account_newest()["eventNumber"] != fact["eventNumber"]:
 command("set-setting", "SetSetting", {"TenantId": TENANT, "Name": "node.upgrades", "Value": "auto"}, key=second, expect=400)
 print("ok: the same value appends nothing and a value node.upgrades does not take is refused")
 
-# 7. Revoked by the agent itself: the 201 comes once the account holds no key.
+# 7. Revoked by the agent itself, naming no key: the 201 comes once the account no longer holds it.
 command("revoke-api-key", "RevokeApiKey", {"TenantId": TENANT}, key=second)
 if account_with(second)[0] != 401:
     fail("the revoked key still opens the account")
 print("ok: the revoked key opens nothing")
 
-print("E2E GREEN: opened, keyed on the page, registered, approved, keyed by the device flow, opted into automatic upgrades and revoked, all from Accounting's store")
+print("E2E GREEN: opened, keyed on the page, registered, approved, keyed beside it by the device flow, each revoked on its own, bounded at 10, opted into automatic upgrades, all from Accounting's store")

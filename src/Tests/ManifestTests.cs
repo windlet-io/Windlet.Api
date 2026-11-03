@@ -167,7 +167,7 @@ public class ManifestTests
         Assert.That(small.GetRawText(), Does.Not.Contain("gpu").And.Not.Contain("RTX"), "a size never names the hardware");
 
         var facts = await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-onboarding-info"));
-        Assert.That(facts.GetProperty("keyModel").GetString(), Does.StartWith("single-key"));
+        Assert.That(facts.GetProperty("keyModel").GetString(), Does.StartWith("several-keys"));
     }
 
     [Test]

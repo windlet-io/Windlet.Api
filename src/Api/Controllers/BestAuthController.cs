@@ -122,6 +122,10 @@ public class BestAuthController(
         if (tracker.Issuing(registrationId) is { } issuing)
             return await HandOverAsync(registrationId, issuing, tenantId, registration);
 
+        // Approval refuses this first; an account that filled up since is told here, and the registration stays approved.
+        if (account?.HoldsMostKeys == true)
+            return Refused(registrationId, "access_denied", "the account holds the most keys", new { error = "access_denied", error_description = Account.KeysFull });
+
         // First writer wins: the key is held before its claim is sent, so a concurrent exchange waits for this one's.
         var key = Windlet.Services.Platform.Keys.Mint();
         if (!tracker.TryBegin(registrationId, key))
@@ -140,7 +144,7 @@ public class BestAuthController(
                     ["CorrelationId"] = registration.Id,
                     ["TenantId"] = tenantId,
                     ["KeyHash"] = AuthConstants.Sha256Hex(key),
-                    ["KeyLabel"] = registration.Connection ?? registration.AgentLabel
+                    ["KeyLabel"] = registration.AgentLabel
                 }
             });
         }

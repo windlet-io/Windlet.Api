@@ -17,9 +17,9 @@ public static class SignInGuidance
     public const string Token =
         "The credential is a secret. Keep it in your client's configuration or credential store, under the name in this answer, the connection the person named: another name is another sign-in, kept apart, with its own credential and its own permissions. Never repeat it in the conversation, in a message, a command or any output: read it from where you stored it. A transcript, commands and their output included, is not a secret store, and a credential that appears there is leaked and must be replaced. If your client cannot store it, say so instead of showing it.";
 
-    /// <summary>What this platform adds after the token text: one key per account, where a person mints one themselves.</summary>
+    /// <summary>What this platform adds after the token text: several keys per account, where a person mints one themselves.</summary>
     public const string KeyModel =
-        " This account holds one agent key at a time: a new sign-in, anywhere and under any name, replaces it, and a connection still holding the old key is answered 401 and signs in again. The person can mint a key themselves on their account page, where only they see it.";
+        " This account holds up to 10 agent keys, one per machine or service: a new sign-in adds one and cuts off none, and each is revoked on its own, by the person on their account page or by the agent that holds it. Past 10 a new one is refused until one is revoked. The person can mint a key themselves on their account page, where only they see it.";
 
     public const string McpKey =
         " The key is in access_token alone. In the mcp block its place is <access_token>: write that block into your client's configuration with a command that reads the credential from where you saved it and puts it in that place, so the config holds the key and the key itself never appears in a command, a message or any output.";

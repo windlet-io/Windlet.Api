@@ -73,7 +73,7 @@ def search(tenant, *terms):
 
 def account_key_is(tenant, key_hash):
     s = call("GET", f"{ES}/{INDEX}/_doc/{urllib.parse.quote(tenant + ':' + tenant, safe='')}")
-    return s[0] == 200 and s[1]["_source"].get("keyHash") == key_hash
+    return s[0] == 200 and key_hash in (s[1]["_source"].get("keyHashes") or [])
 
 
 def new_key(tenant):
@@ -350,7 +350,7 @@ status, _ = caller("not-an-order-at-all", owner_key)
 if status != 404:
     fail(f"a label that is no order answered {status}: a query's own refusal would answer a stranger 503")
 
-publish("RevokeApiKey", "revoke-api-key/1.0", {"TenantId": owner})
+publish("RevokeApiKey", "revoke-api-key/1.0", {"TenantId": owner, "KeyId": hashlib.sha256(hashlib.sha256(owner_key.encode()).hexdigest().encode()).hexdigest()[:16]})
 eventually("the revoked key refused, within the gateway's bound", lambda: caller(order, owner_key)[0] == 404, seconds=30)
 print("ok: a revoked key stops")
 owner_key = new_key(owner)

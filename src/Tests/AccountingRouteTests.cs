@@ -38,7 +38,7 @@ public class AccountingRouteTests
             Assert.That(generated["Hash"]!.GetValue<string>(), Is.EqualTo(AuthConstants.Sha256Hex(key)));
             Assert.That(generated["Label"]!.GetValue<string>(), Is.EqualTo("laptop"));
             Assert.That(generated.ToJsonString(), Does.Not.Contain(key), "the key itself never leaves");
-            Assert.That(_factory.Accounting.Account(person)!.KeyHash, Is.EqualTo(AuthConstants.Sha256Hex(key)));
+            Assert.That(_factory.Accounting.Account(person)!.ApiKeys.Single().Hash, Is.EqualTo(AuthConstants.Sha256Hex(key)));
         });
 
         using var person1 = _factory.WithSession(person);
@@ -47,7 +47,7 @@ public class AccountingRouteTests
         Assert.That(ran.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ran.Content.ReadAsStringAsync());
         Assert.That(_factory.Accounting.Sent, Has.Count.EqualTo(2), "an order is the market's, not Accounting's");
 
-        var revoked = await person1.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("revoke-api-key", "RevokeApiKey", new { TenantId = person }));
+        var revoked = await person1.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("revoke-api-key", "RevokeApiKey", new { TenantId = person, KeyId = _factory.Accounting.Account(person)!.ApiKeys.Single().Id }));
         Assert.That(revoked.StatusCode, Is.EqualTo(HttpStatusCode.Created), await revoked.Content.ReadAsStringAsync());
         using var agent = _factory.WithKey(key);
         Assert.That((await agent.GetAsync($"/api/best/tenants/{person}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "revoked when the 201 came");
@@ -189,11 +189,11 @@ public class AccountingRouteTests
         var redeemed = await Redeem();
         Assert.That(redeemed.StatusCode, Is.EqualTo(HttpStatusCode.OK), await redeemed.Content.ReadAsStringAsync());
         var key = (await Testbed.Json(redeemed)).GetProperty("access_token").GetString()!;
-        Assert.That(_factory.Accounting.Account(person)!.KeyHash, Is.EqualTo(AuthConstants.Sha256Hex(key)));
+        Assert.That(_factory.Accounting.Account(person)!.ApiKeys.Select(k => k.Hash), Does.Contain(AuthConstants.Sha256Hex(key)));
         using var agent = _factory.WithKey(key);
         Assert.That((await agent.GetAsync($"/api/best/tenants/{person}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
         using var page = _factory.WithKey(pageKey);
-        Assert.That((await page.GetAsync($"/api/best/tenants/{person}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "one key per account");
+        Assert.That((await page.GetAsync($"/api/best/tenants/{person}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "a new key cuts off none");
 
         await Task.Delay(1100);
         Assert.That((await Testbed.Json(await Redeem())).GetProperty("error").GetString(), Is.EqualTo("invalid_grant"), "redeemed once");
@@ -224,7 +224,7 @@ public class AccountingRouteTests
         Assert.That((await Testbed.Json(await RedeemOther())).GetProperty("error").GetString(), Is.EqualTo("authorization_pending"));
         _factory.Accounting.Deliver();
         using var session = _factory.WithSession(otherPerson);
-        var revoked = await session.PostAsync($"/api/best/tenants/{otherPerson}/commands", Testbed.Envelope("revoke-api-key", "RevokeApiKey", new { TenantId = otherPerson }));
+        var revoked = await session.PostAsync($"/api/best/tenants/{otherPerson}/commands", Testbed.Envelope("revoke-api-key", "RevokeApiKey", new { TenantId = otherPerson, KeyId = _factory.Accounting.Account(otherPerson)!.ApiKeys.Last().Id }));
         Assert.That(revoked.StatusCode, Is.EqualTo(HttpStatusCode.Created), await revoked.Content.ReadAsStringAsync());
         await Task.Delay(1100);
         var gone = await Testbed.Json(await RedeemOther());
@@ -253,7 +253,7 @@ public class AccountingRouteTests
         await Task.Delay(1100);
         var redeemed = await Redeem();
         Assert.That(redeemed.StatusCode, Is.EqualTo(HttpStatusCode.OK), await redeemed.Content.ReadAsStringAsync());
-        Assert.That(_factory.Accounting.Account(person)!.KeyHash, Is.EqualTo(AuthConstants.Sha256Hex((await Testbed.Json(redeemed)).GetProperty("access_token").GetString()!)));
+        Assert.That(_factory.Accounting.Account(person)!.ApiKeys.Select(k => k.Hash), Does.Contain(AuthConstants.Sha256Hex((await Testbed.Json(redeemed)).GetProperty("access_token").GetString()!)));
     }
 
     /// <summary>An agent's registration, approved by a person on an account with a page key: the client, its device code and the account.</summary>

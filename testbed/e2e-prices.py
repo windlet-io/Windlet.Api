@@ -230,7 +230,7 @@ key = uuid.uuid4().hex + uuid.uuid4().hex
 publish("OnboardIndividual", "onboard-individual/1.0", {"UserId": tenant, "Email": email})
 publish("GenerateApiKey", "generate-api-key/1.0", {"TenantId": tenant, "Hash": hashlib.sha256(key.encode()).hexdigest()})
 eventually(f"{tenant} keyed", lambda: (d := http("GET", f"{ES}/{INDEX}/_doc/{urllib.parse.quote(tenant + ':' + tenant, safe='')}"))[0] == 200
-           and d[1]["_source"].get("keyHash") == hashlib.sha256(key.encode()).hexdigest())
+           and hashlib.sha256(key.encode()).hexdigest() in (d[1]["_source"].get("keyHashes") or []))
 AS_AGENT = {"X-Api-Key": key, "Content-Type": "application/cloudevents+json"}
 ACCOUNT = f"{API}/api/best/tenants/{tenant}"
 order = str(uuid.uuid4())

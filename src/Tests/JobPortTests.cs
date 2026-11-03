@@ -245,7 +245,7 @@ public class JobPortTests
         Assert.That((await Route(order, _renterKey)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
         using var session = _factory.WithSession(_renter);
-        var revoked = await session.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("revoke-api-key", "RevokeApiKey", new { TenantId = _renter }));
+        var revoked = await session.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("revoke-api-key", "RevokeApiKey", new { TenantId = _renter, KeyId = _factory.Accounting.Account(_renter)!.ApiKeys.Single().Id }));
         Assert.That(revoked.StatusCode, Is.EqualTo(HttpStatusCode.Created), await revoked.Content.ReadAsStringAsync());
         Assert.That((await Route(order, _renterKey)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
     }

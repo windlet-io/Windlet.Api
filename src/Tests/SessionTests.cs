@@ -2,6 +2,8 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
+using Windlet.Api.Auth;
+using Windlet.Contracts.Model.Platform;
 
 namespace Windlet.Tests;
 
@@ -71,7 +73,7 @@ public class SessionTests
     }
 
     [Test]
-    public async Task The_person_mints_a_key_shown_once_and_a_new_one_replaces_it()
+    public async Task The_person_mints_keys_each_shown_once_and_a_new_one_cuts_off_none()
     {
         var person = Guid.NewGuid().ToString();
         var first = await Testbed.KeyFor(_factory, person, "laptop");
@@ -80,15 +82,86 @@ public class SessionTests
 
         var second = await Testbed.KeyFor(_factory, person, "office");
         Assert.That(second, Is.Not.EqualTo(first));
-        Assert.That((await withFirst.GetAsync($"/api/best/tenants/{person}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "one key per account: the new one replaced it");
+        Assert.That((await withFirst.GetAsync($"/api/best/tenants/{person}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "a new key cuts off none");
 
         using var withSecond = _factory.WithKey(second);
-        var keys = (await Testbed.Json(await withSecond.GetAsync($"/api/best/tenants/{person}/queries/get-account"))).GetProperty("keys").EnumerateArray().ToList();
-        Assert.That(keys.Single(k => k.GetProperty("kind").GetString() == "agent").GetProperty("label").GetString(), Is.EqualTo("office"));
-        Assert.That(JsonSerializer.Serialize(keys), Does.Not.Contain(second), "never the key itself");
+        var keys = (await Testbed.Json(await withSecond.GetAsync($"/api/best/tenants/{person}/queries/get-account"))).GetProperty("keys").EnumerateArray().Where(k => k.GetProperty("kind").GetString() == "agent").ToList();
+        Assert.That(keys.Select(k => k.GetProperty("label").GetString()), Is.EquivalentTo(new[] { "laptop", "office" }));
+        Assert.That(keys.All(k => k.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 }), Is.True);
+        Assert.That(JsonSerializer.Serialize(keys), Does.Not.Contain(second).And.Not.Contain(first).And.Not.Contain(AuthConstants.Sha256Hex(second)), "never the key itself, nor its hash");
+        var ids = keys.ToDictionary(k => k.GetProperty("label").GetString()!, k => k.GetProperty("id").GetString()!);
+
+        var another = await withSecond.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("revoke-api-key", "RevokeApiKey", new { TenantId = person, KeyId = ids["laptop"] }));
+        Assert.That(another.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "an agent may end no other's key: " + await another.Content.ReadAsStringAsync());
+        Assert.That((await withFirst.GetAsync($"/api/best/tenants/{person}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
         var revoked = await withSecond.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("revoke-api-key", "RevokeApiKey", new { TenantId = person }));
-        Assert.That(revoked.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That(revoked.StatusCode, Is.EqualTo(HttpStatusCode.Created), await revoked.Content.ReadAsStringAsync());
         Assert.That((await withSecond.GetAsync($"/api/best/tenants/{person}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "an agent may end its own key");
+        Assert.That((await withFirst.GetAsync($"/api/best/tenants/{person}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "and only its own");
+    }
+
+    [Test]
+    public async Task The_person_revokes_one_key_by_its_id_and_a_revoke_naming_no_key_it_holds_is_refused()
+    {
+        var person = Guid.NewGuid().ToString();
+        var first = await Testbed.KeyFor(_factory, person, "laptop");
+        var second = await Testbed.KeyFor(_factory, person, "office");
+        using var session = _factory.WithSession(person);
+        Task<HttpResponseMessage> Revoke(object data) => session.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("revoke-api-key", "RevokeApiKey", data));
+
+        var none = await Revoke(new { TenantId = person });
+        Assert.That(none.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the person says which");
+        Assert.That(await none.Content.ReadAsStringAsync(), Does.Contain("KeyId"));
+        var unknown = await Revoke(new { TenantId = person, KeyId = "0000000000000000" });
+        Assert.That(unknown.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await unknown.Content.ReadAsStringAsync(), Does.Contain("KeyId"));
+
+        var id = _factory.Accounting.Account(person)!.ApiKeys.Single(k => k.Label == "laptop").Id;
+        Assert.That((await Revoke(new { TenantId = person, KeyId = id })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        using var withFirst = _factory.WithKey(first);
+        using var withSecond = _factory.WithKey(second);
+        Assert.That((await withFirst.GetAsync($"/api/best/tenants/{person}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "gone when the 201 came");
+        Assert.That((await withSecond.GetAsync($"/api/best/tenants/{person}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That((await Revoke(new { TenantId = person, KeyId = id })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the same key again is no key it holds");
+    }
+
+    [Test]
+    public async Task Past_the_most_keys_a_new_one_is_refused_saying_to_revoke_one()
+    {
+        var person = Guid.NewGuid().ToString();
+        for (var i = 0; i < Account.MaxAgentKeys; i++) await Testbed.KeyFor(_factory, person, $"key {i}");
+
+        using var session = _factory.WithSession(person);
+        var refused = await session.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("generate-api-key", "GenerateApiKey", new { TenantId = person, Label = "one too many" }));
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("Revoke one first").And.Contain("KeyId"));
+        Assert.That(_factory.Accounting.Account(person)!.ApiKeys, Has.Count.EqualTo(Account.MaxAgentKeys));
+    }
+
+    [Test]
+    public async Task A_key_from_before_several_keys_opens_the_account_is_listed_as_default_and_counts_towards_the_most()
+    {
+        var person = Guid.NewGuid().ToString();
+        var fresh = await Testbed.KeyFor(_factory, person, "office");
+        const string held = "held-since-before";
+        _factory.Accounting.KeyFromBefore(person, AuthConstants.Sha256Hex(held), "windlet");
+
+        using var old = _factory.WithKey(held);
+        var view = await Testbed.Json(await old.GetAsync($"/api/best/tenants/{person}/queries/get-account"));
+        var agents = view.GetProperty("keys").EnumerateArray().Where(k => k.GetProperty("kind").GetString() == "agent").ToList();
+        Assert.That(agents.Select(k => (k.GetProperty("id").GetString(), k.GetProperty("label").GetString())), Does.Contain(("default", (string?)"windlet")));
+        Assert.That(agents, Has.Count.EqualTo(2));
+
+        for (var i = 0; i < Account.MaxAgentKeys - 2; i++) await Testbed.KeyFor(_factory, person, $"key {i}");
+        using var session = _factory.WithSession(person);
+        var refused = await session.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("generate-api-key", "GenerateApiKey", new { TenantId = person, Label = "one too many" }));
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the one from before is one of the ten");
+
+        var ended = await old.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("revoke-api-key", "RevokeApiKey", new { TenantId = person }));
+        Assert.That(ended.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ended.Content.ReadAsStringAsync());
+        Assert.That((await old.GetAsync($"/api/best/tenants/{person}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        using var withFresh = _factory.WithKey(fresh);
+        Assert.That((await withFresh.GetAsync($"/api/best/tenants/{person}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
 }

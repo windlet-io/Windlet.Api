@@ -39,6 +39,7 @@ public class AdminFleetTests
         _admin = _factory.WithAdminSession(subject);
         _host = Guid.NewGuid().ToString();
         _renter = Guid.NewGuid().ToString();
+        _renterKey = null;
         await OnboardFleetNode("fleet-a1", "fleet-key");
         await Testbed.NodeKeyFor(_factory, _host, "host-b1");
         _fleetNodeId = FakeMarket.NodeIdOf(Fleet, "fleet-a1");
@@ -65,9 +66,11 @@ public class AdminFleetTests
         Assert.That(claimed.StatusCode, Is.EqualTo(HttpStatusCode.OK), await claimed.Content.ReadAsStringAsync());
     }
 
+    private string? _renterKey;
+
     private async Task<string> Order(string size = "small", string image = "ghcr.io/example/render:1")
     {
-        var key = await Testbed.KeyFor(_factory, _renter);
+        var key = _renterKey ??= await Testbed.KeyFor(_factory, _renter);
         using var agent = _factory.WithKey(key);
         var id = Guid.NewGuid().ToString();
         var sent = await agent.PostAsync($"/api/best/tenants/{_renter}/commands",

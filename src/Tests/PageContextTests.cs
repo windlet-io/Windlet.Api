@@ -102,7 +102,7 @@ public class PageContextTests
             Assert.That(page["shows"]!["ownModelKey"]!.GetValue<bool>(), Is.True);
             Assert.That(page["shows"]!["billingIdentitySet"]!.GetValue<bool>(), Is.False);
             Assert.That(page["actions"]!.AsArray().Single()!["inputs"]!["Name"]!.GetValue<string>(), Is.EqualTo("node.upgrades"));
-            Assert.That(page["onlyThePerson"]!.AsArray().Select(a => a!["label"]!.GetValue<string>()), Does.Contain("Mint a key or Replace"));
+            Assert.That(page["onlyThePerson"]!.AsArray().Select(a => a!["label"]!.GetValue<string>()), Does.Contain("Mint a key"));
         });
     }
 

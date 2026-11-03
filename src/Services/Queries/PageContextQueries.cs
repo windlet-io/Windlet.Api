@@ -275,8 +275,8 @@ public static class PageContextQueries
             offered,
             [
                 Only("Details", "Sign-in methods", "Their email, password, security keys and authenticator."),
-                Only("Agent", "Mint a key or Replace", "Makes the one key their own agent holds, shown once."),
-                Only("Agent", "Revoke", "Cuts the key off."),
+                Only("Agent", "Mint a key", "Adds a key for a machine or service, up to 10, shown once. The others keep working."),
+                Only("Agent", "Revoke", "Cuts that one key off. The others keep working."),
                 Only("Console", "Save or Clear", "Their own OpenAI key, which you then run on and OpenAI bills them for.")
             ],
             [ReadOf("get-settings", [], "What each setting governs and what each value does.")]);
@@ -336,7 +336,7 @@ public static class PageContextQueries
         "Where the person approves an agent that asked to work on their account: they enter the code it showed them, then approve or deny.",
         [],
         [],
-        [Only("Approve an agent", "Approve or Deny", "Answers the agent's request. Approving replaces the account's agent key.")],
+        [Only("Approve an agent", "Approve or Deny", "Answers the agent's request. Approving adds a key for it, and the account's other keys keep working.")],
         []);
 
     /// <summary>A node as a page's context carries it: how it stands on the market, not what it is made of.</summary>

@@ -26,7 +26,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["claim-registration"] = ["CorrelationId", "TenantId", "KeyHash", "KeyLabel"],
         ["onboard-individual"] = ["UserId", "Email"],
         ["generate-api-key"] = ["TenantId", "Hash", "Label"],
-        ["revoke-api-key"] = ["TenantId"],
+        ["revoke-api-key"] = ["TenantId", "KeyId"],
         // The admin lane (spec#129): an administrator's agent, its key on the administrator's own stream.
         ["request-admin-registration"] = ["CorrelationId", "AgentLabel"],
         ["approve-admin-registration"] = ["CorrelationId", "AdminId", "AdminEmail", "UserCode"],
@@ -123,7 +123,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         }
     }
 
-    /// <summary>The account's one agent key: minted here, its hash to Accounting, the key in the 201 once the account holds it.</summary>
+    /// <summary>An agent key beside those the account holds: minted here, its hash to Accounting, the key and its id in the 201 once the account holds it.</summary>
     private async Task GenerateApiKeyAsync(CloudEventRequest request, JsonObject payload)
     {
         var tenant = Text(payload, "TenantId")!;
@@ -131,6 +131,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         if (!read) throw new PlatformUnavailableException("The account could not be read; try again in a moment.");
         if (account is null) throw new InvalidPayloadException("This account is not open yet: sign in on the website once, then try again.");
         if (account.ClosedAt is not null) throw new InvalidPayloadException("This account is closed, so it takes no new key.");
+        if (account.HoldsMostKeys) throw new InvalidPayloadException(Account.KeysFull);
 
         var key = Keys.Mint();
         var hash = Keys.Sha256Hex(key);
@@ -139,8 +140,9 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         payload["Label"] = label;
         await ForwardAsync(request, "generate-api-key", payload);
         // The account opens with the key once the GET reads it, and the tenants root finds it once the search does.
+        AgentKey? issued = null;
         if (!await Settle.UntilAsync(async () =>
-                (await store.TryGetAccountAsync(tenant)) is (true, { } a) && a.OpensWith(hash)
+                (await store.TryGetAccountAsync(tenant)) is (true, { } a) && (issued = a.AgentKeyOf(hash)) is not null
                 && (await store.TryFindTenantByApiKeyHashAsync(hash)) is (true, var found) && found == tenant, Within))
             throw new PlatformUnavailableException("The new key is not confirmed yet: read get-account in a moment, and generate it again if it does not show.");
         answers.Put(request.Id, new JsonObject
@@ -148,19 +150,23 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             ["access_token"] = key,
             ["token_type"] = "apikey",
             ["tenant_id"] = tenant,
+            ["key_id"] = issued!.Id,
             ["label"] = label,
             ["note"] = SignInGuidance.Token + SignInGuidance.KeyModel
         });
     }
 
+    /// <summary>One of the account's keys, by its id: the edge wrote the caller's own when an agent ends itself.</summary>
     private async Task RevokeApiKeyAsync(CloudEventRequest request, JsonObject payload)
     {
         var tenant = Text(payload, "TenantId")!;
         var (read, account) = await store.TryGetAccountAsync(tenant);
         if (!read) throw new PlatformUnavailableException("The account could not be read; try again in a moment.");
+        if (Text(payload, "KeyId") is not { } keyId) throw new InvalidPayloadException("KeyId must say which key to revoke: get-account's keys gives each one's id.");
+        if (account?.AgentKeys.FirstOrDefault(k => k.Id == keyId) is not { } revoked)
+            throw new InvalidPayloadException("KeyId names no key this account holds: it may be revoked already, and get-account's keys lists those it holds.");
         await ForwardAsync(request, "revoke-api-key", payload);
-        if (account?.KeyHash is not { } revoked) return;
-        if (!await Settle.UntilAsync(async () => (await store.TryGetAccountAsync(tenant)) is (true, var a) && a?.KeyHash != revoked, Within))
+        if (!await Settle.UntilAsync(async () => (await store.TryGetAccountAsync(tenant)) is (true, var a) && a?.OpensWith(revoked.Hash) != true, Within))
             throw new PlatformUnavailableException("The revocation is not confirmed yet: read get-account in a moment.");
     }
 
@@ -467,6 +473,13 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
     /// <summary>A person's decision on a registration: answered once the registration has left pending, so the agent's next poll reads it.</summary>
     private async Task DecideAsync(CloudEventRequest request, string schema, JsonObject payload)
     {
+        // Approving asks for a key: said to the person here, before the agent waits on one it could not collect.
+        if (schema == "approve-registration")
+        {
+            var (read, account) = await store.TryGetAccountAsync(Text(payload, "TenantId")!);
+            if (!read) throw new PlatformUnavailableException("The account could not be read; try again in a moment.");
+            if (account?.HoldsMostKeys == true) throw new InvalidPayloadException(Account.KeysFull);
+        }
         await ForwardAsync(request, schema, payload);
         var id = Text(payload, "CorrelationId")!;
         if (!await Settle.UntilAsync(async () => (await store.TryGetRegistrationAsync(id)) is (true, { } r) && r.Status != Contracts.Model.Platform.RegistrationStatus.Pending, Within))
