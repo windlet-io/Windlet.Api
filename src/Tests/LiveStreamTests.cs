@@ -285,6 +285,31 @@ public class LiveStreamTests
         Assert.That(told, Is.EqualTo(new[] { 30 * GiB, 10 * GiB }), "told when the stream opens and when it moves a step; 32 to 31 GiB moves none");
     }
 
+    [Test]
+    public async Task A_node_starting_to_drain_is_told_on_the_stream_as_a_size_no_longer_held_to_its_room()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var account = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var host = Guid.NewGuid().ToString();
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-d");
+        using var node = _factory.WithKey(key);
+        Task<HttpResponseMessage> Report(bool draining) => node.PostAsync($"/api/best/tenants/{host}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = host, Node = "lab-d", Driver = "580.95", Contract = 2, Devices = new[] { Rtx }, HostMemoryBytes = 64 * GiB, FreeDiskBytes = 500 * GiB, ImageRoomBytes = 32 * GiB, Draining = draining }));
+        Assert.That((await Report(false)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Up(host, "lab-d");
+        _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-d", ["state"] = "up" }, "lab-d");
+        await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
+
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(4), telemetry: true);
+        await Task.Delay(300);
+        Assert.That((await Report(true)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var told = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(m => (long?)(m.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small").GetProperty("image_most_bytes") is { ValueKind: JsonValueKind.Number } most ? most.GetInt64() : null)).ToList();
+        Assert.That(told.First(), Is.EqualTo(30 * GiB));
+        Assert.That(told.Last(), Is.Null, "the node that was the only one can no longer take an order");
+    }
+
     private static long SmallImageMost(Testbed.SseEvent menu) =>
         menu.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small").GetProperty("image_most_bytes").GetInt64();
 

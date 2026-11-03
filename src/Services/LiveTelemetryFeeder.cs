@@ -141,7 +141,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     {
         var devices = r.Devices.Select(d => d is null ? "" : string.Join(",",
             d["id"]?.ToJsonString(), d["availability"]?.ToJsonString(), d["memory"]?["total_bytes"]?.ToJsonString(), d["compute"]?.ToJsonString(), d["slicing"]?.ToJsonString()));
-        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.SmallestSize ?? "", r.JobNetwork.ToString(), r.JobPort.ToString(), r.JobLand.ToString(), (Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes) / MenuQueries.ImageMostStep)?.ToString(CultureInfo.InvariantCulture) ?? "", .. devices]);
+        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.SmallestSize ?? "", r.JobNetwork.ToString(), r.JobPort.ToString(), r.JobLand.ToString(), (Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes) / MenuQueries.ImageMostStep)?.ToString(CultureInfo.InvariantCulture) ?? "", r.Draining.ToString(), r.Held.ToString(), .. devices]);
         var held = _held.GetValueOrDefault(r.NodeId);
         string Jobs(long? freeDisk) => string.Join("|", menu.Sizes.Where(s => s.DiskBytes is > 0).Select(s => freeDisk is { } free
             ? Math.Min(r.Devices.Count, Math.Max(0, free - held) / s.DiskBytes!.Value).ToString(CultureInfo.InvariantCulture) : ""));
