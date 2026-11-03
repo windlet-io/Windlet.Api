@@ -405,7 +405,7 @@ public class RegistryTests
 
         var recipe = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/workflows/{PushAndRun}"));
         var steps = recipe.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("dataschema").GetString()!).ToList();
-        Assert.That(steps.Select(s => s.Split('/')[^2]), Is.EqualTo(new[] { "get-runtimes", "get-registry", "get-menu", "run-job", "get-orders", "get-job-logs" }));
+        Assert.That(steps.Select(s => s.Split('/')[^2]), Is.EqualTo(new[] { "get-runtimes", "get-registry", "get-menu", "run-job", "get-order", "get-job-logs" }));
         foreach (var url in steps)
             Assert.That((await agent.GetAsync(url)).StatusCode, Is.EqualTo(HttpStatusCode.OK), url);
         var registry = await agent.GetAsync($"/api/best/tenants/{person}/queries/get-registry/1.0");

@@ -227,6 +227,28 @@ public static class AccountQueries
             }));
 
         endpoint.Register(new QueryRegistration(
+            Schema: "get-order",
+            Version: "1.0",
+            Description: "One order of the account by its id, as get-orders shows it, however old: its phase, outcome and reason once ended, the size and the receipt. Read it to follow one order without paging the list. Parameter: order, the id run-job's answer gave as its correlationId (get-orders lists them). An order of another account reads as none.",
+            ParametersSchema: $$"""
+                {
+                  "description": "One order of the account.",
+                  "parameters": { "type": "object", "required": ["order"], "properties": { "order": { "type": "string", "maxLength": 64, "description": "The order's id" } }, "additionalProperties": false },
+                  "response": { "type": "object", "required": ["order"], "properties": { "order": {{OrderSchema}} } }
+                }
+                """,
+            Execute: async (tenant, p) =>
+            {
+                var id = QueryParameters.Get(p, "order");
+                if (id is null) return QueryResult.Error("INVALID_PARAMETER", "order is required: the order's id (get-orders lists them).");
+                var (read, order) = await market.TryGetOrderAsync(id);
+                if (!read) return Unreadable();
+                if (order is null || !string.Equals(order.AccountId, tenant, StringComparison.Ordinal))
+                    return QueryResult.Missing("ORDER_NOT_FOUND", $"order: no order {id} on this account. get-orders lists them.");
+                return QueryResult.Ok(new { order = Views.Order(order) });
+            }));
+
+        endpoint.Register(new QueryRegistration(
             Schema: "get-workloads",
             Version: "1.0",
             Description: "The account's live orders: those queued, pulling or running now, newest first, in the order's shape. What has ended is on get-orders. Takes no parameters.",

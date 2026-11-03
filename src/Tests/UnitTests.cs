@@ -107,7 +107,9 @@ public class UnitTests
         var steps = recipe.GetProperty("steps").EnumerateArray().ToList();
         Assert.That(steps.All(s => s.GetProperty("dataschema").GetString()!.StartsWith("https://h/api/best/tenants/t/")), Is.True);
         Assert.That(BestWorkflowCatalogue.BuildRecipe("io.windlet.workflows.run-a-job", "https://h", (_, s) => s != "run-job"), Is.Null, "hidden with its command");
-        Assert.That(BestWorkflowCatalogue.BuildRecipe("io.windlet.workflows.run-a-job", "https://h", (k, s) => k != "query" || s != "get-orders"), Is.Null, "and with a query this host does not answer");
+        Assert.That(BestWorkflowCatalogue.BuildRecipe("io.windlet.workflows.run-a-job", "https://h", (k, s) => k != "query" || s != "get-order"), Is.Null, "and with a query this host does not answer");
+        Assert.That(BestWorkflowCatalogue.WorkflowsByQuery["get-order"], Is.SupersetOf(new[] { "io.windlet.workflows.run-a-job", "io.windlet.workflows.train-on-your-data", "io.windlet.workflows.push-and-run-an-image", "io.windlet.workflows.run-a-model", "io.windlet.workflows.serve-a-model" }), "every recipe that follows one order reads it by its id");
+        Assert.That(BestWorkflowCatalogue.WorkflowsByQuery.ContainsKey("get-orders"), Is.False);
         Assert.That(BestWorkflowCatalogue.BuildIndex().Length, Is.EqualTo(27), "eighteen on an account's lane, nine on the admin lane");
         Assert.That(BestWorkflowCatalogue.WorkflowsByCommand["set-platform-setting"], Is.EquivalentTo(new[] { "io.windlet.workflows.change-a-platform-setting", "io.windlet.workflows.set-the-prices" }));
         Assert.That(BestWorkflowCatalogue.WorkflowsByQuery["get-fleet-node"], Is.EquivalentTo(new[] { "io.windlet.workflows.onboard-a-node", "io.windlet.workflows.take-a-node-off-the-market" }));

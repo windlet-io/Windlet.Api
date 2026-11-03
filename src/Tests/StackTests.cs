@@ -382,7 +382,7 @@ public class StackTests
 
         var recipe = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/workflows/{RunAModel}"));
         var steps = recipe.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("dataschema").GetString()!).ToList();
-        Assert.That(steps.Select(s => s.Split('/')[^2]), Is.EqualTo(new[] { "get-stacks", "get-menu", "run-job", "get-orders", "get-job-logs", "get-job-stats" }));
+        Assert.That(steps.Select(s => s.Split('/')[^2]), Is.EqualTo(new[] { "get-stacks", "get-menu", "run-job", "get-order", "get-job-logs", "get-job-stats" }));
         foreach (var url in steps)
             Assert.That((await agent.GetAsync(url)).StatusCode, Is.EqualTo(HttpStatusCode.OK), url);
         Assert.That(recipe.GetProperty("description").GetString(), Does.Contain("no network").And.Contain("no inbound port"));

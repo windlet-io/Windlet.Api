@@ -118,6 +118,35 @@ public class AccountSurfaceTests
     }
 
     [Test]
+    public async Task One_order_is_read_by_its_id_as_get_orders_shows_it_and_another_accounts_or_none_is_refused_naming_order()
+    {
+        var mine = await Order();
+        var oldest = await Order();
+        for (var i = 0; i < 3; i++) await Order();
+
+        var read = await _agent.GetAsync($"{Surface}/queries/get-order?order={oldest}");
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), await read.Content.ReadAsStringAsync());
+        var order = (await Testbed.Json(read)).GetProperty("order");
+        Assert.That(order.GetRawText(), Is.EqualTo((await OrderView(oldest)).GetRawText()), "the order as get-orders shows it");
+        var listed = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-orders?limit=1"))).GetProperty("orders");
+        Assert.That(listed.EnumerateArray().Select(o => o.GetProperty("order").GetString()), Does.Not.Contain(oldest), "beyond the list's limit, still read by its id");
+
+        var otherAccount = Guid.NewGuid().ToString();
+        using var other = _factory.WithKey(await Testbed.KeyFor(_factory, otherAccount));
+        var theirs = await other.GetAsync($"/api/best/tenants/{otherAccount}/queries/get-order?order={mine}");
+        Assert.That(theirs.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That(await theirs.Content.ReadAsStringAsync(), Does.Contain("order").And.Contain("get-orders"));
+        var none = await _agent.GetAsync($"{Surface}/queries/get-order?order={Guid.NewGuid()}");
+        Assert.That(none.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        var unsaid = await _agent.GetAsync($"{Surface}/queries/get-order");
+        Assert.That(unsaid.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await unsaid.Content.ReadAsStringAsync(), Does.Contain("order"));
+
+        var catalogue = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries"))).GetProperty("queries").EnumerateArray().Select(q => q.GetProperty("schema").GetString()).ToList();
+        Assert.That(catalogue, Does.Contain("get-order"));
+    }
+
+    [Test]
     public async Task A_job_that_exits_non_zero_is_told_apart_by_both_reads_without_the_stream()
     {
         var failed = await Order();
@@ -226,7 +255,7 @@ public class AccountSurfaceTests
     public async Task The_reads_and_the_orders_answer_503_when_the_index_or_the_stream_cannot()
     {
         _factory.Market.Readable = false;
-        foreach (var query in new[] { "get-orders", "get-workloads", "get-usage", "get-nodes" })
+        foreach (var query in new[] { "get-orders", "get-workloads", "get-usage", "get-nodes", $"get-order?order={Guid.NewGuid()}" })
             Assert.That((await _agent.GetAsync($"{Surface}/queries/{query}")).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), query);
         var unread = await _agent.PostAsync($"{Surface}/commands",
             Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "x" }));
