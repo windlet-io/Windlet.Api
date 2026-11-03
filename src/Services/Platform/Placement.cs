@@ -82,6 +82,48 @@ public static class Placement
     }
 
     /// <summary>
+    /// Why an offered size has no free device, what get-menu's short_of tells (spec#240): empty when it has one or is not offered. Reasons
+    /// only, never a node or a figure. <see cref="ShortBooked"/> and <see cref="ShortOwner"/> pass by themselves; <see cref="ShortDisk"/> is a
+    /// node's free disk under the size's with nothing held, which waits on its host. Host memory is no reason of its own: a node whose pool
+    /// is under the size's floor does not serve it (<see cref="Gives"/>), so only its running orders can hold it short, which is booked, as
+    /// disk they hold is.
+    /// </summary>
+    public static IReadOnlyList<string> ShortOf(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
+    {
+        if (!Room(size, menu, keyedNodes, livePlaced, pendingOutputs).Offered || Count(size, menu, keyedNodes, livePlaced, pendingOutputs).Free > 0) return [];
+        var reasons = new HashSet<string>(StringComparer.Ordinal);
+        var up = keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up && Sells(n, size, menu) && Gives(n, size)).ToList();
+        foreach (var node in up)
+        {
+            var serving = node.Devices.OfType<JsonObject>().Where(d => Fits(d, size) && BestEvents.Text(d, "id") is not null).ToList();
+            if (serving.Count == 0) continue;
+            var shortOfDisk = size.DiskBytes is > 0 and var disk && node.FreeDiskBytes < disk;
+            if (shortOfDisk) reasons.Add(ShortDisk);
+            if (node.Draining) reasons.Add(ShortDraining);
+            else if (NodeContract.Held(node)) reasons.Add(ShortContract);
+            else
+            {
+                foreach (var device in serving)
+                {
+                    if (device["availability"] is JsonObject a && BestEvents.Text(a, "state") == "busy") reasons.Add(ShortOwner);
+                    else if (livePlaced.Any(o => o.NodeId == node.Id && o.Device == BestEvents.Text(device, "id"))) reasons.Add(ShortBooked);
+                    // A device nothing runs on, on a node with no room for one more: its orders hold the rest, unless its disk was short anyway.
+                    else if (!shortOfDisk) reasons.Add(ShortBooked);
+                }
+            }
+        }
+        if (reasons.Count == 0) reasons.Add(ShortDown);
+        return [.. new[] { ShortBooked, ShortOwner, ShortDisk, ShortDraining, ShortContract, ShortDown }.Where(reasons.Contains)];
+    }
+
+    public const string ShortBooked = "booked";
+    public const string ShortOwner = "owner";
+    public const string ShortDisk = "disk";
+    public const string ShortDraining = "draining";
+    public const string ShortContract = "contract";
+    public const string ShortDown = "down";
+
+    /// <summary>
     /// How many more jobs of a size a node's host memory and disk hold after its live orders (<see cref="HasDisk"/>, counted). An order
     /// queued before the floors holds no host memory here, and a node that names no host memory or disk counts nothing (<see cref="Gives"/>).
     /// </summary>

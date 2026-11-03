@@ -24,6 +24,8 @@ public static class MenuQueries
             "offered": { "type": "boolean", "description": "Whether some device of the platform could hold it, on a node whose jobs share at least its host memory (a node that names none gives no size with a host memory floor), and that the platform does not hold for its build's contract" },
             "available_now": { "type": "boolean", "description": "Whether one has the room now: a free device, on a node whose running orders leave its host memory free, that neither drains to upgrade itself nor is held for its build's contract" },
             "free_share": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "How much of the size's room is free now, 0 to 1: of the devices that serve it (on the nodes that are up and sell it; a card serves every size whose floors it meets, so one booked for small leaves medium and large too), the share that could start it at once. 1 when all are free, 0 when an order would queue; null when it is not offered" },
+            "short_of": { "type": "array", "items": { "type": "string", "enum": ["booked", "owner", "disk", "draining", "contract", "down"] }, "description": "Why a size that is offered has no device free now, every reason that holds; empty when one is free, or when it is not offered. booked: running orders hold the devices that serve it, or the host memory or disk those devices need, and it passes as they end. owner: a host is using its own card, and it passes when they stop. disk: a node's free disk is under the size's disk_bytes with nothing of ours on it, and it waits on its host, who may not free it. draining: a node is upgrading itself, and takes no new order until it has. contract: a node's build is too old to take an order until its host upgrades it. down: no node that serves it is up. An order waits for any of these; with only disk, contract or down nothing is sure to end in time, so it may end unplaced at its deadline, at no charge." },
+            "disk_most_bytes": { "type": ["integer", "null"], "description": "The most run-job's DiskBytes can get now for this size, in bytes, rounded down to 5 GiB: the largest free disk, less what its orders hold, of the nodes an order of the size can be placed on, and never past max_disk_bytes (the size's own disk_bytes when the menu sells no more). For a caller a door authenticated only. It says what is true now, promises nothing, and says nothing of whether a device is free: short_of does. Under disk_bytes: no node has room even for the size's own now. Null: a node it can be placed on says nothing, or there is none, so nothing is known either way." },
             "image_most_bytes": { "type": ["integer", "null"], "description": "The largest image any node an order of the size can be placed on pulls now, in bytes, rounded down to 5 GiB: the room left on the disk its engine pulls to or its limit, whichever is lower. For a caller a door authenticated only. An image takes more unpacked than its layers, so one near this figure may still not fit: a node that runs out gives its pull up, nothing is billed, and it is placed on another. 0: under 5 GiB is left, and a smaller image may still fit. Null: a node it can be placed on says nothing, or there is none, so nothing is known either way." },
             "download_bytes_per_second": {
               "type": ["object", "null"],
@@ -66,7 +68,22 @@ public static class MenuQueries
             read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown) && Placement.GivesLand(n, true))).Select(s => s.Name)] : [],
             PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.StorageInputSeconds),
             size => read ? DownloadOf(size, shown, nodes) : null,
-            size => read ? ImageMostOf(size, shown, nodes) : null), held, shown);
+            size => read ? ImageMostOf(size, shown, nodes) : null,
+            size => read ? Placement.ShortOf(size, shown, nodes, placed, outputs) : [],
+            size => read ? DiskMostOf(size, shown, nodes, placed, outputs) : null), held, shown);
+    }
+
+    /// <summary>
+    /// The most disk an order of a size can get now (spec#242): the largest free disk, less what its orders hold, of the nodes it can be
+    /// placed on, in whole steps of <see cref="ImageMostStep"/> so a renter reads no other account's order off a node's disk, and no more than
+    /// the menu sells; null when none of them says, or one of them does not, whose disk is not checked at all.
+    /// </summary>
+    private static long? DiskMostOf(Size size, Menu menu, IReadOnlyList<NodeRecord> nodes, IReadOnlyList<Order> placed, IReadOnlyList<Order> outputs)
+    {
+        var can = nodes.Where(n => n.State == NodeStates.Up && !n.Draining && !NodeContract.Held(n) && Placement.Serves(n, size, menu)).ToList();
+        if (can.Count == 0 || can.Any(n => n.FreeDiskBytes is null)) return null;
+        var most = can.Max(n => Math.Max(0, n.FreeDiskBytes!.Value - Placement.HeldDisk(n.Id, placed, outputs))) / ImageMostStep * ImageMostStep;
+        return (menu.MaxDiskBytes ?? size.DiskBytes) is { } sold ? Math.Min(most, sold) : most;
     }
 
     /// <summary>The range of the last speed tests of the nodes that are up and serve a size, and the oldest of them; null when none of them measured one. A range, since an order is for a size and never a node.</summary>
@@ -95,10 +112,10 @@ public static class MenuQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-menu",
             Version: "1.0",
-            Description: "The menu: the sizes a job is ordered by, each with its name, its floors (device memory, compute API and version, host memory, disk) and its price per second in one currency, the fee included, the most disk an order may ask for and what each GiB past a size's own costs a second, whether the platform offers it and has room for it now, and free_share, how much of its room is free (1 all, 0 an order queues). Signed in, each size also counts its devices (devices, devices_free); without a credential it never does. Nothing names the hardware: an order names a size (run-job), and the receipt names the size and its price. Takes no parameters; needs no credential.",
+            Description: "The menu: the sizes a job is ordered by, each with its name, its floors (device memory, compute API and version, host memory, disk) and its price per second in one currency, the fee included, the most disk an order may ask for and what each GiB past a size's own costs a second, whether the platform offers it and has room for it now, free_share, how much of its room is free (1 all, 0 an order queues), and short_of, why it has none: a booking that ends, or a node short of disk that may outlast an order's deadline. Signed in, each size also counts its devices (devices, devices_free) and says the most disk and the largest image an order of it can get now (disk_most_bytes, image_most_bytes); without a credential it never does. Nothing names the hardware: an order names a size (run-job), and the receipt names the size and its price. Takes no parameters; needs no credential.",
             ParametersSchema: $$"""
                 {
-                  "description": "The menu. Takes no parameters.",
+                  "description": "The menu: each size's floors and price, whether it is offered and has room now, why it has none (short_of), and the windows and bounds an order is sized against. Each field below says what it means. Takes no parameters.",
                   "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
                   "response": {
                     "type": "object",

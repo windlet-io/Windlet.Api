@@ -243,8 +243,10 @@ last speed tests of the nodes that are up and serve it (`download_bytes_per_seco
 order's image and inputs share (`input_seconds`) and, to a caller a door authenticated, the largest image the nodes it can be placed on pull now, rounded down to 5 GiB (`image_most_bytes`), and says a size is
 offered when some keyed node on the market sells it and meets its floors, by the same rule (`Placement`), and how much
 of its room is free (`free_share`): of the devices serving it on the nodes that are up, the share that could start it at
-once, a card counted in every size it meets and its node's host memory and disk held to one more job each. Signed in, it
-also counts them (`devices`, `devices_free`); the public surface never does. `get-nodes` and
+once, a card counted in every size it meets and its node's host memory and disk held to one more job each, and why a size
+with none free has none (`short_of`, by `Placement.ShortOf`: reasons only, no node or figure). Signed in, it
+also counts them (`devices`, `devices_free`) and says the most disk an order of the size can get now, rounded down to 5 GiB and
+never past what the menu sells (`disk_most_bytes`); the public surface never does. `get-nodes` and
 `get-node` tell the node's owner, by device, the sizes it sells as and the next size up with every floor that stops it
 and by how much (`sizes`), what the host space shows.
 

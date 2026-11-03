@@ -286,6 +286,38 @@ public class LiveStreamTests
     }
 
     [Test]
+    public async Task The_most_disk_a_size_can_get_moves_on_the_stream_in_steps_and_says_short_of_disk_once_the_size_does_not_fit()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var account = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var host = Guid.NewGuid().ToString();
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-m");
+        using var node = _factory.WithKey(key);
+        Task<HttpResponseMessage> Report(long freeDisk) => node.PostAsync($"/api/best/tenants/{host}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = host, Node = "lab-m", Driver = "580.95", Contract = 2, Devices = new[] { Rtx }, HostMemoryBytes = 64 * GiB, FreeDiskBytes = freeDisk }));
+        Assert.That((await Report(200 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Up(host, "lab-m");
+        _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-m", ["state"] = "up" }, "lab-m");
+        await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
+
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(6), telemetry: true);
+        await Task.Delay(300);
+        Assert.That((await Report(199 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        await Task.Delay(LiveTelemetryFeeder.Settle + TimeSpan.FromMilliseconds(500));
+        Assert.That((await Report(153 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        await Task.Delay(LiveTelemetryFeeder.Settle + TimeSpan.FromMilliseconds(500));
+        Assert.That((await Report(10 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var small = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType)
+            .Select(m => m.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small")).ToList();
+        Assert.That(small.Select(s => s.GetProperty("disk_most_bytes").GetInt64()), Is.EqualTo(new[] { 200 * GiB, 195 * GiB, 150 * GiB, 10 * GiB }),
+            "told when the stream opens and when it moves a step, rounded down; 199 and 153 are read off a whole step");
+        Assert.That(small.Last().GetProperty("short_of").EnumerateArray().Select(r => r.GetString()), Is.EqualTo(new[] { "disk" }), "10 GiB no longer holds small's 20");
+        Assert.That(small.First().GetProperty("short_of").GetArrayLength(), Is.EqualTo(0));
+    }
+
+    [Test]
     public async Task A_node_starting_to_drain_is_told_on_the_stream_as_a_size_no_longer_held_to_its_room()
     {
         const long GiB = 1024L * 1024 * 1024;

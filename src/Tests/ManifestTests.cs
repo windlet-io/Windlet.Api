@@ -151,11 +151,13 @@ public class ManifestTests
             "a 32 GB host gives its jobs 30 GiB at most, and a 32 GB card with them is large");
         Assert.That(thirty.Take(3).Select(s => s.GetProperty("free_share").GetDouble()), Is.EqualTo(new[] { 1.0, 1.0, 1.0 }), "its one card serves small, medium and large, and is free");
         Assert.That(thirty[3].GetProperty("free_share").ValueKind, Is.EqualTo(JsonValueKind.Null), "xlarge is not offered");
-        Assert.That(thirty.Any(s => s.TryGetProperty("devices", out _) || s.TryGetProperty("devices_free", out _)), Is.False, "the public menu never counts the platform's devices");
+        Assert.That(thirty.Any(s => s.TryGetProperty("devices", out _) || s.TryGetProperty("devices_free", out _) || s.TryGetProperty("disk_most_bytes", out _)), Is.False, "the public menu never counts the platform's devices, nor says what a node's disk holds");
+        Assert.That(thirty.Select(s => s.GetProperty("short_of").GetArrayLength()), Is.All.EqualTo(0), "a size with a free device, or none offered, is short of nothing");
         using (var person = _factory.WithSession(operatorAccount))
         {
             var signed = (await Testbed.Json(await person.GetAsync($"/api/best/tenants/{operatorAccount}/queries/get-menu"))).GetProperty("sizes").EnumerateArray().ToList();
             Assert.That((signed[2].GetProperty("devices").GetInt32(), signed[2].GetProperty("devices_free").GetInt32(), signed[2].GetProperty("free_share").GetDouble()), Is.EqualTo((1, 1, 1.0)), "signed in, the counts too");
+            Assert.That(signed[2].GetProperty("disk_most_bytes").ValueKind, Is.EqualTo(JsonValueKind.Null), "a node that says no free disk leaves it unknown");
             Assert.That((signed[3].GetProperty("devices").GetInt32(), signed[3].GetProperty("devices_free").GetInt32()), Is.EqualTo((0, 0)));
         }
         _factory.Market.Readable = false;
