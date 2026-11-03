@@ -48,7 +48,7 @@ holds every change to.
   the environment or from the placeholders in `appsettings.Development.json`.
 - A device meets a size's device memory floor 3% short of it at most (`Placement.MemoryTolerancePercent`), what the driver
   and the system keep, the same rule as market-pm's `Fit`: get-menu's offered, available now and `free_share` (its devices free, each node's
-  capped by the jobs its host memory and disk still hold), and placement, never differ. A node sells no size below the smallest its readings name (`SmallestSize`, a name on the menu or refused); the
+  capped by the jobs its host memory and disk still hold), `short_of`, `disk_most_bytes` and placement, never differ. A node sells no size below the smallest its readings name (`SmallestSize`, a name on the menu or refused); the
   board and every reading give market-pm that size's floor, so market-pm never reads the menu. The menu keeps its round numbers.
 - A node's contract (spec#134) is `Services/Platform/NodeContract.cs` alone: the platform serves `Current` and the one before; a
   node below is held, up and counted, never placed on, and told why in words its owner acts on (the readings' answer, get-nodes,

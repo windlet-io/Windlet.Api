@@ -73,12 +73,22 @@ public static class Placement
         {
             var serving = node.Devices.OfType<JsonObject>().Where(d => Fits(d, size) && BestEvents.Text(d, "id") is not null).ToList();
             devices += serving.Count;
-            var open = serving.Count(d =>
-                !(d["availability"] is JsonObject a && BestEvents.Text(a, "state") == "busy")
-                && !livePlaced.Any(o => o.NodeId == node.Id && o.Device == BestEvents.Text(d, "id")));
-            if (!node.Draining && !NodeContract.Held(node)) free += (int)Math.Min(open, JobsLeft(node, size, livePlaced, pendingOutputs ?? []));
+            free += FreeOn(node, serving, size, livePlaced, pendingOutputs ?? []);
         }
         return (devices, free);
+    }
+
+    /// <summary>Whether a node that serves a size could start one of it at once: what <see cref="Count"/> counts of it.</summary>
+    public static bool StartsNow(NodeRecord node, Size size, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null) =>
+        FreeOn(node, [.. node.Devices.OfType<JsonObject>().Where(d => Fits(d, size) && BestEvents.Text(d, "id") is not null)], size, livePlaced, pendingOutputs ?? []) > 0;
+
+    private static int FreeOn(NodeRecord node, IReadOnlyList<JsonObject> serving, Size size, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order> pendingOutputs)
+    {
+        if (node.Draining || NodeContract.Held(node)) return 0;
+        var open = serving.Count(d =>
+            !(d["availability"] is JsonObject a && BestEvents.Text(a, "state") == "busy")
+            && !livePlaced.Any(o => o.NodeId == node.Id && o.Device == BestEvents.Text(d, "id")));
+        return (int)Math.Min(open, JobsLeft(node, size, livePlaced, pendingOutputs));
     }
 
     /// <summary>

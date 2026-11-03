@@ -318,6 +318,37 @@ public class LiveStreamTests
     }
 
     [Test]
+    public async Task A_free_disk_crossing_a_sizes_disk_with_an_order_holding_all_of_it_still_moves_short_of()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var account = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var host = Guid.NewGuid().ToString();
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-s");
+        using var node = _factory.WithKey(key);
+        Task<HttpResponseMessage> Report(long freeDisk) => node.PostAsync($"/api/best/tenants/{host}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = host, Node = "lab-s", Driver = "580.95", Contract = 2, Devices = new[] { Rtx }, HostMemoryBytes = 64 * GiB, FreeDiskBytes = freeDisk }));
+        Assert.That((await Report(15 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Up(host, "lab-s");
+        _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-s", ["state"] = "up" }, "lab-s");
+        var id = Guid.NewGuid().ToString();
+        var ordered = await agent.PostAsync($"/api/best/tenants/{account}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "small", Image = "ghcr.io/example/x:1" }));
+        Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
+        Placed(id, host, "lab-s", account);
+        await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
+
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(4), telemetry: true);
+        await Task.Delay(300);
+        Assert.That((await Report(21 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var told = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType)
+            .Select(m => string.Join(",", m.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small").GetProperty("short_of").EnumerateArray().Select(r => r.GetString()))).ToList();
+        Assert.That(told.First(), Is.EqualTo("booked,disk"), "15 GiB does not hold small's 20, with or without the order");
+        Assert.That(told.Last(), Is.EqualTo("booked"), "21 does, less the 20 the order holds leaves no step and no job: only the reason moved");
+    }
+
+    [Test]
     public async Task A_node_starting_to_drain_is_told_on_the_stream_as_a_size_no_longer_held_to_its_room()
     {
         const long GiB = 1024L * 1024 * 1024;

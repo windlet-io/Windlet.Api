@@ -24,9 +24,9 @@ public class MenuRoomTests
         ["availability"] = new JsonObject { ["state"] = state }
     };
 
-    private static NodeRecord Node(long? freeDisk = 500 * GiB, string state = NodeStates.Up, bool draining = false, string busy = "free", long host = 64 * GiB, int devices = 1) => new()
+    private static NodeRecord Node(long? freeDisk = 500 * GiB, string state = NodeStates.Up, bool draining = false, string busy = "free", long host = 64 * GiB, int devices = 1, string id = "n-1") => new()
     {
-        Id = "n-1", Name = "cam-01", AccountId = "t-1", KeyHash = "k", State = state, HostMemoryBytes = host, FreeDiskBytes = freeDisk, Draining = draining, Contract = 2,
+        Id = id, Name = "cam-01", AccountId = "t-1", KeyHash = "k", State = state, HostMemoryBytes = host, FreeDiskBytes = freeDisk, Draining = draining, Contract = 2,
         Devices = [.. Enumerable.Range(0, devices).Select(i => (JsonNode?)Device($"gpu-{i}", busy))]
     };
 
@@ -77,6 +77,36 @@ public class MenuRoomTests
         (old.Contract, old.ObservedAt) = (NodeContract.Oldest - 1, DateTime.UtcNow);
         Assert.That(Short(old), Is.EqualTo(new[] { "contract" }));
         Assert.That(Short(Node(state: NodeStates.Lost)), Is.EqualTo(new[] { "down" }));
+    }
+
+    [Test]
+    public void The_most_disk_is_of_a_node_that_could_start_the_size_at_once_so_an_order_for_that_much_is_placed()
+    {
+        var booked = Node(freeDisk: 500 * GiB, busy: "busy", id: "n-2");
+        var free = Node(freeDisk: 150 * GiB);
+        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [booked, free], [], []), Is.EqualTo(150 * GiB), "the 500 GiB node's card is in its owner's use, so an order for 400 could only wait");
+        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [booked], [], []), Is.EqualTo(500 * GiB), "none could start it now: what it can get once one can, and short_of says why it waits");
+    }
+
+    [Test]
+    public void The_most_disk_holds_what_is_held_rounds_down_and_stops_at_what_the_menu_sells()
+    {
+        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [Node(freeDisk: 900 * GiB)], [], []), Is.EqualTo(500 * GiB));
+        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [Node(freeDisk: 204 * GiB)], [], []), Is.EqualTo(200 * GiB));
+        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [Node(freeDisk: 304 * GiB, devices: 2)], [Live("gpu-0", disk: 100 * GiB)], []), Is.EqualTo(200 * GiB));
+        Assert.That(MenuQueries.DiskMostOf(Large, new Menu { Sizes = [Large] }, [Node(freeDisk: 900 * GiB)], [], []), Is.EqualTo(100 * GiB), "a menu that sells no more gives the size's own");
+        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [Node(freeDisk: null)], [], []), Is.Null, "a node that says nothing leaves it unknown");
+        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [Node(state: NodeStates.Lost)], [], []), Is.Null);
+    }
+
+    [Test]
+    public void Rounding_never_says_a_node_cannot_hold_the_size_it_can_hold()
+    {
+        var oddly = Large with { DiskBytes = 102 * GiB };
+        var menu = new Menu { Sizes = [oddly], MaxDiskBytes = 500 * GiB };
+        Assert.That(Placement.Count(oddly, menu, [Node(freeDisk: 103 * GiB)], []), Is.EqualTo((1, 1)));
+        Assert.That(MenuQueries.DiskMostOf(oddly, menu, [Node(freeDisk: 103 * GiB)], [], []), Is.EqualTo(102 * GiB), "100 by the step, but it holds the size's own");
+        Assert.That(MenuQueries.DiskMostOf(oddly, menu, [Node(freeDisk: 94 * GiB)], [], []), Is.EqualTo(90 * GiB), "under its own: no node has room for it");
     }
 
     [Test]
