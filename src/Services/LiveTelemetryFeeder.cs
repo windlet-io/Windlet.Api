@@ -138,7 +138,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     /// time. Its free disk, the last and this one, counts as <see cref="Placement.Count"/> weighs it: by the jobs of each size it
     /// holds after the disk the node's orders hold now (as the last read of the menu saw them; a fact that moves them is read
     /// anyway), and never more jobs than the node has devices, and by the steps <c>disk_most_bytes</c> is told in up to the most the
-    /// menu sells, and by whether it holds each size's disk with nothing held (<c>short_of</c>'s <c>disk</c>), so a disk that hovers
+    /// menu sells, with what is held and without, and by whether it holds each size's disk with nothing held (<c>short_of</c>'s <c>disk</c>), so a disk that hovers
     /// where no count moves reads nothing again. Its room for images counts by the steps <c>image_most_bytes</c> is told in, for the same reason.
     /// </summary>
     private bool Offers(NodeReadings r)
@@ -149,7 +149,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         var held = _held.GetValueOrDefault(r.NodeId);
         string Jobs(long? freeDisk) => string.Join("|", _menu.Sizes.Where(s => s.DiskBytes is > 0).Select(s => freeDisk is { } free
             ? $"{Math.Min(r.Devices.Count, Math.Max(0, free - held) / s.DiskBytes!.Value).ToString(CultureInfo.InvariantCulture)}{(free < s.DiskBytes ? "-" : "+")}" : "")
-            .Prepend(freeDisk is { } left ? (Math.Min(Math.Max(0, left - held), _menu.MaxDiskBytes ?? long.MaxValue) / MenuQueries.ImageMostStep).ToString(CultureInfo.InvariantCulture) : ""));
+            .Prepend(freeDisk is { } left ? $"{Math.Min(Math.Max(0, left - held), _menu.MaxDiskBytes ?? long.MaxValue) / MenuQueries.ImageMostStep}/{Math.Min(left, _menu.MaxDiskBytes ?? long.MaxValue) / MenuQueries.ImageMostStep}" : ""));
         var same = _offers.TryGetValue(r.NodeId, out var was) && was.Offer == offer && Jobs(was.FreeDisk) == Jobs(r.FreeDiskBytes);
         _offers[r.NodeId] = (offer, r.FreeDiskBytes);
         return !same;

@@ -86,6 +86,7 @@ public class MenuRoomTests
         var free = Node(freeDisk: 150 * GiB);
         Assert.That(MenuQueries.DiskMostOf(Large, Sold, [booked, free], [], []), Is.EqualTo(150 * GiB), "the 500 GiB node's card is in its owner's use, so an order for 400 could only wait");
         Assert.That(MenuQueries.DiskMostOf(Large, Sold, [booked], [], []), Is.EqualTo(500 * GiB), "none could start it now: what it can get once one can, and short_of says why it waits");
+        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [Node(freeDisk: 500 * GiB)], [Live("gpu-0", disk: 400 * GiB)], []), Is.EqualTo(500 * GiB), "booked: the 400 its order holds comes back when it ends, and a 400 GiB order is then placed");
     }
 
     [Test]
