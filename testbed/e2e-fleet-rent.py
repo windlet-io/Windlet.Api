@@ -93,13 +93,28 @@ token_value, token_until = None, 0
 
 
 def verda(method, path, body=None):
-    """Answers (status, parsed or text). The body and the token never reach a print."""
+    """Answers (status, parsed or text). The body and the token never reach a print. A token refused is made again once, as the host does: a sweep on a dead token would delete nothing."""
     global token_value, token_until
-    if time.time() >= token_until:
-        token_value, token_until = None, 0
-        _, answer = raw(method="POST", path="/oauth2/token", body={"grant_type": "client_credentials", "client_id": client_id, "client_secret": client_secret})
-        token_value, token_until = answer["access_token"], time.time() + answer["expires_in"] - 60
-    return raw(method, path, body)
+    for _ in range(2):
+        if time.time() >= token_until:
+            token_value, token_until = None, 0
+            status, answer = raw(method="POST", path="/oauth2/token", body={"grant_type": "client_credentials", "client_id": client_id, "client_secret": client_secret})
+            if status >= 300:
+                raise RuntimeError(f"a token was refused: HTTP {status}")
+            token_value, token_until = answer["access_token"], time.time() + answer["expires_in"] - 60
+        status, answer = raw(method, path, body)
+        if status != 401:
+            break
+        token_until = 0
+    return status, answer
+
+
+def rows(path):
+    """A list Verda answers, or an exception a sweep tries again: an error's body is not a list of nothing."""
+    status, answer = verda("GET", path)
+    if status >= 300 or not isinstance(answer, list):
+        raise RuntimeError(f"reading {path.split('?')[0]}: HTTP {status}")
+    return answer
 
 
 def raw(method, path, body=None):
@@ -124,9 +139,9 @@ def ours(name=None):
     """What Verda holds under the prefix, or under one machine's name."""
     def mine(n):
         return n and (n.startswith(name) if name else n.startswith(PREFIX))
-    instances = [i for i in verda("GET", "/instances")[1] if mine(i.get("hostname")) and i.get("status") not in ("deleting", "discontinued", "notfound")]
-    volumes = [v for v in verda("GET", "/volumes")[1] if mine(v.get("name")) and v.get("status") not in ("deleted", "deleting", "canceled", "canceling")]
-    scripts = [s for s in verda("GET", "/scripts?pageSize=100")[1] if mine(s.get("name"))]
+    instances = [i for i in rows("/instances") if mine(i.get("hostname")) and i.get("status") not in ("deleting", "discontinued", "notfound")]
+    volumes = [v for v in rows("/volumes") if mine(v.get("name")) and v.get("status") not in ("deleted", "deleting", "canceled", "canceling")]
+    scripts = [s for s in rows("/scripts?pageSize=100") if mine(s.get("name"))]
     return instances, volumes, scripts
 
 
@@ -265,7 +280,10 @@ def made_by_hand(name, key):
 
 def ran_the_script(address):
     ssh = ["ssh", "-i", SSH_KEY, "-o", "StrictHostKeyChecking=no", "-o", f"UserKnownHostsFile={known_hosts}", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes", f"root@{address}", "cat /root/windlet-fleet-lane"]
-    answer = subprocess.run(ssh, capture_output=True, text=True, timeout=60)
+    try:
+        answer = subprocess.run(ssh, capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:  # its message names the machine's address: it is only another look that failed
+        return False
     return answer.returncode == 0 and marker in answer.stdout
 
 
@@ -273,12 +291,19 @@ def sweep():
     """Every machine, disk and script under the prefix, tried until they are gone. Answers what is left."""
     limit = time.time() + 600
     left = None
+    clear_once = False
     while time.time() < limit:
         try:
             instances, volumes, scripts = ours()
             left = (len(instances), len(volumes), len(scripts))
             if left == (0, 0, 0):
-                break
+                # Read twice: a create in flight when the run ended may yet show.
+                if clear_once:
+                    break
+                clear_once = True
+                time.sleep(30)
+                continue
+            clear_once = False
             for i in instances:
                 verda("PUT", "/instances", {"action": "delete", "id": i["id"], "volume_ids": [i["os_volume_id"]] if i.get("os_volume_id") else [], "delete_permanently": True})
             for v in volumes:
@@ -294,6 +319,10 @@ def sweep():
 
 
 def cleanup():
+    # A second signal must not abandon a sweep part-way.
+    for signal_name in ("SIGINT", "SIGTERM", "SIGBREAK", "SIGHUP"):
+        if hasattr(signal, signal_name):
+            signal.signal(getattr(signal, signal_name), signal.SIG_IGN)
     if host is not None and host.poll() is None:
         host.terminate()
         try:
@@ -325,6 +354,13 @@ def cleanup():
 if os.environ.get("PAID") != "1":
     fail(f"this lane rents real machines: PAID=1 runs it, up to {MAX_PER_HOUR} an hour for about half an hour")
 
+# Before anything is swept: another host on the queue is another run, or the testbed's fleet, whose machines these would be.
+try:
+    if rabbit(f"queues/%2F/{QUEUE}").get("consumers", 0) > 0:
+        fail(f"another host is consuming {QUEUE}: this lane runs alone")
+except urllib.error.HTTPError as e:
+    if e.code != 404:
+        raise
 for signal_name in ("SIGTERM", "SIGBREAK", "SIGHUP"):
     if hasattr(signal, signal_name):
         signal.signal(getattr(signal, signal_name), lambda *_: sys.exit(1))
