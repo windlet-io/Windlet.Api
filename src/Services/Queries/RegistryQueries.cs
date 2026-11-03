@@ -37,7 +37,7 @@ public static class RegistryQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-registry",
             Version: "1.0",
-            Description: $"The account's own image registry, {registry.Host}: an OCI registry (Docker, Podman, containerd and BuildKit push to it) where the account keeps the images its jobs run, private to it. Its repositories are under the account's id, {registry.Host}/<account id>/<repository>:<tag>; nothing outside it is pushed or pulled. Build the image on a runtime get-runtimes lists and layer it as get-runtimes says, so a node downloads only the image's own layers, several at once. Log in with the account id as the username and the account key (the key this connection holds) as the password, through --password-stdin (with best-cli, `best credential <connection>` gives it to the pipe), never on a command line or in a message. The answer says the login, the account's quota there and when the images no tag points at are deleted. Takes no parameters.",
+            Description: $"The account's own image registry, {registry.Host}: an OCI registry (Docker, Podman, containerd and BuildKit push to it) where the account keeps the images its jobs run, private to it. Its repositories are under the account's id, {registry.Host}/<account id>/<repository>:<tag>; nothing outside it is pushed or pulled. Build the image on a runtime get-runtimes lists and layer it as get-runtimes says, so a node downloads only the image's own layers, several at once. Log in with the account id as the username and the account key (the key this connection holds) as the password, through --password-stdin (with best-cli 0.3.0 or newer, `best credential <connection>` gives it to the pipe; `best --version` says which it is, and running best-cli's installer again updates it), never on a command line or in a message. The answer says the login, the account's quota there and when the images no tag points at are deleted. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The account's image registry. Build on a runtime get-runtimes lists, so a node downloads only the image's own layers. Takes no parameters.",
@@ -77,7 +77,7 @@ public static class RegistryQueries
                 login = new
                 {
                     username = tenant,
-                    password = "The account key: the one this connection holds. Pipe it in, with best-cli by `best credential <connection> | docker login ...`, never on a command line or in a message.",
+                    password = "The account key: the one this connection holds. Pipe it in, with best-cli 0.3.0 or newer by `best credential <connection> | docker login ...`, never on a command line or in a message.",
                     command = $"docker login {registry.Host} --username {tenant} --password-stdin"
                 },
                 token_seconds = Math.Max(60, registry.TokenSeconds),
