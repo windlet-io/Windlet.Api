@@ -1,4 +1,4 @@
-# Makes a Windlet workspace from a clone of Windlet.Api: the folder Windlet.Api sits in gets the other eight repositories
+# Makes a Windlet workspace from a clone of Windlet.Api: the folder Windlet.Api sits in gets the other ten repositories
 # beside it, and a CLAUDE.md that points a session started there at the lifecycle. Run it once after the first clone, and
 # again whenever: it clones only what is missing, and writes the workspace CLAUDE.md afresh (it is generated, never edited).
 #   git clone git@github.com:Amarcode-Studios/Windlet.Api.git <workspace>\Windlet.Api

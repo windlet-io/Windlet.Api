@@ -9,7 +9,7 @@ same one: it is this repository's `testbed/`, never a file of one machine's.
 
 ```powershell
 git clone git@github.com:Amarcode-Studios/Windlet.Api.git <workspace>/Windlet.Api
-pwsh <workspace>/Windlet.Api/testbed/setup-workspace.ps1      # clones the other eight beside it, writes the workspace CLAUDE.md
+pwsh <workspace>/Windlet.Api/testbed/setup-workspace.ps1      # clones the other ten beside it, writes the workspace CLAUDE.md
 ```
 
 Then the infra, once per machine, as docker containers with the names the scripts know (on a machine that runs Sudio's or
