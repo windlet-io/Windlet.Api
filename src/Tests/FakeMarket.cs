@@ -301,7 +301,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
             case "ImagePulling" when order.Phase == OrderPhases.Queued: order.Phase = OrderPhases.Pulling; break;
             case "JobStarted": order.Phase = OrderPhases.Running; order.StartedAt ??= now; order.Job = d is null ? order.Id : BestEvents.Text(d, "job") ?? order.Id; break;
             case "JobListening" when order.Port is not null && order.StartedAt is not null: order.ListeningAt ??= now; break;
-            case "JobFinished": Close(order, OrderOutcomes.Finished, null, now); break;
+            case "JobFinished": Close(order, OrderOutcomes.Finished, null, now); order.ExitCode = d?["exit_code"]?.GetValue<int>(); break;
             case "JobFailed": Close(order, OrderOutcomes.Failed, d is null ? null : BestEvents.Text(d, "reason"), now, d?["output_follows"]?.GetValue<bool>() == true); break;
             case "JobStopped": Close(order, OrderOutcomes.Stopped, d is null ? null : BestEvents.Text(d, "reason") ?? "stopped by its client", now); break;
         }
@@ -495,7 +495,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
     {
         Id = o.Id, AccountId = o.AccountId, Size = o.Size, Image = o.Image, DeadlineSeconds = o.DeadlineSeconds, PricePerSecond = o.PricePerSecond, Currency = o.Currency,
         MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion, HostMemoryBytes = o.HostMemoryBytes,
-        DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Network = o.Network, Land = o.Land, LandedCount = o.LandedCount, LandedBytes = o.LandedBytes, Sites = o.Sites, Port = o.Port, Endpoint = o.Endpoint, ListeningAt = o.ListeningAt, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount,
+        DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Network = o.Network, Land = o.Land, LandedCount = o.LandedCount, ExitCode = o.ExitCode, LandedBytes = o.LandedBytes, Sites = o.Sites, Port = o.Port, Endpoint = o.Endpoint, ListeningAt = o.ListeningAt, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount,
         OutputFiles = o.OutputFiles, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason,
         OrderedBy = o.OrderedBy, OrderedByKind = o.OrderedByKind, Phase = o.Phase, Attempt = o.Attempt, Attempts = o.Attempts, RequeuedAt = o.RequeuedAt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, Outcome = o.Outcome,
         Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince

@@ -27,6 +27,7 @@ public static class AccountQueries
             "reason": { "type": ["string", "null"] },
             "deadline_seconds": { "type": ["integer", "null"] },
             "land": { "type": "boolean", "description": "Whether what the order's job moves into /land reaches the account's storage as it runs" },
+            "exit_code": { "type": ["integer", "null"], "description": "What its job exited with, once it finished: 0 is the job's own success, and any other number is the job's own failure, though outcome still says finished and it is billed as run (get-job-logs says why). Null for an order that did not finish, whose reason says why" },
             "landed_count": { "type": "integer", "description": "How many files of /land are stored, as objects under landed/<order>/" },
             "landed_bytes": { "type": "integer", "description": "Their bytes" },
             "network": { "type": "string", "enum": ["none", "sites"], "description": "What the order asked to reach: none, or the sites get-menu's job_network lists" },

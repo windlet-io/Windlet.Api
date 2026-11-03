@@ -70,6 +70,8 @@ public sealed class Order
     /// <summary>Whether what the order's job moves into /land reaches the account's storage as it runs (spec#218), and how many files and bytes have.</summary>
     public bool Land { get; init; }
     public int LandedCount { get; set; }
+    /// <summary>What its job exited with, as its node told it. Null: it did not finish, or its node said none.</summary>
+    public int? ExitCode { get; set; }
     public long LandedBytes { get; set; }
     /// <summary>The sites the order may reach, as the platform listed them when it was taken.</summary>
     public IReadOnlyList<string> Sites { get; init; } = [];

@@ -99,6 +99,7 @@ internal sealed class PlatformDocument
     public string? Network { get; set; }
     public bool? Land { get; set; }
     public int? LandedCount { get; set; }
+    public int? ExitCode { get; set; }
     public long? LandedBytes { get; set; }
     public string? SitesJson { get; set; }
     public int? Port { get; set; }

@@ -275,6 +275,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         Network = d.Network,
         Land = d.Land == true,
         LandedCount = d.LandedCount ?? 0,
+        ExitCode = d.ExitCode,
         LandedBytes = d.LandedBytes ?? 0,
         Sites = Parse<List<string>>(d.SitesJson) ?? [],
         Port = d.Port,

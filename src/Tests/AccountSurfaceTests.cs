@@ -95,7 +95,7 @@ public class AccountSurfaceTests
     }
 
     /// <summary>The order placed on the account's own node, which runs it to its end and tells each step as best-peer would.</summary>
-    private async Task RunOnOwnNode(string id, TimeSpan? running = null)
+    private async Task RunOnOwnNode(string id, TimeSpan? running = null, int exitCode = 0)
     {
         var (key, node, _) = await Testbed.NodeKeyFor(_factory, _account, "lab-s");
         using var peer = _factory.WithKey(key);
@@ -113,7 +113,26 @@ public class AccountSurfaceTests
         await Tell("ImagePulled", new { job = id, peer = node });
         await Tell("JobStarted", new { job = id, order = id, peer = node, device = "gpu-0" });
         await Task.Delay(running ?? TimeSpan.FromMilliseconds(400));
-        await Tell("JobFinished", new { job = id, order = id, peer = node, exit_code = 0 });
+        await Tell("JobFinished", new { job = id, order = id, peer = node, exit_code = exitCode });
+    }
+
+    [Test]
+    public async Task A_job_that_exits_non_zero_is_told_apart_by_both_reads_without_the_stream()
+    {
+        var failed = await Order();
+        await RunOnOwnNode(failed, exitCode: 3);
+        var succeeded = await Order();
+        await RunOnOwnNode(succeeded);
+        var queued = await Order();
+
+        var orders = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-orders"))).GetProperty("orders").EnumerateArray().ToList();
+        JsonElement Read(string id) => orders.Single(o => o.GetProperty("order").GetString() == id);
+        Assert.That((Read(failed).GetProperty("outcome").GetString(), Read(failed).GetProperty("exit_code").GetInt32()), Is.EqualTo(("finished", 3)));
+        Assert.That(Read(succeeded).GetProperty("exit_code").GetInt32(), Is.Zero);
+        Assert.That(Read(queued).GetProperty("exit_code").ValueKind, Is.EqualTo(JsonValueKind.Null), "it has not finished");
+
+        var stats = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-job-stats?order={failed}"));
+        Assert.That(stats.GetProperty("order").GetProperty("exit_code").GetInt32(), Is.EqualTo(3));
     }
 
     [Test]

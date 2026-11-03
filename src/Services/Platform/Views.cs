@@ -29,6 +29,7 @@ public static class Views
         endpoint = o.ListeningAt is not null && o.Phase != OrderPhases.Ended ? o.Endpoint : null,
         land = o.Land,
         landed_count = o.LandedCount,
+        exit_code = o.ExitCode,
         landed_bytes = o.LandedBytes,
         output_state = o.Output,
         receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes }
