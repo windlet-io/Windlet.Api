@@ -245,12 +245,12 @@ public static class Views
             view["offered"] = offered;
             view["available_now"] = available;
             view["free_share"] = offered ? (devices == 0 ? 0 : Math.Round((double)free / devices, 4)) : null;
-            view["image_most_bytes"] = imageMost?.Invoke(s);
             view["download_bytes_per_second"] = download?.Invoke(s) is { } rate
                 ? new JsonObject { ["low"] = rate.Low, ["high"] = rate.High, ["measured_since"] = rate.MeasuredSince.ToUniversalTime().ToString("O") }
                 : null;
             if (counts)
             {
+                view["image_most_bytes"] = imageMost?.Invoke(s);
                 view["devices"] = devices;
                 view["devices_free"] = free;
             }

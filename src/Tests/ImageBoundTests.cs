@@ -41,12 +41,12 @@ public class ImageBoundTests
         _factory.Dispose();
     }
 
-    private async Task Node(string name, long? bound, long? room = null)
+    private async Task Node(string name, long? bound, long? room = null, bool draining = false)
     {
         var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, name);
         using var client = _factory.WithKey(key);
         var sent = await client.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-readings", "ReportReadings",
-            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024, ImageBoundBytes = bound, ImageRoomBytes = room }));
+            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024, ImageBoundBytes = bound, ImageRoomBytes = room, Draining = draining }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
     }
 
@@ -60,7 +60,7 @@ public class ImageBoundTests
         await Testbed.Json(await _factory.AsPlatform().GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
 
     [Test]
-    public async Task The_room_left_past_a_nodes_disk_floor_bounds_its_image_is_told_and_a_size_says_the_largest_it_pulls()
+    public async Task The_room_left_past_a_nodes_disk_floor_is_told_coarsely_and_never_refuses_an_image_a_node_may_already_hold()
     {
         async Task<JsonElement> Most()
         {
@@ -68,25 +68,31 @@ public class ImageBoundTests
             return menu.GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small").GetProperty("image_most_bytes");
         }
 
+        const long Step = 5L << 30;
         await Node("lab-a", Large, Small);
         _factory.Market.Up(_operator, "lab-a");
         await Node("lab-b", null, Small / 2);
         _factory.Market.Up(_operator, "lab-b");
-        Assert.That((await Most()).GetInt64(), Is.EqualTo(Small), "the largest of the lower of each node's bound and room");
-        Assert.That((await Board()).GetProperty("nodes").EnumerateArray().Where(n => n.GetProperty("tenant_id").GetString() == _operator).Select(n => n.GetProperty("image_room_bytes").GetInt64()),
-            Is.EquivalentTo(new[] { Small, Small / 2 }));
+        Assert.That((await Most()).GetInt64(), Is.EqualTo(Step), "the largest of the lower of each node's bound and room, rounded down");
 
         _factory.Images.Sizes[Image("qwen")] = 9_050_000_000L;
-        var refused = await RunJob(Image("qwen"), Guid.NewGuid().ToString());
-        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
-        Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("8000000000"), "the largest any node pulls now");
+        Assert.That((await RunJob(Image("qwen"), Guid.NewGuid().ToString())).StatusCode, Is.EqualTo(HttpStatusCode.Created), "a node pulls nothing for an image its engine holds");
 
         await Node("lab-c", null);
         _factory.Market.Up(_operator, "lab-c");
         Assert.That((await Most()).ValueKind, Is.EqualTo(JsonValueKind.Null), "a node that says nothing: not known");
 
         _factory.Market.Lose(_operator, "lab-c");
-        Assert.That((await Most()).GetInt64(), Is.EqualTo(Small), "a lost node takes no order");
+        Assert.That((await Most()).GetInt64(), Is.EqualTo(Step), "a lost node takes no order");
+
+        await Node("lab-a", Large, Large);
+        Assert.That((await Most()).GetInt64(), Is.EqualTo(25L << 30), "rounded down to a step");
+        await Node("lab-a", Large, Large, draining: true);
+        Assert.That((await Most()).GetInt64(), Is.EqualTo(0L), "one draining takes no order, and half a step of room rounds to none");
+
+        using var door = _factory.CreateClient();
+        var anonymous = await Testbed.Json(await door.GetAsync("/api/best/public/queries/get-menu"));
+        Assert.That(anonymous.GetProperty("sizes")[0].TryGetProperty("image_most_bytes", out _), Is.False, "a caller no door authenticated reads no such figure");
     }
 
     [Test]

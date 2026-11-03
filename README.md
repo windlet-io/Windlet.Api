@@ -235,7 +235,7 @@ on another node, never the same one, as attempt 2 and then 3: the stream tells `
 `reason`, `get-orders` lists the earlier `attempts` (why and when, never the node) and `get-market-board` the `tried_nodes`
 and `requeued_at`, from which its deadline counts. `get-orders` and `get-job-stats` say what a finished job exited with (`exit_code`). `get-menu` gives each size the range of the
 last speed tests of the nodes that are up and serve it (`download_bytes_per_second`, null when none measured one) the window an
-order's image and inputs share (`input_seconds`) and the largest image those nodes pull now (`image_most_bytes`), and says a size is
+order's image and inputs share (`input_seconds`) and, to a caller a door authenticated, the largest image the nodes it can be placed on pull now, rounded down to 5 GiB (`image_most_bytes`), and says a size is
 offered when some keyed node on the market sells it and meets its floors, by the same rule (`Placement`), and how much
 of its room is free (`free_share`): of the devices serving it on the nodes that are up, the share that could start it at
 once, a card counted in every size it meets and its node's host memory and disk held to one more job each. Signed in, it
@@ -359,6 +359,6 @@ block: over `storage.quota_bytes` an account is refused uploads (`QUOTA_EXCEEDED
 output is begun, asked for part by part and completed through the API alone; the market records `OutputsStored` or `OutputFailed` on the
 platform's credential, and a node never reports either. The settings `storage.quota_bytes`, `storage.url_seconds`, `storage.output_seconds`,
 `storage.input_seconds`, `storage.max_open_uploads` and `jobs.landed_per_order` are in the catalogue. `get-market-board` carries the orders' `disk_bytes` and `placed_at`, each node's
-`free_disk_bytes` (its readings' `FreeDiskBytes`), `image_bound_bytes` (its readings' `ImageBoundBytes`) and `image_room_bytes` (its readings' `ImageRoomBytes`), each order's `image_bytes`, the `outputs` still pending and the two storage windows, for market-pm. The recipe
+`free_disk_bytes` (its readings' `FreeDiskBytes`) and `image_bound_bytes` (its readings' `ImageBoundBytes`), each order's `image_bytes`, the `outputs` still pending and the two storage windows, for market-pm. The recipe
 `train-on-your-data` leads an agent through the loop. Closing an account is Windlet.Accounting's `close-account`, which this API does not
 expose, so nothing calls `StorageCommands.DeleteAccountStorageAsync` yet: a close surface waits on the owner's decision.

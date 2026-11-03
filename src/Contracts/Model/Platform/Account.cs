@@ -79,7 +79,7 @@ public sealed class NodeRecord
     public long? FreeDiskBytes { get; set; }
     /// <summary>The most an order's image may take on the node, as its latest readings said (spec#163). Null: they said none, and it pulls any image.</summary>
     public long? ImageBoundBytes { get; set; }
-    /// <summary>The room left for images on the disk the node's engine pulls to, past its disk floor, as its latest readings said (spec#215). Null: they said none, and placement does not hold an image to it.</summary>
+    /// <summary>The room left for images on the disk the node's engine pulls to, past its disk floor, as its latest readings said (spec#215). Null: they said none. For telling: placement holds an image only to the bound.</summary>
     public long? ImageRoomBytes { get; set; }
     /// <summary>Whether the node is draining to upgrade itself, as its latest readings said (spec#134): no order is placed on it, the ones it runs run to their end.</summary>
     public bool Draining { get; set; }

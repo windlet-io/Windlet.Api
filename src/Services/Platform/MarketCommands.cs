@@ -219,7 +219,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!read) return;
         var serving = nodes.Where(n => Placement.Serves(n, size, menu)).ToList();
         if (serving.Count == 0 || serving.Any(n => Placement.HoldsImage(n, imageBytes))) return;
-        var largest = serving.Max(n => Placement.ImageMost(n)!.Value);
+        var largest = serving.Max(n => n.ImageBoundBytes!.Value);
         throw new InvalidPayloadException($"Image: its layers are {Gigabytes(imageBytes)} as the registry holds them, and no node on the market that serves size {size.Name} pulls an image that large: the largest any takes is {Gigabytes(largest)}. Make the image smaller (build it on a runtime get-runtimes lists and keep only what the job needs), or order it again later.",
             new { field = "Image", image_bytes = imageBytes, largest_image_bytes = largest });
     }
