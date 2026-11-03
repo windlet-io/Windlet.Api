@@ -25,7 +25,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-storage",
             Version: "1.0",
-            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at), in key order, with used_bytes (its objects and the outputs of its orders), open_uploads_bytes (what its open uploads hold, apart from used_bytes, and counted against the quota by request-upload: get-open-uploads lists them), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). An order's output is not listed here: get-job-output serves it.",
+            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at), in key order, with used_bytes (its objects and the outputs of its orders), open_uploads_bytes (on the first page: what its open uploads hold, apart from used_bytes, and counted against the quota by request-upload: get-open-uploads lists them), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). An order's output is not listed here: get-job-output serves it.",
             ParametersSchema: """
                 {
                   "description": "The account's objects, a page at a time.",
@@ -44,7 +44,7 @@ public static class StorageQueries
                     "properties": {
                       "objects": { "type": "array", "items": { "type": "object", "properties": { "key": { "type": "string" }, "bytes": { "type": "integer" }, "stored_at": { "type": "string", "format": "date-time" } } } },
                       "used_bytes": { "type": "integer", "description": "What its objects and the outputs of its orders hold" },
-                      "open_uploads_bytes": { "type": "integer", "description": "What its open uploads hold, apart from used_bytes: request-upload counts them against the quota too (get-open-uploads lists them)" },
+                      "open_uploads_bytes": { "type": ["integer", "null"], "description": "What its open uploads hold, apart from used_bytes: request-upload counts them against the quota too (get-open-uploads lists them). Told on the first page, null on a page asked with after, and null when they could not be read just now, which leaves the objects listed" },
                       "quota_bytes": { "type": "integer" },
                       "over_quota": { "type": "boolean" },
                       "next": { "type": ["string", "null"], "description": "Send as after for the keys that follow; null at the end" }
@@ -60,9 +60,12 @@ public static class StorageQueries
                 var (objectsRead, objectBytes) = await storage.TryGetObjectBytesAsync(tenant);
                 var (outputsRead, outputBytes) = await storage.TryGetOutputBytesAsync(tenant);
                 if (!platformRead || !listed || !objectsRead || !outputsRead) return Unreadable("storage");
-                long openBytes;
-                try { openBytes = (await UploadRecord.OfAccountAsync(objects, tenant)).Where(r => r.Record.CompletedAt is null).Sum(r => r.Record.Bytes); }
-                catch (ObjectStoreException) { return Unreadable("uploads"); }
+                long? openBytes = null;
+                if (string.IsNullOrEmpty(QueryParameters.Get(p, "after")))
+                {
+                    try { openBytes = (await UploadRecord.OfAccountAsync(objects, tenant)).Where(r => r.Record.CompletedAt is null).Sum(r => r.Record.Bytes); }
+                    catch (ObjectStoreException) { }
+                }
                 var page = objectsFound.Take(limit).ToList();
                 var used = objectBytes + outputBytes;
                 return QueryResult.Ok(new

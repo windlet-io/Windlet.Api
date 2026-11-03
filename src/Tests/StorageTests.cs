@@ -301,6 +301,55 @@ public class StorageTests
     }
 
     [Test]
+    public async Task A_completion_asked_again_as_its_move_ends_answers_success_and_never_says_to_upload()
+    {
+        var wait = StorageCommands.FinishWait;
+        StorageCommands.FinishWait = TimeSpan.FromMilliseconds(100);
+        try
+        {
+            var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "large.bin", Bytes = 5 }))).GetProperty("answer");
+            var upload = answer.GetProperty("upload").GetString();
+            var stage = Stage(answer);
+            Store.PutSize(stage, 5);
+            var slow = Store.SlowCopy = new TaskCompletionSource();
+            await Refused(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = upload }));
+
+            Store.BeforeSize = async () =>
+            {
+                Store.SlowCopy = null;
+                slow.SetResult();
+                while (Store.Has(stage)) await Task.Delay(5);
+            };
+            await Ok(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = upload }));
+            Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("objects").EnumerateArray().Select(o => o.GetProperty("key").GetString()), Does.Contain("large.bin"));
+        }
+        finally
+        {
+            StorageCommands.FinishWait = wait;
+        }
+    }
+
+    [Test]
+    public async Task What_open_uploads_hold_is_told_on_the_first_page_and_a_store_that_cannot_answer_leaves_the_objects_readable()
+    {
+        await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "open.bin", Bytes = 5 }));
+        Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("open_uploads_bytes").GetInt64(), Is.EqualTo(5));
+        Assert.That((await Query(_agent, _account, "get-storage?after=a")).GetProperty("open_uploads_bytes").ValueKind, Is.EqualTo(JsonValueKind.Null), "the first page says it");
+
+        Store.Down = true;
+        try
+        {
+            var storage = await Query(_agent, _account, "get-storage");
+            Assert.That(storage.GetProperty("open_uploads_bytes").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(storage.GetProperty("objects").ValueKind, Is.EqualTo(JsonValueKind.Array));
+        }
+        finally
+        {
+            Store.Down = false;
+        }
+    }
+
+    [Test]
     public async Task An_open_upload_is_aborted_by_the_renter_and_by_the_sweep_after_24_hours()
     {
         var multipart = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "big.bin", Bytes = 2 * GiB }))).GetProperty("answer");
@@ -693,7 +742,7 @@ public class StorageTests
     {
         var recipe = await Testbed.Json(await _agent.GetAsync($"{Surface(_account)}/workflows/io.windlet.workflows.train-on-your-data"));
         var steps = recipe.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("dataschema").GetString()!.Split('/')[^2]).ToList();
-        Assert.That(steps, Is.EqualTo(new[] { "request-upload", "complete-upload", "get-storage", "run-job", "get-orders", "get-job-output", "run-job", "forget-job-output" }));
+        Assert.That(steps, Is.EqualTo(new[] { "request-upload", "complete-upload", "get-open-uploads", "get-storage", "run-job", "get-orders", "get-job-output", "run-job", "forget-job-output" }));
         Assert.That(recipe.GetProperty("description").GetString(), Does.Contain("node registered on an account"));
 
         using var bare = new WindletServerFactory { Settings = { ["Storage:Endpoint"] = "", ["Storage:Bucket"] = "" } };

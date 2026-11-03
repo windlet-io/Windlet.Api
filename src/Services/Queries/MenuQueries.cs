@@ -26,7 +26,7 @@ public static class MenuQueries
             "free_share": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "How much of the size's room is free now, 0 to 1: of the devices that serve it (on the nodes that are up and sell it; a card serves every size whose floors it meets, so one booked for small leaves medium and large too), the share that could start it at once. 1 when all are free, 0 when an order would queue; null when it is not offered" },
             "download_bytes_per_second": {
               "type": ["object", "null"],
-              "description": "How fast the nodes that serve the size downloaded at their last speed test, in bytes a second, as a range since an order is for a size and never a node; null when none has measured one, so the rate is unknown. It measures the path to the platform's registry, which stands in for the fetch of inputs and of an image: a real fetch may differ. measured_since is the oldest of those tests, which may be hours or days old. Size Inputs and the image against low and get-menu's input_seconds.",
+              "description": "How fast the nodes that are up and serve the size downloaded at their last speed test, in bytes a second, as a range since an order is for a size and never a node; null when none has measured one, so the rate is unknown. It measures the path to the platform's registry, which stands in for the fetch of inputs and of an image: a real fetch may differ. measured_since is the oldest of those tests, which may be hours or days old. Size Inputs and the image against low and get-menu's input_seconds.",
               "properties": { "low": { "type": "integer" }, "high": { "type": "integer" }, "measured_since": { "type": "string", "format": "date-time" } }
             },
             "devices": { "type": "integer", "description": "Signed in only: how many devices serve the size now, free_share's whole" },
@@ -65,10 +65,10 @@ public static class MenuQueries
             size => read ? DownloadOf(size, menu, nodes) : null), held);
     }
 
-    /// <summary>The range of the last speed tests of the nodes that serve a size, and the oldest of them; null when none of them measured one. A range, since an order is for a size and never a node.</summary>
+    /// <summary>The range of the last speed tests of the nodes that are up and serve a size, and the oldest of them; null when none of them measured one. A range, since an order is for a size and never a node.</summary>
     private static (long Low, long High, DateTime MeasuredSince)? DownloadOf(Size size, Menu menu, IReadOnlyList<NodeRecord> nodes)
     {
-        var measured = nodes.Where(n => Placement.Serves(n, size, menu) && n.DownloadBytesPerSecond is not null && n.DownloadMeasuredAt is not null).ToList();
+        var measured = nodes.Where(n => n.State == NodeStates.Up && Placement.Serves(n, size, menu) && n.DownloadBytesPerSecond is not null && n.DownloadMeasuredAt is not null).ToList();
         return measured.Count == 0
             ? null
             : (measured.Min(n => n.DownloadBytesPerSecond!.Value), measured.Max(n => n.DownloadBytesPerSecond!.Value), measured.Min(n => n.DownloadMeasuredAt!.Value));

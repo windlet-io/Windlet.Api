@@ -372,6 +372,7 @@ public class LiveStreamTests
         Assert.That((told!["data"]!["download_bytes_per_second"]!.GetValue<long>(), told["data"]!["link_mbps"]!.GetValue<long>()), Is.EqualTo((12_500_000L, 1000L)),
             "the node's link, to the admin lane as get-fleet-node shows it");
         Assert.That(LiveTelemetry.ReadingsDescribed, Does.Contain("download_bytes_per_second").And.Contain("link_mbps"));
+        Assert.That(BestEvents.AdminDescribed, Does.Contain("InputsFetching"));
         Assert.That(live.TellReadings(readings, at + LiveTelemetry.ReadingsEvery / 2), Is.False);
         Assert.That(live.TellReadings(readings, at + LiveTelemetry.ReadingsEvery), Is.True);
 

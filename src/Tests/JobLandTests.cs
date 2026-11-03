@@ -276,6 +276,7 @@ public class JobLandTests
                     }
                 }
             })));
+            _factory.Market.Up(_host, node);
         }
         var older = new DateTime(2026, 11, 1, 8, 0, 0, DateTimeKind.Utc);
         await Report("lab-r1", 4_000_000, older);
@@ -286,6 +287,11 @@ public class JobLandTests
         Assert.That((rate.GetProperty("low").GetInt64(), rate.GetProperty("high").GetInt64(), rate.GetProperty("measured_since").GetDateTime().ToUniversalTime()),
             Is.EqualTo((4_000_000L, 90_000_000L, older)), "a range for the size, the oldest test its age, and no node named");
         Assert.That(rate.ToString(), Does.Not.Contain("lab-r"));
+
+        _factory.Market.Lose(_host, "lab-r1");
+        menu = await Query(_agent, _renter, "get-menu");
+        rate = menu.GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small").GetProperty("download_bytes_per_second");
+        Assert.That((rate.GetProperty("low").GetInt64(), rate.GetProperty("measured_since").GetDateTime().ToUniversalTime()), Is.EqualTo((90_000_000L, older.AddHours(5))), "a node that is lost takes no order, so its test says nothing");
     }
 
     [Test]

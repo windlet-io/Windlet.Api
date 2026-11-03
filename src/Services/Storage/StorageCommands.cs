@@ -213,12 +213,16 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                 if (parts.Count == 0)
                     throw new InvalidPayloadException("Parts: this upload is multipart; send every part's Number and the ETag its PUT answered.", new { field = "Parts" });
                 var assembled = await objects.CompleteMultipartAsync(stage, record.MultipartId, parts);
-                if (!assembled && await objects.SizeAsync(stage) is null)
+                if (!assembled && await objects.SizeAsync(stage) is null && !await FinishedSinceAsync(account, upload))
                     throw new InvalidPayloadException("Upload: this multipart upload is no longer open (it was aborted or expired); request a new upload.", new { field = "Upload" });
             }
             var size = await objects.SizeAsync(stage);
             if (size is null)
-                throw new InvalidPayloadException("Upload: nothing is stored under this upload yet. PUT the bytes to its URL first, then complete it.", new { field = "Upload" });
+            {
+                if (!await FinishedSinceAsync(account, upload))
+                    throw new InvalidPayloadException("Upload: nothing is stored under this upload yet. PUT the bytes to its URL first, then complete it.", new { field = "Upload" });
+            }
+            else
             {
                 if (size != record.Bytes)
                 {
@@ -247,6 +251,10 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (!await Settle.UntilAsync(async () => (await storage.TryGetObjectAsync(account, record.Key)) is (true, { } stored) && stored.Bytes == record.Bytes, Within))
             throw new PlatformUnavailableException("The object is stored but get-storage does not list it yet: read it in a moment; completing again is safe.");
     }
+
+    /// <summary>Whether a move under way ended after this completion read its record: the move records it and then removes the stage, so a stage gone is not an upload never made.</summary>
+    private async Task<bool> FinishedSinceAsync(string account, string upload) =>
+        await UploadRecord.ReadAsync(objects, UploadRecord.KeyOf(account, upload)) is { CompletedAt: not null };
 
     /// <summary>
     /// Moves a stored object into place, which takes minutes for a large one and goes on past the wait: a client's wait is shorter, so

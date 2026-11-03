@@ -65,10 +65,18 @@ public sealed class FakeObjectStore : IObjectStore
 
     public bool IsOpen(string uploadId) { lock (_gate) return _multiparts.ContainsKey(uploadId); }
 
-    public Task<long?> SizeAsync(string key, CancellationToken ct = default)
+    /// <summary>When set, runs before the next size is read, once: what else happens between a read and the next.</summary>
+    public Func<Task>? BeforeSize { get; set; }
+
+    public async Task<long?> SizeAsync(string key, CancellationToken ct = default)
     {
         Check();
-        lock (_gate) return Task.FromResult(_objects.TryGetValue(key, out var held) ? (long?)held.Size : null);
+        if (BeforeSize is { } before)
+        {
+            BeforeSize = null;
+            await before();
+        }
+        lock (_gate) return _objects.TryGetValue(key, out var held) ? held.Size : null;
     }
 
     /// <summary>When set, a copy waits for it, as a large object's does.</summary>
