@@ -443,6 +443,8 @@ public class WorkspaceTests
         var orders = (await Read(_ownerAgent, workspace, "get-orders")).GetProperty("orders").EnumerateArray().Select(o => o.GetProperty("order").GetString());
         Assert.That(orders, Does.Contain(order), "anyone in it reads it");
         Assert.That((await Read(_memberAgent, _member, "get-orders")).GetProperty("orders").GetArrayLength(), Is.Zero, "and it is not on the member's own account");
+        Assert.That((await Read(_memberAgent, workspace, $"get-order?order={order}")).GetProperty("order").GetProperty("order").GetString(), Is.EqualTo(order), "one order by its id, on the workspace's route");
+        Assert.That((await _memberAgent.GetAsync($"{Route(_member)}/queries/get-order?order={order}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "and not on the member's own account");
 
         var job = (await Read(_ownerAgent, workspace, "get-usage")).GetProperty("jobs").EnumerateArray().Single();
         Assert.That((job.GetProperty("ordered_by").GetString(), job.GetProperty("ordered_by_kind").GetString()), Is.EqualTo((_member, "agent")));

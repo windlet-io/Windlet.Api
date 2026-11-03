@@ -204,7 +204,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         await ForwardAsync(request, "run-job", payload);
         var tenant = Text(payload, "TenantId");
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } order) && order.AccountId == tenant, Within))
-            throw new PlatformUnavailableException("The order is not confirmed yet: read get-orders in a moment before you order it again (with the same CorrelationId, it is never taken twice).");
+            throw new PlatformUnavailableException("The order is not confirmed yet: read get-order by its CorrelationId in a moment before you order it again (with the same CorrelationId, it is never taken twice).");
     }
 
     /// <summary>
@@ -360,7 +360,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         await ForwardAsync(request, "stop-job", payload);
         // Not placed yet: it ends at once. Placed: its node is asked, and its JobStopped (or the market, after a grace) ends it.
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } o) && (!o.IsLive || o.StoppingSince is not null), Within))
-            throw new PlatformUnavailableException("The stop is not confirmed yet: read get-orders in a moment.");
+            throw new PlatformUnavailableException("The stop is not confirmed yet: read get-order by its CorrelationId in a moment.");
     }
 
     // ── nodes ──

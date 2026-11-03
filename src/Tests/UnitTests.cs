@@ -110,6 +110,11 @@ public class UnitTests
         Assert.That(BestWorkflowCatalogue.BuildRecipe("io.windlet.workflows.run-a-job", "https://h", (k, s) => k != "query" || s != "get-order"), Is.Null, "and with a query this host does not answer");
         Assert.That(BestWorkflowCatalogue.WorkflowsByQuery["get-order"], Is.SupersetOf(new[] { "io.windlet.workflows.run-a-job", "io.windlet.workflows.train-on-your-data", "io.windlet.workflows.push-and-run-an-image", "io.windlet.workflows.run-a-model", "io.windlet.workflows.serve-a-model" }), "every recipe that follows one order reads it by its id");
         Assert.That(BestWorkflowCatalogue.WorkflowsByQuery.ContainsKey("get-orders"), Is.False);
+        foreach (var id in BestWorkflowCatalogue.WorkflowsByQuery["get-order"])
+        {
+            var followed = JsonSerializer.SerializeToElement(BestWorkflowCatalogue.BuildRecipe(id, "https://h")!, JsonSerializerOptions.Web);
+            Assert.That(followed.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("guidance").GetString()), Has.None.Contains("get-orders"), $"{id} follows its one order by its id, never through the list");
+        }
         Assert.That(BestWorkflowCatalogue.BuildIndex().Length, Is.EqualTo(27), "eighteen on an account's lane, nine on the admin lane");
         Assert.That(BestWorkflowCatalogue.WorkflowsByCommand["set-platform-setting"], Is.EquivalentTo(new[] { "io.windlet.workflows.change-a-platform-setting", "io.windlet.workflows.set-the-prices" }));
         Assert.That(BestWorkflowCatalogue.WorkflowsByQuery["get-fleet-node"], Is.EquivalentTo(new[] { "io.windlet.workflows.onboard-a-node", "io.windlet.workflows.take-a-node-off-the-market" }));

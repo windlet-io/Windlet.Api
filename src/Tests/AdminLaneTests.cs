@@ -106,7 +106,7 @@ public class AdminLaneTests
         Assert.That(await Names(await session.GetAsync($"{Lane}/commands"), "commands", "schema"),
             Is.EquivalentTo(new[] { "approve-admin-registration", "deny-admin-registration", "revoke-admin-key", "forget-apikey", "set-platform-setting", "set-account-price", "grant-cash", "refund-cash", "submit-support-reply", "onboard-node", "open-node", "close-node", "retire-node" }));
         var queries = await Names(await session.GetAsync($"{Lane}/queries"), "queries", "schema");
-        Assert.That(queries, Does.Contain("get-administrators").And.Contain("get-admin-registration").And.Contain("get-platform-settings").And.Not.Contain("get-account"));
+        Assert.That(queries, Does.Contain("get-administrators").And.Contain("get-admin-registration").And.Contain("get-platform-settings").And.Not.Contain("get-account").And.Not.Contain("get-order"));
         Assert.That((await Testbed.Json(await session.GetAsync(Lane))).GetProperty("lane").GetString(), Is.EqualTo("admin"));
 
         using var agent = _factory.WithKey(await AdminKeyAsync());

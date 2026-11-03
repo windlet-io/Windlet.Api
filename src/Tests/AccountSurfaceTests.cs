@@ -263,11 +263,15 @@ public class AccountSurfaceTests
         Assert.That(_factory.Market.SentOf("run-job"), Is.Empty);
         _factory.Market.Readable = true;
 
+        var live = await Order();
         _factory.Market.Applies = false;
         var unconfirmed = await _agent.PostAsync($"{Surface}/commands",
             Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "x" }));
         Assert.That(unconfirmed.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), "sent, but not seen in the index within the bound");
-        Assert.That((await Testbed.Json(unconfirmed)).GetProperty("error").GetProperty("message").GetString(), Does.Contain("same CorrelationId"));
+        Assert.That((await Testbed.Json(unconfirmed)).GetProperty("error").GetProperty("message").GetString(), Does.Contain("same CorrelationId").And.Contain("get-order").And.Not.Contain("get-orders"), "the caller holds the id: it reads that one order");
+        var unstopped = await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("stop-job", "StopJob", new { CorrelationId = live, TenantId = _account }));
+        Assert.That(unstopped.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        Assert.That((await Testbed.Json(unstopped)).GetProperty("error").GetProperty("message").GetString(), Does.Contain("get-order").And.Not.Contain("get-orders"));
         _factory.Market.Applies = true;
 
         _factory.Events.IsOn = false;

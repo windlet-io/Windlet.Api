@@ -18,6 +18,7 @@ public class PageContextTests
     private const string Me = "6f2a1c4e-1111-4bbb-9ccc-000000000001";
     private const string LiveOrder = "aaaaaaaa-0000-4000-8000-000000000001";
     private const string EndedOrder = "aaaaaaaa-0000-4000-8000-000000000002";
+    private const string OldOrder = "aaaaaaaa-0000-4000-8000-000000000003";
 
     [TestCase("", "overview", null, null, null)]
     [TestCase("/", "overview", null, null, null)]
@@ -56,7 +57,9 @@ public class PageContextTests
     {
         var live = await Page(new() { ["view"] = "order", ["order"] = LiveOrder });
         var ended = await Page(new() { ["view"] = "order", ["order"] = EndedOrder, ["tab"] = "stats" });
+        var old = await Page(new() { ["view"] = "order", ["order"] = OldOrder });
         var unknown = await Page(new() { ["view"] = "order", ["order"] = "bbbbbbbb-0000-4000-8000-000000000009" });
+        var unread = await Page(new() { ["view"] = "order", ["order"] = LiveOrder }, failing: "get-order");
 
         Assert.Multiple(() =>
         {
@@ -67,10 +70,13 @@ public class PageContextTests
             Assert.That(stop["inputs"]!["CorrelationId"]!.GetValue<string>(), Is.EqualTo(LiveOrder));
             Assert.That(ended["actions"]!.AsArray(), Is.Empty, "an ended order takes nothing");
             Assert.That(ended["shows"]!["order"]!["outcome"]!.GetValue<string>(), Is.EqualTo("failed"));
-            Assert.That(live["reads"]!.AsArray().Select(r => r!["query"]!.GetValue<string>()), Does.Contain("get-job-logs"));
+            Assert.That(old["shows"]!["order"]!["outcome"]!.GetValue<string>(), Is.EqualTo("finished"), "read by its id, however old: never out of the newest get-orders lists");
+            Assert.That(live["reads"]!.AsArray().Select(r => r!["query"]!.GetValue<string>()), Does.Contain("get-job-logs").And.Contain("get-order"));
             Assert.That(live.ToJsonString(), Does.Not.Contain("printed-secret"), "what a job printed is read only when asked");
             Assert.That(unknown["says"]!.GetValue<string>(), Does.Contain("no such order"));
             Assert.That(unknown["actions"]!.AsArray(), Is.Empty);
+            Assert.That(unread["says"]!.GetValue<string>(), Does.Contain("could not be read"));
+            Assert.That(unread["actions"]!.AsArray(), Is.Empty);
         });
     }
 
@@ -214,6 +220,16 @@ public class PageContextTests
             {"orders":[{"order":"{{LiveOrder}}","size":"small","phase":"running","args":["printed-secret"]},
                        {"order":"{{EndedOrder}}","size":"small","phase":"ended","outcome":"failed","reason":"out of memory"}]}
             """);
+        var orders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [LiveOrder] = $$$"""{"order":{"order":"{{{LiveOrder}}}","size":"small","phase":"running","args":["printed-secret"]}}""",
+            [EndedOrder] = $$$"""{"order":{"order":"{{{EndedOrder}}}","size":"small","phase":"ended","outcome":"failed","reason":"out of memory"}}""",
+            [OldOrder] = $$$"""{"order":{"order":"{{{OldOrder}}}","size":"small","phase":"ended","outcome":"finished","exit_code":0}}"""
+        };
+        endpoint.Register(new QueryRegistration("get-order", "1.0", "get-order", """{"parameters":{"type":"object"}}""",
+            (_, p) => Task.FromResult(failing == "get-order" ? QueryResult.Unavailable("UNAVAILABLE", "no")
+                : orders.TryGetValue(p["order"] ?? "", out var one) ? QueryResult.Ok(JsonNode.Parse(one)!)
+                : QueryResult.Missing("ORDER_NOT_FOUND", "order: no such order"))));
         Serve("get-usage", $$"""{"totals":[{"currency":"EUR","seconds":10,"cost":0.01}],"cap":{"amount":5,"currency":"EUR"},"jobs":[{"order":"{{LiveOrder}}","ordered_by":"{{Me}}"}]}""");
         Serve("get-cash", """{"currency":"EUR","balance":25000000,"available":25000000,"changed_at":null}""");
         Serve("get-settings", """{"settings":[{"name":"node.upgrades","label":"Upgrades","values":["manual","automatic"],"value":"manual","is_default":true,"set_by":null}]}""");
