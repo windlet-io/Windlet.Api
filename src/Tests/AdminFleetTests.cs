@@ -154,6 +154,34 @@ public class AdminFleetTests
     }
 
     [Test]
+    public async Task The_next_sizes_disk_stop_on_the_fleet_and_the_hosts_page_is_the_disk_an_administrator_set_for_it()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        JsonObject Card(string id) => new()
+        {
+            ["id"] = id, ["memory"] = new JsonObject { ["total_bytes"] = 85_899_345_920L, ["free_bytes"] = 85_000_000_000L },
+            ["compute"] = new JsonArray(new JsonObject { ["api"] = "cuda", ["version"] = "13.0" })
+        };
+        await _factory.Market.PublishAsync(new NodeReadings(Fleet, _fleetNodeId, "fleet-a1", "580.95", new JsonArray(Card("GPU-a")), DateTime.UtcNow, HostMemoryBytes: 40 * GiB, FreeDiskBytes: 125_000_000_000L));
+        await _factory.Market.PublishAsync(new NodeReadings(_host, _hostNodeId, "host-b1", "580.95", new JsonArray(Card("GPU-b")), DateTime.UtcNow, HostMemoryBytes: 40 * GiB, FreeDiskBytes: 125_000_000_000L));
+        using var host = _factory.WithSession(_host);
+
+        async Task<IReadOnlyList<string>> Stops()
+        {
+            var listed = (await Read($"{Lane}/queries/get-fleet")).GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == "fleet-a1");
+            var fleetNode = (await Read($"{Lane}/queries/get-fleet-node?node={_fleetNodeId}")).GetProperty("node");
+            var own = (await Testbed.Json(await host.GetAsync($"/api/best/tenants/{_host}/queries/get-node?node=host-b1"))).GetProperty("node");
+            return [.. new[] { listed, fleetNode, own }.Select(n => string.Join(",", n.GetProperty("sizes").EnumerateArray().Single().GetProperty("next").GetProperty("stopped_by").EnumerateArray()
+                .Select(st => st.GetProperty("floor").GetString())))];
+        }
+
+        Assert.That(await Stops(), Is.All.EqualTo("host_memory,disk"), "xlarge's 150 GiB of menu.json is more than 125 GB free");
+        var set = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "size.xlarge.disk_bytes", Value = 100 * GiB }));
+        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
+        Assert.That(await Stops(), Is.All.EqualTo("host_memory"), "100 GiB set for xlarge fits it, on the fleet's pages and the host's own");
+    }
+
+    [Test]
     public async Task No_answer_of_the_fleet_names_an_orders_args_an_email_or_a_keys_hash()
     {
         _factory.Market.Place(await Order(), Fleet, "fleet-a1", device: "MIG-0000-test");

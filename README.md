@@ -72,7 +72,7 @@ those five events. `Payments__AutomaticTax=false` turns the provider's tax off, 
 
 **The public space** (no credential): the root manifest at `/.well-known/best`, the public surface at
 `/api/best/public` with `get-menu` (the sizes, their floors and prices, and the disk an order may buy past its size's, `max_disk_bytes` and
-`extra_disk_price_per_gib_second`, from `src/Api/menu.json`, each size at the price of its `price.*` platform settings once an administrator has set one),
+`extra_disk_price_per_gib_second`, from `src/Api/menu.json`, each size at the price of its `price.*` platform settings and with the disk of its `size.<name>.disk_bytes` once an administrator has set one, spec#241),
 `get-onboarding-info` and, on a host with a registry signing key, `get-runtimes` (spec#161: the runtimes the nodes keep,
 each its public `from` to build on and the platform's copy a node pulls when it starts unless its owner turned that off,
 and how to layer an image so a node pulls it fast: every layer about 1 GB, a node downloading 8 at once where its
