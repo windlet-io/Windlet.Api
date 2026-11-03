@@ -227,7 +227,7 @@ public static class Views
     /// devices serving it that are free (null when it is not offered). The counts themselves only when <paramref name="counts"/>: the
     /// public surface never tells how many devices the platform has (behavioralstate/spec#187).
     /// </summary>
-    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts, IReadOnlyList<string> sites, IReadOnlyList<string> sizesWithNetwork, IReadOnlyList<string> sizesWithPort, long relayGibPerOrder, IReadOnlyList<string> sizesThatLand) => new
+    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts, IReadOnlyList<string> sites, IReadOnlyList<string> sizesWithNetwork, IReadOnlyList<string> sizesWithPort, long relayGibPerOrder, IReadOnlyList<string> sizesThatLand, long? inputSeconds = null, Func<Size, (long Low, long High, DateTime MeasuredSince)?>? download = null) => new
     {
         cloud = "windlet",
         currency = menu.Sizes.Count == 0 ? null : menu.Currency,
@@ -236,6 +236,7 @@ public static class Views
         job_network = new { sites, sizes = sizesWithNetwork },
         job_port = new { sizes = sizesWithPort, relay_gib_per_order = relayGibPerOrder },
         job_land = new { sizes = sizesThatLand },
+        input_seconds = inputSeconds,
         sizes = menu.Sizes.Select(s =>
         {
             var (offered, available, devices, free) = room(s);
@@ -243,6 +244,9 @@ public static class Views
             view["offered"] = offered;
             view["available_now"] = available;
             view["free_share"] = offered ? (devices == 0 ? 0 : Math.Round((double)free / devices, 4)) : null;
+            view["download_bytes_per_second"] = download?.Invoke(s) is { } rate
+                ? new JsonObject { ["low"] = rate.Low, ["high"] = rate.High, ["measured_since"] = rate.MeasuredSince.ToUniversalTime().ToString("O") }
+                : null;
             if (counts)
             {
                 view["devices"] = devices;

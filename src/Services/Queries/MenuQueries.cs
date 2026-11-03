@@ -1,5 +1,6 @@
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
 using Windlet.Services.Platform;
 
 namespace Windlet.Services.Queries;
@@ -23,6 +24,11 @@ public static class MenuQueries
             "offered": { "type": "boolean", "description": "Whether some device of the platform could hold it, on a node whose jobs share at least its host memory (a node that names none gives no size with a host memory floor), and that the platform does not hold for its build's contract" },
             "available_now": { "type": "boolean", "description": "Whether one has the room now: a free device, on a node whose running orders leave its host memory free, that neither drains to upgrade itself nor is held for its build's contract" },
             "free_share": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "How much of the size's room is free now, 0 to 1: of the devices that serve it (on the nodes that are up and sell it; a card serves every size whose floors it meets, so one booked for small leaves medium and large too), the share that could start it at once. 1 when all are free, 0 when an order would queue; null when it is not offered" },
+            "download_bytes_per_second": {
+              "type": ["object", "null"],
+              "description": "How fast the nodes that serve the size downloaded at their last speed test, in bytes a second, as a range since an order is for a size and never a node; null when none has measured one, so the rate is unknown. It measures the path to the platform's registry, which stands in for the fetch of inputs and of an image: a real fetch may differ. measured_since is the oldest of those tests, which may be hours or days old. Size Inputs and the image against low and get-menu's input_seconds.",
+              "properties": { "low": { "type": "integer" }, "high": { "type": "integer" }, "measured_since": { "type": "string", "format": "date-time" } }
+            },
             "devices": { "type": "integer", "description": "Signed in only: how many devices serve the size now, free_share's whole" },
             "devices_free": { "type": "integer", "description": "Signed in only: how many of them could start it at once" }
           }
@@ -54,7 +60,18 @@ public static class MenuQueries
             read ? [.. menu.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, menu) && Placement.GivesNetwork(n, MarketCommands.Sites))).Select(s => s.Name)] : [],
             read ? [.. menu.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, menu) && Placement.GivesPort(n, MarketCommands.AnyPort))).Select(s => s.Name)] : [],
             PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.JobsRelayGibPerOrder),
-            read ? [.. menu.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, menu) && Placement.GivesLand(n, true))).Select(s => s.Name)] : []), held);
+            read ? [.. menu.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, menu) && Placement.GivesLand(n, true))).Select(s => s.Name)] : [],
+            PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.StorageInputSeconds),
+            size => read ? DownloadOf(size, menu, nodes) : null), held);
+    }
+
+    /// <summary>The range of the last speed tests of the nodes that serve a size, and the oldest of them; null when none of them measured one. A range, since an order is for a size and never a node.</summary>
+    private static (long Low, long High, DateTime MeasuredSince)? DownloadOf(Size size, Menu menu, IReadOnlyList<NodeRecord> nodes)
+    {
+        var measured = nodes.Where(n => Placement.Serves(n, size, menu) && n.DownloadBytesPerSecond is not null && n.DownloadMeasuredAt is not null).ToList();
+        return measured.Count == 0
+            ? null
+            : (measured.Min(n => n.DownloadBytesPerSecond!.Value), measured.Max(n => n.DownloadBytesPerSecond!.Value), measured.Min(n => n.DownloadMeasuredAt!.Value));
     }
 
     public static void RegisterWith(QueryEndpoint endpoint, Menu menu, IMarketStore market, IAccountStore accounts, AppSettings settings)
@@ -75,6 +92,7 @@ public static class MenuQueries
                       "currency": { "type": ["string", "null"], "description": "ISO 4217; null when nothing is published" },
                       "max_disk_bytes": { "type": ["integer", "null"], "description": "The most disk an order may ask for with run-job's DiskBytes; null when no disk is sold past a size's own" },
                       "extra_disk_price_per_gib_second": { "type": ["number", "null"], "description": "What each GiB of an order's disk past its size's disk_bytes, rounded up, adds to its price per second, the fee included" },
+                      "input_seconds": { "type": ["integer", "null"], "description": "storage.input_seconds: how long an order has from its placement to its start, for its node to pull the image and fetch its Inputs together. Nothing is billed in that time. Past it the order is placed on another node, and after its last attempt it ends at no charge. Fetching takes about the bytes over a size's download_bytes_per_second, so what cannot fit at its low cannot be relied on." },
                       "job_network": {
                         "type": "object",
                         "description": "What run-job's Network sites gives: the sites such an order may download from over https, and the sizes a node on the market that offers it serves now; an order for a size it does not list waits for one and ends unplaced at its deadline, at no charge",
