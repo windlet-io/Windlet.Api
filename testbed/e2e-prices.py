@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The price's amounts on the real path (spec#201): an administrator sets a size's base and return and the fleet's multiplier,
 get-menu and a new order's receipt carry the price they make, and the amounts are put back; then a price overridden for one
-account, read back, refused to the account itself and ended. Counts the facts on each stream.
+account, read back, refused to the account itself and ended; then the disk a size includes (spec#241), set, served by get-menu and
+given to a new order, which keeps it once the disk is put back. Counts the facts on each stream.
 
     python Windlet.Api/testbed/e2e-prices.py
 
@@ -26,6 +27,8 @@ BASE = "price.small.datacenter.base"
 RETURN = "price.small.datacenter.return"
 MULTIPLIER = "price.fleet_return_multiplier"
 OVERRIDE = "price.small.consumer.base"
+DISK = "size.small.disk_bytes"
+GIB = 1024 ** 3
 AS_ADMIN = {"X-Api-Key": PLATFORM_KEY, "X-On-Behalf-Of": f"admin:{ADMIN}", "Content-Type": "application/cloudevents+json"}
 GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 registrations = set()
@@ -306,4 +309,41 @@ time.sleep(1)
 if head(stream) != before:
     fail(f"ending an override never set added a fact: {before} to {head(stream)}")
 print("ok: ending an override it does not hold is no fact")
+
+# 4. The disk a size includes is a platform setting (spec#241): get-menu serves it, a new order gets it and is refused less, and an
+# order taken keeps its own once the disk is put back.
+found[DISK] = setting(DISK)["value"]
+wanted_disk = 10 * GIB if int(found[DISK]) != 10 * GIB else 11 * GIB
+set_amount(DISK, wanted_disk)
+held_disk = setting(DISK)
+if (held_disk["value"], held_disk["category"], held_disk["is_default"]) != (wanted_disk, "Sizes", False):
+    fail(f"get-platform-settings does not hold the disk as set: {held_disk}")
+s, r = http("GET", f"{PUBLIC}/queries/get-menu")
+served = [x for x in (r or {}).get("sizes", []) if x["name"] == "small"]
+if s != 200 or not served or served[0].get("disk_bytes") != wanted_disk:
+    fail(f"get-menu does not serve small's disk as set: {s} {str(served)[:300]}")
+print(f"ok: get-menu serves small with the disk as set, {wanted_disk // GIB} GiB")
+disked = str(uuid.uuid4())
+send("run-job", "RunJob", {"CorrelationId": disked, "TenantId": tenant, "Size": "small", "Image": "ghcr.io/example/train:1.2", "DeadlineSeconds": 30}, headers=AS_AGENT, surface=ACCOUNT)
+
+
+def disk_of(order_id):
+    s, r = http("GET", f"{ACCOUNT}/queries/get-orders", headers=AS_AGENT)
+    mine = [o for o in (r or {}).get("orders", []) if o.get("order") == order_id] if s == 200 else []
+    if not mine:
+        fail(f"get-orders does not list {order_id}: {s} {str(r)[:300]}")
+    return mine[0]["receipt"]["disk_bytes"]
+
+
+if disk_of(disked) != wanted_disk:
+    fail(f"a new order did not get small's disk as set: {disk_of(disked)}")
+refused = send("run-job", "RunJob", {"CorrelationId": str(uuid.uuid4()), "TenantId": tenant, "Size": "small", "Image": "ghcr.io/example/train:1.2", "DiskBytes": wanted_disk - GIB},
+               headers=AS_AGENT, surface=ACCOUNT, expect=400)
+if "DiskBytes" not in json.dumps(refused):
+    fail(f"an order under small's disk was refused without naming DiskBytes: {str(refused)[:300]}")
+print("ok: a new order gets that disk, and one asking for less is refused naming DiskBytes")
+set_amount(DISK, found[DISK])
+if disk_of(disked) != wanted_disk:
+    fail(f"putting small's disk back moved an order taken already: {disk_of(disked)}")
+print("ok: put back, the order taken keeps its disk")
 print("E2E PRICES GREEN")
