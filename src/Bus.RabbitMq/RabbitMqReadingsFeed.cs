@@ -70,7 +70,8 @@ public sealed class RabbitMqReadingsFeed(AppSettings settings) : IReadingsFeed
                 m["contract"] is JsonValue c && c.TryGetValue<int>(out var contract) ? contract : null, m["held"] is JsonValue h && h.TryGetValue<bool>(out var held) && held, Text("failedBuild"),
                 m["jobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork,
                 m["jobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort,
-                m["jobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand);
+                m["jobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand,
+                m["fetching"] is JsonArray fetching ? (JsonArray)fetching.DeepClone() : null);
         }
         catch (System.Text.Json.JsonException)
         {

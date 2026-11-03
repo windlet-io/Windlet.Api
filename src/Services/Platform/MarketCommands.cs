@@ -56,7 +56,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "JobNetwork", "JobPort", "JobLand", "Draining", "Contract", "FailedBuild"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "Fetching", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "JobNetwork", "JobPort", "JobLand", "Draining", "Contract", "FailedBuild"];
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";
@@ -504,6 +504,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var floor = menu.Find(smallest);
         if (smallest is not null && floor is null)
             throw new InvalidPayloadException($"SmallestSize: '{smallest}' is not on the menu. The sizes are {string.Join(", ", menu.Sizes.Select(s => s.Name))}: set the node's smallest size to one of them, or leave it out to sell every size its devices meet.", new { field = "SmallestSize" });
+        var fetching = await FetchingAsync(payload, node.Id);
         var build = Text(payload, "Build");
         var contract = NodeContract.Of(payload["Contract"] is JsonValue said && said.TryGetValue<int>(out var c) ? c : null, build);
         try
@@ -515,7 +516,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 contract, NodeContract.Held(contract), Text(payload, "FailedBuild"),
                 payload["JobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork,
                 payload["JobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort,
-                payload["JobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand));
+                payload["JobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand, fetching));
         }
         catch (Exception ex)
         {
@@ -526,6 +527,32 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         {
             ["wanted_build"] = await releases.TryGetWantedBuildAsync(), ["upgrades"] = await upgrades.ModeAsync(node.AccountId), ["held"] = NodeContract.Why(contract), ["tunnel"] = settings.Gateway.Tunnel
         });
+    }
+
+    /// <summary>
+    /// The inputs a node says it is fetching, each with the order's account to tell. An order that cannot be read now, or is no longer
+    /// placed on this node, is left out: the node's other readings stand, and the next reading tells it again.
+    /// </summary>
+    private async Task<JsonArray?> FetchingAsync(JsonObject payload, string nodeId)
+    {
+        if (payload["Fetching"] is not JsonArray said || said.Count == 0) return null;
+        var told = new JsonArray();
+        foreach (var entry in said.OfType<JsonObject>())
+        {
+            if (Text(entry, "Order") is not { } orderId) continue;
+            var (read, order) = await market.TryGetOrderAsync(orderId);
+            if (!read || order is null || !string.Equals(order.NodeId, nodeId, StringComparison.Ordinal)) continue;
+            told.Add(new JsonObject
+            {
+                ["account"] = order.AccountId,
+                ["order"] = order.Id,
+                ["objects"] = Whole(entry, "Objects"),
+                ["objects_fetched"] = Whole(entry, "ObjectsFetched"),
+                ["bytes"] = Whole(entry, "Bytes"),
+                ["total_bytes"] = Whole(entry, "TotalBytes")
+            });
+        }
+        return told.Count == 0 ? null : told;
     }
 
     /// <summary>

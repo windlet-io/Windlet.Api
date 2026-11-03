@@ -380,4 +380,31 @@ public class LiveStreamTests
         Assert.That(first!["data"]!.ToJsonString(), Does.Contain("false"));
         Assert.That(late.Envelopes.TryRead(out _), Is.False, "and no readings: they are the admin lane's");
     }
+
+    [Test]
+    public void Inputs_being_fetched_are_told_to_the_orders_account_and_the_admin_lane_alone_with_no_id()
+    {
+        var live = new LiveTelemetry();
+        using var mine = live.Listen(admin: false, account: "acct");
+        using var other = live.Listen(admin: false, account: "another");
+        using var admin = live.Listen(admin: true, account: "platform");
+        var at = DateTime.UtcNow;
+        var readings = new NodeReadings("host", "n-1", "lab-a", "580", [], at, Fetching:
+        [
+            new System.Text.Json.Nodes.JsonObject
+            {
+                ["account"] = "acct", ["order"] = "o-1", ["objects"] = 7, ["objects_fetched"] = 2, ["bytes"] = 1024L, ["total_bytes"] = 4096L
+            }
+        ]);
+        live.TellFetching(readings, at);
+        Assert.That(mine.Envelopes.TryRead(out var told), Is.True);
+        Assert.That(told!["type"]!.GetValue<string>(), Is.EqualTo(LiveTelemetry.FetchingType));
+        Assert.That(told["id"], Is.Null, "telemetry: a Last-Event-ID stays the facts' place");
+        Assert.That((told["data"]!["order"]!.GetValue<string>(), told["data"]!["bytes"]!.GetValue<long>(), told["data"]!["total_bytes"]!.GetValue<long>()), Is.EqualTo(("o-1", 1024L, 4096L)));
+        Assert.That(told["data"]!["account"], Is.Null);
+        Assert.That(admin.Envelopes.TryRead(out _), Is.True);
+        Assert.That(other.Envelopes.TryRead(out _), Is.False, "another account hears nothing of it");
+        Assert.That(BestEvents.Types, Does.Contain(LiveTelemetry.FetchingType));
+        Assert.That(BestEvents.Described, Does.Contain(LiveTelemetry.FetchingType));
+    }
 }

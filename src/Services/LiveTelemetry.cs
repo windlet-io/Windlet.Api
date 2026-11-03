@@ -14,13 +14,16 @@ public interface ILiveListener : IDisposable
 /// <summary>
 /// What an events stream carries besides the facts (behavioralstate/spec#151, #158): telemetry, told live and never kept. The menu
 /// goes on every account's stream (and the admin lane's), first as it stands when the stream opens and then each time it changes;
-/// every node's readings go on the admin lane's, at most once a second a node. Neither is a fact: neither has an id, so a
-/// Last-Event-ID stays the facts' place, and neither is in GET /events.
+/// every node's readings go on the admin lane's, at most once a second a node; an order's inputs being fetched go on its account's
+/// and the admin lane's, with each reading that names them. None is a fact: none has an id, so a
+/// Last-Event-ID stays the facts' place, and none is in GET /events.
 /// </summary>
 public sealed class LiveTelemetry
 {
     public const string MenuType = "Menu";
     public const string ReadingsType = "NodeReadings";
+    public const string FetchingType = "InputsFetching";
+    public const string FetchingDescribed = "InputsFetching (telemetry, no id, told with its node's readings while an order's node fetches its inputs: order, objects, objects_fetched, bytes, total_bytes; nothing of the job runs yet, and its end is InputsFetched or the order's JobFailed)";
     public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time a size's offered, available_now or free_share changes; a stream is signed in, so it carries the counts)";
     public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, download_bytes_per_second, download_measured_at, link_mbps, observed_at; at most once a second a node)";
     private const int Held = 256;
@@ -35,9 +38,9 @@ public sealed class LiveTelemetry
     private string? _menuText;
 
     /// <summary>A stream's share: the menu, and the readings too on the admin lane. The menu as it stands is its first envelope.</summary>
-    public ILiveListener Listen(bool admin)
+    public ILiveListener Listen(bool admin, string? account = null)
     {
-        var listener = new Listener(this, admin);
+        var listener = new Listener(this, admin, account);
         lock (_gate)
         {
             if (_menu is not null) listener.Channel.Writer.TryWrite((JsonObject)_menu.DeepClone());
@@ -87,6 +90,23 @@ public sealed class LiveTelemetry
         }
     }
 
+    /// <summary>Tells each order's inputs being fetched to its account's streams and the admin lane's. Never kept: a stream that opens later hears the next reading.</summary>
+    public void TellFetching(NodeReadings r, DateTime now)
+    {
+        foreach (var entry in (r.Fetching ?? []).OfType<JsonObject>())
+        {
+            var data = (JsonObject)entry.DeepClone();
+            var account = data["account"]?.GetValue<string>();
+            data.Remove("account");
+            var envelope = Envelope(FetchingType, data, now);
+            lock (_gate)
+            {
+                foreach (var l in _listeners.Where(l => l.Admin || string.Equals(l.Account, account, StringComparison.Ordinal)))
+                    l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
+            }
+        }
+    }
+
     private static JsonObject Envelope(string type, JsonNode data, DateTime now) => new()
     {
         ["specversion"] = "1.0",
@@ -103,9 +123,10 @@ public sealed class LiveTelemetry
         listener.Channel.Writer.TryComplete();
     }
 
-    private sealed class Listener(LiveTelemetry live, bool admin) : ILiveListener
+    private sealed class Listener(LiveTelemetry live, bool admin, string? account) : ILiveListener
     {
         public bool Admin { get; } = admin;
+        public string? Account { get; } = account;
         public Channel<JsonObject> Channel { get; } = System.Threading.Channels.Channel.CreateBounded<JsonObject>(
             new BoundedChannelOptions(Held) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
         public ChannelReader<JsonObject> Envelopes => Channel.Reader;

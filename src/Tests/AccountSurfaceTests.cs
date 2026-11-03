@@ -68,6 +68,32 @@ public class AccountSurfaceTests
         Assert.That(noParam.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
     }
 
+    [Test]
+    public async Task A_reading_tells_the_inputs_being_fetched_of_an_order_placed_on_its_node_and_leaves_out_any_other()
+    {
+        var placed = await Order();
+        var elsewhere = Guid.NewGuid().ToString();
+        var (key, node, _) = await Testbed.NodeKeyFor(_factory, _account, "lab-s");
+        using var peer = _factory.WithKey(key);
+        _factory.Market.Place(placed, _account, node);
+        var sent = await peer.PostAsync($"/api/best/tenants/{_account}/commands", Testbed.Envelope("report-readings", "ReportReadings", new
+        {
+            TenantId = _account, Node = node, Devices = Array.Empty<object>(),
+            Fetching = new[]
+            {
+                new { Order = placed, Objects = 7, ObjectsFetched = 2, Bytes = 1024L, TotalBytes = 4096L },
+                new { Order = elsewhere, Objects = 1, ObjectsFetched = 0, Bytes = 0L, TotalBytes = 1L }
+            }
+        }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+
+        var message = Windlet.Bus.RabbitMq.RabbitMqReadingsBus.Message(_factory.Market.Published.Last());
+        var delivered = Windlet.Bus.RabbitMq.RabbitMqReadingsFeed.Read(new RabbitMQ.Client.Events.BasicDeliverEventArgs("c", 1, false, "", "windlet-readings", message.Properties, message.Body));
+        var told = delivered!.Fetching!.Single()!.AsObject();
+        Assert.That((told["account"]!.GetValue<string>(), told["order"]!.GetValue<string>(), told["objects_fetched"]!.GetValue<long>(), told["total_bytes"]!.GetValue<long>()),
+            Is.EqualTo((_account, placed, 2L, 4096L)), "read back off the exchange as the stream tells it");
+    }
+
     /// <summary>The order placed on the account's own node, which runs it to its end and tells each step as best-peer would.</summary>
     private async Task RunOnOwnNode(string id, TimeSpan? running = null)
     {

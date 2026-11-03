@@ -70,7 +70,7 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, Live
         var events = subscription.Events;
         // Telemetry beside the facts, never for a node's credential: the menu, and on the admin lane every node's readings. It has
         // no id, so the place a reconnect resumes from stays the facts'; and no correlation, so a stream filtered to one has none.
-        using var listener = node is null && correlation is null ? live.Listen(OnAdminLane) : null;
+        using var listener = node is null && correlation is null ? live.Listen(OnAdminLane, tenantId) : null;
         var telemetry = listener?.Envelopes;
         var last = after?.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var due = DateTime.UtcNow + KeepAlive;

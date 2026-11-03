@@ -99,6 +99,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
             await foreach (var r in open.Readings.ReadAllAsync(ct))
             {
                 live.TellReadings(r, clock.GetUtcNow().UtcDateTime);
+                live.TellFetching(r, clock.GetUtcNow().UtcDateTime);
                 if (!Offers(r)) continue;
                 Again(Settle, ct);
                 Again(Confirm, ct);
