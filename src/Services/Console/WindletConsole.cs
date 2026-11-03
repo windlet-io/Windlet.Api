@@ -23,6 +23,12 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
 {
     private readonly Func<TimeSpan, CancellationToken, Task> _pause = pause ?? Task.Delay;
 
+    /// <summary>What the Console says when there is no model for this person, with the way to the page that holds their own key.</summary>
+    public static string Off(string person) => $"The Console is off: no OpenAI key is set. Add yours on {KeyPage(person)}.";
+
+    /// <summary>The Console tab of the person's own account page, as a link the page shows: the key is the person's, whichever account the turn names.</summary>
+    private static string KeyPage(string person) => $"[your account page](/accounts/{Uri.EscapeDataString(person)}/account#console)";
+
     /// <summary>What this person's next turn runs on: without a model the door answers that the Console is off.</summary>
     public Task<ConsoleModel?> ModelForAsync(string person) => models.ForAsync(person);
 
@@ -105,7 +111,7 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
         {
             logger.LogInformation("The model provider refused a person's own key");
             KeepWhatHappened(added, events);
-            events.TryWrite(new ConsoleEvent("error", new { message = "OpenAI refused your own key. Check it, or clear it, on the account page." }));
+            events.TryWrite(new ConsoleEvent("error", new { message = $"OpenAI refused your own key. Check it, or clear it, on {KeyPage(person)}." }));
         }
         catch (Exception ex)
         {
@@ -146,7 +152,7 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
         }
         if (model is null)
         {
-            await Send(events, "error", new { message = "The Console is off on this host." }, ct);
+            await Send(events, "error", new { message = Off(person) }, ct);
             return;
         }
         // Every turn that reaches the model spends one, the person's answers included, whichever key pays: counted against the person

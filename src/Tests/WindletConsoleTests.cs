@@ -281,7 +281,7 @@ public class WindletConsoleTests
 
         Assert.That(await console.ModelForAsync(Tenant), Is.Null);
         var events = await Run(console, new ConsoleTurn { Say = "hi" });
-        Assert.That(Data(events.Single())["message"]!.GetValue<string>(), Does.Contain("off"));
+        Assert.That(Data(events.Single())["message"]!.GetValue<string>(), Does.Contain("off").And.Contain($"[your account page](/accounts/{Tenant}/account#console)"));
     }
 
     [Test]
@@ -333,7 +333,7 @@ public class WindletConsoleTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(Data(own.Single(e => e.Name == "error"))["message"]!.GetValue<string>(), Does.Contain("your own key"));
+            Assert.That(Data(own.Single(e => e.Name == "error"))["message"]!.GetValue<string>(), Does.Contain("your own key").And.Contain($"/accounts/{Tenant}/account#console"));
             Assert.That(Data(own.Single(e => e.Name == "error")).ToJsonString(), Does.Not.Contain("sk-secret"));
             Assert.That(Data(platform.Single(e => e.Name == "error"))["message"]!.GetValue<string>(), Does.Not.Contain("your own key"));
         });

@@ -59,7 +59,7 @@ public sealed class ConsoleController(WindletConsole console) : ControllerBase
         if (model is null)
         {
             Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-            await Response.WriteAsJsonAsync(new { error = "The Console is off on this host." }, ct);
+            await Response.WriteAsJsonAsync(new { error = WindletConsole.Off(person) }, ct);
             return;
         }
 
