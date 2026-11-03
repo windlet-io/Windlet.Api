@@ -19,6 +19,14 @@ public sealed record UploadRecord(string Account, string Key, long Bytes, string
 
     public static string StageKey(string upload) => StagePrefix + upload;
 
+    /// <summary>An account's upload records of objects, with their ids, whether completed or not.</summary>
+    public static async Task<List<(string Id, UploadRecord Record)>> OfAccountAsync(IObjectStore objects, string account)
+    {
+        var items = await objects.ListAsync(AccountPrefix(account));
+        var read = await Task.WhenAll(items.Where(i => !i.Key.Contains("/order-")).Select(async i => (Id: i.Key[(i.Key.LastIndexOf('/') + 1)..], Record: await ReadAsync(objects, i.Key))));
+        return read.Where(r => r.Record is { Kind: ObjectKind }).Select(r => (r.Id, r.Record!)).ToList();
+    }
+
     public static string KeyOfOutput(string account, string order) => $"{Prefix}{account}/order-{order}";
 
     public static string NewId() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();

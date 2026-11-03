@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "CompleteUpload",
-  "description": "Completes an upload after its bytes were PUT: the platform assembles a multipart upload from Parts, reads the object's size (it must be the Bytes request-upload declared, else the object is deleted and this is refused naming Bytes) and records it as stored. Answered once get-storage lists it. Sending it again for a completed upload answers success. Parts is [{Number, ETag}] for a multipart upload, each ETag the header its part's PUT answered, and left out for a single one.",
+  "description": "Completes an upload after its bytes were PUT: the platform assembles a multipart upload from Parts, reads the object's size (it must be the Bytes request-upload declared, else the object is deleted and this is refused naming Bytes) and records it as stored. Answered once get-storage lists it. A large object takes minutes to finish: past a short wait this answers UNAVAILABLE saying so, the finish goes on, and sending it again the same way is safe until it answers success, with nothing to upload again. Sending it again for a completed upload answers success. Parts is [{Number, ETag}] for a multipart upload, each ETag the header its part's PUT answered, and left out for a single one.",
   "type": "object",
   "properties": {
     "TenantId": {

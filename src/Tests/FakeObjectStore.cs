@@ -71,11 +71,17 @@ public sealed class FakeObjectStore : IObjectStore
         lock (_gate) return Task.FromResult(_objects.TryGetValue(key, out var held) ? (long?)held.Size : null);
     }
 
-    public Task CopyAsync(string from, string to, long bytes, CancellationToken ct = default)
+    /// <summary>When set, a copy waits for it, as a large object's does.</summary>
+    public TaskCompletionSource? SlowCopy { get; set; }
+
+    public int Copies { get; private set; }
+
+    public async Task CopyAsync(string from, string to, long bytes, CancellationToken ct = default)
     {
         Check();
+        lock (_gate) Copies++;
+        if (SlowCopy is { } slow) await slow.Task;
         lock (_gate) { _objects[to] = _objects[from]; _modified[to] = Now; }
-        return Task.CompletedTask;
     }
 
     public bool EnsuredBucket { get; private set; }

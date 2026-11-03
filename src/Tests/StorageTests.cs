@@ -245,6 +245,62 @@ public class StorageTests
     }
 
     [Test]
+    public async Task An_upload_its_client_lost_is_found_counted_and_aborted_through_the_surface_alone()
+    {
+        await SetQuota(GiB);
+        await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "lost.bin", Bytes = GiB - 10 }));
+
+        var (_, _, message) = await Refused(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "next.bin", Bytes = GiB / 2 }));
+        Assert.That(message, Does.Contain($"Open uploads hold {GiB - 10}").And.Contain("get-open-uploads").And.Contain("abort-upload"));
+
+        var storage = await Query(_agent, _account, "get-storage");
+        Assert.That((storage.GetProperty("used_bytes").GetInt64(), storage.GetProperty("open_uploads_bytes").GetInt64()), Is.EqualTo((0L, GiB - 10)));
+
+        var open = await Query(_agent, _account, "get-open-uploads");
+        var lost = open.GetProperty("uploads").EnumerateArray().Single();
+        Assert.That((lost.GetProperty("key").GetString(), lost.GetProperty("bytes").GetInt64(), open.GetProperty("open_bytes").GetInt64()), Is.EqualTo(("lost.bin", GiB - 10, GiB - 10)));
+        Assert.That(lost.GetProperty("swept_at").GetDateTime(), Is.GreaterThan(lost.GetProperty("opened_at").GetDateTime()));
+
+        Assert.That((await Query(_otherAgent, _other, "get-open-uploads")).GetProperty("uploads").GetArrayLength(), Is.Zero, "an account reads its own alone");
+
+        await Ok(Send(_agent, _account, "abort-upload", new { TenantId = _account, Upload = lost.GetProperty("upload").GetString() }));
+        Assert.That((await Query(_agent, _account, "get-open-uploads")).GetProperty("open_bytes").GetInt64(), Is.Zero);
+        await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "next.bin", Bytes = GiB / 2 }));
+    }
+
+    [Test]
+    public async Task A_completion_slower_than_a_clients_wait_says_to_ask_again_and_finishes()
+    {
+        var wait = StorageCommands.FinishWait;
+        StorageCommands.FinishWait = TimeSpan.FromMilliseconds(100);
+        try
+        {
+            var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "large.bin", Bytes = 5 }))).GetProperty("answer");
+            var upload = answer.GetProperty("upload").GetString();
+            Store.PutSize(Stage(answer), 5);
+            Store.SlowCopy = new TaskCompletionSource();
+
+            for (var i = 0; i < 2; i++)
+            {
+                var (status, code, message) = await Refused(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = upload }));
+                Assert.That((status, code), Is.EqualTo((HttpStatusCode.ServiceUnavailable, "UNAVAILABLE")));
+                Assert.That(message, Does.Contain("being finished").And.Contain("safe"));
+            }
+            Assert.That(Store.Copies, Is.EqualTo(1), "asking again joins the move under way");
+
+            Store.SlowCopy.SetResult();
+            Store.SlowCopy = null;
+            await Ok(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = upload }));
+            Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("objects").EnumerateArray().Select(o => o.GetProperty("key").GetString()), Does.Contain("large.bin"));
+            Assert.That(Store.Copies, Is.EqualTo(1));
+        }
+        finally
+        {
+            StorageCommands.FinishWait = wait;
+        }
+    }
+
+    [Test]
     public async Task An_open_upload_is_aborted_by_the_renter_and_by_the_sweep_after_24_hours()
     {
         var multipart = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "big.bin", Bytes = 2 * GiB }))).GetProperty("answer");

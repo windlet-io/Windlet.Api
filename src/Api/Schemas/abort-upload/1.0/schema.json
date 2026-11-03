@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "AbortUpload",
-  "description": "Abandons an open upload and frees what its parts hold. An upload left open 24 hours is aborted by the platform.",
+  "description": "Abandons an open upload and frees what its parts hold. get-open-uploads lists the account's open uploads with their ids, for a client that lost one. An upload left open 24 hours is aborted by the platform.",
   "type": "object",
   "properties": {
     "TenantId": {

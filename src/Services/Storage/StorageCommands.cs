@@ -11,6 +11,11 @@ namespace Windlet.Services.Storage;
 public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStorageStore storage, IMarketStore market, IAccountStore accounts, CommandAnswers answers,
     AppSettings settings, ILogger<StorageCommands> logger) : IMessageSender
 {
+    /// <summary>How long a completion waits for its object to move into place before it says to ask again: less than a client waits.</summary>
+    public static TimeSpan FinishWait { get; set; } = TimeSpan.FromSeconds(20);
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task>> _finishing = new(StringComparer.Ordinal);
+
     public static readonly IReadOnlySet<string> Commands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "request-upload", "complete-upload", "abort-upload", "delete-objects", "forget-job-output", "begin-job-output", "complete-job-output", "fail-job-output", "begin-job-landing", "complete-job-landing"
@@ -85,12 +90,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         return (objectBytes + outputBytes + held, quota);
     }
 
-    private async Task<List<(string Id, UploadRecord Record)>> OpenRecordsAsync(string account)
-    {
-        var items = await objects.ListAsync(UploadRecord.AccountPrefix(account));
-        var read = await Task.WhenAll(items.Where(i => !i.Key.Contains("/order-")).Select(async i => (Id: i.Key[(i.Key.LastIndexOf('/') + 1)..], Record: await UploadRecord.ReadAsync(objects, i.Key))));
-        return read.Where(r => r.Record is { Kind: UploadRecord.ObjectKind }).Select(r => (r.Id, r.Record!)).ToList();
-    }
+    private Task<List<(string Id, UploadRecord Record)>> OpenRecordsAsync(string account) => UploadRecord.OfAccountAsync(objects, account);
 
     private async Task EnsureOpenAsync(string account)
     {
@@ -169,16 +169,18 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var (setRead, set) = await accounts.TryGetPlatformSettingsAsync();
         if (!setRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
         var cap = PlatformSettings.Value(set, PlatformSettings.StorageMaxOpenUploads);
-        if ((await OpenRecordsAsync(account)).Count(r => r.Record.CompletedAt is null) >= cap)
+        var open = (await OpenRecordsAsync(account)).Where(r => r.Record.CompletedAt is null).ToList();
+        var openSaid = open.Count == 0 ? string.Empty : $" Open uploads hold {open.Sum(r => r.Record.Bytes)} of those bytes: get-open-uploads lists them and abort-upload frees them.";
+        if (open.Count >= cap)
             throw new InvalidPayloadException($"Upload: the account has {cap} uploads open, the most it may (storage.max_open_uploads). Complete or abort some (abort-upload) first.", new { field = "Upload", max_open_uploads = cap });
         var (used, _) = await UsageAsync(account, quota);
         if (used >= quota)
-            throw new CommandRefusedException(QuotaExceeded, $"The account's storage is full: it holds {used} bytes of its {quota}. Delete objects (delete-objects) or outputs (forget-job-output) first, then upload.", new { field = "Bytes", used_bytes = used, quota_bytes = quota });
+            throw new CommandRefusedException(QuotaExceeded, $"The account's storage is full: it holds {used} bytes of its {quota}. Delete objects (delete-objects) or outputs (forget-job-output) first, then upload.{openSaid}", new { field = "Bytes", used_bytes = used, quota_bytes = quota });
         var (read, held) = await storage.TryGetObjectAsync(account, key);
         if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
         var left = quota - used + (held?.Bytes ?? 0);
         if (bytes > left)
-            throw new InvalidPayloadException($"Bytes: {bytes} bytes is more than the {left} the account's quota leaves it. Delete objects first, or upload less.", new { field = "Bytes", quota_left_bytes = left });
+            throw new InvalidPayloadException($"Bytes: {bytes} bytes is more than the {left} the account's quota leaves it. Delete objects first, or upload less.{openSaid}", new { field = "Bytes", open_uploads_bytes = open.Sum(r => r.Record.Bytes), quota_left_bytes = left });
         return urlSeconds;
     }
 
@@ -232,15 +234,35 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                     await DiscardAsync(account, upload, record);
                     throw new CommandRefusedException(QuotaExceeded, $"The account's storage cannot hold {record.Bytes} more bytes within its {quota}; the upload was discarded. Delete objects first, then upload again.", new { field = "Bytes", quota_bytes = quota });
                 }
-                await objects.CopyAsync(stage, objectKey, record.Bytes);
-                await objects.PutAsync(UploadRecord.KeyOf(account, upload), (record with { CompletedAt = DateTime.UtcNow }).ToJson());
-                await objects.DeleteAsync(stage);
+                await WithinFinishWaitAsync(upload, async () =>
+                {
+                    await objects.CopyAsync(stage, objectKey, record.Bytes);
+                    await objects.PutAsync(UploadRecord.KeyOf(account, upload), (record with { CompletedAt = DateTime.UtcNow }).ToJson());
+                    await objects.DeleteAsync(stage);
+                });
             }
         }
         await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-object-stored",
             new JsonObject { ["TenantId"] = account, ["Key"] = record.Key, ["Bytes"] = record.Bytes, ["Upload"] = upload });
         if (!await Settle.UntilAsync(async () => (await storage.TryGetObjectAsync(account, record.Key)) is (true, { } stored) && stored.Bytes == record.Bytes, Within))
             throw new PlatformUnavailableException("The object is stored but get-storage does not list it yet: read it in a moment; completing again is safe.");
+    }
+
+    /// <summary>
+    /// Moves a stored object into place, which takes minutes for a large one and goes on past the wait: a client's wait is shorter, so
+    /// the answer past <see cref="FinishWait"/> says to ask again, and asking again joins the move under way.
+    /// </summary>
+    private async Task WithinFinishWaitAsync(string upload, Func<Task> move)
+    {
+        var finishing = _finishing.GetOrAdd(upload, id => new Lazy<Task>(() => Task.Run(async () =>
+        {
+            try { await move(); }
+            catch (Exception ex) { logger.LogWarning(ex, "An upload could not be moved into place"); throw; }
+            finally { _finishing.TryRemove(id, out var _); }
+        }))).Value;
+        if (await Task.WhenAny(finishing, Task.Delay(FinishWait)) != finishing)
+            throw new PlatformUnavailableException("The object is being finished, which takes minutes for a large one. Send this again in a minute, the same way, until it answers success: that is safe, and nothing needs uploading again.");
+        await finishing;
     }
 
     private async Task DiscardAsync(string account, string upload, UploadRecord record)

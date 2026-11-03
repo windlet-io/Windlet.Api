@@ -42,7 +42,9 @@ public class NodeRateLimitTests
         using var nodeB = limited.WithKey(keyB);
 
         for (var i = 0; i < 3; i++) Assert.That((await Readings(nodeA, account, nameA)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "lab-a within its allowance");
-        Assert.That((await Readings(nodeA, account, nameA)).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests), "lab-a past its allowance is slowed");
+        var past = await Readings(nodeA, account, nameA);
+        Assert.That(past.StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests), "lab-a past its allowance is slowed");
+        Assert.That(await past.Content.ReadAsStringAsync(), Does.Contain($"Wait {past.Headers.RetryAfter!.Delta!.Value.TotalSeconds:0} seconds"), "the wait in the body too, for a client that shows no header");
         for (var i = 0; i < 3; i++) Assert.That((await Readings(nodeB, account, nameB)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "lab-b counts apart from lab-a");
     }
 

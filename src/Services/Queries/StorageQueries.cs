@@ -25,7 +25,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-storage",
             Version: "1.0",
-            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at), in key order, with used_bytes (its objects and the outputs of its orders), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). An order's output is not listed here: get-job-output serves it.",
+            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at), in key order, with used_bytes (its objects and the outputs of its orders), open_uploads_bytes (what its open uploads hold, apart from used_bytes, and counted against the quota by request-upload: get-open-uploads lists them), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). An order's output is not listed here: get-job-output serves it.",
             ParametersSchema: """
                 {
                   "description": "The account's objects, a page at a time.",
@@ -40,10 +40,11 @@ public static class StorageQueries
                   },
                   "response": {
                     "type": "object",
-                    "required": ["objects", "used_bytes", "quota_bytes", "over_quota", "next"],
+                    "required": ["objects", "used_bytes", "open_uploads_bytes", "quota_bytes", "over_quota", "next"],
                     "properties": {
                       "objects": { "type": "array", "items": { "type": "object", "properties": { "key": { "type": "string" }, "bytes": { "type": "integer" }, "stored_at": { "type": "string", "format": "date-time" } } } },
-                      "used_bytes": { "type": "integer" },
+                      "used_bytes": { "type": "integer", "description": "What its objects and the outputs of its orders hold" },
+                      "open_uploads_bytes": { "type": "integer", "description": "What its open uploads hold, apart from used_bytes: request-upload counts them against the quota too (get-open-uploads lists them)" },
                       "quota_bytes": { "type": "integer" },
                       "over_quota": { "type": "boolean" },
                       "next": { "type": ["string", "null"], "description": "Send as after for the keys that follow; null at the end" }
@@ -59,12 +60,16 @@ public static class StorageQueries
                 var (objectsRead, objectBytes) = await storage.TryGetObjectBytesAsync(tenant);
                 var (outputsRead, outputBytes) = await storage.TryGetOutputBytesAsync(tenant);
                 if (!platformRead || !listed || !objectsRead || !outputsRead) return Unreadable("storage");
+                long openBytes;
+                try { openBytes = (await UploadRecord.OfAccountAsync(objects, tenant)).Where(r => r.Record.CompletedAt is null).Sum(r => r.Record.Bytes); }
+                catch (ObjectStoreException) { return Unreadable("uploads"); }
                 var page = objectsFound.Take(limit).ToList();
                 var used = objectBytes + outputBytes;
                 return QueryResult.Ok(new
                 {
                     objects = page.Select(o => new { key = o.Key, bytes = o.Bytes, stored_at = o.StoredAt }).ToArray(),
                     used_bytes = used,
+                    open_uploads_bytes = openBytes,
                     quota_bytes = quota,
                     over_quota = used >= quota,
                     next = objectsFound.Count > limit ? page[^1].Key : null
@@ -100,9 +105,44 @@ public static class StorageQueries
             }));
 
         endpoint.Register(new QueryRegistration(
+            Schema: "get-open-uploads",
+            Version: "1.0",
+            Description: $"The account's open uploads: those request-upload opened that complete-upload or abort-upload has not ended, so a client that lost an upload's id finds it here. Each has upload (its id, for get-upload-parts, complete-upload and abort-upload), key, bytes, opened_at and swept_at, when the platform aborts it ({settings.Storage.AbortAfterHours} hours after it opened). open_bytes is what they hold together, counted against the quota beside get-storage's used_bytes. Takes no parameters.",
+            ParametersSchema: """
+                {
+                  "description": "The account's open uploads. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["uploads", "open_bytes"],
+                    "properties": {
+                      "uploads": { "type": "array", "items": { "type": "object", "properties": { "upload": { "type": "string" }, "key": { "type": "string" }, "bytes": { "type": "integer" }, "opened_at": { "type": "string", "format": "date-time" }, "swept_at": { "type": "string", "format": "date-time" } } } },
+                      "open_bytes": { "type": "integer" }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, _) =>
+            {
+                List<(string Id, UploadRecord Record)> records;
+                try { records = await UploadRecord.OfAccountAsync(objects, tenant); }
+                catch (ObjectStoreException) { return Unreadable("uploads"); }
+                var open = records.Where(r => r.Record.CompletedAt is null).OrderBy(r => r.Record.CreatedAt).ToList();
+                return QueryResult.Ok(new
+                {
+                    uploads = open.Select(r => new
+                    {
+                        upload = r.Id, key = r.Record.Key, bytes = r.Record.Bytes, opened_at = r.Record.CreatedAt,
+                        swept_at = r.Record.CreatedAt.AddHours(Math.Max(1, settings.Storage.AbortAfterHours))
+                    }).ToArray(),
+                    open_bytes = open.Sum(r => r.Record.Bytes)
+                });
+            }));
+
+        endpoint.Register(new QueryRegistration(
             Schema: "get-upload-parts",
             Version: "1.0",
-            Description: "Fresh part URLs for an open multipart upload whose URLs expired or were not all sent: PUT each part to its URL and keep the ETag header each answers, for complete-upload. Parameters: upload (request-upload's), from (the first part's number, default 1), limit (at most 1000, default 100). expires_at is when the URLs stop working; next is the number to send as from for the parts after, null at the last. UPLOAD_NOT_FOUND for an upload that is not the account's, is single, or is closed.",
+            Description: $"Fresh part URLs for an open multipart upload whose URLs expired or were not all sent: PUT each part to its URL and keep the ETag header each answers, for complete-upload. Ask for a batch and PUT from it, never once a part: an account is limited to {settings.RateLimit.GlobalPermitLimit} requests in {settings.RateLimit.GlobalWindowSeconds} s across every query and command, and past that a 429 says how long to wait. The URLs last as long as expires_at says, so a batch the PUTs reach within it is the size to ask for. Parameters: upload (request-upload's), from (the first part's number, default 1), limit (at most 1000, default 100). expires_at is when the URLs stop working; next is the number to send as from for the parts after, null at the last. UPLOAD_NOT_FOUND for an upload that is not the account's, is single, or is closed.",
             ParametersSchema: """
                 {
                   "description": "Part URLs of an open multipart upload.",

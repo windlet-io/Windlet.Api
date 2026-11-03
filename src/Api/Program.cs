@@ -213,10 +213,11 @@ public class Program
             options.OnRejected = async (ctx, ct) =>
             {
                 ctx.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-                ctx.HttpContext.Response.Headers.RetryAfter = ctx.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
-                    ? ((int)retryAfter.TotalSeconds + 1).ToString()
-                    : settings.RateLimit.GlobalWindowSeconds.ToString();
-                await ctx.HttpContext.Response.WriteAsJsonAsync(BestError.From("RATE_LIMITED", "Too many requests. Please slow down."), ct);
+                var wait = ctx.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+                    ? (int)retryAfter.TotalSeconds + 1
+                    : settings.RateLimit.GlobalWindowSeconds;
+                ctx.HttpContext.Response.Headers.RetryAfter = wait.ToString();
+                await ctx.HttpContext.Response.WriteAsJsonAsync(BestError.From("RATE_LIMITED", $"Too many requests. Wait {wait} seconds, then ask again, and pace what follows (a batch rather than one ask an item, where a query takes one)."), ct);
             };
         });
 
