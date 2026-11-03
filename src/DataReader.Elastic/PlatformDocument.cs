@@ -153,6 +153,7 @@ internal sealed class TelemetryDocument
     public long? LinkMbps { get; set; }
     public long? FreeDiskBytes { get; set; }
     public long? ImageBoundBytes { get; set; }
+    public long? ImageRoomBytes { get; set; }
     public bool? Draining { get; set; }
     public bool? JobNetwork { get; set; }
     public bool? JobPort { get; set; }

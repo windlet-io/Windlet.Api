@@ -40,6 +40,7 @@ public sealed class RabbitMqReadingsBus(AppSettings settings, ILogger<RabbitMqRe
             ["linkMbps"] = readings.LinkMbps,
             ["freeDiskBytes"] = readings.FreeDiskBytes,
             ["imageBoundBytes"] = readings.ImageBoundBytes,
+            ["imageRoomBytes"] = readings.ImageRoomBytes,
             ["draining"] = readings.Draining,
             ["jobNetwork"] = readings.JobNetwork,
             ["jobPort"] = readings.JobPort,

@@ -41,12 +41,12 @@ public class ImageBoundTests
         _factory.Dispose();
     }
 
-    private async Task Node(string name, long? bound)
+    private async Task Node(string name, long? bound, long? room = null)
     {
         var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, name);
         using var client = _factory.WithKey(key);
         var sent = await client.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-readings", "ReportReadings",
-            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024, ImageBoundBytes = bound }));
+            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024, ImageBoundBytes = bound, ImageRoomBytes = room }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
     }
 
@@ -58,6 +58,36 @@ public class ImageBoundTests
 
     private async Task<JsonElement> Board() =>
         await Testbed.Json(await _factory.AsPlatform().GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
+
+    [Test]
+    public async Task The_room_left_past_a_nodes_disk_floor_bounds_its_image_is_told_and_a_size_says_the_largest_it_pulls()
+    {
+        async Task<JsonElement> Most()
+        {
+            var menu = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
+            return menu.GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small").GetProperty("image_most_bytes");
+        }
+
+        await Node("lab-a", Large, Small);
+        _factory.Market.Up(_operator, "lab-a");
+        await Node("lab-b", null, Small / 2);
+        _factory.Market.Up(_operator, "lab-b");
+        Assert.That((await Most()).GetInt64(), Is.EqualTo(Small), "the largest of the lower of each node's bound and room");
+        Assert.That((await Board()).GetProperty("nodes").EnumerateArray().Where(n => n.GetProperty("tenant_id").GetString() == _operator).Select(n => n.GetProperty("image_room_bytes").GetInt64()),
+            Is.EquivalentTo(new[] { Small, Small / 2 }));
+
+        _factory.Images.Sizes[Image("qwen")] = 9_050_000_000L;
+        var refused = await RunJob(Image("qwen"), Guid.NewGuid().ToString());
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("8000000000"), "the largest any node pulls now");
+
+        await Node("lab-c", null);
+        _factory.Market.Up(_operator, "lab-c");
+        Assert.That((await Most()).ValueKind, Is.EqualTo(JsonValueKind.Null), "a node that says nothing: not known");
+
+        _factory.Market.Lose(_operator, "lab-c");
+        Assert.That((await Most()).GetInt64(), Is.EqualTo(Small), "a lost node takes no order");
+    }
 
     [Test]
     public async Task An_image_no_node_takes_is_refused_at_once_naming_both_sizes_and_nothing_is_ordered()

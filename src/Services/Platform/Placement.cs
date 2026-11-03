@@ -29,7 +29,12 @@ public static class Placement
     /// Whether a node pulls an image of this size (spec#163): one that said no image bound pulls any; one that did, an image whose layers,
     /// as the platform's registry holds them, are not larger. The same as market-pm's Fit.
     /// </summary>
-    public static bool HoldsImage(NodeRecord node, long? imageBytes) => imageBytes is not > 0 || node.ImageBoundBytes is not { } bound || bound >= imageBytes;
+    public static bool HoldsImage(NodeRecord node, long? imageBytes) => imageBytes is not > 0 || ImageMost(node) is not { } most || most >= imageBytes;
+
+    /// <summary>The largest image a node pulls now, the lower of its bound and the room past its disk floor (spec#215). Null: it said neither.</summary>
+    public static long? ImageMost(NodeRecord node) => node.ImageBoundBytes is { } bound
+        ? Math.Min(bound, node.ImageRoomBytes ?? bound)
+        : node.ImageRoomBytes;
 
     /// <summary>
     /// Whether a node gives an order the network it asked for (spec#211): any node for an order that asked for none; for one that did, only a

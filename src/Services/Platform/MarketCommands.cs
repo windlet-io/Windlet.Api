@@ -56,7 +56,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "Fetching", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "JobNetwork", "JobPort", "JobLand", "Draining", "Contract", "FailedBuild"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "Fetching", "HostMemoryBytes", "SmallestSize", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "ImageRoomBytes", "JobNetwork", "JobPort", "JobLand", "Draining", "Contract", "FailedBuild"];
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";
@@ -219,7 +219,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!read) return;
         var serving = nodes.Where(n => Placement.Serves(n, size, menu)).ToList();
         if (serving.Count == 0 || serving.Any(n => Placement.HoldsImage(n, imageBytes))) return;
-        var largest = serving.Max(n => n.ImageBoundBytes!.Value);
+        var largest = serving.Max(n => Placement.ImageMost(n)!.Value);
         throw new InvalidPayloadException($"Image: its layers are {Gigabytes(imageBytes)} as the registry holds them, and no node on the market that serves size {size.Name} pulls an image that large: the largest any takes is {Gigabytes(largest)}. Make the image smaller (build it on a runtime get-runtimes lists and keep only what the job needs), or order it again later.",
             new { field = "Image", image_bytes = imageBytes, largest_image_bytes = largest });
     }
@@ -516,7 +516,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 contract, NodeContract.Held(contract), Text(payload, "FailedBuild"),
                 payload["JobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork,
                 payload["JobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort,
-                payload["JobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand, fetching));
+                payload["JobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand, fetching, Number(payload, "ImageRoomBytes")));
         }
         catch (Exception ex)
         {

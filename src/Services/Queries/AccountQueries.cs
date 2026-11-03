@@ -18,7 +18,7 @@ public static class AccountQueries
             "cloud": { "type": "string" },
             "size": { "type": ["string", "null"] },
             "phase": { "type": "string", "enum": ["queued", "pulling", "running", "ended"] },
-            "attempt": { "type": "integer", "description": "1, or 2 and 3 once a node failed it before its job started (it stopped, restarted or was lost, or its engine, device, disk or link let it down) and the market placed it again on another node; never on the same node twice" },
+            "attempt": { "type": "integer", "description": "1, or 2 and 3 once a node failed it before its job started (it stopped, restarted or was lost, or its engine, device, disk or link let it down) and the market placed it again on another node; never on the same node twice. Queued with an attempt above 1, it waits only for a node it has not tried, until its deadline, which counts again from there, then ends at no charge. With one node on the market that may be the whole deadline: stop-job ends it now, at no charge, to order it again" },
             "attempts": { "type": "array", "description": "The attempts before this one, oldest first: why each ended and when. Nothing of them was billed.", "items": { "type": "object", "properties": { "attempt": { "type": "integer" }, "reason": { "type": "string" }, "ended_at": { "type": "string", "format": "date-time" } } } },
             "queued_at": { "type": "string", "format": "date-time" },
             "started_at": { "type": ["string", "null"], "format": "date-time" },

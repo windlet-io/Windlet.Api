@@ -212,6 +212,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         node.LinkMbps = readings.LinkMbps;
         node.FreeDiskBytes = readings.FreeDiskBytes;
         node.ImageBoundBytes = readings.ImageBoundBytes;
+        node.ImageRoomBytes = readings.ImageRoomBytes;
         node.Draining = readings.Draining == true;
         node.JobNetwork = readings.JobNetwork == true;
         node.JobPort = readings.JobPort == true;

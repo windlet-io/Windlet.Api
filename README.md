@@ -167,7 +167,7 @@ request) can still claim a key, so send it again once that code has expired: an 
 `get-fleet` serves each node with its `node_id` (a node's name is one account's, so an id is how it is told apart), its
 `owner` (`{kind: "fleet"}` when its account is `FleetTenantId`, compared trimmed and ignoring case as the Synchroniser reads a
 partition, else `{kind: "hosted", account}`), its `status`, `on_market`, `holds_key`, `state`, `driver`, devices as the node
-reported them, `free_disk_bytes` and `image_bound_bytes` (its latest readings': its free disk, and the most an order's image may take on it, spec#163), `sizes` (what each device is sold as and, for the next size up, every
+reported them, `free_disk_bytes`, `image_bound_bytes` and `image_room_bytes` (its latest readings': the room for order disks, the most an order's image may take on it, spec#163, and the room left for images past its disk floor on the disk its engine pulls to, which may be another disk, spec#215), `sizes` (what each device is sold as and, for the next size up, every
 floor that stops it: `device_memory`, `compute`, `host_memory` or `disk`, with what it takes and what there is; what the host
 space's `get-node` serves too) and `orders`, the orders placed on it and not ended (`order`, `account`, `size`, `phase`, `device`,
 `started_at`; a placed order not yet pulling is `queued`). `get-fleet-node` takes `node=` as the node's id or its name (the
@@ -234,8 +234,8 @@ job starts, for the node's reason (the node lost, stopped or restarted, its engi
 on another node, never the same one, as attempt 2 and then 3: the stream tells `JobQueued` again with the `attempt` and the
 `reason`, `get-orders` lists the earlier `attempts` (why and when, never the node) and `get-market-board` the `tried_nodes`
 and `requeued_at`, from which its deadline counts. `get-orders` and `get-job-stats` say what a finished job exited with (`exit_code`). `get-menu` gives each size the range of the
-last speed tests of the nodes that are up and serve it (`download_bytes_per_second`, null when none measured one) and the window an
-order's image and inputs share (`input_seconds`), and says a size is
+last speed tests of the nodes that are up and serve it (`download_bytes_per_second`, null when none measured one) the window an
+order's image and inputs share (`input_seconds`) and the largest image those nodes pull now (`image_most_bytes`), and says a size is
 offered when some keyed node on the market sells it and meets its floors, by the same rule (`Placement`), and how much
 of its room is free (`free_share`): of the devices serving it on the nodes that are up, the share that could start it at
 once, a card counted in every size it meets and its node's host memory and disk held to one more job each. Signed in, it
@@ -359,6 +359,6 @@ block: over `storage.quota_bytes` an account is refused uploads (`QUOTA_EXCEEDED
 output is begun, asked for part by part and completed through the API alone; the market records `OutputsStored` or `OutputFailed` on the
 platform's credential, and a node never reports either. The settings `storage.quota_bytes`, `storage.url_seconds`, `storage.output_seconds`,
 `storage.input_seconds`, `storage.max_open_uploads` and `jobs.landed_per_order` are in the catalogue. `get-market-board` carries the orders' `disk_bytes` and `placed_at`, each node's
-`free_disk_bytes` (its readings' `FreeDiskBytes`) and `image_bound_bytes` (its readings' `ImageBoundBytes`), each order's `image_bytes`, the `outputs` still pending and the two storage windows, for market-pm. The recipe
+`free_disk_bytes` (its readings' `FreeDiskBytes`), `image_bound_bytes` (its readings' `ImageBoundBytes`) and `image_room_bytes` (its readings' `ImageRoomBytes`), each order's `image_bytes`, the `outputs` still pending and the two storage windows, for market-pm. The recipe
 `train-on-your-data` leads an agent through the loop. Closing an account is Windlet.Accounting's `close-account`, which this API does not
 expose, so nothing calls `StorageCommands.DeleteAccountStorageAsync` yet: a close surface waits on the owner's decision.

@@ -24,6 +24,7 @@ public static class MenuQueries
             "offered": { "type": "boolean", "description": "Whether some device of the platform could hold it, on a node whose jobs share at least its host memory (a node that names none gives no size with a host memory floor), and that the platform does not hold for its build's contract" },
             "available_now": { "type": "boolean", "description": "Whether one has the room now: a free device, on a node whose running orders leave its host memory free, that neither drains to upgrade itself nor is held for its build's contract" },
             "free_share": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "How much of the size's room is free now, 0 to 1: of the devices that serve it (on the nodes that are up and sell it; a card serves every size whose floors it meets, so one booked for small leaves medium and large too), the share that could start it at once. 1 when all are free, 0 when an order would queue; null when it is not offered" },
+            "image_most_bytes": { "type": ["integer", "null"], "description": "The largest image any node that is up and serves the size can pull now, in bytes, the room left on the disk its engine pulls to or its limit, whichever is lower. An image takes more unpacked than its layers, so one near this figure may still not fit: a node that runs out gives its pull up, nothing is billed, and it is placed on another. Null: no node says, so nothing is known either way." },
             "download_bytes_per_second": {
               "type": ["object", "null"],
               "description": "How fast the nodes that are up and serve the size downloaded at their last speed test, in bytes a second, as a range since an order is for a size and never a node; null when none has measured one, so the rate is unknown. It measures the path to the platform's registry, which stands in for the fetch of inputs and of an image: a real fetch may differ. measured_since is the oldest of those tests, which may be hours or days old. Size Inputs and the image against low and get-menu's input_seconds.",
@@ -62,7 +63,8 @@ public static class MenuQueries
             PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.JobsRelayGibPerOrder),
             read ? [.. menu.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, menu) && Placement.GivesLand(n, true))).Select(s => s.Name)] : [],
             PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.StorageInputSeconds),
-            size => read ? DownloadOf(size, menu, nodes) : null), held);
+            size => read ? DownloadOf(size, menu, nodes) : null,
+            size => read ? ImageMostOf(size, menu, nodes) : null), held);
     }
 
     /// <summary>The range of the last speed tests of the nodes that are up and serve a size, and the oldest of them; null when none of them measured one. A range, since an order is for a size and never a node.</summary>
@@ -72,6 +74,13 @@ public static class MenuQueries
         return measured.Count == 0
             ? null
             : (measured.Min(n => n.DownloadBytesPerSecond!.Value), measured.Max(n => n.DownloadBytesPerSecond!.Value), measured.Min(n => n.DownloadMeasuredAt!.Value));
+    }
+
+    /// <summary>The largest image any node that is up and serves a size pulls now; null when none of them says, or one that serves it says no limit at all.</summary>
+    private static long? ImageMostOf(Size size, Menu menu, IReadOnlyList<NodeRecord> nodes)
+    {
+        var said = nodes.Where(n => n.State == NodeStates.Up && Placement.Serves(n, size, menu)).Select(Placement.ImageMost).ToList();
+        return said.Count == 0 || said.Any(most => most is null) ? null : said.Max();
     }
 
     public static void RegisterWith(QueryEndpoint endpoint, Menu menu, IMarketStore market, IAccountStore accounts, AppSettings settings)
