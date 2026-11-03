@@ -546,6 +546,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             {
                 ["account"] = order.AccountId,
                 ["order"] = order.Id,
+                ["attempt"] = order.Attempt,
                 ["objects"] = Whole(entry, "Objects"),
                 ["objects_fetched"] = Whole(entry, "ObjectsFetched"),
                 ["bytes"] = Whole(entry, "Bytes"),

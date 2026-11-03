@@ -90,6 +90,7 @@ public class AccountSurfaceTests
         var message = Windlet.Bus.RabbitMq.RabbitMqReadingsBus.Message(_factory.Market.Published.Last());
         var delivered = Windlet.Bus.RabbitMq.RabbitMqReadingsFeed.Read(new RabbitMQ.Client.Events.BasicDeliverEventArgs("c", 1, false, "", "windlet-readings", message.Properties, message.Body));
         var told = delivered!.Fetching!.Single()!.AsObject();
+        Assert.That(told["attempt"]!.GetValue<int>(), Is.EqualTo(1));
         Assert.That((told["account"]!.GetValue<string>(), told["order"]!.GetValue<string>(), told["objects_fetched"]!.GetValue<long>(), told["total_bytes"]!.GetValue<long>()),
             Is.EqualTo((_account, placed, 2L, 4096L)), "read back off the exchange as the stream tells it");
     }
