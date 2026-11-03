@@ -259,6 +259,35 @@ public class LiveStreamTests
             "95 GiB less 20 holds one medium: a step of the free disk less what is held, though 60 and 95 hold one medium's disk each");
     }
 
+    [Test]
+    public async Task A_nodes_room_for_images_moving_a_step_is_told_on_the_stream_and_moving_within_one_reads_nothing_again()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var account = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var host = Guid.NewGuid().ToString();
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-r");
+        using var node = _factory.WithKey(key);
+        Task<HttpResponseMessage> Report(long room) => node.PostAsync($"/api/best/tenants/{host}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = host, Node = "lab-r", Driver = "580.95", Contract = 2, Devices = new[] { Rtx }, HostMemoryBytes = 64 * GiB, FreeDiskBytes = 500 * GiB, ImageRoomBytes = room }));
+        Assert.That((await Report(32 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Up(host, "lab-r");
+        _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-r", ["state"] = "up" }, "lab-r");
+        await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
+
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(4), telemetry: true);
+        await Task.Delay(300);
+        Assert.That((await Report(31 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        await Task.Delay(LiveTelemetryFeeder.Gather + TimeSpan.FromMilliseconds(500));
+        Assert.That((await Report(12 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var told = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(m => SmallImageMost(m)).ToList();
+        Assert.That(told, Is.EqualTo(new[] { 30 * GiB, 10 * GiB }), "told when the stream opens and when it moves a step; 32 to 31 GiB moves none");
+    }
+
+    private static long SmallImageMost(Testbed.SseEvent menu) =>
+        menu.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small").GetProperty("image_most_bytes").GetInt64();
+
     private static (double Share, int Devices, int Free) Room(Testbed.SseEvent menu)
     {
         var small = menu.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small");

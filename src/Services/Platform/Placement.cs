@@ -36,9 +36,12 @@ public static class Placement
     /// an image only to the bound, since a node pulls nothing for an image its engine holds, and the platform does not know which those are.
     /// Null: it said neither.
     /// </summary>
-    public static long? ImageMost(NodeRecord node) => node.ImageBoundBytes is { } bound
-        ? Math.Min(bound, node.ImageRoomBytes ?? bound)
-        : node.ImageRoomBytes;
+    public static long? ImageMost(NodeRecord node) => ImageMost(node.ImageBoundBytes, node.ImageRoomBytes);
+
+    /// <summary>The lower of a node's bound and its room, as it said them.</summary>
+    public static long? ImageMost(long? imageBound, long? imageRoom) => imageBound is { } bound
+        ? Math.Min(bound, imageRoom ?? bound)
+        : imageRoom;
 
     /// <summary>
     /// Whether a node gives an order the network it asked for (spec#211): any node for an order that asked for none; for one that did, only a

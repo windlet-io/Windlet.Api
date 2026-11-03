@@ -134,13 +134,14 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     /// Whether a node's readings change what it offers since its last: what the menu is read from, and nothing a reading moves every
     /// time. Its free disk, the last and this one, counts as <see cref="Placement.Count"/> weighs it: by the jobs of each size it
     /// holds after the disk the node's orders hold now (as the last read of the menu saw them; a fact that moves them is read
-    /// anyway), and never more jobs than the node has devices, so a disk that hovers where no count moves reads nothing again.
+    /// anyway), and never more jobs than the node has devices, so a disk that hovers where no count moves reads nothing again. Its
+    /// room for images counts by the steps <c>image_most_bytes</c> is told in, for the same reason.
     /// </summary>
     private bool Offers(NodeReadings r)
     {
         var devices = r.Devices.Select(d => d is null ? "" : string.Join(",",
             d["id"]?.ToJsonString(), d["availability"]?.ToJsonString(), d["memory"]?["total_bytes"]?.ToJsonString(), d["compute"]?.ToJsonString(), d["slicing"]?.ToJsonString()));
-        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.SmallestSize ?? "", r.JobNetwork.ToString(), r.JobPort.ToString(), r.JobLand.ToString(), .. devices]);
+        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.SmallestSize ?? "", r.JobNetwork.ToString(), r.JobPort.ToString(), r.JobLand.ToString(), (Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes) / MenuQueries.ImageMostStep)?.ToString(CultureInfo.InvariantCulture) ?? "", .. devices]);
         var held = _held.GetValueOrDefault(r.NodeId);
         string Jobs(long? freeDisk) => string.Join("|", menu.Sizes.Where(s => s.DiskBytes is > 0).Select(s => freeDisk is { } free
             ? Math.Min(r.Devices.Count, Math.Max(0, free - held) / s.DiskBytes!.Value).ToString(CultureInfo.InvariantCulture) : ""));
