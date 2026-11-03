@@ -116,7 +116,7 @@ public static class StackQueries
             {
                 var (pricesRead, prices) = await accounts.TryGetPlatformSettingsAsync();
                 if (!pricesRead) return QueryResult.Unavailable("UNAVAILABLE", "The menu's prices could not be read; try again in a moment.");
-                var priced = menu.PricedBy(prices);
+                var priced = menu.SetBy(prices);
                 return QueryResult.Ok(new
                 {
                     currency = menu.Currency,

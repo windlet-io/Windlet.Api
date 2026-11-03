@@ -49,13 +49,16 @@ public sealed class Menu
         return Math.Round(size.PricePerSecond + (extra + GiB - 1) / GiB * (ExtraDiskPricePerGibSecond ?? 0), 12);
     }
 
-    /// <summary>The menu at the prices the platform's settings hold (behavioralstate/spec#201), its floors and its disk as they are.</summary>
-    public Menu PricedBy(IReadOnlyList<PlatformSetting> set) => new()
+    /// <summary>
+    /// The menu as the platform's settings hold it: each size at the price its amounts make (behavioralstate/spec#201) and with the disk
+    /// its setting holds (behavioralstate/spec#241), its floors as they are. Every reader of a size's price or disk reads this one.
+    /// </summary>
+    public Menu SetBy(IReadOnlyList<PlatformSetting> set) => new()
     {
         Currency = Currency,
         MaxDiskBytes = MaxDiskBytes,
         ExtraDiskPricePerGibSecond = ExtraDiskPricePerGibSecond,
-        Sizes = [.. Sizes.Select(s => PlatformSettings.Priced(set, s))]
+        Sizes = [.. Sizes.Select(s => PlatformSettings.Sized(set, PlatformSettings.Priced(set, s)))]
     };
 
     public Size? Find(string? name) => name is null ? null : Sizes.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));

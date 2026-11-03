@@ -155,9 +155,12 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!own && ImageRegistry.IsLocal(registry))
             throw new InvalidPayloadException($"Image: its registry, {registry}, is localhost or a loopback, private, link-local or other address that is not public, which no node pulls from, since its Docker would reach the host's own network. Push the image to a public registry, such as ghcr.io or docker.io, and order it from there.", new { field = "Image" });
         BoundArgs(payload["Args"] as JsonArray);
+        var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
+        if (!settingsRead) throw new PlatformUnavailableException("The menu's prices and disks could not be read; try again in a moment.");
+        var setMenu = menu.SetBy(set);
         var sizeName = Text(payload, "Size");
-        var size = menu.Find(sizeName)
-            ?? throw new InvalidPayloadException($"Size: '{sizeName}' is not on the menu. The sizes are {string.Join(", ", menu.Sizes.Select(s => s.Name))}: read get-menu.", new { field = "Size" });
+        var size = setMenu.Find(sizeName)
+            ?? throw new InvalidPayloadException($"Size: '{sizeName}' is not on the menu. The sizes are {string.Join(", ", setMenu.Sizes.Select(s => s.Name))}: read get-menu.", new { field = "Size" });
         if (own && await images.TryGetBytesAsync(image) is { } imageBytes)
         {
             await HeldSomewhereAsync(size, imageBytes);
@@ -195,12 +198,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         else if (disk is null)
             throw new InvalidPayloadException($"Land: size {size.Name} sells no disk, and what a job lands waits on its disk. Order a size with a disk_bytes.", new { field = "Land" });
         await ResolveStorageAsync(tenantId, size, disk, payload);
-        var (pricesRead, prices) = await accounts.TryGetPlatformSettingsAsync();
-        if (!pricesRead) throw new PlatformUnavailableException("The menu's prices could not be read; try again in a moment.");
-        var priced = PlatformSettings.Priced(prices, size);
-        payload["PricePerSecond"] = disk is { } held ? menu.PricedBy(prices).PriceWithDisk(priced, held) : priced.PricePerSecond;
+        payload["PricePerSecond"] = disk is { } held ? setMenu.PriceWithDisk(size, held) : size.PricePerSecond;
         payload["Currency"] = menu.Currency;
-        if (sited) payload["Sites"] = new JsonArray([.. PlatformSettings.Sites(prices).Select(s => (JsonNode?)s)]);
+        if (sited) payload["Sites"] = new JsonArray([.. PlatformSettings.Sites(set).Select(s => (JsonNode?)s)]);
         await ForwardAsync(request, "run-job", payload);
         var tenant = Text(payload, "TenantId");
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } order) && order.AccountId == tenant, Within))

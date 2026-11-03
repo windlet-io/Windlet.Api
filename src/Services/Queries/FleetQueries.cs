@@ -52,7 +52,7 @@ public static class FleetQueries
 
     private static QueryResult Unreadable() => QueryResult.Unavailable("UNAVAILABLE", "The fleet could not be read; try again in a moment.");
 
-    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, AppSettings settings)
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-fleet",
@@ -69,12 +69,14 @@ public static class FleetQueries
             {
                 var (nodesRead, nodes) = await market.TryGetAllNodesAsync();
                 var (ordersRead, orders) = await market.TryGetLivePlacedOrdersAsync();
-                if (!nodesRead || !ordersRead) return Unreadable();
+                var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
+                if (!nodesRead || !ordersRead || !settingsRead) return Unreadable();
+                var sized = menu.SetBy(set);
                 var byNode = orders.GroupBy(o => o.NodeId!).ToDictionary(g => g.Key, g => g.AsEnumerable(), StringComparer.Ordinal);
                 return QueryResult.Ok(new
                 {
                     nodes = nodes.OrderBy(n => n.AccountId != settings.FleetTenantId).ThenBy(n => n.Name, StringComparer.Ordinal).ThenBy(n => n.Id, StringComparer.Ordinal)
-                        .Select(n => View(n, settings, menu, byNode.GetValueOrDefault(n.Id) ?? [])).ToArray()
+                        .Select(n => View(n, settings, sized, byNode.GetValueOrDefault(n.Id) ?? [])).ToArray()
                 });
             },
             Scope: QueryLanes.Admin));
@@ -125,7 +127,8 @@ public static class FleetQueries
                 if (!read) return Unreadable();
                 if (node is null) return QueryResult.Missing("NODE_NOT_FOUND", $"No node '{name}' on account {account ?? settings.FleetTenantId}. get-fleet lists every node with its id and account.");
                 var (liveRead, live) = await market.TryGetLivePlacedOrdersAsync();
-                if (!liveRead) return Unreadable();
+                var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
+                if (!liveRead || !settingsRead) return Unreadable();
                 var onNode = live.Where(o => o.NodeId == node.Id).ToList();
                 var (recentRead, recent) = await market.TryGetOrdersOnNodeAsync(node.Id, RecentJobs + onNode.Count + 1);
                 if (!recentRead) return Unreadable();
@@ -133,7 +136,7 @@ public static class FleetQueries
                     .OrderByDescending(o => o.IsLive).ThenByDescending(o => o.QueuedAt).ThenBy(o => o.Id, StringComparer.Ordinal).ToList();
                 return QueryResult.Ok(new
                 {
-                    node = View(node, settings, menu, onNode),
+                    node = View(node, settings, menu.SetBy(set), onNode),
                     orders = recent.Take(RecentJobs).Select(o => new
                     {
                         order = o.Id, account = o.AccountId, size = o.Size, phase = o.Phase, device = o.Device, queued_at = o.QueuedAt, started_at = o.StartedAt,

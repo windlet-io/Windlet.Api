@@ -24,6 +24,7 @@ public sealed partial record PlatformSettingDefinition(string Name, string Label
         "console" => "Console",
         "jobs" => "Jobs",
         "price" => "Prices",
+        "size" => "Sizes",
         _ => "General"
     };
 
@@ -122,6 +123,19 @@ public static partial class PlatformSettings
     /// </summary>
     public static readonly IReadOnlyList<PlatformSettingDefinition> Amounts = [.. MenuPrices.SelectMany(p => AmountsOf(p.Size, p.PerHour))];
 
+    /// <summary>Each size's disk in the shipped menu.json: what it includes until an administrator sets otherwise.</summary>
+    private static readonly (string Size, long Bytes)[] MenuDisks = [("small", 20 * GiB), ("medium", 50 * GiB), ("large", 100 * GiB), ("xlarge", 150 * GiB)];
+
+    /// <summary>The most disk an order may have, the shipped menu.json's max_disk_bytes: no size includes more than an order may ask for.</summary>
+    private const long MostDisk = 500 * GiB;
+
+    /// <summary>
+    /// The disk each size includes (behavioralstate/spec#241): the working disk an order gets on its node for /input and /output, laid
+    /// over the menu by <see cref="Menu.SetBy"/> for every reader of it.
+    /// </summary>
+    public static readonly IReadOnlyList<PlatformSettingDefinition> Disks = [.. MenuDisks.Select(d => new PlatformSettingDefinition(DiskName(d.Size), $"{d.Size}: disk included", "bytes", d.Bytes, GiB, MostDisk,
+        $"The working disk a {d.Size} order gets on its node for /input and /output, and the least an order of it may have (run-job's DiskBytes buys more, up to get-menu's max_disk_bytes). Applies to get-menu, to placement and to every order taken from then on; an order taken already keeps its disk. A node whose free disk, less what its orders hold, is under it is not free for {d.Size}."))];
+
     public static readonly IReadOnlyList<PlatformSettingDefinition> All =
     [
         new(RegistryQuotaBytes, "Registry quota per account", "bytes", 50 * GiB, GiB, 10 * 1024 * GiB,
@@ -153,7 +167,8 @@ public static partial class PlatformSettings
         new(JobsRelayGibPerOrder, "Traffic an order's port may carry", "GiB", 100, 1, 1024 * 1024,
             "How much one order's port may carry through the gateway, both directions counted, read when the gateway routes a request: past it, its requests are refused in words, and one open is cut. The gateway counts afresh when it restarts, so this is a guard and not a meter. Not priced yet: the gateway's logs say what orders carry, so a price can be set from real figures.", null),
         new(FleetReturnMultiplier, "The fleet's return multiplier", Hundredths, 100, 0, MostMultiplier,
-            "What the fleet's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Each size's datacenter price per second is its base plus its return times this, on get-menu and on every order placed from then on; an order placed already keeps the price on its receipt.")
+            "What the fleet's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Each size's datacenter price per second is its base plus its return times this, on get-menu and on every order placed from then on; an order placed already keeps the price on its receipt."),
+        .. Disks
     ];
 
     /// <summary>What set-account-price may override for one account: every amount, and the account's own return multiplier.</summary>
@@ -186,6 +201,15 @@ public static partial class PlatformSettings
     private static partial Regex SiteShape();
 
     public static string AmountName(string size, string tier, string part) => $"price.{size}.{tier}.{part}";
+
+    public static string DiskName(string size) => $"size.{size}.disk_bytes";
+
+    /// <summary>The size with the disk its setting holds: a size whose disk is not set keeps the menu's own, as does one the catalogue does not hold.</summary>
+    public static Size Sized(IReadOnlyList<PlatformSetting> set, Size size)
+    {
+        var name = DiskName(size.Name);
+        return Find(name) is null || !set.Any(s => s.Name == name) ? size : size with { DiskBytes = Value(set, name) };
+    }
 
     private static IEnumerable<PlatformSettingDefinition> AmountsOf(string size, long perHour)
     {

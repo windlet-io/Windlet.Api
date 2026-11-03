@@ -42,29 +42,31 @@ public static class MenuQueries
     /// <summary>The menu, and whether the store answered. A store that cannot answer leaves the menu readable for a query (nothing
     /// is said to be offered or free that was not seen), but it is not the market's state, so the streams never tell it. The counts
     /// only for a caller a door authenticated (<see cref="Views.MenuView"/>). With it, the disk each node's orders hold
-    /// (<see cref="Placement.HeldDisk"/>), by node id, which the streams' feeder weighs a node's next free disk by.</summary>
-    public static async Task<(bool Read, object Answer, IReadOnlyDictionary<string, long> HeldDisk)> TryReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, bool counts)
+    /// (<see cref="Placement.HeldDisk"/>), by node id, which the streams' feeder weighs a node's next free disk by, and the menu as the
+    /// settings hold it, whose sizes' disks it weighs by (spec#241).</summary>
+    public static async Task<(bool Read, object Answer, IReadOnlyDictionary<string, long> HeldDisk, Menu Shown)> TryReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, bool counts)
     {
         var (pricesRead, prices) = await accounts.TryGetPlatformSettingsAsync();
         var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
         var (ordersRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
         var (outputsRead, outputs) = ordersRead ? await market.TryGetPendingOutputOrdersAsync() : (false, []);
         var read = pricesRead && nodesRead && ordersRead && outputsRead;
+        var shown = pricesRead ? menu.SetBy(prices) : menu;
         var held = read ? nodes.ToDictionary(n => n.Id, n => Placement.HeldDisk(n.Id, placed, outputs), StringComparer.Ordinal) : new Dictionary<string, long>();
-        return (read, Views.MenuView(pricesRead ? menu.PricedBy(prices) : menu, size =>
+        return (read, Views.MenuView(shown, size =>
         {
             if (!read) return (false, false, 0, 0);
-            var (offered, available) = Placement.Room(size, menu, nodes, placed, outputs);
-            var (devices, free) = Placement.Count(size, menu, nodes, placed, outputs);
+            var (offered, available) = Placement.Room(size, shown, nodes, placed, outputs);
+            var (devices, free) = Placement.Count(size, shown, nodes, placed, outputs);
             return (offered, available, devices, free);
         }, counts, pricesRead ? PlatformSettings.Sites(prices) : PlatformSettings.DefaultSites.Split(','),
-            read ? [.. menu.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, menu) && Placement.GivesNetwork(n, MarketCommands.Sites))).Select(s => s.Name)] : [],
-            read ? [.. menu.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, menu) && Placement.GivesPort(n, MarketCommands.AnyPort))).Select(s => s.Name)] : [],
+            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown) && Placement.GivesNetwork(n, MarketCommands.Sites))).Select(s => s.Name)] : [],
+            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown) && Placement.GivesPort(n, MarketCommands.AnyPort))).Select(s => s.Name)] : [],
             PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.JobsRelayGibPerOrder),
-            read ? [.. menu.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, menu) && Placement.GivesLand(n, true))).Select(s => s.Name)] : [],
+            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown) && Placement.GivesLand(n, true))).Select(s => s.Name)] : [],
             PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.StorageInputSeconds),
-            size => read ? DownloadOf(size, menu, nodes) : null,
-            size => read ? ImageMostOf(size, menu, nodes) : null), held);
+            size => read ? DownloadOf(size, shown, nodes) : null,
+            size => read ? ImageMostOf(size, shown, nodes) : null), held, shown);
     }
 
     /// <summary>The range of the last speed tests of the nodes that are up and serve a size, and the oldest of them; null when none of them measured one. A range, since an order is for a size and never a node.</summary>

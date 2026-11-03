@@ -302,7 +302,10 @@ public static class AccountQueries
             Execute: async (tenant, _) =>
             {
                 var (read, nodes) = await market.TryGetNodesAsync(tenant, withReadings: true);
-                return read ? QueryResult.Ok(new { nodes = nodes.Select(n => Views.Node(n, menu)).ToArray() }) : Unreadable();
+                var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
+                if (!read || !settingsRead) return Unreadable();
+                var sized = menu.SetBy(set);
+                return QueryResult.Ok(new { nodes = nodes.Select(n => Views.Node(n, sized)).ToArray() });
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -328,8 +331,9 @@ public static class AccountQueries
                 if (!read) return Unreadable();
                 if (node is null) return QueryResult.Missing("NODE_NOT_FOUND", $"No node '{name}' on this account. get-nodes lists them.");
                 var (ordersRead, orders) = await market.TryGetOrdersOnNodeAsync(node.Id, 200);
-                if (!ordersRead) return Unreadable();
-                return QueryResult.Ok(new { node = Views.Node(node, menu), workloads = orders.Select(o => Views.Workload(o, tenant)).ToArray() });
+                var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
+                if (!ordersRead || !settingsRead) return Unreadable();
+                return QueryResult.Ok(new { node = Views.Node(node, menu.SetBy(set)), workloads = orders.Select(o => Views.Workload(o, tenant)).ToArray() });
             }));
     }
 }

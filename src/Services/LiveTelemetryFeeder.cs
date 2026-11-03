@@ -38,6 +38,8 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     private int _refresh;
     private readonly Dictionary<string, (string Offer, long? FreeDisk)> _offers = new(StringComparer.Ordinal);
     private volatile IReadOnlyDictionary<string, long> _held = new Dictionary<string, long>();
+    private readonly Menu _shipped = menu;
+    private volatile Menu _menu = menu;
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         Task.WhenAll(MenuAsync(stoppingToken), ReadingsAsync(stoppingToken), FactsAsync(stoppingToken));
@@ -58,10 +60,11 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 try
                 {
                     refreshed = refreshed || await market.RefreshAsync();
-                    var (read, answer, held) = await MenuQueries.TryReadAsync(menu, market, accounts, counts: true);
+                    var (read, answer, held, shown) = await MenuQueries.TryReadAsync(_shipped, market, accounts, counts: true);
                     if (read)
                     {
                         _held = held;
+                        _menu = shown;
                         live.TellMenu(answer, clock.GetUtcNow().UtcDateTime);
                     }
                     else
@@ -143,7 +146,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
             d["id"]?.ToJsonString(), d["availability"]?.ToJsonString(), d["memory"]?["total_bytes"]?.ToJsonString(), d["compute"]?.ToJsonString(), d["slicing"]?.ToJsonString()));
         var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.SmallestSize ?? "", r.JobNetwork.ToString(), r.JobPort.ToString(), r.JobLand.ToString(), (Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes) / MenuQueries.ImageMostStep)?.ToString(CultureInfo.InvariantCulture) ?? "", r.Draining.ToString(), r.Held.ToString(), .. devices]);
         var held = _held.GetValueOrDefault(r.NodeId);
-        string Jobs(long? freeDisk) => string.Join("|", menu.Sizes.Where(s => s.DiskBytes is > 0).Select(s => freeDisk is { } free
+        string Jobs(long? freeDisk) => string.Join("|", _menu.Sizes.Where(s => s.DiskBytes is > 0).Select(s => freeDisk is { } free
             ? Math.Min(r.Devices.Count, Math.Max(0, free - held) / s.DiskBytes!.Value).ToString(CultureInfo.InvariantCulture) : ""));
         var same = _offers.TryGetValue(r.NodeId, out var was) && was.Offer == offer && Jobs(was.FreeDisk) == Jobs(r.FreeDiskBytes);
         _offers[r.NodeId] = (offer, r.FreeDiskBytes);
