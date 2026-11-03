@@ -30,6 +30,7 @@ import os
 import re
 import secrets
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -53,6 +54,7 @@ TENANT = "fleet-001"
 IMAGES = ["24.04.cuda13.0.docker", "24.04.cuda12.9-v100.docker", "26.04.cuda13.1.docker"]
 MAX_PER_HOUR = float(os.environ.get("MAX_PER_HOUR", "3.0"))
 DISK_BYTES = 100 << 30
+CLAIM_PORT = 51899
 
 rabbit_auth = "Basic " + base64.b64encode(b"guest:guest").decode()
 store_auth = "Basic " + base64.b64encode(b"admin:changeit").decode()
@@ -314,6 +316,9 @@ def sweep():
                     verda("DELETE", f"/scripts/{s['id']}")
         except Exception as e:  # every step is tried again: a paid machine must not outlive a blip
             say(f"cleanup: {type(e).__name__}, trying again")
+            # What a failed read did not see is not known to be clear.
+            left = None
+            clear_once = False
         time.sleep(15)
     return left
 
@@ -354,7 +359,13 @@ def cleanup():
 if os.environ.get("PAID") != "1":
     fail(f"this lane rents real machines: PAID=1 runs it, up to {MAX_PER_HOUR} an hour for about half an hour")
 
-# Before anything is swept: another host on the queue is another run, or the testbed's fleet, whose machines these would be.
+# Before anything is swept. A port held for the run's whole life is one run's claim, and the system lets it go however the run ends.
+claim = socket.socket()
+try:
+    claim.bind(("127.0.0.1", CLAIM_PORT))
+except OSError:
+    fail("another run of this lane is under way: it runs alone")
+# Another host on the queue is the testbed's fleet, whose machines these would be.
 try:
     if rabbit(f"queues/%2F/{QUEUE}").get("consumers", 0) > 0:
         fail(f"another host is consuming {QUEUE}: this lane runs alone")
