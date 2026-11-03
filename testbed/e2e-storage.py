@@ -8,7 +8,8 @@ refused by field, the order is placed on the node (with the platform's credentia
 which this lane plays with its own key, reads the inputs through get-job-inputs and downloads them from the store; a URL for
 another key opens nothing. It tells JobStarted and JobFinished, begins the output (a multipart upload), asks for each part when it is
 due, PUTs two parts, completes it with a listing, and the first account reads get-job-output and downloads the archive. A second order
-resumes from `orders/<order>/` (the node is told to unpack it), the output is forgotten, the object deleted, the store left empty.
+resumes from `orders/<order>/` (the node is told to unpack it). An order failed by a JobFailed saying output_follows has its output stored the same
+way, and one that says nothing has none. The outputs are forgotten, the object deleted, the store left empty.
 Last the bucket's CORS allows PUT and GET from windlet.io alone and exposes ETag, and a URL whose signed expiry was changed opens nothing.
 Free, a few minutes.
 
