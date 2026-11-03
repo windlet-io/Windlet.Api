@@ -54,7 +54,7 @@ TENANT = "fleet-001"
 IMAGES = ["24.04.cuda13.0.docker", "24.04.cuda12.9-v100.docker", "26.04.cuda13.1.docker"]
 MAX_PER_HOUR = float(os.environ.get("MAX_PER_HOUR", "3.0"))
 DISK_BYTES = 100 << 30
-CLAIM_PORT = 51899
+CLAIM_PORT = 48999  # under the system's dynamic range, where any connection may be handed it
 
 rabbit_auth = "Basic " + base64.b64encode(b"guest:guest").decode()
 store_auth = "Basic " + base64.b64encode(b"admin:changeit").decode()
@@ -364,7 +364,7 @@ claim = socket.socket()
 try:
     claim.bind(("127.0.0.1", CLAIM_PORT))
 except OSError:
-    fail("another run of this lane is under way: it runs alone")
+    fail(f"port {CLAIM_PORT} is held, by another run of this lane or something else: it runs alone")
 # Another host on the queue is the testbed's fleet, whose machines these would be.
 try:
     if rabbit(f"queues/%2F/{QUEUE}").get("consumers", 0) > 0:
