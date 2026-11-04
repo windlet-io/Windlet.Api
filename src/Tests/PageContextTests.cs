@@ -103,6 +103,7 @@ public class PageContextTests
             Assert.That(page["shows"]!["billingIdentitySet"]!.GetValue<bool>(), Is.False);
             Assert.That(page["actions"]!.AsArray().Single()!["inputs"]!["Name"]!.GetValue<string>(), Is.EqualTo("node.upgrades"));
             Assert.That(page["onlyThePerson"]!.AsArray().Select(a => a!["label"]!.GetValue<string>()), Does.Contain("Mint a key"));
+            Assert.That(page["shows"]!["agentKeys"]!.AsArray().Select(k => k!["id"]!.GetValue<string>()), Is.EqualTo(new[] { "default", "5f2a9c1e7b3d4860" }), "every agent key by its id, no node's");
         });
     }
 
@@ -213,7 +214,7 @@ public class PageContextTests
 
         Serve("get-account", account?.ToJsonString() ?? $$"""
             {"account_id":"{{Me}}","email":"person@example.com","kind":"individual","created_at":"2026-10-01T00:00:00Z","billing_identity":null,
-             "keys":[{"label":"agent","kind":"agent","created_at":"2026-10-01T00:00:00Z","last_used_at":null},{"label":"node","kind":"node","node":"rig-1"}]}
+             "keys":[{"id":"default","label":"agent","kind":"agent","created_at":"2026-10-01T00:00:00Z","last_used_at":null},{"id":"5f2a9c1e7b3d4860","label":"office","kind":"agent","created_at":"2026-10-02T00:00:00Z","last_used_at":null},{"label":"node","kind":"node","node":"rig-1"}]}
             """);
         Serve("get-workloads", $$"""{"workloads":[{"order":"{{LiveOrder}}","size":"small","phase":"running","reason":"printed-secret"}]}""");
         Serve("get-orders", $$"""

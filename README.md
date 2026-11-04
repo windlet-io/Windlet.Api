@@ -324,7 +324,8 @@ A door that sends Accounting a command a caller waits on answers once its effect
 `SettleSeconds` (20 by default), and 503 past it: the device endpoint (the registration and the code Accounting
 minted), a person's first call (the account it opens), generate-api-key and revoke-api-key (the key), approve- and
 deny-registration (the decision; approving at 10 agent keys is refused, saying to revoke one). The token endpoint mints ONE key for a registration and answers `authorization_pending`
-past the bound: a later poll collects that same key once the account opens with it, so no second claim is ever sent. A
+past the bound: a later poll collects that same key once the account opens with it, so no second claim is ever sent. An
+account that holds 10 keys by then is told in `access_denied`, saying to revoke one, and the registration stays approved. A
 store that cannot be read is a 503 with a retry, never a verdict on a key.
 
 The fake node, end to end (starts the API if none answers, registers a node on a dev account with the platform's dev
