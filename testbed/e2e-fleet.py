@@ -11,9 +11,10 @@ the API's memory. Free, seconds.
 
     python Windlet.Api/testbed/e2e-fleet.py           (KEEP=1 leaves the node standing)
 
-THE RULE: the run cleans up after itself, whatever happens (atexit): the node's Hosting stream is tombstoned, its document
-deleted, and its readings deleted from the telemetry's store once the telemetry's queues are read. The sweep deletes the
-documents of the lane's earlier nodes (named `e2e-...` on the fleet) whose stream is tombstoned, after the sweep every lane runs
+THE RULE: the run cleans up after itself, whatever happens (atexit): the administrator's key is revoked and its registration's
+stream tombstoned, the node's Hosting stream is tombstoned, its document deleted, and its readings deleted from the telemetry's
+store once the telemetry's queues are read. The sweep deletes the documents of the lane's earlier nodes (named `e2e-...` on the
+fleet) and admin registrations (labelled `e2e-fleet lane ...`) whose stream is tombstoned, after the sweep every lane runs
 (`e2e_support.sweep`): another lane's account a Synchroniser restart folded back holds orders whose output stays pending, which
 market-pm asks the market to fail, backing off and in the background, so they never hold up marking this lane's node
 (TESTBED.md, rule 7).
@@ -210,16 +211,26 @@ def cleanup():
     if registrations:
         envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-fleet", "type": "RevokeAdminKey",
                     "datacontenttype": "application/json", "dataschema": "revoke-admin-key/1.0", "data": {"CorrelationId": ADMIN, "AdminId": ADMIN}}
-        s, _ = http("POST", f"{LANE}/commands", envelope, headers={"X-Api-Key": PLATFORM_KEY, "Content-Type": "application/cloudevents+json"})
+        try:
+            s, _ = http("POST", f"{LANE}/commands", envelope, headers={"X-Api-Key": PLATFORM_KEY, "Content-Type": "application/cloudevents+json"})
+        except Exception as e:
+            s = type(e).__name__
         print(f"revoked {ADMIN}'s admin key: {s}")
         if s != 201:
             problems.append(f"revoke-admin-key answered {s}")
     for rid in sorted(registrations):
-        s, _ = http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(f'WindletAccounting-AdminRegistering-{rid}', safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
+        try:
+            s, _ = http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(f'WindletAccounting-AdminRegistering-{rid}', safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
+        except Exception as e:
+            s = type(e).__name__
         print(f"tombstoned WindletAccounting-AdminRegistering-<registration>: {s}")
         if s not in (204, 404, 410):
             problems.append(f"an admin registration's stream answered {s} to its tombstone")
-        if delete_admin_registration(rid) is None:
+        try:
+            gone = delete_admin_registration(rid)
+        except Exception:
+            gone = None
+        if gone is None:
             problems.append("the index did not delete an admin registration's document")
     for node_id in sorted(nodes):
         stream = f"WindletMarket-Hosting-{node_id}"

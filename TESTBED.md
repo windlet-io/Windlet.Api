@@ -155,14 +155,17 @@ A lane that makes an account makes a real one, in the store every testbed on the
    finds it even when the lane never learned its id, and the sweep finds one that landed after its run.
 6. The admin lane makes no account: its cleanup revokes the testbed administrator's key and tombstones its admin
    registrations' streams (`WindletAccounting-AdminRegistering-*`, their label `e2e-admin lane ...`, swept the same way).
-   The administrator's own stream (`WindletAccounting-Administering-e2e-admin-testbed`) stays, keyless: it is the
-   testbed's one administrator, the same every run, and a tombstoned stream could never be written again. So does the
+   The administrator's own stream (`WindletAccounting-Administering-e2e-admin-testbed`) stays, keyless: it is this
+   lane's one administrator, the same every run, and a tombstoned stream could never be written again. So does the
    platform's settings stream (`WindletAccounting-ConfiguringPlatform-platform-001`): the cleanup sets the registry quota
    back to the value the run found, a fact more on it.
 7. The fleet lane makes no account: its node is named `e2e-...` on `fleet-001`, and its cleanup tombstones the node's
    `WindletMarket-Hosting-<node id>` stream, deletes its document, and, once the telemetry's queues are read, its readings
-   (the latest and the history, by the node's id); the sweep deletes the documents of earlier e2e fleet nodes whose stream
-   is tombstoned, after the sweep every lane runs (rule 3). That one also clears another lane's orders a Synchroniser restart
+   (the latest and the history, by the node's id). It holds an administrator's key to hear the admin lane's stream, as rule 6
+   says of the admin lane: the key revoked, the registration's stream tombstoned (label `e2e-fleet lane ...`), the
+   administrator's own stream (`WindletAccounting-Administering-e2e-fleet-testbed`) left keyless. The sweep deletes the
+   documents of earlier e2e fleet nodes and of those registrations whose stream is tombstoned, after the sweep every lane
+   runs (rule 3). That one also clears another lane's orders a Synchroniser restart
    folded back with their output pending. market-pm asks the market to fail them, and each ask waits out the API's settle
    time; it sends in the background and backs off an ask that keeps failing, up to an hour, so they hold up none of its
    other decisions and no market-pm restart is needed (spec#189).
