@@ -3,7 +3,7 @@ opened, closed and retired from the admin lane, over Windlet.Market, Windlet.Syn
 
 The administrator's commands are sent with the platform's dev credential, the one thing here that stands in for them. The lane
 plays the machine: it claims the onboarding with the startup script's token and the hash of a key it made, as windlet-node
-does, reports one reading with that key (market-pm marks it up), measures its link by get-speed-test's layer as a node does
+does, reports one reading with that key (market-pm marks it up), hears its next reading on the admin lane's stream under an administrator's own key, since the dev credential opens no stream (spec#151), measures its link by get-speed-test's layer as a node does
 when it starts (spec#165; e2e-admin.py puts the layer on the testbed's registry) and reports the rate, which get-fleet-node
 shows with its free disk and its image bound (spec#191, spec#163: both kept by the telemetry and read back from its index), and is refused once the node is retired (market-pm marks it
 lost at once, since it holds no key). Every answer comes from the stores, never
@@ -21,10 +21,13 @@ market-pm asks the market to fail, backing off and in the background, so they ne
 import atexit
 import datetime
 import hashlib
+import json
 import os
 import re
 import secrets
+import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -40,7 +43,10 @@ LANE = f"{API}/api/best/tenants/{PLATFORM}"
 SURFACE = f"{API}/api/best/tenants/{FLEET}"
 CLAIM = f"{API}/api/best/auth/node-onboarding"
 NAME = f"e2e-{uuid.uuid4().hex[:12]}"
+ADMIN = "e2e-fleet-testbed"
+ADMIN_LABEL = "e2e-fleet lane"
 nodes = set()
+registrations = set()
 
 
 def command(schema, kind, data, key=PLATFORM_KEY, expect=201, surface=LANE):
@@ -145,8 +151,42 @@ def delete_node(node_id):
     return total
 
 
+def delete_admin_registration(rid):
+    http("POST", f"{ES}/{INDEX}/_refresh")
+    s, r = http("POST", f"{ES}/{INDEX}/_delete_by_query?refresh=true",
+                {"query": {"bool": {"filter": [{"term": {"partition.keyword": PLATFORM}}, {"term": {"docType.keyword": "AdminRegistration"}}, {"term": {"id.keyword": rid}}]}}})
+    return r.get("deleted", 0) if s == 200 and isinstance(r, dict) else 0 if s == 404 else None
+
+
+def admin_key():
+    """An administrator's own key by the admin device flow, approved with the platform's dev credential."""
+    s, asked = http("POST", f"{API}/api/best/admin/auth/device", form={"client_id": "e2e-lane", "agent_label": f"{ADMIN_LABEL} {uuid.uuid4()}"})
+    if s != 200:
+        fail(f"the admin device endpoint answered {s}")
+    registration = str(uuid.UUID(asked["device_code"].split(".", 1)[0]))
+    registrations.add(registration)
+    command("approve-admin-registration", "ApproveAdminRegistration", {"CorrelationId": registration, "AdminId": ADMIN, "UserCode": asked["user_code"]})
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        s, token = http("POST", f"{API}/api/best/auth/token", form={"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": asked["device_code"], "client_id": "e2e-lane"})
+        if s == 200:
+            return token["access_token"]
+        time.sleep(1)
+    fail("the approved registration answered no admin key within 30 s")
+
+
 def sweep():
-    """The lane's nodes a Synchroniser restart folded back after their run tombstoned them."""
+    """The lane's nodes and admin registrations a Synchroniser restart folded back after their run tombstoned them."""
+    http("POST", f"{ES}/{INDEX}/_refresh")
+    s, r = http("POST", f"{ES}/{INDEX}/_search?size=500",
+                {"query": {"bool": {"filter": [{"term": {"partition.keyword": PLATFORM}}, {"term": {"docType.keyword": "AdminRegistration"}},
+                                               {"prefix": {"agentLabel.keyword": ADMIN_LABEL}}]}}, "_source": ["id"]})
+    if s not in (200, 404):
+        fail(f"could not list the leftover admin registrations: {s}")
+    for hit in (r["hits"]["hits"] if s == 200 else []):
+        rid = hit["_source"].get("id")
+        if rid and tombstoned(f"WindletAccounting-AdminRegistering-{rid}"):
+            print(f"swept {delete_admin_registration(rid)} admin registration document(s) of an e2e run")
     found = node_documents({"prefix": {"name.keyword": "e2e-"}})
     if found is None:
         fail("could not list the fleet's leftover e2e nodes")
@@ -167,6 +207,20 @@ def cleanup():
         nodes.update(node_id for node_id, _ in found)
     if not drain_telemetry():
         problems.append("the telemetry's queues were not read to their end")
+    if registrations:
+        envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-fleet", "type": "RevokeAdminKey",
+                    "datacontenttype": "application/json", "dataschema": "revoke-admin-key/1.0", "data": {"CorrelationId": ADMIN, "AdminId": ADMIN}}
+        s, _ = http("POST", f"{LANE}/commands", envelope, headers={"X-Api-Key": PLATFORM_KEY, "Content-Type": "application/cloudevents+json"})
+        print(f"revoked {ADMIN}'s admin key: {s}")
+        if s != 201:
+            problems.append(f"revoke-admin-key answered {s}")
+    for rid in sorted(registrations):
+        s, _ = http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(f'WindletAccounting-AdminRegistering-{rid}', safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
+        print(f"tombstoned WindletAccounting-AdminRegistering-<registration>: {s}")
+        if s not in (204, 404, 410):
+            problems.append(f"an admin registration's stream answered {s} to its tombstone")
+        if delete_admin_registration(rid) is None:
+            problems.append("the index did not delete an admin registration's document")
     for node_id in sorted(nodes):
         stream = f"WindletMarket-Hosting-{node_id}"
         try:
@@ -237,6 +291,34 @@ if (node.get("status"), node.get("holds_key"), node.get("on_market")) != ("onboa
     fail(f"get-fleet-node does not show the node onboarded and off the market: {node}")
 print("ok: the node is onboarded, keyed, reporting, and off the market")
 fleet_node_state("up", "market-pm heard the node and marked it up")
+
+# 3a. Its readings on the admin lane's stream (spec#151), as the fleet page hears them: telemetry with no id, naming the node.
+heard = []
+stream = subprocess.Popen(["curl", "-sN", "-H", f"X-Api-Key: {admin_key()}", "-H", "Accept: text/event-stream", "--max-time", "15", f"{LANE}/events/stream?type=NodeReadings"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+threading.Thread(target=lambda: heard.extend((time.time(), line) for line in stream.stdout), daemon=True).start()
+try:
+    deadline = time.time() + 5
+    while not any("listening" in line for _, line in heard) and time.time() < deadline:
+        time.sleep(0.1)
+    if not any("listening" in line for _, line in heard):
+        fail("the admin lane's stream did not open for the administrator")
+    told = time.time()
+    if readings(key) != 201:
+        fail("the node's reading was refused")
+    reading = None
+    deadline = time.time() + 5
+    while reading is None and time.time() < deadline:
+        for at, line in list(heard):
+            if line.startswith("data: ") and json.loads(line[6:]).get("data", {}).get("node") == NAME:
+                reading = (at, json.loads(line[6:]))
+        time.sleep(0.05)
+    if reading is None:
+        fail("the node's reading did not arrive on the admin lane's stream within 5 s")
+finally:
+    stream.kill()
+if reading[1].get("type") != "NodeReadings" or "id" in reading[1] or reading[1]["data"].get("driver") != "580.95" or reading[1]["data"]["devices"][0].get("name") != "NVIDIA A100 80GB PCIe":
+    fail(f"the reading on the admin lane's stream is not telemetry showing what the node said: {reading[1]}")
+print(f"ok: the node's reading arrived on the admin lane's stream {reading[0] - told:.2f} s after it was sent, with no id, showing its driver and device")
 
 # 3b. The smallest size its owner sells goes with its readings, through the telemetry, to the board market-pm places by (spec#153).
 if readings(key, smallest="huge") != 400:
