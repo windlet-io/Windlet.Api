@@ -57,7 +57,7 @@ public interface ITelemetryReader
     Task<(bool Success, LogsPage Page)> TryGetLogsAsync(string tenantId, string order, long after, bool fromEnd, int limit);
 
     /// <summary>When each of these keys of the account was last used, as far back as Windlet.Telemetry keeps it, by the id of its hash.</summary>
-    Task<(bool Success, IReadOnlyDictionary<string, DateTime> Uses)> TryGetKeyUsesAsync(string tenantId, IReadOnlyCollection<string> keyIds);
+    Task<(bool Success, IReadOnlyDictionary<string, DateTime> Uses)> TryGetKeyUsesAsync(string tenantId, IReadOnlyCollection<string> keyIds, CancellationToken cancellationToken);
 
     /// <summary>A device's readings from <paramref name="from"/> to <paramref name="to"/>, in at most <paramref name="points"/> points.</summary>
     Task<(bool Success, DeviceReadings? Readings)> TryGetDeviceReadingsAsync(string nodeId, string device, DateTime from, DateTime to, int points);

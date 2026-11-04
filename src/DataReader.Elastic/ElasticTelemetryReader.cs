@@ -170,11 +170,11 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
         }
     };
 
-    public async Task<(bool Success, IReadOnlyDictionary<string, DateTime> Uses)> TryGetKeyUsesAsync(string tenantId, IReadOnlyCollection<string> keyIds)
+    public async Task<(bool Success, IReadOnlyDictionary<string, DateTime> Uses)> TryGetKeyUsesAsync(string tenantId, IReadOnlyCollection<string> keyIds, CancellationToken cancellationToken)
     {
         var uses = new Dictionary<string, DateTime>(StringComparer.Ordinal);
         if (keyIds.Count == 0) return (true, uses);
-        var (read, answer) = await SearchAsync(settings.KeyUsesStream, KeyUsesSearch(tenantId, keyIds), "agent keys' uses");
+        var (read, answer) = await SearchAsync(settings.KeyUsesStream, KeyUsesSearch(tenantId, keyIds), "agent keys' uses", cancellationToken);
         if (!read) return (false, uses);
         foreach (var bucket in answer?["aggregations"]?["keys"]?["buckets"]?.AsArray() ?? [])
             if (bucket?["key"]?.GetValue<string>() is { } key && Number(bucket["last"]?["value"]) is { } last)
@@ -185,12 +185,12 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
     private static double? Number(JsonNode? node) => node is JsonValue v && v.TryGetValue<double>(out var d) ? d : null;
 
     /// <summary>One search of a stream: its answer, null when the stream is not made yet; false when the store did not answer.</summary>
-    private async Task<(bool Success, JsonObject? Answer)> SearchAsync(string stream, JsonObject search, string what)
+    private async Task<(bool Success, JsonObject? Answer)> SearchAsync(string stream, JsonObject search, string what, CancellationToken cancellationToken = default)
     {
         try
         {
             var response = await Client.Transport.RequestAsync<StringResponse>(global::Elastic.Transport.HttpMethod.POST, $"/{stream}/_search",
-                PostData.String(search.ToJsonString()));
+                PostData.String(search.ToJsonString()), cancellationToken: cancellationToken);
             var status = response.ApiCallDetails.HttpStatusCode;
             if (status == 404) return (true, null);
             if (status != 200)

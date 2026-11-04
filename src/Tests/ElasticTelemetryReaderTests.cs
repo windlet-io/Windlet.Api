@@ -47,18 +47,18 @@ public class ElasticTelemetryReaderTests
                 }
             }
         };
-        var (read, uses) = await _reader.TryGetKeyUsesAsync("t-1", ["k-1", "k-2"]);
+        var (read, uses) = await _reader.TryGetKeyUsesAsync("t-1", ["k-1", "k-2"], CancellationToken.None);
         Assert.That(read, Is.True);
         Assert.That(uses["k-1"], Is.EqualTo(DateTimeOffset.FromUnixTimeMilliseconds(1793754000000).UtcDateTime));
         Assert.That(_elastic.Bodies[^1], Does.Contain("t-1").And.Contain("\"k-1\"").And.Contain("\"k-2\"").And.Contain("\"size\":2"), "the account's keys of now alone, however many it revoked");
 
         _elastic.MissingIndex = "windlet-key-uses-test";
-        (read, uses) = await _reader.TryGetKeyUsesAsync("t-1", ["k-1"]);
+        (read, uses) = await _reader.TryGetKeyUsesAsync("t-1", ["k-1"], CancellationToken.None);
         Assert.That(read, Is.True);
         Assert.That(uses, Is.Empty);
 
         var asked = _elastic.Bodies.Count;
-        (read, uses) = await _reader.TryGetKeyUsesAsync("t-1", []);
+        (read, uses) = await _reader.TryGetKeyUsesAsync("t-1", [], CancellationToken.None);
         Assert.That((read, uses.Count, _elastic.Bodies.Count), Is.EqualTo((true, 0, asked)), "an account with no agent key asks nothing");
     }
 

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Windlet.Services.Platform;
 using Windlet.Api.Auth;
 using Windlet.Contracts;
 
@@ -13,7 +14,7 @@ namespace Windlet.Api.Controllers;
 /// </summary>
 [AllowAnonymous]
 [ApiController]
-public class TenantsRootController(IDataReader dataReader) : ControllerBase
+public class TenantsRootController(IDataReader dataReader, KeyUses keyUses) : ControllerBase
 {
     public const string Path = "api/best/tenants";
 
@@ -40,6 +41,7 @@ public class TenantsRootController(IDataReader dataReader) : ControllerBase
         if (!accountRead) return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", "The account lookup is unavailable right now: retry in a few seconds."));
         if (account is not null && account.OpensWith(AuthConstants.Sha256Hex(sent.ToString())))
         {
+            _ = keyUses.Note(tenantId, AuthConstants.Sha256Hex(sent.ToString()));
             var (read, memberships) = await dataReader.TryGetMembershipsAsync(tenantId);
             if (!read) return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", "The account lookup is unavailable right now: retry in a few seconds."));
             tenants.AddRange(memberships.OrderBy(m => m.JoinedAt).Select(m => Entry(m.WorkspaceId, Windlet.Contracts.Model.Platform.AccountKinds.Workspace, m.WorkspaceName, m.Role)));

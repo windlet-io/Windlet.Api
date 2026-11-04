@@ -6,6 +6,7 @@ using Windlet.Api.Auth;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
 using Windlet.Services;
+using Windlet.Services.Platform;
 
 namespace Windlet.Api.Controllers;
 
@@ -24,7 +25,7 @@ namespace Windlet.Api.Controllers;
 [Authorize(AuthenticationSchemes = ApiKeyAuthenticationHandler.SchemeName + "," + BestTokenAuthenticationHandler.SchemeName + "," + SessionAuthentication.SchemeName + "," + PlatformApiKeyAuthenticationHandler.SchemeName + "," + AdminKeyAuthenticationHandler.SchemeName)]
 [Route("api/best/tenants/{tenantId}/events")]
 [ApiController]
-public sealed class EventsController(IEventFeed feed, EventStreams streams, LiveTelemetry live, IDataReader reader, AppSettings settings, ILogger<EventsController> logger) : ControllerBase
+public sealed class EventsController(IEventFeed feed, EventStreams streams, LiveTelemetry live, IDataReader reader, KeyUses keyUses, AppSettings settings, ILogger<EventsController> logger) : ControllerBase
 {
     /// <summary>How often a quiet stream says it is alive, and the door checks the credential still opens the account.</summary>
     public static TimeSpan KeepAlive { get; set; } = TimeSpan.FromSeconds(15);
@@ -193,9 +194,13 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, Live
             if (read) (read, account) = await reader.TryGetAccountAsync(person);
         }
         var key = Request.Headers[AuthConstants.ApiKeyHeaderName].ToString();
-        // Read on the detached snapshot: a keepalive is not a use of the key, so last_used_at is not touched.
-        if (read && authType == AuthTypes.ApiKey && key.Length > 0 && !account!.OpensWith(AuthConstants.Sha256Hex(key)))
-            return "the key that opened this stream no longer opens the account";
+        // Read on the detached snapshot. A stream held open is its key in use, so an agent that only listens does not read as idle.
+        if (read && authType == AuthTypes.ApiKey && key.Length > 0)
+        {
+            var hash = AuthConstants.Sha256Hex(key);
+            if (!account!.OpensWith(hash)) return "the key that opened this stream no longer opens the account";
+            _ = keyUses.Note(CommandSenders.AccountOf(User) ?? tenantId, hash);
+        }
         if (read && authType == AuthTypes.NodeKey && key.Length > 0 && account!.NodeOpenedBy(AuthConstants.Sha256Hex(key)) is null)
             return "the node's key that opened this stream was revoked or replaced";
         if (SignInEnded()) return "the sign-in that opened this stream has ended";

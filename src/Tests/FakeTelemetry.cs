@@ -11,19 +11,32 @@ namespace Windlet.Tests;
 public sealed class FakeTelemetry : ILogsBus, IKeyUseBus, INodeLogs, ITelemetryReader
 {
     private readonly Dictionary<(string Tenant, string Key), DateTime> _keyUses = [];
+    private readonly Dictionary<(string Tenant, string Key), int> _keyUsesTold = [];
 
     public Task PublishAsync(string tenantId, string keyId, DateTime usedAt)
     {
-        lock (_gate) _keyUses[(tenantId, keyId)] = usedAt;
+        lock (_gate)
+        {
+            _keyUses[(tenantId, keyId)] = usedAt;
+            _keyUsesTold[(tenantId, keyId)] = _keyUsesTold.GetValueOrDefault((tenantId, keyId)) + 1;
+        }
         return Task.CompletedTask;
     }
 
+    /// <summary>How many times a key's use was told.</summary>
+    public int KeyUsesOf(string tenantId, string keyId) { lock (_gate) return _keyUsesTold.GetValueOrDefault((tenantId, keyId)); }
+
     /// <summary>The read of keys' uses never answers.</summary>
     public bool KeyUsesStall { get; set; }
+    public volatile bool KeyUsesReadCancelled;
 
-    public Task<(bool Success, IReadOnlyDictionary<string, DateTime> Uses)> TryGetKeyUsesAsync(string tenantId, IReadOnlyCollection<string> keyIds)
+    public Task<(bool Success, IReadOnlyDictionary<string, DateTime> Uses)> TryGetKeyUsesAsync(string tenantId, IReadOnlyCollection<string> keyIds, CancellationToken cancellationToken)
     {
-        if (KeyUsesStall) return new TaskCompletionSource<(bool, IReadOnlyDictionary<string, DateTime>)>().Task;
+        if (KeyUsesStall)
+        {
+            cancellationToken.Register(() => KeyUsesReadCancelled = true);
+            return new TaskCompletionSource<(bool, IReadOnlyDictionary<string, DateTime>)>().Task;
+        }
         lock (_gate)
             return Task.FromResult<(bool, IReadOnlyDictionary<string, DateTime>)>((Readable,
                 Readable ? _keyUses.Where(u => u.Key.Tenant == tenantId && keyIds.Contains(u.Key.Key)).ToDictionary(u => u.Key.Key, u => u.Value) : new Dictionary<string, DateTime>()));

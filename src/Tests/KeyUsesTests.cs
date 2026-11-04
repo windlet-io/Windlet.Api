@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
@@ -110,6 +111,53 @@ public class KeyUsesTests
         var read = await agent.GetAsync($"/api/best/tenants/{account}/queries/get-account").WaitAsync(TimeSpan.FromSeconds(10));
         Assert.That(read.IsSuccessStatusCode, Is.True, await read.Content.ReadAsStringAsync());
         Assert.That((await Testbed.Json(read)).GetProperty("last_use_known").GetBoolean(), Is.False);
+        Assert.That(await Testbed.Eventually(() => Task.FromResult(factory.Telemetry.KeyUsesReadCancelled), TimeSpan.FromSeconds(5)), Is.True, "the read is let go of, not left to pile up");
+    }
+
+    [Test]
+    public async Task Asking_which_accounts_a_key_opens_is_a_use_of_it()
+    {
+        await using var factory = new WindletServerFactory();
+        var account = "key-uses-" + Guid.NewGuid().ToString("N");
+        var key = await Testbed.KeyFor(factory, account, "listing");
+        using var agent = factory.WithKey(key);
+        var listed = await agent.GetAsync("/api/best/tenants");
+        Assert.That(listed.IsSuccessStatusCode, Is.True, await listed.Content.ReadAsStringAsync());
+        Assert.That(await ReadsAsUsed(factory, account, key, "listing"), Is.True);
+    }
+
+    [Test]
+    public async Task A_stream_held_open_keeps_its_key_in_use_though_nothing_else_is_asked()
+    {
+        var was = Windlet.Api.Controllers.EventsController.KeepAlive;
+        Windlet.Api.Controllers.EventsController.KeepAlive = TimeSpan.FromMilliseconds(100);
+        try
+        {
+            await using var factory = new WindletServerFactory();
+            var account = "key-uses-" + Guid.NewGuid().ToString("N");
+            var key = await Testbed.KeyFor(factory, account, "listening");
+            var keyId = Account.UseIdOf(Windlet.Api.Auth.AuthConstants.Sha256Hex(key));
+            factory.Services.GetRequiredService<AppSettings>().KeyUseSeconds = 1;
+            using var agent = factory.WithKey(key);
+            using var open = new CancellationTokenSource();
+            using var stream = await agent.GetAsync($"/api/best/tenants/{account}/events/stream", HttpCompletionOption.ResponseHeadersRead, open.Token);
+            Assert.That(stream.IsSuccessStatusCode, Is.True);
+            var reading = Task.Run(async () =>
+            {
+                try
+                {
+                    await using var body = await stream.Content.ReadAsStreamAsync(open.Token);
+                    var buffer = new byte[1024];
+                    while (await body.ReadAsync(buffer, open.Token) > 0) { }
+                }
+                catch (OperationCanceledException) { }
+            });
+            Assert.That(await Testbed.Eventually(() => Task.FromResult(factory.Telemetry.KeyUsesOf(account, keyId) >= 2), TimeSpan.FromSeconds(10)), Is.True,
+                "told again while the stream stays open");
+            await open.CancelAsync();
+            await reading;
+        }
+        finally { Windlet.Api.Controllers.EventsController.KeepAlive = was; }
     }
 
     private static async Task<bool> ReadsAsUsed(WindletServerFactory factory, string account, string key, string label)

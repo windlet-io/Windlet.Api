@@ -138,13 +138,14 @@ public static class AccountQueries
     /// <summary>An agent key's last use is telemetry too: not read in its time, it is not known, and the account still answers. Null then.</summary>
     private static async Task<IReadOnlyDictionary<string, DateTime>?> KeyUsesOf(ITelemetryReader telemetry, Account account, AppSettings settings)
     {
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(1, settings.KeyUsesReadSeconds)));
         try
         {
-            var (read, uses) = await telemetry.TryGetKeyUsesAsync(account.Id, account.AgentKeys.Select(k => Account.UseIdOf(k.Hash)).ToList())
-                .WaitAsync(TimeSpan.FromSeconds(Math.Max(1, settings.KeyUsesReadSeconds)));
+            var (read, uses) = await telemetry.TryGetKeyUsesAsync(account.Id, account.AgentKeys.Select(k => Account.UseIdOf(k.Hash)).ToList(), bound.Token)
+                .WaitAsync(bound.Token);
             return read ? uses : null;
         }
-        catch (TimeoutException) { return null; }
+        catch (OperationCanceledException) { return null; }
     }
 
     public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader, ITelemetryReader telemetry, AppSettings settings)
@@ -152,7 +153,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-account",
             Version: "1.0",
-            Description: "The account itself: its id (the tenant), when it was created, the email its sign-in verified, and the keys it holds: up to 10 agent keys (each its id for revoke-api-key, its label, when it was issued, when it was last used, within about a minute, by a request with the key itself, its exchange for a token, a docker login or a connection through a job's port, and null when not in the last 90 days; last_use_known is false when those times could not be read, so a null then says nothing) and one per registered node. Never the keys themselves. Takes no parameters.",
+            Description: "The account itself: its id (the tenant), when it was created, the email its sign-in verified, and the keys it holds: up to 10 agent keys (each its id for revoke-api-key, its label, when it was issued, when it was last used, within about a minute, by a request with the key itself, a stream it holds open, its exchange for a token, a docker login or a connection through a job's port, and null when not in the last 90 days; last_use_known is false when those times could not be read, so a null then says nothing) and one per registered node. Never the keys themselves. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The account. Takes no parameters.",
