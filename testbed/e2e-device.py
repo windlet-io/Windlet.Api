@@ -176,6 +176,25 @@ for issued in extra:
     command("revoke-api-key", "RevokeApiKey", {"TenantId": TENANT, "KeyId": issued["key_id"]})
 print("ok: each of them is revoked by the id it was answered with")
 
+# 5d. A key's use reaches get-account on the real path, the broker and the telemetry store, with no fact on the account's stream
+# (spec#245); a key minted and never used stays unchanged.
+unused = command("generate-api-key", "GenerateApiKey", {"TenantId": TENANT, "Label": "e2e unused"})["answer"]
+before = account_newest()["eventNumber"]
+deadline, used = time.time() + 45, None
+while time.time() < deadline and not used:
+    s, view = account_with(second)
+    agents = {k["label"]: k for k in view["keys"] if k["kind"] == "agent"} if s == 200 else {}
+    used = agents.get("e2e-lane on a second machine", {}).get("last_used_at")
+    time.sleep(1)
+if not used or view.get("last_use_known") is not True:
+    fail(f"the key in use never showed its last use on get-account: {str(view)[:300]}")
+if agents["e2e unused"]["last_used_at"] is not None:
+    fail(f"a key never used reads as used: {agents['e2e unused']}")
+if account_newest()["eventNumber"] != before:
+    fail("using a key appended a fact to the account's stream")
+print("ok: a key in use shows its last use, a key never used does not, and no fact comes of either")
+command("revoke-api-key", "RevokeApiKey", {"TenantId": TENANT, "KeyId": unused["key_id"]})
+
 # 6. The agent opts the account's nodes into automatic upgrades (spec#134, spec#148 decision 9): one fact on the account's
 # stream, its sender the account, read back on get-settings; the same value again appends nothing; a value it does not take is a 400.
 held = upgrades(second)
