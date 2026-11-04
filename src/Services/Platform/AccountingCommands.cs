@@ -68,7 +68,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         // The support thread (spec#230), on the person's own stream: their words, an administrator's answer, its email; who wrote is the sender.
         ["submit-feedback"] = ["TenantId", "FeedbackId", "Message", "Page", "Context", "Trail"],
         ["submit-support-reply"] = ["TenantId", "ReplyId", "Message"],
-        ["send-support-reply-email"] = ["TenantId", "ReplyId"]
+        ["send-support-reply-email"] = ["TenantId", "ReplyId"],
+        ["draw-cash"] = ["TenantId", "Ref", "Kind", "Amount", "Currency", "At"]
     };
 
     public const string Source = "accounting";

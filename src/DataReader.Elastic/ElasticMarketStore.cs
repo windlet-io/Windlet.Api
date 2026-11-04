@@ -66,6 +66,14 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         return (read, docs.Select(ToOrder).ToList());
     }
 
+    public async Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetUndrawnRunsAsync(int limit)
+    {
+        var (read, docs) = await SearchAsync("undrawn runs", limit, "endedAt",
+            [Term("docType.keyword", DocTypes.Order), f => f.Range(r => r.Number(n => n.Field("billedMillionths").Gt(0)))],
+            m => m.Exists(e => e.Field("drawnMillionths")));
+        return (read, docs.Select(ToOrder).ToList());
+    }
+
     public async Task<(bool Success, IReadOnlyList<NodeRecord> Nodes)> TryGetNodesAsync(string tenantId, bool withReadings = false)
     {
         var (read, docs) = await SearchAsync("nodes", Window, "registeredAt", [Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Node)]);
@@ -303,6 +311,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         BilledSeconds = d.BilledSeconds,
         BilledMillionths = d.BilledMillionths,
         MeteredCause = d.MeteredCause,
+        DrawnMillionths = d.DrawnMillionths,
         Outcome = d.Outcome,
         Reason = d.Reason,
         Job = d.Job,

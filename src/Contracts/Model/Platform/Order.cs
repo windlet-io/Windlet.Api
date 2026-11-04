@@ -109,6 +109,8 @@ public sealed class Order
     public long? BilledSeconds { get; set; }
     public long? BilledMillionths { get; set; }
     public string? MeteredCause { get; set; }
+    /// <summary>What Accounting drew from the account's cash for it (spec#203), in whole millionths; null until drawn, and on a run that cost nothing.</summary>
+    public long? DrawnMillionths { get; set; }
     public string? Outcome { get; set; }
     public string? Reason { get; set; }
 

@@ -469,6 +469,9 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
     public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetPendingOutputOrdersAsync() =>
         Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.OutputState == OutputStates.Pending).Select(o => Copy(o)!).ToList(), []);
 
+    public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetUndrawnRunsAsync(int limit) =>
+        Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.BilledMillionths > 0 && o.DrawnMillionths is null).OrderByDescending(o => o.EndedAt).Take(limit).Select(o => Copy(o)!).ToList(), []);
+
     public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLivePlacedOrdersAsync() =>
         Read<IReadOnlyList<Order>>(() => _searchablePlaced ?? LivePlaced(), []);
 
@@ -498,7 +501,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion, HostMemoryBytes = o.HostMemoryBytes,
         DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Network = o.Network, Land = o.Land, LandedCount = o.LandedCount, ExitCode = o.ExitCode, LandedBytes = o.LandedBytes, Sites = o.Sites, Port = o.Port, Endpoint = o.Endpoint, ListeningAt = o.ListeningAt, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount,
         OutputFiles = o.OutputFiles, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason,
-        OrderedBy = o.OrderedBy, OrderedByKind = o.OrderedByKind, Phase = o.Phase, Attempt = o.Attempt, Attempts = o.Attempts, RequeuedAt = o.RequeuedAt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, MeteredSeconds = o.MeteredSeconds, BilledSeconds = o.BilledSeconds, BilledMillionths = o.BilledMillionths, MeteredCause = o.MeteredCause, Outcome = o.Outcome,
+        OrderedBy = o.OrderedBy, OrderedByKind = o.OrderedByKind, Phase = o.Phase, Attempt = o.Attempt, Attempts = o.Attempts, RequeuedAt = o.RequeuedAt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, MeteredSeconds = o.MeteredSeconds, BilledSeconds = o.BilledSeconds, BilledMillionths = o.BilledMillionths, MeteredCause = o.MeteredCause, DrawnMillionths = o.DrawnMillionths, Outcome = o.Outcome,
         Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince
     };
 

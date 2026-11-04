@@ -122,7 +122,7 @@ public class Program
             RegistrationQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>(), settings);
             AdminQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>());
             SettingsQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), settings);
-            CashQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), menu, settings);
+            CashQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), market, menu, settings);
             WorkspaceQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>());
             SupportQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>());
             MarketBoardQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>());

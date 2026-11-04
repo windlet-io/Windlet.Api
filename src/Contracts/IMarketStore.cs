@@ -27,6 +27,9 @@ public interface IMarketStore
     /// <summary>Every account's orders whose output is still pending: the disk their nodes keep for them until the output is stored or failed.</summary>
     Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetPendingOutputOrdersAsync();
 
+    /// <summary>Every account's orders billed more than nothing whose cash is not drawn yet, newest end first, at most limit (spec#203): what funding-pm aligns on.</summary>
+    Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetUndrawnRunsAsync(int limit);
+
     /// <summary>Makes what the Synchroniser last wrote searchable: it writes without waiting for the index's refresh (about a
     /// second), so a search right after a fact it told would miss it. Whether the store answered.</summary>
     Task<bool> RefreshAsync();

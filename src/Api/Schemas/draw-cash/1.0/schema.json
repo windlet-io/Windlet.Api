@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DrawCash",
+  "description": "Draws from an account's cash what an order that ended was billed, as the market metered it (spec#203). The funding process manager sends it for each run list-undrawn-runs names; a person or an agent never does. Draws once per Ref, on an account open or closed, and can leave the balance below zero. Produces: CashDrawnV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The account the order was placed by. The route binds it."
+    },
+    "Ref": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?!\\n)$",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "What the draw is for: the order, as list-undrawn-runs names it."
+    },
+    "Kind": {
+      "type": "string",
+      "enum": [
+        "compute"
+      ],
+      "description": "What was used: compute, an order's run."
+    },
+    "Amount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000000000,
+      "description": "Whole millionths of the currency: what the metering billed."
+    },
+    "Currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}(?!\\n)$",
+      "description": "The currency, as three capitals."
+    },
+    "At": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the order ended."
+    }
+  },
+  "required": [
+    "TenantId",
+    "Ref",
+    "Kind",
+    "Amount",
+    "Currency",
+    "At"
+  ],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "platform"
+}

@@ -59,6 +59,54 @@ public class CashTests
 
     private int Sent(string schema) => _factory.Accounting.Sent.Count(s => s.DataSchema!.ToString() == $"{schema}/1.0");
 
+    private async Task<string> Ended(long billed, string cause = "job", long? drawn = null)
+    {
+        var id = Guid.NewGuid().ToString();
+        var sent = await _agent.PostAsync($"/api/best/tenants/{_person}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = _person, Size = "small", Image = "ghcr.io/example/train:1", Args = new[] { "--epochs", "1" } }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        _factory.Market.End(id, "finished", "exited 0");
+        var order = _factory.Market.Order(id)!;
+        (order.MeteredSeconds, order.BilledSeconds, order.BilledMillionths, order.MeteredCause, order.DrawnMillionths) = (100, billed > 0 ? 100 : 0, billed, cause, drawn);
+        return id;
+    }
+
+    private Task<HttpResponseMessage> Draw(HttpClient client, string order, long amount) =>
+        client.PostAsync($"/api/best/tenants/{_person}/commands", Testbed.Envelope("draw-cash", "DrawCash", new { TenantId = _person, Ref = order, Kind = "compute", Amount = amount, Currency = "EUR", At = DateTime.UtcNow }));
+
+    [Test]
+    public async Task The_platform_lists_each_run_billed_and_not_drawn_and_its_draw_takes_the_amount_from_the_cash_once()
+    {
+        Assert.That((await Grant()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var billed = await Ended(40_000);
+        await Ended(0, "node");
+        await Ended(12_000, drawn: 12_000);
+
+        using var platform = _factory.AsPlatform();
+        var runs = (await Query(platform, "platform-001", "list-undrawn-runs")).GetProperty("runs");
+        Assert.That(runs.EnumerateArray().Select(r => r.GetProperty("order").GetString()), Is.EqualTo(new[] { billed }), "neither the run its node ended nor the one drawn");
+        Assert.That((runs[0].GetProperty("account").GetString(), runs[0].GetProperty("amount").GetInt64(), runs[0].GetProperty("currency").GetString()), Is.EqualTo((_person, 40_000L, "EUR")));
+
+        var draw = await Draw(platform, billed, 40_000);
+        Assert.That(draw.StatusCode, Is.EqualTo(HttpStatusCode.Created), await draw.Content.ReadAsStringAsync());
+        Assert.That((await Draw(platform, billed, 40_000)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "a second send is taken and records nothing");
+        Assert.That((await Cash()).GetProperty("balance").GetInt64(), Is.EqualTo(25_000_000L - 40_000L), "drawn once");
+        var drawnFact = (await Query(_agent, _person, "get-cash-history")).GetProperty("entries").EnumerateArray().First();
+        Assert.That((drawnFact.GetProperty("type").GetString(), drawnFact.GetProperty("ref").GetString(), drawnFact.GetProperty("amount").GetInt64()), Is.EqualTo(("CashDrawn", billed, -40_000L)));
+    }
+
+    [Test]
+    public async Task Neither_a_person_nor_their_agent_draws_cash_or_lists_the_undrawn_runs()
+    {
+        var order = await Ended(40_000);
+        Assert.That((await Draw(_agent, order, 40_000)).IsSuccessStatusCode, Is.False);
+        Assert.That(Sent("draw-cash"), Is.Zero);
+        Assert.That(await _agent.GetStringAsync($"/api/best/tenants/{_person}/commands"), Does.Not.Contain("draw-cash"));
+        Assert.That(await _agent.GetStringAsync($"/api/best/tenants/{_person}/queries"), Does.Not.Contain("list-undrawn-runs"));
+        Assert.That((await _agent.GetAsync($"{Lane}/queries/list-undrawn-runs")).IsSuccessStatusCode, Is.False);
+        Assert.That((await _session.GetAsync($"{Lane}/queries/list-undrawn-runs")).IsSuccessStatusCode, Is.False, "an administrator's lane does not list it either: it is the platform's");
+    }
+
     private static async Task Created(Task<HttpResponseMessage> sent)
     {
         var answer = await sent;

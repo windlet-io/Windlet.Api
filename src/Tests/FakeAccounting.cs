@@ -365,6 +365,19 @@ public sealed class FakeAccounting : IAccountStore
                         }
                     }
                     break;
+                case "draw-cash":
+                    // As the component records it: once by its Ref, on an account open or closed, and below zero if it must.
+                    if (Text(data, "TenantId") is { } drawer && _accounts.ContainsKey(drawer))
+                    {
+                        if (!_cash.TryGetValue(drawer, out var drawn)) _cash[drawer] = drawn = [];
+                        if (drawn.All(f => f.Type != CashFactTypes.Drawn || f.Ref != Text(data, "Ref")))
+                        {
+                            var amount = data["Amount"]!.GetValue<long>();
+                            drawn.Add(new CashFact(CashFactTypes.Drawn, Text(data, "Ref")!, -amount, (drawn.LastOrDefault()?.Balance ?? 0) - amount, null, now,
+                                $"{now:yyyyMMdd'T'HHmmss.fffffff}:{Text(data, "Ref")}", SenderId: Text(data, CommandSender.IdField), SenderKind: Text(data, CommandSender.KindField)));
+                        }
+                    }
+                    break;
                 case "record-cash-bought":
                     if (Text(data, "TenantId") is { } buyer && _accounts.ContainsKey(buyer))
                     {

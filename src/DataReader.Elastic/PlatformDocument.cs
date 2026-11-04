@@ -101,6 +101,7 @@ internal sealed class PlatformDocument
     public long? BilledSeconds { get; set; }
     public long? BilledMillionths { get; set; }
     public string? MeteredCause { get; set; }
+    public long? DrawnMillionths { get; set; }
     public DateTime? StoppingSince { get; set; }
     public string? Job { get; set; }
     public string? Image { get; set; }

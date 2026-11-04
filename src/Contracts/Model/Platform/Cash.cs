@@ -26,4 +26,5 @@ public static class CashFactTypes
     public const string Bought = "CashBought";
     public const string TakenBack = "CashTakenBack";
     public const string Restored = "CashRestored";
+    public const string Drawn = "CashDrawn";
 }
