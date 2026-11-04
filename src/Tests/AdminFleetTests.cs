@@ -69,14 +69,20 @@ public class AdminFleetTests
     [Test]
     public async Task Onboard_node_writes_the_owner_settings_it_is_given_into_the_script()
     {
-        var sent = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-small-disk", DiskFloorGiB = 20, ImageBoundGiB = 40, JobMemoryGiB = 9 }));
+        var sent = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-small-disk", DiskFloorGiB = 20, ImageBoundGiB = 40, JobMemoryGiB = 17 }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
-        var script = (await Testbed.Json(sent)).GetProperty("answer").GetProperty("startup_script").GetString()!;
-        Assert.That(script, Does.Contain("WINDLET_DISK_FLOOR=20G").And.Contain("WINDLET_IMAGE_BOUND=40G").And.Contain("memory=9"));
+        var answer = (await Testbed.Json(sent)).GetProperty("answer");
+        var script = answer.GetProperty("startup_script").GetString()!;
+        Assert.That(script, Does.Contain("WINDLET_DISK_FLOOR=20G").And.Contain("WINDLET_IMAGE_BOUND=40G").And.Contain("memory=17"));
+        Assert.That(answer.GetProperty("note").GetString(), Does.Contain("17 GiB of the machine's memory").And.Contain("replaces those defaults").And.Not.Contain("less 8"));
 
         var refused = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-no-disk", DiskFloorGiB = 0 }));
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a floor of nothing is not what this is for");
         Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("DiskFloorGiB"));
+
+        var sellsNothing = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-no-memory", JobMemoryGiB = 9 }));
+        Assert.That(sellsNothing.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "job memory under the smallest size sells nothing");
+        Assert.That(await sellsNothing.Content.ReadAsStringAsync(), Does.Contain("JobMemoryGiB").And.Contain("small").And.Contain("16 GiB"));
     }
 
     private string? _renterKey;

@@ -179,7 +179,9 @@ public class JobNetworkTests
         var set = Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z", new(30, 60, 12));
         Assert.That(set, Does.Contain("echo WINDLET_DISK_FLOOR=30G >> /etc/windlet-node/env")
             .And.Contain("echo WINDLET_IMAGE_BOUND=60G >> /etc/windlet-node/env")
-            .And.Contain("memory=12\n").And.Not.Contain("MemTotal"));
+            .And.Contain("memory=12\n").And.Contain("JobMemoryGiB: this machine has"));
+        Assert.That(plain, Does.Not.Contain("JobMemoryGiB"), "the machine's own memory less the host's share cannot be over the machine");
+        Assert.That(set.IndexOf("JobMemoryGiB: this machine has", StringComparison.Ordinal), Is.LessThan(set.IndexOf("curl -fsSL", StringComparison.Ordinal)), "it stops before it installs anything");
     }
 
     [TestCase("pypi.org,HuggingFace.co, pypi.org ", "pypi.org,huggingface.co")]
