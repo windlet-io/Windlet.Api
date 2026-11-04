@@ -146,8 +146,9 @@ if stops(owner_key) != [] or stops(second_key) != []:
     fail("the account's own key or the other node's reads the stop kept to the node that failed it")
 print(f"ok: {first_name} alone is told JobStopping, '{REASON}'")
 
-command(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": second_name, "Facts": [
-    fact("JobStarted", order, second_name), fact("JobFinished", order, second_name, {"exit_code": 0})]}, second_key)
+command(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": second_name, "Facts": [fact("JobStarted", order, second_name)]}, second_key)
+time.sleep(2.5)
+command(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": second_name, "Facts": [fact("JobFinished", order, second_name, {"exit_code": 0})]}, second_key)
 ended = eventually("the order finished", lambda: (s := query(owner, "get-orders", owner_key))[0] == 200
                    and next((o for o in s[1]["orders"] if o["order"] == order and o["phase"] == "ended"), None))
 attempts = ended.get("attempts") or []
@@ -163,7 +164,7 @@ def metered():
 
 told = eventually("its end metered on the account's stream", metered)
 data = told[0].get("data", {})
-if len(told) != 1 or data.get("order") != order or data.get("cause") != "job" or data.get("billed_seconds") != data.get("seconds") or any(k in data for k in ("node", "node_id", "peer", "device")):
+if len(told) != 1 or data.get("order") != order or data.get("cause") != "job" or not data.get("billed_seconds") or data.get("billed_seconds") != data.get("seconds") or any(k in data for k in ("node", "node_id", "peer", "device")):
     fail(f"the account's stream does not tell its end metered once, caused by the job and naming no node: {told}")
 s, usage = query(owner, "get-usage", owner_key)
 job = next((j for j in (usage or {}).get("jobs", []) if j.get("order") == order), None) if s == 200 else None
