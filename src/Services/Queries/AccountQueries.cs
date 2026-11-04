@@ -28,6 +28,10 @@ public static class AccountQueries
             "deadline_seconds": { "type": ["integer", "null"] },
             "land": { "type": "boolean", "description": "Whether what the order's job moves into /land reaches the account's storage as it runs" },
             "exit_code": { "type": ["integer", "null"], "description": "What its job exited with, once it finished: 0 is the job's own success, and any other number is the job's own failure, though outcome still says finished and it is billed as run (get-job-logs says why). Null for an order that did not finish, whose reason says why" },
+            "billed": { "type": ["object", "null"], "description": "What its end was billed, once the platform metered it (RunMetered on the stream says the same): null until it ends", "properties": {
+              "seconds": { "type": "integer", "description": "The seconds billed" },
+              "cost": { "type": "number", "description": "In its receipt's currency" },
+              "cause": { "type": "string", "enum": ["job", "client", "node"], "description": "What ended it: job (finished or failed on its own), client (stopped, or past its deadline), node (its node lost or failed it after the start: billed nothing)" } } },
             "landed_count": { "type": "integer", "description": "How many files of /land are stored, as objects under landed/<order>/" },
             "landed_bytes": { "type": "integer", "description": "Their bytes" },
             "network": { "type": "string", "enum": ["none", "sites"], "description": "What the order asked to reach: none, or the sites get-menu's job_network lists" },

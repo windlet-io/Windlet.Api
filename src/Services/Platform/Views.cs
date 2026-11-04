@@ -30,6 +30,7 @@ public static class Views
         land = o.Land,
         landed_count = o.LandedCount,
         exit_code = o.ExitCode,
+        billed = Metered(o) is var (billedSeconds, billedCost) ? new { seconds = (long)billedSeconds, cost = billedCost, cause = o.MeteredCause } : null,
         landed_bytes = o.LandedBytes,
         output_state = o.Output,
         receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes }

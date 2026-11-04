@@ -181,6 +181,19 @@ public class AccountSurfaceTests
             "it ran 50 s, and none of them is billed");
         var read = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-orders"))).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == id);
         Assert.That(read.GetProperty("reason").GetString(), Does.Contain("not the order").And.Contain("nothing was billed"));
+        var billed = read.GetProperty("billed");
+        Assert.That((billed.GetProperty("seconds").GetInt64(), billed.GetProperty("cost").GetDouble(), billed.GetProperty("cause").GetString()), Is.EqualTo((0L, 0d, "node")),
+            "get-orders says what the order was billed, so a page needs no sum of its own");
+        var workload = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-node?node=lab-s"))).GetProperty("workloads").EnumerateArray().Single(w => w.GetProperty("order").GetString() == id);
+        Assert.That(workload.GetProperty("reason").GetString(), Does.Contain("nothing was billed"), "the host reads the same words on its node's workload");
+    }
+
+    [Test]
+    public async Task An_order_not_yet_metered_says_nothing_of_what_it_was_billed()
+    {
+        var id = await Order();
+        var read = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-orders"))).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == id);
+        Assert.That(read.GetProperty("billed").ValueKind, Is.EqualTo(JsonValueKind.Null));
     }
 
     [Test]
