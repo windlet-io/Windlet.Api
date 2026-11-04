@@ -130,11 +130,11 @@ public static partial class PlatformSettings
     private const long MostDisk = 500 * GiB;
 
     /// <summary>
-    /// The disk each size includes (behavioralstate/spec#241): the working disk an order gets on its node for /input and /output, laid
+    /// The disk each size includes (behavioralstate/spec#241): the working disk an order gets on its node for /input, /output and /work, laid
     /// over the menu by <see cref="Menu.SetBy"/> for every reader of it.
     /// </summary>
     public static readonly IReadOnlyList<PlatformSettingDefinition> Disks = [.. MenuDisks.Select(d => new PlatformSettingDefinition(DiskName(d.Size), $"{d.Size}: disk included", "bytes", d.Bytes, GiB, MostDisk,
-        $"The working disk a {d.Size} order gets on its node for /input and /output, and the least an order of it may have (run-job's DiskBytes buys more, up to get-menu's max_disk_bytes). Applies to get-menu, to placement and to every order taken from then on; an order taken already keeps its disk. A node whose free disk, less what its orders hold, is under it is not free for {d.Size}."))];
+        $"The working disk a {d.Size} order gets on its node for /input, /output and /work, and the least an order of it may have (run-job's DiskBytes buys more, up to get-menu's max_disk_bytes). Applies to get-menu, to placement and to every order taken from then on; an order taken already keeps its disk. A node whose free disk, less what its orders hold, is under it is not free for {d.Size}."))];
 
     public static readonly IReadOnlyList<PlatformSettingDefinition> All =
     [

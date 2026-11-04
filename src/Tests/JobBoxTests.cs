@@ -42,7 +42,7 @@ public class JobBoxTests
     {
         var schema = await Read("commands/run-job/1.0");
 
-        Assert.That(schema, Does.Contain("no network").And.Contain("no inbound port").And.Contain("read-only filesystem except /tmp").And.Contain("uid 65534"));
+        Assert.That(schema, Does.Contain("no network").And.Contain("no inbound port").And.Contain("read-only filesystem except /tmp").And.Contain("/work, scratch on the order").And.Contain("uid 65534"));
         Assert.That(schema, Does.Contain(LocalRun), "the agent can try the image as the node will run it, for nothing");
         Assert.That(schema, Does.Contain("get-stacks"), "and is pointed at the stacks when it would fetch a model at start");
         Assert.That(schema, Does.Contain("pulling is not billed"));

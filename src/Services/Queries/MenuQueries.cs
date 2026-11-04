@@ -20,7 +20,7 @@ public static class MenuQueries
             "host_memory_bytes": { "type": "integer" },
             "share": { "type": "number", "description": "The part of a card's compute the size stands for: 1 for a whole card" },
             "price_per_second": { "type": "number", "description": "What a second costs, in the menu's currency, the fee included" },
-            "disk_bytes": { "type": "integer", "description": "The disk the size includes for /input and /output; run-job's DiskBytes asks for more" },
+            "disk_bytes": { "type": "integer", "description": "The disk the size includes for /input, /output and /work; run-job's DiskBytes asks for more" },
             "offered": { "type": "boolean", "description": "Whether some device of the platform could hold it, on a node whose jobs share at least its host memory (a node that names none gives no size with a host memory floor), up or not, and whatever its build's contract: short_of says when such a node cannot take an order now" },
             "available_now": { "type": "boolean", "description": "Whether one has the room now: a free device, on a node whose running orders leave its host memory free, that neither drains to upgrade itself nor is held for its build's contract" },
             "free_share": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "How much of the size's room is free now, 0 to 1: of the devices that serve it (on the nodes that are up and sell it; a card serves every size whose floors it meets, so one booked for small leaves medium and large too), the share that could start it at once. 1 when all are free, 0 when an order would queue; null when it is not offered" },
