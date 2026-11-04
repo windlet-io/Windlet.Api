@@ -77,7 +77,7 @@ those five events. `Payments__AutomaticTax=false` turns the provider's tax off, 
 `extra_disk_price_per_gib_second`, from `src/Api/menu.json`, each size at the price of its `price.*` platform settings and with the disk of its `size.<name>.disk_bytes` once an administrator has set one, spec#241),
 `get-onboarding-info` and, on a host with a registry signing key, `get-runtimes` (spec#161: the runtimes the nodes keep,
 each its public `from` to build on and the platform's copy a node pulls when it starts unless its owner turned that off,
-and how to layer an image so a node pulls it fast: every layer about 1 GB, a node downloading 8 at once where its
+and how to layer an image so a node pulls it fast: every layer about 1 GB but a model its engine reads as one file, a node downloading 8 at once where its
 installer set Docker so, 3 elsewhere), and sign-in: a person signs in with Hanko on the site; an agent registers by the device flow
 (`POST /api/best/auth/device`, the person approves on the site, the key from `POST /api/best/auth/token`).
 

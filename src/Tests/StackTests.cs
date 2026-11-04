@@ -286,7 +286,7 @@ public class StackTests
         Assert.That((runtime.GetProperty("name").GetString(), runtime.GetProperty("from").GetString(), runtime.GetProperty("image").GetString()),
             Is.EqualTo(("llama.cpp-server-cuda", RuntimeFrom, RuntimeImage)));
         Assert.That(body.GetProperty("layers_at_once").GetInt32(), Is.EqualTo(StackQueries.LayersAtOnce));
-        Assert.That(body.GetProperty("layering").GetString(), Does.Contain("about 1 GB").And.Contain("llama-gguf-split").And.Contain("its own COPY").And.Contain("COPY --from"));
+        Assert.That(body.GetProperty("layering").GetString(), Does.Contain("about 1 GB").And.Contain("llama-gguf-split").And.Contain("its own COPY").And.Contain("COPY --from").And.Contain("reads as one file"));
 
         var schema = await (await _http.GetAsync("/api/best/public/queries/get-runtimes/1.0")).Content.ReadAsStringAsync();
         Assert.That(schema, Does.Contain("FROM").And.Contain("downloads only the layers built on it"), "the description says why to build on one");
