@@ -176,6 +176,26 @@ public class UnitTests
     }
 
     [Test]
+    public async Task A_read_of_the_newest_events_stops_soon_after_the_end_however_busy_the_stream_stays()
+    {
+        var sent = System.Threading.Channels.Channel.CreateUnbounded<Windlet.Contracts.ToldEvent>();
+        using var stop = new CancellationTokenSource();
+        var writing = Task.Run(async () =>
+        {
+            for (long at = 1; !stop.IsCancellationRequested; at++)
+            {
+                await sent.Writer.WriteAsync(OnStream(at));
+                await Task.Delay(20);
+            }
+        });
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await ToTheEnd(sent, end: 3);
+        stop.Cancel();
+        await writing;
+        Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(10)), "messages arriving more often than the wait do not hold the read open for its longest");
+    }
+
+    [Test]
     public async Task A_read_of_the_newest_events_ends_when_another_accounts_message_marks_the_end_and_answers_only_what_it_accepts()
     {
         var sent = System.Threading.Channels.Channel.CreateUnbounded<Windlet.Contracts.ToldEvent>();

@@ -22,7 +22,7 @@ public sealed class StreamEventFeed(AppSettings settings, ILogger<StreamEventFee
     public const string Stream = "windlet-changes";
     public const int Prefetch = 100;
 
-    /// <summary>How long a read of the newest events waits for one more once it has reached where the stream ended when it began: the rest of that chunk comes at once.</summary>
+    /// <summary>How long a read of the newest events goes on once it has reached where the stream ended when it began: the rest of that chunk comes at once, and what is written after it is not this read's.</summary>
     public static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(400);
     /// <summary>The longest a read of the newest events reads before it says it could not reach the end.</summary>
     public static readonly TimeSpan Longest = TimeSpan.FromSeconds(30);
@@ -80,16 +80,18 @@ public sealed class StreamEventFeed(AppSettings settings, ILogger<StreamEventFee
         over.CancelAfter(longest);
         while (true)
         {
-            using var wait = CancellationTokenSource.CreateLinkedTokenSource(over.Token);
-            if (reached) wait.CancelAfter(quiet);
             ToldEvent told;
-            try { told = await events.ReadAsync(wait.Token); }
+            try { told = await events.ReadAsync(over.Token); }
             catch (Exception e) when (e is ChannelClosedException || (e is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 if (reached) break;
                 throw new EventsNotReadException($"The stream was not read to its end within {longest.TotalSeconds:0} seconds, so what it holds for this account cannot be said: ask again in a moment.");
             }
-            reached |= told.Id >= end;
+            if (!reached && told.Id >= end)
+            {
+                reached = true;
+                over.CancelAfter(quiet);
+            }
             if (ReferenceEquals(told.Envelope, Elsewhere) || (where is not null && !where(told.Envelope))) continue;
             newest.Enqueue(told);
             if (newest.Count > limit) newest.Dequeue();
@@ -100,7 +102,7 @@ public sealed class StreamEventFeed(AppSettings settings, ILogger<StreamEventFee
     /// <summary>Where the stream ends now: the place of the first message of its last chunk and the account it is of; none when it holds no message.</summary>
     private async Task<(long Offset, string Account)?> EndAsync(CancellationToken ct)
     {
-        var (channel, events, held) = await ConsumeAsync([], "last", delivery => OffsetOf(delivery) is { } offset && JsonNode.Parse(delivery.Body.Span) is JsonObject message ? new ToldEvent(offset, message) : null, ct);
+        var (channel, events, held) = await ConsumeAsync([], "last", delivery => OffsetOf(delivery) is { } offset && Message(delivery) is { } message ? new ToldEvent(offset, message) : null, ct);
         try
         {
             using var within = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -117,10 +119,6 @@ public sealed class StreamEventFeed(AppSettings settings, ILogger<StreamEventFee
                 if (told.Envelope["tenantId"] is JsonValue t && t.TryGetValue<string>(out var tenant)) return (told.Id, Account(tenant));
             }
         }
-        catch (JsonException)
-        {
-            throw new EventsNotReadException("The end of the stream could not be read, so what it holds for this account cannot be said: ask again in a moment.");
-        }
         finally { await CloseAsync(channel, events); }
     }
 
@@ -128,6 +126,12 @@ public sealed class StreamEventFeed(AppSettings settings, ILogger<StreamEventFee
 
     private static long? OffsetOf(BasicDeliverEventArgs delivery) =>
         delivery.BasicProperties.Headers?.TryGetValue("x-stream-offset", out var o) == true && o is long offset ? offset : null;
+
+    private static JsonObject? Message(BasicDeliverEventArgs delivery)
+    {
+        try { return JsonNode.Parse(delivery.Body.Span) as JsonObject; }
+        catch (JsonException) { return null; }
+    }
 
     private static ToldEvent? OfElsewhere(BasicDeliverEventArgs delivery) => OffsetOf(delivery) is { } offset ? new ToldEvent(offset, Elsewhere) : null;
 
