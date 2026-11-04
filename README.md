@@ -211,13 +211,13 @@ menu (`Menu`, as on an account's stream) and the inputs being fetched (`InputsFe
 | command | `approve-admin-registration`, `deny-admin-registration` (the approver is the credential, the code counted per administrator as a person's is) | the administrator's session only (`x-sender: person`) |
 | query | `get-fleet` (every node, the fleet's and those registered on an account: its `node_id`, `owner`, account, status on the market, state, key held, hardware as last reported, its free disk, the `sizes` each device is sold as and the floors that stop the next, and its `orders` not ended), `get-fleet-node` (`node=` its id or its name, `account=` with a name of a node registered on an account; with its readings, its orders and `jobs`, `jobs_truncated` and `key`) | the administrator's session, their agent's admin key |
 | events | `GET /events/stream` (SSE, `Last-Event-ID` resumes; `type`, `correlationId`, `source`), `GET /events` (the newest, filtered before the page is cut): the admin feed below | the administrator's session, their agent's admin key |
-| command | `onboard-node` (`Name`; answers the machine's startup script once), `open-node`, `close-node`, `retire-node` (`Node`, `TenantId` only for a node registered on an account) | the administrator's session, their agent's admin key |
+| command | `onboard-node` (`Name`, and `DiskFloorGiB`, `ImageBoundGiB` and `JobMemoryGiB` for a machine the node's defaults do not fit; answers the machine's startup script once), `open-node`, `close-node`, `retire-node` (`Node`, `TenantId` only for a node registered on an account) | the administrator's session, their agent's admin key |
 
 **The fleet** (spec#129): the platform's own nodes are onboarded on the reserved account `FleetTenantId` (`fleet-001`),
 held by no person: no session or agent key opens its route, only its nodes' keys, and Accounting holds no account for it.
 `onboard-node` mints a one-time token, sends only its hash and its expiry (`NodeOnboardingMinutes`, 60) to Windlet.Market,
 and answers once a startup script holding the token: it writes `/etc/windlet-node/env` (`WINDLET_URL`,
-`WINDLET_ACCOUNT`, `WINDLET_NODE`, `WINDLET_ONBOARDING_TOKEN`, `WINDLET_DATA`, and `WINDLET_JOB_MEMORY` as the machine's
+`WINDLET_ACCOUNT`, `WINDLET_NODE`, `WINDLET_ONBOARDING_TOKEN`, `WINDLET_DATA`, what of `WINDLET_DISK_FLOOR` and `WINDLET_IMAGE_BOUND` the command names, and `WINDLET_JOB_MEMORY` as the command names it or as the machine's
 `MemTotal` less `NodeOnboarding.ReservedGiB`, 8 GiB, since a fleet machine runs nothing but the node, spec#157), downloads Windlet.Node's signed installer
 and runs it, which starts the node as its service (spec#156); the answer and the `onboard-a-node` workflow say what the
 machine needs. Sent again while the node is onboarding, the new

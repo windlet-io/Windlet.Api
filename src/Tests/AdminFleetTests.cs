@@ -66,6 +66,19 @@ public class AdminFleetTests
         Assert.That(claimed.StatusCode, Is.EqualTo(HttpStatusCode.OK), await claimed.Content.ReadAsStringAsync());
     }
 
+    [Test]
+    public async Task Onboard_node_writes_the_owner_settings_it_is_given_into_the_script()
+    {
+        var sent = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-small-disk", DiskFloorGiB = 20, ImageBoundGiB = 40, JobMemoryGiB = 9 }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        var script = (await Testbed.Json(sent)).GetProperty("answer").GetProperty("startup_script").GetString()!;
+        Assert.That(script, Does.Contain("WINDLET_DISK_FLOOR=20G").And.Contain("WINDLET_IMAGE_BOUND=40G").And.Contain("memory=9"));
+
+        var refused = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-no-disk", DiskFloorGiB = 0 }));
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a floor of nothing is not what this is for");
+        Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("DiskFloorGiB"));
+    }
+
     private string? _renterKey;
 
     private async Task<string> Order(string size = "small", string image = "ghcr.io/example/render:1")

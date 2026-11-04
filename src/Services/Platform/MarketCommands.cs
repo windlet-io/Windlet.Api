@@ -423,7 +423,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!await Settle.UntilAsync(async () => (await market.TryGetNodeAsync(fleet, name)) is (true, { } node) && node.TokenHash == hash && (nodeId = node.Id) is not null, Within))
             throw new PlatformUnavailableException("The onboarding is not confirmed yet: read get-fleet-node in a moment, and send onboard-node again for a new startup script if it shows no onboarding.");
         if (request.Data is JsonObject data) data["CorrelationId"] = nodeId;
-        answers.Put(request.Id, NodeOnboarding.Pending(fleet, name, token, expiresAt));
+        var said = request.Data as JsonObject ?? [];
+        answers.Put(request.Id, NodeOnboarding.Pending(fleet, name, token, expiresAt,
+            new NodeOnboarding.OwnerSettings(Number(said, nameof(NodeOnboarding.OwnerSettings.DiskFloorGiB)), Number(said, nameof(NodeOnboarding.OwnerSettings.ImageBoundGiB)), Number(said, nameof(NodeOnboarding.OwnerSettings.JobMemoryGiB)))));
     }
 
     /// <summary>
