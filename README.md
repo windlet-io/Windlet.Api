@@ -89,8 +89,10 @@ asked: another account's repository and the catalog are left out, so the registr
 is the key's PEM (a sealed secret mounted on the cluster; the testbed's is made by `testbed/registry-key.ps1`); without it
 there is no registry route and no `get-registry`, and a key file that is missing stops the host at its start.
 The registry checks a token by its signature and expiry alone, so a token works for its whole `Registry:TokenSeconds`
-(15 minutes): one issued before its key was revoked still pushes and pulls until then, and a node's pull, issued while its
-order was live, outlives the order by as long. Every account's quota there is the platform setting `registry.quota_bytes` (50 GiB until an administrator sets it), which
+(15 minutes): one issued before its key was revoked still pushes and pulls until then. A node's pull token works for
+`Registry:NodePullTokenSeconds` (6 hours, the node's default `WINDLET_PULL_LONGEST`), since the engine asks for each layer as
+it starts it, cannot ask for a new token, and starts a pull it gives up again from nothing (spec#175). So one issued while
+its order was live outlives the order by as long, pulling that one repository alone. Every account's quota there is the platform setting `registry.quota_bytes` (50 GiB until an administrator sets it), which
 `get-registry` states; what an account keeps is not measured yet, so no push is refused for it. `Registry:CleanUp` says when the untagged images go. `run-job` takes an image
 on `Registry:Host` only under the ordering account's id (the testbed's registry on localhost is the platform's, not a
 local one). It sizes such an image from its manifest first (`IImageSizes`, `RegistryImageSizes`: a pull of that repository signed

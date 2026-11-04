@@ -179,6 +179,8 @@ public class RegistrySettings
     public string SigningKeyFile { get; set; } = string.Empty;
     /// <summary>How long a token works; a client asks for another when it runs out.</summary>
     public int TokenSeconds { get; set; } = 900;
+    /// <summary>How long a node's pull token works: as long as a node allows a pull to run by default (its WINDLET_PULL_LONGEST), since the engine asks the registry for each layer as it starts that layer and cannot ask for a new token, and a pull it gives up it starts again from nothing.</summary>
+    public int NodePullTokenSeconds { get; set; } = 6 * 60 * 60;
     /// <summary>When the registry deletes the untagged images and the layers no tagged image uses, said to accounts as it reads.</summary>
     public string CleanUp { get; set; } = "every Sunday from 03:30 UTC, for a few minutes";
     /// <summary>

@@ -70,9 +70,9 @@ public sealed class RegistryTokens
     }
 
     /// <summary>A token for <paramref name="subject"/> with the access granted, for the registry's service alone.</summary>
-    public (string Token, int ExpiresIn, DateTimeOffset IssuedAt) Issue(string subject, IReadOnlyList<RegistryAccess> access, DateTimeOffset now)
+    public (string Token, int ExpiresIn, DateTimeOffset IssuedAt) Issue(string subject, IReadOnlyList<RegistryAccess> access, DateTimeOffset now, bool forNodesPull = false)
     {
-        var seconds = Math.Max(60, _settings.TokenSeconds);
+        var seconds = Math.Max(60, forNodesPull ? _settings.NodePullTokenSeconds : _settings.TokenSeconds);
         var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = _settings.Issuer,

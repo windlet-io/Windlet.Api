@@ -265,7 +265,8 @@ public class RegistryTests
         var body = await Testbed.Json(answer);
         var token = await Validated(body.GetProperty("token").GetString()!);
         Assert.That(body.GetProperty("registry").GetString(), Is.EqualTo(WindletServerFactory.RegistryHost));
-        Assert.That(body.GetProperty("expires_in").GetInt32(), Is.EqualTo(900));
+        Assert.That(body.GetProperty("expires_in").GetInt32(), Is.EqualTo(6 * 60 * 60), "as long as a node allows a pull to run, since the engine cannot ask for another partway");
+        Assert.That(token.ValidTo, Is.EqualTo(DateTime.UtcNow.AddHours(6)).Within(TimeSpan.FromMinutes(1)));
         Assert.That(Access(token), Is.EquivalentTo(new[] { ($"{renter}/qwen-coder", new[] { "pull" }) }), "pull, never push, and that one repository");
         Assert.That(token.Subject, Is.EqualTo($"node:{@operator}/{node}"));
 

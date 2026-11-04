@@ -89,7 +89,7 @@ public static class RegistryQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-pull-credential",
             Version: "1.0",
-            Description: $"For a node: a credential to pull from {registry.Host}, the platform's registry, where an account keeps the images it orders and the platform its stacks and the runtimes the nodes keep. order = an order placed on it: that order's repository, answered only while the order is live on this node; an image on any other registry is pulled without one (NOT_ON_REGISTRY). runtime = the name of a runtime get-runtimes lists: that runtime's repository, to pull its image when the node starts and keep it (RUNTIME_NOT_LISTED for any other name). Exactly one of the two. It pulls that one repository alone, never pushes, and works for expires_in seconds; ask again for a later pull. Pass it to the registry as a bearer token; never write it to a log.",
+            Description: $"For a node: a credential to pull from {registry.Host}, the platform's registry, where an account keeps the images it orders and the platform its stacks and the runtimes the nodes keep. order = an order placed on it: that order's repository, answered only while the order is live on this node; an image on any other registry is pulled without one (NOT_ON_REGISTRY). runtime = the name of a runtime get-runtimes lists: that runtime's repository, to pull its image when the node starts and keep it (RUNTIME_NOT_LISTED for any other name). Exactly one of the two. It pulls that one repository alone, never pushes, and works for expires_in seconds, as long as a node allows a pull to run by default (six hours), since the engine cannot ask for a new one partway through a pull; ask again for a later pull. Pass it to the registry as a bearer token; never write it to a log.",
             ParametersSchema: """
                 {
                   "description": "The pull credential of an order placed on this node, or of a runtime the nodes keep.",
@@ -123,7 +123,7 @@ public static class RegistryQueries
                     var runtime = stacks.FindRuntime(runtimeName, registry.Host);
                     if (runtime is null)
                         return QueryResult.Missing("RUNTIME_NOT_LISTED", "No runtime of that name is one get-runtimes lists: read get-runtimes again and keep what it names.");
-                    var (kept, keptExpiresIn, _) = tokens.Issue($"node:{tenant}/{node}", [new RegistryAccess(ImageRegistry.Repository(runtime.Image), ["pull"])], DateTimeOffset.UtcNow);
+                    var (kept, keptExpiresIn, _) = tokens.Issue($"node:{tenant}/{node}", [new RegistryAccess(ImageRegistry.Repository(runtime.Image), ["pull"])], DateTimeOffset.UtcNow, forNodesPull: true);
                     return QueryResult.Credential(new { registry = registry.Host, token = kept, expires_in = keptExpiresIn });
                 }
                 if (node is null || id is null) return QueryResult.Missing("ORDER_NOT_FOUND", "No order of that id is placed on this node.");
@@ -142,7 +142,7 @@ public static class RegistryQueries
                     : RegistryTokens.Grant(order.AccountId, [$"repository:{repository}:pull"]);
                 if (access.Count == 0)
                     return QueryResult.Error("NOT_ON_REGISTRY", $"The order's image is not one of {registry.Host}'s accounts': pull it as it is named, without a credential.");
-                var (token, expiresIn, _) = tokens.Issue($"node:{tenant}/{node}", access, DateTimeOffset.UtcNow);
+                var (token, expiresIn, _) = tokens.Issue($"node:{tenant}/{node}", access, DateTimeOffset.UtcNow, forNodesPull: true);
                 return QueryResult.Credential(new { registry = registry.Host, token, expires_in = expiresIn });
             },
             Scope: QueryLanes.Node));
