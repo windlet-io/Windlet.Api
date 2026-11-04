@@ -64,6 +64,9 @@ public static class NodeOnboarding
         # keep this script secret.
         set -eu
         umask 077
+        machine=$(( $(grep -m1 '^MemTotal:' /proc/meminfo | tr -dc 0-9) / 1048576 ))
+        memory={(owner?.JobMemoryGiB is { } job ? job.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"$(( machine - {ReservedGiB} ))")}
+        {(owner?.JobMemoryGiB is null ? "" : "[ \"$memory\" -le \"$machine\" ] || { echo \"JobMemoryGiB: this machine has $machine GiB of memory and the node does not start on $memory: send onboard-node again with no more than that, and at least what the smallest size needs, or use a larger machine\" >&2; exit 1; }")}
         install -d -m 0700 /etc/windlet-node
         cat > /etc/windlet-node/env <<'WINDLET'
         WINDLET_URL={origin}
@@ -76,9 +79,6 @@ public static class NodeOnboarding
         chmod 0600 /etc/windlet-node/env
         {(owner?.DiskFloorGiB is { } floor ? $"echo WINDLET_DISK_FLOOR={floor}G >> /etc/windlet-node/env" : "")}
         {(owner?.ImageBoundGiB is { } bound ? $"echo WINDLET_IMAGE_BOUND={bound}G >> /etc/windlet-node/env" : "")}
-        machine=$(( $(grep -m1 '^MemTotal:' /proc/meminfo | tr -dc 0-9) / 1048576 ))
-        memory={(owner?.JobMemoryGiB is { } job ? job.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"$(( machine - {ReservedGiB} ))")}
-        {(owner?.JobMemoryGiB is null ? "" : "[ \"$memory\" -le \"$machine\" ] || { echo \"JobMemoryGiB: this machine has $machine GiB of memory and the node does not start on $memory: send onboard-node again with $machine or less\" >&2; exit 1; }")}
         [ "$memory" -ge 1 ] || memory=1
         echo "WINDLET_JOB_MEMORY=$memory"G >> /etc/windlet-node/env
         installer=$(mktemp)

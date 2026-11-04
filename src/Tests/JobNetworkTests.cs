@@ -181,7 +181,7 @@ public class JobNetworkTests
             .And.Contain("echo WINDLET_IMAGE_BOUND=60G >> /etc/windlet-node/env")
             .And.Contain("memory=12\n").And.Contain("JobMemoryGiB: this machine has"));
         Assert.That(plain, Does.Not.Contain("JobMemoryGiB"), "the machine's own memory less the host's share cannot be over the machine");
-        Assert.That(set.IndexOf("JobMemoryGiB: this machine has", StringComparison.Ordinal), Is.LessThan(set.IndexOf("curl -fsSL", StringComparison.Ordinal)), "it stops before it installs anything");
+        Assert.That(set.IndexOf("JobMemoryGiB: this machine has", StringComparison.Ordinal), Is.LessThan(set.IndexOf("WINDLET_ONBOARDING_TOKEN", StringComparison.Ordinal)), "it stops before the token is on the machine's disk or anything is installed");
     }
 
     [TestCase("pypi.org,HuggingFace.co, pypi.org ", "pypi.org,huggingface.co")]
