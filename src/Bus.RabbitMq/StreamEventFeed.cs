@@ -22,10 +22,15 @@ public sealed class StreamEventFeed(AppSettings settings, ILogger<StreamEventFee
     public const string Stream = "windlet-changes";
     public const int Prefetch = 100;
 
-    /// <summary>How long a read of the newest events waits for one more before it takes what it read as all the stream holds.</summary>
-    public static TimeSpan Quiet { get; set; } = TimeSpan.FromMilliseconds(400);
-    /// <summary>The longest a read of the newest events reads, however much the stream holds.</summary>
-    public static TimeSpan Longest { get; set; } = TimeSpan.FromSeconds(5);
+    /// <summary>How long a read of the newest events waits for one more once it has reached where the stream ended when it began: the rest of that chunk comes at once.</summary>
+    public static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(400);
+    /// <summary>The longest a read of the newest events reads before it says it could not reach the end.</summary>
+    public static readonly TimeSpan Longest = TimeSpan.FromSeconds(30);
+    /// <summary>How long a stream that says it holds nothing is given to show a message before it is taken as empty.</summary>
+    public static readonly TimeSpan EmptyWithin = TimeSpan.FromSeconds(1);
+
+    /// <summary>What a read of the newest events holds for a delivery of another account: only its place in the stream counts.</summary>
+    private static readonly JsonObject Elsewhere = [];
 
     public static Dictionary<string, object?> Arguments() => new()
     {
@@ -42,51 +47,103 @@ public sealed class StreamEventFeed(AppSettings settings, ILogger<StreamEventFee
 
     public async Task<IEventSubscription> OpenAsync(string tenantId, long? after, CancellationToken ct)
     {
-        var (channel, events) = await ConsumeAsync(tenantId, after is { } offset ? offset + 1 : "next", ct);
+        var account = Account(tenantId);
+        var (channel, events, _) = await ConsumeAsync([account], after is { } offset ? offset + 1 : "next", delivery => Read(delivery, account), ct);
         return new Subscription(channel, events);
     }
 
     /// <summary>
-    /// The account's newest events: the stream read from its first kept offset, filtered to the account, until it has been quiet
-    /// for <see cref="Quiet"/> (all it holds is read) or <see cref="Longest"/> has passed; the last <paramref name="limit"/>, newest first.
+    /// The account's newest events: the stream read from its first kept offset, filtered to the account, to where it ended when
+    /// the read began; the last <paramref name="limit"/>, newest first. A filtered reader is told nothing of the chunks it skips, so
+    /// silence does not say it reached the end: it also asks for the account of the stream's last message, whose chunk it is then
+    /// sure to be sent, and that message's place says it is there.
     /// </summary>
     public async Task<IReadOnlyList<ToldEvent>> NewestAsync(string tenantId, int limit, CancellationToken ct, Func<JsonObject, bool>? where = null)
     {
-        var (channel, events) = await ConsumeAsync(tenantId, "first", ct);
+        if (await EndAsync(ct) is not { } end) return [];
+        var account = Account(tenantId);
+        var (channel, events, _) = await ConsumeAsync([account, end.Account], "first", delivery => Read(delivery, account) ?? OfElsewhere(delivery), ct);
+        try { return await ToTheEndAsync(events.Reader, end.Offset, limit, where, Quiet, Longest, ct); }
+        finally { await CloseAsync(channel, events); }
+    }
+
+    /// <summary>
+    /// What a read has been sent, to the place <paramref name="end"/> and for <paramref name="quiet"/> after it: the last
+    /// <paramref name="limit"/> events it accepts, newest first. Stopped before that place by <paramref name="longest"/> or by the stream
+    /// closing, it throws, since what it holds is then not all there is.
+    /// </summary>
+    public static async Task<IReadOnlyList<ToldEvent>> ToTheEndAsync(ChannelReader<ToldEvent> events, long end, int limit, Func<JsonObject, bool>? where, TimeSpan quiet, TimeSpan longest, CancellationToken ct)
+    {
         var newest = new Queue<ToldEvent>();
-        try
+        var reached = false;
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        over.CancelAfter(longest);
+        while (true)
         {
-            using var longest = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            longest.CancelAfter(Longest);
-            while (true)
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(over.Token);
+            if (reached) wait.CancelAfter(quiet);
+            ToldEvent told;
+            try { told = await events.ReadAsync(wait.Token); }
+            catch (Exception e) when (e is ChannelClosedException || (e is OperationCanceledException && !ct.IsCancellationRequested))
             {
-                using var quiet = CancellationTokenSource.CreateLinkedTokenSource(longest.Token);
-                quiet.CancelAfter(Quiet);
-                ToldEvent told;
-                try { told = await events.Reader.ReadAsync(quiet.Token); }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { break; }
-                catch (ChannelClosedException) { break; }
-                if (where is not null && !where(told.Envelope)) continue;
-                newest.Enqueue(told);
-                if (newest.Count > limit) newest.Dequeue();
+                if (reached) break;
+                throw new EventsNotReadException($"The stream was not read to its end within {longest.TotalSeconds:0} seconds, so what it holds for this account cannot be said: ask again in a moment.");
             }
-        }
-        finally
-        {
-            events.Writer.TryComplete();
-            try { await channel.CloseAsync(); } catch (Exception) { /* already gone with its connection */ }
-            await channel.DisposeAsync();
+            reached |= told.Id >= end;
+            if (ReferenceEquals(told.Envelope, Elsewhere) || (where is not null && !where(told.Envelope))) continue;
+            newest.Enqueue(told);
+            if (newest.Count > limit) newest.Dequeue();
         }
         return newest.Reverse().ToList();
     }
 
-    private async Task<(IChannel Channel, Channel<ToldEvent> Events)> ConsumeAsync(string tenantId, object offset, CancellationToken ct)
+    /// <summary>Where the stream ends now: the place of the first message of its last chunk and the account it is of; none when it holds no message.</summary>
+    private async Task<(long Offset, string Account)?> EndAsync(CancellationToken ct)
     {
-        var account = tenantId.Trim().ToLowerInvariant();
+        var (channel, events, held) = await ConsumeAsync([], "last", delivery => OffsetOf(delivery) is { } offset && JsonNode.Parse(delivery.Body.Span) is JsonObject message ? new ToldEvent(offset, message) : null, ct);
+        try
+        {
+            using var within = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            within.CancelAfter(held == 0 ? EmptyWithin : Longest);
+            while (true)
+            {
+                ToldEvent told;
+                try { told = await events.Reader.ReadAsync(within.Token); }
+                catch (Exception e) when (e is ChannelClosedException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+                {
+                    if (held == 0) return null;
+                    throw new EventsNotReadException("The end of the stream could not be read, so what it holds for this account cannot be said: ask again in a moment.");
+                }
+                if (told.Envelope["tenantId"] is JsonValue t && t.TryGetValue<string>(out var tenant)) return (told.Id, Account(tenant));
+            }
+        }
+        catch (JsonException)
+        {
+            throw new EventsNotReadException("The end of the stream could not be read, so what it holds for this account cannot be said: ask again in a moment.");
+        }
+        finally { await CloseAsync(channel, events); }
+    }
+
+    private static string Account(string tenantId) => tenantId.Trim().ToLowerInvariant();
+
+    private static long? OffsetOf(BasicDeliverEventArgs delivery) =>
+        delivery.BasicProperties.Headers?.TryGetValue("x-stream-offset", out var o) == true && o is long offset ? offset : null;
+
+    private static ToldEvent? OfElsewhere(BasicDeliverEventArgs delivery) => OffsetOf(delivery) is { } offset ? new ToldEvent(offset, Elsewhere) : null;
+
+    private static async Task CloseAsync(IChannel channel, Channel<ToldEvent> events)
+    {
+        events.Writer.TryComplete();
+        try { await channel.CloseAsync(); } catch (Exception) { /* already gone with its connection */ }
+        await channel.DisposeAsync();
+    }
+
+    private async Task<(IChannel Channel, Channel<ToldEvent> Events, uint Held)> ConsumeAsync(string[] accounts, object offset, Func<BasicDeliverEventArgs, ToldEvent?> read, CancellationToken ct)
+    {
         var channel = await (await ConnectionAsync(ct)).CreateChannelAsync(cancellationToken: ct);
         try
         {
-            await channel.QueueDeclareAsync(Stream, durable: true, exclusive: false, autoDelete: false, arguments: Arguments(), cancellationToken: ct);
+            var declared = await channel.QueueDeclareAsync(Stream, durable: true, exclusive: false, autoDelete: false, arguments: Arguments(), cancellationToken: ct);
             await channel.BasicQosAsync(0, Prefetch, false, ct);
             var events = Channel.CreateBounded<ToldEvent>(new BoundedChannelOptions(Prefetch) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
             var consumer = new AsyncEventingBasicConsumer(channel);
@@ -94,7 +151,7 @@ public sealed class StreamEventFeed(AppSettings settings, ILogger<StreamEventFee
             {
                 try
                 {
-                    if (Read(delivery, account) is { } told) await events.Writer.WriteAsync(told);
+                    if (read(delivery) is { } told) await events.Writer.WriteAsync(told);
                     await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false);
                 }
                 catch (ChannelClosedException)
@@ -111,14 +168,14 @@ public sealed class StreamEventFeed(AppSettings settings, ILogger<StreamEventFee
             channel.ChannelShutdownAsync += (_, _) => { events.Writer.TryComplete(); return Task.CompletedTask; };
             consumer.UnregisteredAsync += (_, _) => { events.Writer.TryComplete(); return Task.CompletedTask; };
             consumer.ShutdownAsync += (_, _) => { events.Writer.TryComplete(); return Task.CompletedTask; };
-            await channel.BasicConsumeAsync(Stream, autoAck: false, consumerTag: string.Empty, noLocal: false, exclusive: false,
-                arguments: new Dictionary<string, object?>
-                {
-                    ["x-stream-offset"] = offset,
-                    ["x-stream-filter"] = account,
-                    ["x-stream-match-unfiltered"] = false
-                }, consumer: consumer, cancellationToken: ct);
-            return (channel, events);
+            var arguments = new Dictionary<string, object?> { ["x-stream-offset"] = offset };
+            if (accounts.Length > 0)
+            {
+                arguments["x-stream-filter"] = accounts.Distinct().ToList<object>();
+                arguments["x-stream-match-unfiltered"] = false;
+            }
+            await channel.BasicConsumeAsync(Stream, autoAck: false, consumerTag: string.Empty, noLocal: false, exclusive: false, arguments: arguments, consumer: consumer, cancellationToken: ct);
+            return (channel, events, declared.MessageCount);
         }
         catch
         {
@@ -132,7 +189,7 @@ public sealed class StreamEventFeed(AppSettings settings, ILogger<StreamEventFee
     {
         try
         {
-            if (delivery.BasicProperties.Headers?.TryGetValue("x-stream-offset", out var o) != true || o is not long offset) return null;
+            if (OffsetOf(delivery) is not { } offset) return null;
             if (JsonNode.Parse(delivery.Body.Span) is not JsonObject message) return null;
             var of = message["tenantId"] is JsonValue t && t.TryGetValue<string>(out var tenant) ? tenant.Trim().ToLowerInvariant() : null;
             if (!string.Equals(of, account, StringComparison.Ordinal) || message["event"] is not JsonObject envelope) return null;

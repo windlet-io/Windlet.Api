@@ -287,8 +287,9 @@ time.sleep(2)
 cash = ask("e2e-renter", "get-cash")
 if cash["balance"] != 25000000 or len(funding(RENTER)) != 1:
     fail(f"the same grant again moved the balance to {cash['balance']} with {len(funding(RENTER))} events")
-if len(told("e2e-renter", "beta-1")) != 1:
-    fail("the same grant again was told twice")
+told_grants = len(told("e2e-renter", "beta-1"))
+if told_grants != 1:
+    fail(f"the same grant sent twice was told {told_grants} times, not once")
 print("ok: sent twice it counts once: the balance, the one event, the one told")
 
 # 4b. The administrator's agent reads what the account holds and who gave each grant; the renter cannot, and what it names wrong is refused in words.

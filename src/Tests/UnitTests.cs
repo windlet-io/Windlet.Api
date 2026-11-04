@@ -143,6 +143,47 @@ public class UnitTests
         Assert.That(Bus.RabbitMq.StreamEventFeed.Read(Delivery("{\"tenantId\":\"acc-1\"}", 1), "acc-1"), Is.Null, "no event, nothing to tell");
     }
 
+    private static Windlet.Contracts.ToldEvent OnStream(long at) => new(at, new System.Text.Json.Nodes.JsonObject { ["id"] = at.ToString() });
+
+    private static Task<IReadOnlyList<Windlet.Contracts.ToldEvent>> ToTheEnd(System.Threading.Channels.Channel<Windlet.Contracts.ToldEvent> sent, long end, int limit = 50, Func<System.Text.Json.Nodes.JsonObject, bool>? where = null, double longestSeconds = 20) =>
+        Bus.RabbitMq.StreamEventFeed.ToTheEndAsync(sent.Reader, end, limit, where, TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(longestSeconds), CancellationToken.None);
+
+    [Test]
+    public async Task A_read_of_the_newest_events_waits_through_silence_until_it_reaches_the_end_of_the_stream()
+    {
+        var sent = System.Threading.Channels.Channel.CreateUnbounded<Windlet.Contracts.ToldEvent>();
+        var read = ToTheEnd(sent, end: 9);
+        await sent.Writer.WriteAsync(OnStream(1));
+        await Task.Delay(1000);
+        Assert.That(read.IsCompleted, Is.False, "a second of silence, far longer than the wait after the end, is the broker still scanning");
+        await sent.Writer.WriteAsync(OnStream(5));
+        await sent.Writer.WriteAsync(OnStream(9));
+        await sent.Writer.WriteAsync(OnStream(10));
+        Assert.That((await read).Select(t => t.Id), Is.EqualTo(new long[] { 10, 9, 5, 1 }), "newest first, with the rest of the last chunk");
+    }
+
+    [Test]
+    public async Task A_read_of_the_newest_events_that_cannot_reach_the_end_says_so_rather_than_answer_as_if_the_account_were_quiet()
+    {
+        var late = System.Threading.Channels.Channel.CreateUnbounded<Windlet.Contracts.ToldEvent>();
+        await late.Writer.WriteAsync(OnStream(1));
+        await Assert.ThatAsync(() => ToTheEnd(late, end: 9, longestSeconds: 0.5), Throws.TypeOf<Windlet.Contracts.EventsNotReadException>());
+
+        var closed = System.Threading.Channels.Channel.CreateUnbounded<Windlet.Contracts.ToldEvent>();
+        await closed.Writer.WriteAsync(OnStream(1));
+        closed.Writer.Complete();
+        await Assert.ThatAsync(() => ToTheEnd(closed, end: 9), Throws.TypeOf<Windlet.Contracts.EventsNotReadException>());
+    }
+
+    [Test]
+    public async Task A_read_of_the_newest_events_ends_when_another_accounts_message_marks_the_end_and_answers_only_what_it_accepts()
+    {
+        var sent = System.Threading.Channels.Channel.CreateUnbounded<Windlet.Contracts.ToldEvent>();
+        foreach (var at in new long[] { 1, 2, 3, 9 }) await sent.Writer.WriteAsync(OnStream(at));
+        var read = await ToTheEnd(sent, end: 9, limit: 2, where: e => e["id"]!.GetValue<string>() != "9");
+        Assert.That(read.Select(t => t.Id), Is.EqualTo(new long[] { 3, 2 }), "the end is reached by a message it does not keep, and the page is cut after the filter");
+    }
+
     [Test]
     public void A_served_schema_hides_the_internal_dialect_and_stamps_the_command_type()
     {

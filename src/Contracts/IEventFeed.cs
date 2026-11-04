@@ -6,6 +6,9 @@ namespace Windlet.Contracts;
 /// <summary>One event on an account's stream: a CloudEvent with its place in the stream as its id.</summary>
 public sealed record ToldEvent(long Id, JsonObject Envelope);
 
+/// <summary>A read of the newest events stopped before the end of the stream, so what it held cannot be said to be all of them.</summary>
+public sealed class EventsNotReadException(string message) : Exception(message);
+
 /// <summary>An open reader of one account's events. Completes when the stream is interrupted: the reader opens it again from the last id it read.</summary>
 public interface IEventSubscription : IAsyncDisposable
 {
@@ -26,7 +29,8 @@ public interface IEventFeed
 
     /// <summary>
     /// The newest events of the account the stream still keeps, newest first, at most <paramref name="limit"/>; with <paramref name="where"/>,
-    /// the newest of those it accepts, the filter applied before the cut.
+    /// the newest of those it accepts, the filter applied before the cut. A read that cannot reach the end of the stream throws
+    /// <see cref="EventsNotReadException"/> and never answers as if the account were quiet.
     /// </summary>
     Task<IReadOnlyList<ToldEvent>> NewestAsync(string tenantId, int limit, CancellationToken ct, Func<JsonObject, bool>? where = null);
 }

@@ -173,7 +173,14 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, Live
             }
             return true;
         }
-        foreach (var told in await feed.NewestAsync(OnAdminLane ? AdminFeed.Tenant : tenantId, limit ?? 50, ct, Matches)) events.Add(told.Envelope.DeepClone());
+        try
+        {
+            foreach (var told in await feed.NewestAsync(OnAdminLane ? AdminFeed.Tenant : tenantId, limit ?? 50, ct, Matches)) events.Add(told.Envelope.DeepClone());
+        }
+        catch (EventsNotReadException notRead)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", notRead.Message));
+        }
         return Ok(new JsonObject { ["events"] = events });
     }
 
