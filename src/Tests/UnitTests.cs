@@ -71,6 +71,41 @@ public class UnitTests
     }
 
     [Test]
+    public void Usage_bills_an_ended_order_from_its_metering_and_one_its_node_ended_after_its_start_costs_nothing()
+    {
+        var t0 = new DateTime(2026, 11, 4, 8, 0, 0, DateTimeKind.Utc);
+        var finished = new Order
+        {
+            Id = "o1", AccountId = "a", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = t0, StartedAt = t0.AddSeconds(10), EndedAt = t0.AddSeconds(110),
+            Phase = OrderPhases.Ended, Outcome = OrderOutcomes.Finished, MeteredSeconds = 100, BilledSeconds = 100, BilledMillionths = 100_000, MeteredCause = "job"
+        };
+        var lost = new Order
+        {
+            Id = "o2", AccountId = "a", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = t0, StartedAt = t0.AddSeconds(10), EndedAt = t0.AddSeconds(60),
+            Phase = OrderPhases.Ended, Outcome = OrderOutcomes.Lost, MeteredSeconds = 50, BilledSeconds = 0, BilledMillionths = 0, MeteredCause = "node"
+        };
+        var usage = JsonSerializer.SerializeToElement(Views.Usage([finished, lost], null, t0.AddSeconds(200), t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web);
+        var jobs = usage.GetProperty("jobs").EnumerateArray().ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That((jobs[0].GetProperty("seconds").GetDouble(), jobs[0].GetProperty("cost").GetDouble(), jobs[0].GetProperty("cause").GetString()), Is.EqualTo((100d, 0.1, "job")));
+            Assert.That((jobs[1].GetProperty("seconds").GetDouble(), jobs[1].GetProperty("cost").GetDouble(), jobs[1].GetProperty("cause").GetString()), Is.EqualTo((0d, 0d, "node")),
+                "its node ended it after its start: nothing billed");
+            Assert.That(usage.GetProperty("cap").GetProperty("spent").GetDouble(), Is.EqualTo(0.1).Within(1e-9));
+            Assert.That(usage.GetProperty("totals")[0].GetProperty("cost").GetDouble(), Is.EqualTo(0.1).Within(1e-9));
+            Assert.That(Views.Billed(lost, t0.AddSeconds(200)), Is.EqualTo((0d, 0d)), "what get-job-stats bills reads the metering too");
+        });
+
+        var half = JsonSerializer.SerializeToElement(Views.Usage([finished], t0.AddSeconds(60), t0.AddSeconds(200), t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web);
+        var clipped = half.GetProperty("jobs").EnumerateArray().Single();
+        Assert.That((clipped.GetProperty("seconds").GetDouble(), clipped.GetProperty("cost").GetDouble()), Is.EqualTo((50d, 0.05)), "a window cutting the run takes its share of the metering");
+
+        var before = new Order { Id = "o3", AccountId = "a", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = t0, StartedAt = t0.AddSeconds(10), EndedAt = t0.AddSeconds(30), Phase = OrderPhases.Ended, Outcome = OrderOutcomes.Finished };
+        var unmetered = JsonSerializer.SerializeToElement(Views.Usage([before], null, t0.AddSeconds(200), t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web).GetProperty("jobs")[0];
+        Assert.That((unmetered.GetProperty("cost").GetDouble(), unmetered.GetProperty("cause").ValueKind), Is.EqualTo((0.02, JsonValueKind.Null)), "an order that ended before metering is billed as before");
+    }
+
+    [Test]
     public void Usage_bills_each_job_from_its_start_to_its_end_at_the_receipts_price_and_the_cap_counts_the_open_orders()
     {
         var t0 = new DateTime(2026, 10, 23, 8, 0, 0, DateTimeKind.Utc);

@@ -235,7 +235,7 @@ registered on an account is on the market until an administrator closes it (`Ten
 
 The stream tells `JobQueued, JobPlaced, ImagePulling, ImagePulled, JobStarted, JobFinished, JobFailed, JobStopped`
 under the order's correlation, with best-peer's data (`peer` is the node's name), `JobStopping` when the platform asks a
-node to stop a job, and `NodeStateChanged { node, state }` for the account's nodes. The market's process manager places
+node to stop a job, `RunMetered { order, seconds, billed_seconds, cost, currency, cause }` when an order's end is metered (spec#201: `get-usage` and the bill read it; `cause: node`, its node lost or failing it after its start, bills nothing), and `NodeStateChanged { node, state }` for the account's nodes. The market's process manager places
 an order on a node that holds a key, is up, is on the market (opened, or registered on an account and not closed) sells the size (it is not below the node's smallest) and has a free device meeting the size's floors (its device memory 3% short of the floor at most, which the driver keeps: a 32 GB card is a large one); the node advances it by the
 facts it reports. An order no node takes in time ends with `JobFailed`; a node heard is brought up, and one silent past
 the bound (while the telemetry is current) is lost and its orders that started end with `JobFailed`. An order its node fails before its

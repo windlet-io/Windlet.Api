@@ -97,6 +97,10 @@ internal sealed class PlatformDocument
     public DateTime? PlacedAt { get; set; }
     public DateTime? StartedAt { get; set; }
     public DateTime? EndedAt { get; set; }
+    public long? MeteredSeconds { get; set; }
+    public long? BilledSeconds { get; set; }
+    public long? BilledMillionths { get; set; }
+    public string? MeteredCause { get; set; }
     public DateTime? StoppingSince { get; set; }
     public string? Job { get; set; }
     public string? Image { get; set; }

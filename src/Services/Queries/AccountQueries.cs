@@ -283,7 +283,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-usage",
             Version: "1.0",
-            Description: "What the account's orders by size used and what they cost: each job from its start to its end (a running one up to now), the seconds and the cost at the receipt's price with factor 1 (a job has its device to itself), the totals by currency, and the spending cap: its amount, what was spent, what the open orders may still spend. from and to bound the window (RFC 3339; to is now when not said) and each job is clipped to it; a from after to is refused.",
+            Description: "What the account's orders by size used and what they cost: each job from its start to its end (a running one up to now), the seconds and the cost at the receipt's price with factor 1 (a job has its device to itself), and once it ended, the platform's metering of its end with its cause (a job its node ended after its start costs nothing), the totals by currency, and the spending cap: its amount, what was spent, what the open orders may still spend. from and to bound the window (RFC 3339; to is now when not said) and each job is clipped to it; a from after to is refused.",
             ParametersSchema: """
                 {
                   "description": "The account's usage over a window.",
@@ -304,7 +304,7 @@ public static class AccountQueries
                       "jobs": { "type": "array", "items": { "type": "object", "properties": {
                         "job": { "type": "string" }, "order": { "type": ["string", "null"] }, "ordered_by": { "type": ["string", "null"], "description": "Who sent the order: a person's own account id, as list-workspace-members names them." }, "ordered_by_kind": { "type": ["string", "null"], "enum": ["person", "agent", null], "description": "person on a page, or their agent." }, "cloud": { "type": "string" }, "peer": { "type": ["string", "null"] },
                         "size": { "type": "string" }, "currency": { "type": "string" }, "started": { "type": "string" }, "ended": { "type": ["string", "null"] },
-                        "running": { "type": "boolean" }, "end_inferred": { "type": "boolean" }, "seconds": { "type": "number" }, "factor": { "type": "number" }, "cost": { "type": "number" },
+                        "running": { "type": "boolean" }, "end_inferred": { "type": "boolean" }, "cause": { "type": ["string", "null"], "enum": ["job", "client", "node", null], "description": "What ended it, once the platform metered its end: job (it finished or failed on its own), client (stopped, or past its deadline) or node (its node was lost or failed after the start: nothing billed)" }, "seconds": { "type": "number" }, "factor": { "type": "number" }, "cost": { "type": "number" },
                         "intervals": { "type": "array", "items": { "type": "object", "properties": {
                           "from": { "type": "string" }, "to": { "type": "string" }, "seconds": { "type": "number" }, "price_per_second": { "type": "number" }, "factor": { "type": "number" }, "cost": { "type": "number" } } } }
                       } } },

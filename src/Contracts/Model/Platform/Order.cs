@@ -101,6 +101,14 @@ public sealed class Order
     public DateTime? PlacedAt { get; set; }
     public DateTime? StartedAt { get; set; }
     public DateTime? EndedAt { get; set; }
+    /// <summary>
+    /// The order's end, metered by the market (spec#201): the whole seconds it ran, those billed, the amount billed in whole millionths
+    /// of its currency and what ended it (job, client or node). Null on an order that ended before metering, or has not ended.
+    /// </summary>
+    public long? MeteredSeconds { get; set; }
+    public long? BilledSeconds { get; set; }
+    public long? BilledMillionths { get; set; }
+    public string? MeteredCause { get; set; }
     public string? Outcome { get; set; }
     public string? Reason { get; set; }
 

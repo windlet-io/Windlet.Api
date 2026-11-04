@@ -149,19 +149,26 @@ public static class Views
     }
 
     /// <summary>
-    /// What one job ran and costs: from its start to its end (a running one up to now), at its receipt's price, factor 1 (a job has
+    /// What one job ran and costs: an ended order's metering when the market metered it (spec#201: its node ending it after its start
+    /// bills nothing); otherwise from its start to its end (a running one up to now), at its receipt's price, factor 1 (a job has
     /// its device to itself). Not started: nothing.
     /// </summary>
     public static (double Seconds, double Cost) Billed(Order o, DateTime now)
     {
+        if (Metered(o) is { } metered) return metered;
         if (o.StartedAt is not { } started) return (0, 0);
         var seconds = Math.Max(0, ((o.EndedAt ?? now) - started).TotalSeconds);
         return (seconds, Math.Round(seconds * o.PricePerSecond, 6));
     }
 
+    /// <summary>The seconds billed and the cost of an order the market metered at its end; null for one it did not.</summary>
+    private static (double Seconds, double Cost)? Metered(Order o) =>
+        o.BilledSeconds is { } seconds && o.BilledMillionths is { } millionths ? (seconds, millionths / 1_000_000d) : null;
+
     /// <summary>
     /// get-usage: each job from its start to its end (a running one up to now, never past it, whatever window is asked), at its
-    /// receipt's price, factor 1; totals by currency; the cap.
+    /// receipt's price, factor 1, or by its metering once ended (a window that cuts the run takes its share of it); its cause;
+    /// totals by currency; the cap.
     /// </summary>
     public static object Usage(IEnumerable<Order> orders, DateTime? from, DateTime to, DateTime now, double capAmount, string currency)
     {
@@ -179,8 +186,8 @@ public static class Views
                 continue;
             }
             var ended = o.EndedAt ?? now;
-            var (wholeSeconds, _) = Billed(o, now);
-            spent += wholeSeconds * o.PricePerSecond;
+            var (wholeSeconds, wholeCost) = Billed(o, now);
+            spent += Metered(o) is null ? wholeSeconds * o.PricePerSecond : wholeCost;
             if (o.IsLive && o.DeadlineSeconds is { } deadline) held += Math.Max(0, deadline - wholeSeconds) * o.PricePerSecond;
 
             var clipFrom = from is { } f && f > started ? f : started;
@@ -188,6 +195,12 @@ public static class Views
             if (clipTo <= clipFrom) continue;
             var seconds = (clipTo - clipFrom).TotalSeconds;
             var cost = Math.Round(seconds * o.PricePerSecond, 6);
+            if (Metered(o) is var (meteredSeconds, meteredCost))
+            {
+                var share = (ended - started).TotalSeconds is > 0 and var ran ? seconds / ran : 1;
+                seconds = Math.Round(meteredSeconds * share, 6);
+                cost = Math.Round(meteredCost * share, 6);
+            }
             totalSeconds += seconds;
             totalCost += cost;
             jobs.Add(new
@@ -204,6 +217,7 @@ public static class Views
                 ended = o.EndedAt is null ? null : (DateTime?)clipTo,
                 running = o.IsLive,
                 end_inferred = o.Outcome == OrderOutcomes.Lost,
+                cause = o.MeteredCause,
                 seconds,
                 factor = 1,
                 cost,
