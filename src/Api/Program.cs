@@ -78,7 +78,7 @@ public class Program
         builder.Services.AddSingleton<IReadingsFeed, Windlet.Bus.RabbitMq.RabbitMqReadingsFeed>();
         builder.Services.AddSingleton<ILogsBus, Windlet.Bus.RabbitMq.RabbitMqLogsBus>();
         builder.Services.AddSingleton<IKeyUseBus, Windlet.Bus.RabbitMq.RabbitMqKeyUseBus>();
-        builder.Services.AddSingleton<Windlet.Api.Auth.KeyUses>();
+        builder.Services.AddSingleton<Windlet.Services.Platform.KeyUses>();
         builder.Services.AddSingleton<ITelemetryReader, Windlet.DataReader.Elastic.ElasticTelemetryReader>();
         // The edge's pulse on the same exchange, so a reader of it tells an edge outage from a node gone silent.
         builder.Services.TryAddSingleton(TimeProvider.System);
@@ -126,7 +126,7 @@ public class Program
             WorkspaceQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>());
             SupportQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>());
             MarketBoardQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>());
-            GatewayQueries.RegisterWith(endpoint, market, sp.GetRequiredService<IDataReader>());
+            GatewayQueries.RegisterWith(endpoint, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<Windlet.Services.Platform.KeyUses>());
             FleetQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>(), settings);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
             RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>(), sp.GetRequiredService<StackCatalogue>());

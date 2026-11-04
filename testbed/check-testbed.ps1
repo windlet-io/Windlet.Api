@@ -31,7 +31,7 @@ try {
 try {
     $streams = Invoke-RestMethod -Uri 'http://localhost:5188/_data_stream/windlet-*' -TimeoutSec 5
     foreach ($ds in $streams.data_streams) { Write-Host "$($ds.name): $($ds.status), kept by $($ds.ilm_policy)" }
-    if (-not $streams.data_streams) { Write-Host 'windlet-readings-history, windlet-logs: not made yet (Windlet.Telemetry makes each on its first write)' }
+    if (-not $streams.data_streams) { Write-Host 'windlet-readings-history, windlet-logs, windlet-key-uses: not made yet (Windlet.Telemetry makes each on its first write)' }
 } catch { Write-Host "the telemetry store on :5188 is not answering: $($_.Exception.Message)" }
 $pm = Join-Path $TestbedLogs 'market-pm.log'
 if (Test-Path $pm) { Write-Host "market-pm: $((Get-Content $pm -Tail 1))" } else { Write-Host 'market-pm: no log (not started)' }

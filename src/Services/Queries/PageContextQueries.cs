@@ -263,6 +263,7 @@ public static class PageContextQueries
             ["since"] = profile?["created_at"]?.DeepClone(),
             ["billingIdentitySet"] = profile is null ? null : profile["billing_identity"] is JsonObject,
             ["agentKeys"] = profile is null ? Unread("get-account") : Picked(List(profile["keys"]).Where(k => Text(k["kind"]) == "agent"), "id", "label", "created_at", "last_used_at"),
+            ["agentKeysLastUseKnown"] = profile?["last_use_known"]?.DeepClone(),
             ["ownModelKey"] = modelKeys is null ? null : List(modelKeys["keys"]).Any(k => k["configured"] is JsonValue v && v.TryGetValue<bool>(out var on) && on),
             ["settings"] = settings is null ? Unread("get-settings") : Picked(List(settings["settings"]), "name", "label", "values", "value", "is_default")
         };

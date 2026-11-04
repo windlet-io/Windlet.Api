@@ -11,7 +11,7 @@ namespace Windlet.Services.Queries;
 /// </summary>
 public static class GatewayQueries
 {
-    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, IDataReader reader)
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, IDataReader reader, KeyUses keyUses)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-gateway-route",
@@ -40,17 +40,20 @@ public static class GatewayQueries
                   }
                 }
                 """,
-            Execute: async (_, p) =>
+            Execute: async (caller, p) =>
             {
                 var (read, order) = await market.TryGetOrderAsync(QueryParameters.Get(p, "order")!);
                 if (!read) return Unread();
                 if (order is not { Port: not null, Phase: OrderPhases.Running, NodeId: { } node }) return No();
                 var hash = QueryParameters.Get(p, "key_hash")!;
-                if (!await reader.TryValidateApiKeyAsync(order.AccountId, hash))
+                if (await reader.TryValidateApiKeyAsync(order.AccountId, hash))
+                    _ = keyUses.Note(order.AccountId, hash);
+                else
                 {
-                    var (found, _, role) = await WorkspaceAccess.KeyInWorkspaceAsync(reader, order.AccountId, hash);
+                    var (found, person, role) = await WorkspaceAccess.KeyInWorkspaceAsync(reader, order.AccountId, hash);
                     if (!found) return Unread();
                     if (role is null) return No();
+                    if (person is not null) _ = keyUses.Note(person, hash);
                 }
                 var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
                 if (!settingsRead) return Unread();

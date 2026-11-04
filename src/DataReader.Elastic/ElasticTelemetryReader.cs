@@ -148,24 +148,33 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
     }
 
     /// <summary>The newest use of each of the account's keys.</summary>
-    internal static JsonObject KeyUsesSearch(string tenantId) => new()
+    internal static JsonObject KeyUsesSearch(string tenantId, IReadOnlyCollection<string> keyIds) => new()
     {
         ["size"] = 0,
-        ["query"] = new JsonObject { ["term"] = new JsonObject { ["tenantId"] = tenantId } },
+        ["query"] = new JsonObject
+        {
+            ["bool"] = new JsonObject
+            {
+                ["filter"] = new JsonArray(
+                    new JsonObject { ["term"] = new JsonObject { ["tenantId"] = tenantId } },
+                    new JsonObject { ["terms"] = new JsonObject { ["keyId"] = new JsonArray(keyIds.Select(id => (JsonNode)JsonValue.Create(id)).ToArray()) } })
+            }
+        },
         ["aggs"] = new JsonObject
         {
             ["keys"] = new JsonObject
             {
-                ["terms"] = new JsonObject { ["field"] = "keyId", ["size"] = 200 },
+                ["terms"] = new JsonObject { ["field"] = "keyId", ["size"] = keyIds.Count },
                 ["aggs"] = new JsonObject { ["last"] = new JsonObject { ["max"] = new JsonObject { ["field"] = "@timestamp" } } }
             }
         }
     };
 
-    public async Task<(bool Success, IReadOnlyDictionary<string, DateTime> Uses)> TryGetKeyUsesAsync(string tenantId)
+    public async Task<(bool Success, IReadOnlyDictionary<string, DateTime> Uses)> TryGetKeyUsesAsync(string tenantId, IReadOnlyCollection<string> keyIds)
     {
         var uses = new Dictionary<string, DateTime>(StringComparer.Ordinal);
-        var (read, answer) = await SearchAsync(settings.KeyUsesStream, KeyUsesSearch(tenantId), "agent keys' uses");
+        if (keyIds.Count == 0) return (true, uses);
+        var (read, answer) = await SearchAsync(settings.KeyUsesStream, KeyUsesSearch(tenantId, keyIds), "agent keys' uses");
         if (!read) return (false, uses);
         foreach (var bucket in answer?["aggregations"]?["keys"]?["buckets"]?.AsArray() ?? [])
             if (bucket?["key"]?.GetValue<string>() is { } key && Number(bucket["last"]?["value"]) is { } last)

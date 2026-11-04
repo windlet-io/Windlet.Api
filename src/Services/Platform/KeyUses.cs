@@ -1,9 +1,10 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
 using Windlet.Contracts.Model.Platform;
 
-namespace Windlet.Api.Auth;
+namespace Windlet.Services.Platform;
 
 /// <summary>
 /// An agent key's use, told at most once for a key in <see cref="AppSettings.KeyUseSeconds"/> and never in the request's way: telemetry,

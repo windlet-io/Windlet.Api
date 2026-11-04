@@ -21,7 +21,7 @@ with a `node`-scoped key. A node's readings are telemetry, never an event: they 
 history kept 14 days, on a store of its own (`TelemetryElastic_Link`, apart from the read models'), and the reads join them
 in. A job's output is telemetry too: its node sends `report-logs` (a piece numbered by `seq`, out or err, its own time), the
 API publishes it to the `windlet-logs` exchange under the order's account, and the telemetry keeps it 7 days at least from when it was written; `get-job-logs`
-and `get-job-stats` read them back (spec#132). So is an agent key's use: the API publishes it to the `windlet-key-uses` exchange at most once for a key in `KeyUseSeconds` (60), under a hash of the key's hash, the telemetry keeps it 90 days, and `get-account` reads each key's newest back as its `last_used_at`; no event and no write of the read model comes of a request (spec#245). A read that fails reads as not known, and the account still answers. The API pulses on the same exchange every `EdgePulseSeconds` (10), so market-pm can tell a node's silence from the edge's.
+and `get-job-stats` read them back (spec#132). So is an agent key's use: the API publishes it to the `windlet-key-uses` exchange at most once for a key in `KeyUseSeconds` (60), under a hash of the key's hash, the telemetry keeps it 90 days, and `get-account` reads each key's newest back as its `last_used_at`; no event and no write of the read model comes of a request (spec#245). A use is a request with the key, its exchange for a token, a docker login or a connection through a job's port; a token's own requests are not. A read that fails or takes past `KeyUsesReadSeconds` (2) makes `last_use_known` false, and the account still answers. The API pulses on the same exchange every `EdgePulseSeconds` (10), so market-pm can tell a node's silence from the edge's.
 
 ```text
 Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node key)  ·  the platform's own credential
@@ -37,10 +37,12 @@ Administrator (Hanko session, admin project)  ·  the administrator's agent (adm
 │            to Windlet.Market, each validated and refused in words      │
 │            first) and the queries                                      │
 │ Contracts  the seams: IDataReader, IAccountStore, IMarketStore,        │
-│            ICommandBus, IReadingsBus, ILogsBus, ITelemetryReader,      │
+│            ICommandBus, IReadingsBus, ILogsBus, IKeyUseBus,            │
+│            ITelemetryReader,                                           │
 │            IEventFeed, the models                                      │
 │ Bus.RabbitMq        ICommandBus: the components' queues; IReadingsBus, │
-│                     ILogsBus: the readings and logs exchanges;         │
+│                     ILogsBus, IKeyUseBus: the readings, logs and key   │
+│                     uses exchanges;                                    │
 │                     IEventFeed: the Synchroniser's change stream       │
 │ DataReader.Elastic  IAccountStore, IMarketStore: the Synchroniser's    │
 │                     index, with the telemetry's readings joined in;    │
@@ -308,7 +310,7 @@ dotnet run --project Api        # http://localhost:5180 — GET /.well-known/bes
 
 The tests need nothing: they run the real pipeline over fakes of the components and what the Synchroniser folds of them
 (`Tests/FakeAccounting.cs`, `Tests/FakeMarket.cs`, `Tests/FakeEventFeed.cs`, behind `ICommandBus`, `IAccountStore`,
-`IMarketStore`, `IReadingsBus` and `IEventFeed`; `Tests/FakeTelemetry.cs` behind `ILogsBus` and `ITelemetryReader`), and the
+`IMarketStore`, `IReadingsBus` and `IEventFeed`; `Tests/FakeTelemetry.cs` behind `ILogsBus`, `IKeyUseBus` and `ITelemetryReader`), and the
 Elasticsearch adapters against a fake Elasticsearch (`ElasticAccountStoreTests`, `ElasticMarketStoreTests`,
 `ElasticTelemetryReaderTests`). The host needs what the testbed runs (`TESTBED.md`): RabbitMQ, Elasticsearch, KurrentDB,
 Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry and market-pm. The Development settings hold the testbed's local defaults for them

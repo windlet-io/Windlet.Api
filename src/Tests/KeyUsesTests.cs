@@ -1,9 +1,9 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
-using Windlet.Api.Auth;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
 using Windlet.Contracts.Model.Platform;
+using Windlet.Services.Platform;
 
 namespace Windlet.Tests;
 
@@ -91,9 +91,63 @@ public class KeyUsesTests
         await using var factory = new WindletServerFactory();
         var account = "key-uses-" + Guid.NewGuid().ToString("N");
         using var agent = factory.WithKey(await Testbed.KeyFor(factory, account));
+        var known = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{account}/queries/get-account"));
+        Assert.That(known.GetProperty("last_use_known").GetBoolean(), Is.True);
+
         factory.Telemetry.Readable = false;
         var read = await agent.GetAsync($"/api/best/tenants/{account}/queries/get-account");
         Assert.That(read.IsSuccessStatusCode, Is.True, await read.Content.ReadAsStringAsync());
+        Assert.That((await Testbed.Json(read)).GetProperty("last_use_known").GetBoolean(), Is.False, "a null then says nothing");
+    }
+
+    [Test]
+    public async Task An_account_answers_in_its_time_though_the_read_of_its_keys_uses_never_does()
+    {
+        await using var factory = new WindletServerFactory();
+        var account = "key-uses-" + Guid.NewGuid().ToString("N");
+        using var agent = factory.WithKey(await Testbed.KeyFor(factory, account));
+        factory.Telemetry.KeyUsesStall = true;
+        var read = await agent.GetAsync($"/api/best/tenants/{account}/queries/get-account").WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.That(read.IsSuccessStatusCode, Is.True, await read.Content.ReadAsStringAsync());
+        Assert.That((await Testbed.Json(read)).GetProperty("last_use_known").GetBoolean(), Is.False);
+    }
+
+    private static async Task<bool> ReadsAsUsed(WindletServerFactory factory, string account, string key, string label)
+    {
+        using var person = factory.WithSession(account);
+        return await Testbed.Eventually(async () =>
+        {
+            var keys = (await Testbed.Json(await person.GetAsync($"/api/best/tenants/{account}/queries/get-account"))).GetProperty("keys");
+            return keys.EnumerateArray().Single(k => k.TryGetProperty("label", out var l) && l.GetString() == label).GetProperty("last_used_at").ValueKind == JsonValueKind.String;
+        }, TimeSpan.FromSeconds(10));
+    }
+
+    [Test]
+    public async Task A_keys_exchange_for_a_token_is_a_use_of_it()
+    {
+        await using var factory = new WindletServerFactory();
+        var account = "key-uses-" + Guid.NewGuid().ToString("N");
+        var key = await Testbed.KeyFor(factory, account, "exchanged");
+        var http = factory.CreateClient();
+        var exchanged = await http.PostAsync("/api/best/auth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials", ["client_id"] = account, ["client_secret"] = key
+        }));
+        Assert.That(exchanged.IsSuccessStatusCode, Is.True, await exchanged.Content.ReadAsStringAsync());
+        Assert.That(await ReadsAsUsed(factory, account, key, "exchanged"), Is.True);
+    }
+
+    [Test]
+    public async Task A_docker_login_is_a_use_of_the_key()
+    {
+        await using var factory = new WindletServerFactory();
+        var account = "key-uses-" + Guid.NewGuid().ToString("N");
+        var key = await Testbed.KeyFor(factory, account, "docker");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/best/auth/registry-token");
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{account}:{key}")));
+        var login = await factory.CreateClient().SendAsync(request);
+        Assert.That(login.IsSuccessStatusCode, Is.True, await login.Content.ReadAsStringAsync());
+        Assert.That(await ReadsAsUsed(factory, account, key, "docker"), Is.True);
     }
 
     [Test]

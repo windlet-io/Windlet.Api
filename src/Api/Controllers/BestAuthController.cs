@@ -30,6 +30,7 @@ public class BestAuthController(
     DeviceCodeTracker tracker,
     DeviceAuthorizations deviceAuthorizations,
     AdminDeviceAuthorizations adminDeviceAuthorizations,
+    KeyUses keyUses,
     AppSettings settings,
     ILogger<BestAuthController> logger) : ControllerBase
 {
@@ -60,10 +61,12 @@ public class BestAuthController(
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
             return BadRequest(new { error = "invalid_request" });
         bool valid;
-        try { valid = await dataReader.TryValidateApiKeyAsync(clientId, AuthConstants.Sha256Hex(clientSecret)); }
+        var hash = AuthConstants.Sha256Hex(clientSecret);
+        try { valid = await dataReader.TryValidateApiKeyAsync(clientId, hash); }
         catch (PlatformUnavailableException) { return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" }); }
         if (!valid)
             return Unauthorized(new { error = "invalid_client" });
+        _ = keyUses.Note(clientId, hash);
         var ttl = TimeSpan.FromSeconds(Math.Max(60, settings.BestAuth.TokenTtlSeconds));
         var token = BestAccessToken.Issue(clientId, ttl, settings.BestAuth.TokenSigningSecret, DateTimeOffset.UtcNow);
         logger.LogInformation("BEST token exchange: issued a {TtlSeconds}s read-only token", (int)ttl.TotalSeconds);

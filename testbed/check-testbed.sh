@@ -43,7 +43,7 @@ else
 fi
 if s="$(curl -sf --max-time 5 'http://localhost:5188/_data_stream/windlet-*')"; then
     if [[ "$(jq '.data_streams | length' <<<"$s")" == 0 ]]; then
-        echo 'windlet-readings-history, windlet-logs: not made yet (Windlet.Telemetry makes each on its first write)'
+        echo 'windlet-readings-history, windlet-logs, windlet-key-uses: not made yet (Windlet.Telemetry makes each on its first write)'
     else
         jq -r '.data_streams[] | "\(.name): \(.status), kept by \(.ilm_policy)"' <<<"$s"
     fi

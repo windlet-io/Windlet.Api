@@ -135,12 +135,24 @@ public static class AccountQueries
 
     private static QueryResult Unreadable() => QueryResult.Unavailable("UNAVAILABLE", "The orders and nodes could not be read; try again in a moment.");
 
+    /// <summary>An agent key's last use is telemetry too: not read in its time, it is not known, and the account still answers. Null then.</summary>
+    private static async Task<IReadOnlyDictionary<string, DateTime>?> KeyUsesOf(ITelemetryReader telemetry, Account account, AppSettings settings)
+    {
+        try
+        {
+            var (read, uses) = await telemetry.TryGetKeyUsesAsync(account.Id, account.AgentKeys.Select(k => Account.UseIdOf(k.Hash)).ToList())
+                .WaitAsync(TimeSpan.FromSeconds(Math.Max(1, settings.KeyUsesReadSeconds)));
+            return read ? uses : null;
+        }
+        catch (TimeoutException) { return null; }
+    }
+
     public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader, ITelemetryReader telemetry, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-account",
             Version: "1.0",
-            Description: "The account itself: its id (the tenant), when it was created, the email its sign-in verified, and the keys it holds: up to 10 agent keys (each its id for revoke-api-key, its label, when it was issued, when it was last used, within about a minute, and null when not in the last 90 days) and one per registered node. Never the keys themselves. Takes no parameters.",
+            Description: "The account itself: its id (the tenant), when it was created, the email its sign-in verified, and the keys it holds: up to 10 agent keys (each its id for revoke-api-key, its label, when it was issued, when it was last used, within about a minute, by a request with the key itself, its exchange for a token, a docker login or a connection through a job's port, and null when not in the last 90 days; last_use_known is false when those times could not be read, so a null then says nothing) and one per registered node. Never the keys themselves. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The account. Takes no parameters.",
@@ -161,6 +173,7 @@ public static class AccountQueries
                         "country": { "type": "string" }, "postal_code": { "type": ["string", "null"] }, "state": { "type": ["string", "null"] }, "billing_email": { "type": "string" }, "set_at": { "type": ["string", "null"], "format": "date-time" } } },
                       "workspaces": { "type": "array", "description": "On a person's own account, the workspaces they are in: each one's route is /api/best/tenants/{workspace_id}, opened by this same key.", "items": { "type": "object", "properties": {
                         "workspace_id": { "type": "string" }, "name": { "type": ["string", "null"] }, "role": { "type": "string", "enum": ["owner", "member"] } } } },
+                      "last_use_known": { "type": "boolean" },
                       "keys": { "type": "array", "items": { "type": "object", "properties": {
                         "id": { "type": "string", "description": "An agent key's id, what revoke-api-key's KeyId names; a key from before an account could hold several is default." },
                         "label": { "type": "string", "description": "The key's name: the machine or service it was issued to, or the node's." }, "kind": { "type": "string", "enum": ["agent", "node"] }, "node": { "type": "string" },
@@ -196,9 +209,7 @@ public static class AccountQueries
                 if (!nodesRead) return QueryResult.Unavailable("UNAVAILABLE", "The account could not be read; try again in a moment.");
                 account.Nodes.Clear();
                 account.Nodes.AddRange(nodes);
-                // An agent key's last use is telemetry too: not read, it reads as not known, and the account still answers.
-                var (_, uses) = await telemetry.TryGetKeyUsesAsync(tenant);
-                return QueryResult.Ok(Views.Account(account, role, workspaces, uses));
+                return QueryResult.Ok(Views.Account(account, role, workspaces, await KeyUsesOf(telemetry, account, settings)));
             }));
 
         endpoint.Register(new QueryRegistration(

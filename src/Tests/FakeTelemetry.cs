@@ -18,11 +18,15 @@ public sealed class FakeTelemetry : ILogsBus, IKeyUseBus, INodeLogs, ITelemetryR
         return Task.CompletedTask;
     }
 
-    public Task<(bool Success, IReadOnlyDictionary<string, DateTime> Uses)> TryGetKeyUsesAsync(string tenantId)
+    /// <summary>The read of keys' uses never answers.</summary>
+    public bool KeyUsesStall { get; set; }
+
+    public Task<(bool Success, IReadOnlyDictionary<string, DateTime> Uses)> TryGetKeyUsesAsync(string tenantId, IReadOnlyCollection<string> keyIds)
     {
+        if (KeyUsesStall) return new TaskCompletionSource<(bool, IReadOnlyDictionary<string, DateTime>)>().Task;
         lock (_gate)
             return Task.FromResult<(bool, IReadOnlyDictionary<string, DateTime>)>((Readable,
-                Readable ? _keyUses.Where(u => u.Key.Tenant == tenantId).ToDictionary(u => u.Key.Key, u => u.Value) : new Dictionary<string, DateTime>()));
+                Readable ? _keyUses.Where(u => u.Key.Tenant == tenantId && keyIds.Contains(u.Key.Key)).ToDictionary(u => u.Key.Key, u => u.Value) : new Dictionary<string, DateTime>()));
     }
 
     private readonly object _gate = new();

@@ -142,6 +142,7 @@ public static class Views
             billing_identity = Billing(a.Billing),
             owner_id = a.OwnerId,
             role,
+            last_use_known = keyUses is not null,
             workspaces = (workspaces ?? []).OrderBy(m => m.JoinedAt).Select(m => new { workspace_id = m.WorkspaceId, name = m.WorkspaceName, role = m.Role }).ToArray(),
             keys
         };

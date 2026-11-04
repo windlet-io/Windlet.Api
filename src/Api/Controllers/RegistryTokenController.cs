@@ -20,7 +20,7 @@ namespace Windlet.Api.Controllers;
 /// </summary>
 [AllowAnonymous]
 [ApiController]
-public class RegistryTokenController(IDataReader dataReader, RegistryTokens tokens, AppSettings settings, ILogger<RegistryTokenController> logger) : ControllerBase
+public class RegistryTokenController(IDataReader dataReader, RegistryTokens tokens, KeyUses keyUses, AppSettings settings, ILogger<RegistryTokenController> logger) : ControllerBase
 {
     public const string TokenPath = "/api/best/auth/registry-token";
 
@@ -78,11 +78,13 @@ public class RegistryTokenController(IDataReader dataReader, RegistryTokens toke
         {
             var hash = AuthConstants.Sha256Hex(key);
             valid = await dataReader.TryValidateApiKeyAsync(tenantId, hash);
-            if (!valid)
+            if (valid) _ = keyUses.Note(tenantId, hash);
+            else
             {
-                var (read, _, role) = await WorkspaceAccess.KeyInWorkspaceAsync(dataReader, tenantId, hash);
+                var (read, person, role) = await WorkspaceAccess.KeyInWorkspaceAsync(dataReader, tenantId, hash);
                 if (!read) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
                 valid = role is not null;
+                if (valid && person is not null) _ = keyUses.Note(person, hash);
             }
         }
         catch (PlatformUnavailableException) { return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" }); }

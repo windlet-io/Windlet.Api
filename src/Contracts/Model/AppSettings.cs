@@ -95,6 +95,8 @@ public class AppSettings
     public string KeyUsesStream { get; set; } = "windlet-key-uses";
     /// <summary>The most a key's use is told, once for a key in this many seconds: the lag get-account's last_used_at states.</summary>
     public int KeyUseSeconds { get; set; } = 60;
+    /// <summary>The most get-account waits for its keys' last uses before it answers without them.</summary>
+    public int KeyUsesReadSeconds { get; set; } = 2;
     /// <summary>The fan-out exchange a node's readings are published to, for Windlet.Telemetry (and any other reader) to consume.</summary>
     public string ReadingsExchange { get; set; } = "windlet-readings";
     /// <summary>How often this host's pulse goes on the readings exchange: a reader counts a node's silence only while it is fresh.</summary>
