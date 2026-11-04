@@ -5,7 +5,8 @@ lane plays with their keys. Its order is placed by market-pm, not by the lane, o
 the job starts, for one of a node's own reasons ("the node that ran it was restarted"). The market queues it again as attempt 2:
 get-orders shows it queued with the first attempt and its reason (never the node), the node that failed it is told JobStopping on
 its events, and market-pm places it on the other node, never the same one. That node runs it to JobFinished, and the order ends
-finished on attempt 2. Free, under a minute.
+finished on attempt 2, its end metered once (spec#201): RunMetered on the account's stream with its cause and no node, and
+get-usage billing it from that metering. Free, under a minute.
 
     python Windlet.Api/testbed/e2e-requeue.py           (KEEP=1 leaves the account standing)
 
@@ -153,4 +154,20 @@ attempts = ended.get("attempts") or []
 if (ended["outcome"], ended["attempt"]) != ("finished", 2) or [(a["attempt"], a["reason"]) for a in attempts] != [(1, REASON)] or "node_id" in json.dumps(attempts):
     fail(f"get-orders does not show one order that finished on attempt 2 with the first attempt's reason and no node: {ended}")
 print(f"ok: get-orders: finished on attempt 2, attempt 1 ended '{REASON}', no node named")
+
+
+def metered():
+    s, r = http("GET", f"{API}/api/best/tenants/{owner}/events?type=RunMetered&correlationid={order}", headers={"X-Api-Key": owner_key})
+    return [e for e in r.get("events", [])] if s == 200 and isinstance(r, dict) else None
+
+
+told = eventually("its end metered on the account's stream", metered)
+data = told[0].get("data", {})
+if len(told) != 1 or data.get("order") != order or data.get("cause") != "job" or data.get("billed_seconds") != data.get("seconds") or any(k in data for k in ("node", "node_id", "peer", "device")):
+    fail(f"the account's stream does not tell its end metered once, caused by the job and naming no node: {told}")
+s, usage = query(owner, "get-usage", owner_key)
+job = next((j for j in (usage or {}).get("jobs", []) if j.get("order") == order), None) if s == 200 else None
+if job is None or job.get("cause") != "job" or abs(job.get("cost", -1) - float(data.get("cost", -2))) > 1e-9:
+    fail(f"get-usage does not bill the order from its metering: {s} {job} against {data}")
+print(f"ok: RunMetered once, cause job, {data.get('billed_seconds')} s billed, and get-usage bills it from that metering")
 print("E2E REQUEUE GREEN")

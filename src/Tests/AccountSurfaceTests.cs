@@ -166,6 +166,24 @@ public class AccountSurfaceTests
     }
 
     [Test]
+    public async Task A_job_its_node_ended_after_its_start_reads_as_run_not_billed_and_says_why_in_words()
+    {
+        var id = await Order();
+        await RunOnOwnNode(id);
+        var order = _factory.Market.Order(id)!;
+        order.MeteredSeconds = 50;
+        order.BilledSeconds = 0;
+        order.BilledMillionths = 0;
+        order.MeteredCause = "node";
+
+        var stats = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-job-stats?order={id}"));
+        Assert.That((stats.GetProperty("run_seconds").GetDouble(), stats.GetProperty("billed_seconds").GetDouble(), stats.GetProperty("cost").GetDouble()), Is.EqualTo((50d, 0d, 0d)),
+            "it ran 50 s, and none of them is billed");
+        var read = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-orders"))).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == id);
+        Assert.That(read.GetProperty("reason").GetString(), Does.Contain("not the order").And.Contain("nothing was billed"));
+    }
+
+    [Test]
     public async Task An_order_by_size_is_queued_placed_pulled_started_and_finished_on_the_stream_and_the_reads_follow()
     {
         var streaming = Testbed.ReadStreamAsync(_agent, $"{Surface}/events/stream", events => events.Any(e => e.Type() is "JobFinished"), TimeSpan.FromSeconds(10));

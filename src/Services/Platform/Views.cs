@@ -22,7 +22,7 @@ public static class Views
         started_at = o.StartedAt,
         ended_at = o.EndedAt,
         outcome = o.Outcome,
-        reason = o.Reason,
+        reason = ReasonOf(o),
         deadline_seconds = o.DeadlineSeconds,
         network = o.Network ?? "none",
         port = o.Port,
@@ -51,7 +51,7 @@ public static class Views
         started_at = o.StartedAt,
         ended_at = o.EndedAt,
         outcome = o.Outcome,
-        reason = o.Reason,
+        reason = ReasonOf(o),
         deadline_seconds = o.DeadlineSeconds,
         receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes },
         node = o.Node,
@@ -160,6 +160,11 @@ public static class Views
         var seconds = Math.Max(0, ((o.EndedAt ?? now) - started).TotalSeconds);
         return (seconds, Math.Round(seconds * o.PricePerSecond, 6));
     }
+
+    /// <summary>What the account reads an ended order ended for: its reason, and when its node ended it after its start, in words that it was not the order's fault and was not billed (spec#201, decision 14).</summary>
+    public const string NotBilled = "the node was at fault, not the order, so nothing was billed";
+
+    public static string? ReasonOf(Order o) => o.MeteredCause == "node" ? (o.Reason is { Length: > 0 } reason ? $"{reason}; {NotBilled}" : NotBilled) : o.Reason;
 
     /// <summary>The seconds billed and the cost of an order the market metered at its end; null for one it did not.</summary>
     private static (double Seconds, double Cost)? Metered(Order o) =>

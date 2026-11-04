@@ -96,7 +96,7 @@ public static class JobQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-job-stats",
             Version: "1.0",
-            Description: "What an order's job did with its device, from its start to its end (a running one up to now): the order, the seconds it ran, the seconds billed and their cost at the receipt's price, how many readings were kept (the node reads its device every 5 seconds; they are kept 14 days), a summary (utilisation, memory used against the total, power, temperature, the energy used) and a series of at most `points` points (default 120, at most 300), each the mean of its interval. A figure the device does not read is null: some devices read their memory only. Before the job starts, while the order waits for a node and while its node gets the image and the inputs ready, which can take many minutes, there are no readings and nothing is billed. Parameter: order (its id).",
+            Description: "What an order's job did with its device, from its start to its end (a running one up to now): the order, the seconds it ran, the seconds billed and their cost at the receipt's price (once it ended, the platform's metering of its end: a job its node ended after its start is billed nothing), how many readings were kept (the node reads its device every 5 seconds; they are kept 14 days), a summary (utilisation, memory used against the total, power, temperature, the energy used) and a series of at most `points` points (default 120, at most 300), each the mean of its interval. A figure the device does not read is null: some devices read their memory only. Before the job starts, while the order waits for a node and while its node gets the image and the inputs ready, which can take many minutes, there are no readings and nothing is billed. Parameter: order (its id).",
             ParametersSchema: $$"""
                 {
                   "description": "An order's job's use of its device.",
@@ -149,7 +149,7 @@ public static class JobQueries
                 return QueryResult.Ok(new
                 {
                     order = Views.Order(order),
-                    run_seconds = seconds,
+                    run_seconds = order.MeteredSeconds is { } ran ? ran : seconds,
                     billed_seconds = seconds,
                     cost,
                     currency = order.Currency,
