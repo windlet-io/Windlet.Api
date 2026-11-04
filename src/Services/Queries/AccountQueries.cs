@@ -135,12 +135,12 @@ public static class AccountQueries
 
     private static QueryResult Unreadable() => QueryResult.Unavailable("UNAVAILABLE", "The orders and nodes could not be read; try again in a moment.");
 
-    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader, AppSettings settings)
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader, ITelemetryReader telemetry, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-account",
             Version: "1.0",
-            Description: "The account itself: its id (the tenant), when it was created, the email its sign-in verified, and the keys it holds: up to 10 agent keys (each its id for revoke-api-key, its label, when it was issued, when it was last used) and one per registered node. Never the keys themselves. Takes no parameters.",
+            Description: "The account itself: its id (the tenant), when it was created, the email its sign-in verified, and the keys it holds: up to 10 agent keys (each its id for revoke-api-key, its label, when it was issued, when it was last used, within about a minute, and null when not in the last 90 days) and one per registered node. Never the keys themselves. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The account. Takes no parameters.",
@@ -196,7 +196,9 @@ public static class AccountQueries
                 if (!nodesRead) return QueryResult.Unavailable("UNAVAILABLE", "The account could not be read; try again in a moment.");
                 account.Nodes.Clear();
                 account.Nodes.AddRange(nodes);
-                return QueryResult.Ok(Views.Account(account, role, workspaces));
+                // An agent key's last use is telemetry too: not read, it reads as not known, and the account still answers.
+                var (_, uses) = await telemetry.TryGetKeyUsesAsync(tenant);
+                return QueryResult.Ok(Views.Account(account, role, workspaces, uses));
             }));
 
         endpoint.Register(new QueryRegistration(

@@ -77,6 +77,8 @@ public class Program
         // And read back, every host its own queue, so the streams carry the readings and the menu live (behavioralstate/spec#151, #158).
         builder.Services.AddSingleton<IReadingsFeed, Windlet.Bus.RabbitMq.RabbitMqReadingsFeed>();
         builder.Services.AddSingleton<ILogsBus, Windlet.Bus.RabbitMq.RabbitMqLogsBus>();
+        builder.Services.AddSingleton<IKeyUseBus, Windlet.Bus.RabbitMq.RabbitMqKeyUseBus>();
+        builder.Services.AddSingleton<Windlet.Api.Auth.KeyUses>();
         builder.Services.AddSingleton<ITelemetryReader, Windlet.DataReader.Elastic.ElasticTelemetryReader>();
         // The edge's pulse on the same exchange, so a reader of it tells an edge outage from a node gone silent.
         builder.Services.TryAddSingleton(TimeProvider.System);
@@ -116,7 +118,7 @@ public class Program
             var menu = sp.GetRequiredService<Menu>();
             var market = sp.GetRequiredService<IMarketStore>();
             MenuQueries.RegisterWith(endpoint, menu, market, sp.GetRequiredService<IAccountStore>(), settings);
-            AccountQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>(), settings);
+            AccountQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<ITelemetryReader>(), settings);
             RegistrationQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>(), settings);
             AdminQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>());
             SettingsQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), settings);

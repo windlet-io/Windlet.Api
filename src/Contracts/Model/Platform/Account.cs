@@ -26,11 +26,13 @@ public sealed class Account
     /// <summary>Who that key was issued to.</summary>
     public string KeyLabel { get; set; } = string.Empty;
     public DateTime? KeyCreatedAt { get; set; }
-    public DateTime? KeyLastUsedAt { get; set; }
     /// <summary>The keys added since, each with its own id.</summary>
     public List<AgentKey> ApiKeys { get; init; } = [];
     /// <summary>The most agent keys an account holds at once.</summary>
     public const int MaxAgentKeys = 10;
+    /// <summary>What a key's use is kept under: a hash of its hash, the same for a key of either kind, which opens nothing.</summary>
+    public static string UseIdOf(string hash) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(hash)))[..16];
     /// <summary>The id of the key <see cref="KeyHash"/> holds.</summary>
     public const string DefaultKeyId = "default";
     /// <summary>What an account at <see cref="MaxAgentKeys"/> is told when a new key is asked of it.</summary>

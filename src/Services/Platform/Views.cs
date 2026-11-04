@@ -125,11 +125,11 @@ public static class Views
         country = b.Country, postal_code = b.PostalCode, state = b.State, billing_email = b.BillingEmail, set_at = b.SetAt
     };
 
-    public static object Account(Account a, string? role = null, IReadOnlyList<WorkspaceMember>? workspaces = null)
+    public static object Account(Account a, string? role = null, IReadOnlyList<WorkspaceMember>? workspaces = null, IReadOnlyDictionary<string, DateTime>? keyUses = null)
     {
         var keys = new List<object>();
         foreach (var k in a.AgentKeys)
-            keys.Add(new { id = k.Id, label = k.Label is { Length: > 0 } ? k.Label : k.Id, kind = "agent", created_at = k.CreatedAt, last_used_at = k.Id == Windlet.Contracts.Model.Platform.Account.DefaultKeyId ? a.KeyLastUsedAt : null });
+            keys.Add(new { id = k.Id, label = k.Label is { Length: > 0 } ? k.Label : k.Id, kind = "agent", created_at = k.CreatedAt, last_used_at = keyUses?.GetValueOrDefault(Windlet.Contracts.Model.Platform.Account.UseIdOf(k.Hash)) is { } used && used != default ? used : (DateTime?)null });
         foreach (var n in a.Nodes.Where(n => n.KeyHash is { Length: > 0 }))
             keys.Add(new { label = n.Name, kind = "node", node = n.Name, created_at = n.KeyCreatedAt ?? n.RegisteredAt, last_used_at = LastUsed(n) });
         return new

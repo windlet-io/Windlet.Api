@@ -21,7 +21,7 @@ with a `node`-scoped key. A node's readings are telemetry, never an event: they 
 history kept 14 days, on a store of its own (`TelemetryElastic_Link`, apart from the read models'), and the reads join them
 in. A job's output is telemetry too: its node sends `report-logs` (a piece numbered by `seq`, out or err, its own time), the
 API publishes it to the `windlet-logs` exchange under the order's account, and the telemetry keeps it 7 days at least from when it was written; `get-job-logs`
-and `get-job-stats` read them back (spec#132). The API pulses on the same exchange every `EdgePulseSeconds` (10), so market-pm can tell a node's silence from the edge's.
+and `get-job-stats` read them back (spec#132). So is an agent key's use: the API publishes it to the `windlet-key-uses` exchange at most once for a key in `KeyUseSeconds` (60), under a hash of the key's hash, the telemetry keeps it 90 days, and `get-account` reads each key's newest back as its `last_used_at`; no event and no write of the read model comes of a request (spec#245). A read that fails reads as not known, and the account still answers. The API pulses on the same exchange every `EdgePulseSeconds` (10), so market-pm can tell a node's silence from the edge's.
 
 ```text
 Person (Hanko session)  ·  the person's agent (account key)  ·  a node (node key)  ·  the platform's own credential

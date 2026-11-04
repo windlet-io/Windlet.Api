@@ -34,6 +34,7 @@ public class ApiKeyAuthenticationHandler(
     ILoggerFactory logger,
     UrlEncoder encoder,
     IDataReader dataReader,
+    KeyUses keyUses,
     AppSettings settings)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
@@ -52,6 +53,8 @@ public class ApiKeyAuthenticationHandler(
         bool valid;
         try { valid = await dataReader.TryValidateApiKeyAsync(tenantId, hash); }
         catch (PlatformUnavailableException) { return Unavailable(); }
+        if (valid)
+            _ = keyUses.Note(tenantId, hash);
         if (valid)
             return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(
             [
@@ -77,6 +80,8 @@ public class ApiKeyAuthenticationHandler(
         try { inWorkspace = await WorkspaceAccess.KeyInWorkspaceAsync(dataReader, tenantId, hash); }
         catch (PlatformUnavailableException) { return Unavailable(); }
         if (!inWorkspace.Read) return Unavailable();
+        if (inWorkspace is { Person: { } holder, Role: not null })
+            _ = keyUses.Note(holder, hash);
         if (inWorkspace is { Person: { } person, Role: { } role })
             return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(
             [

@@ -24,7 +24,7 @@ public class ElasticTelemetryReaderTests
     public void SetUp()
     {
         _elastic = new ElasticAccountStoreTests.FakeElastic();
-        var settings = new AppSettings { LogsStream = "windlet-logs-test", ReadingsHistoryStream = "windlet-readings-history-test" };
+        var settings = new AppSettings { KeyUsesStream = "windlet-key-uses-test", LogsStream = "windlet-logs-test", ReadingsHistoryStream = "windlet-readings-history-test" };
         var client = new ElasticsearchClient(new ElasticsearchClientSettings(new SingleNodePool(new Uri("http://es.test:9200")),
             new HttpRequestInvoker((_, _) => _elastic)).EnableHttpCompression(false));
         _reader = new ElasticTelemetryReader(settings, NullLogger<ElasticTelemetryReader>.Instance, client);
@@ -32,6 +32,31 @@ public class ElasticTelemetryReaderTests
 
     [TearDown]
     public void TearDown() => _elastic.Dispose();
+
+    [Test]
+    public async Task A_keys_last_use_is_read_by_account_and_a_stream_not_made_yet_reads_as_none()
+    {
+        _elastic.AnswerIn["windlet-key-uses-test"] = new JsonObject
+        {
+            ["hits"] = new JsonObject { ["total"] = new JsonObject { ["value"] = 3 }, ["hits"] = new JsonArray() },
+            ["aggregations"] = new JsonObject
+            {
+                ["keys"] = new JsonObject
+                {
+                    ["buckets"] = new JsonArray(new JsonObject { ["key"] = "k-1", ["last"] = new JsonObject { ["value"] = 1793754000000d } })
+                }
+            }
+        };
+        var (read, uses) = await _reader.TryGetKeyUsesAsync("t-1");
+        Assert.That(read, Is.True);
+        Assert.That(uses["k-1"], Is.EqualTo(DateTimeOffset.FromUnixTimeMilliseconds(1793754000000).UtcDateTime));
+        Assert.That(_elastic.Bodies[^1], Does.Contain("t-1"));
+
+        _elastic.MissingIndex = "windlet-key-uses-test";
+        (read, uses) = await _reader.TryGetKeyUsesAsync("t-1");
+        Assert.That(read, Is.True);
+        Assert.That(uses, Is.Empty);
+    }
 
     private static JsonObject Hit(long seq, string text, bool last = false) => new()
     {

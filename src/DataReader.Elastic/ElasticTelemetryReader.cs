@@ -147,6 +147,32 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
             Number(aggs?["total"]?["value"]), SpreadOf("power"), Number(aggs?["temperature"]?["value"]), used, interval, series));
     }
 
+    /// <summary>The newest use of each of the account's keys.</summary>
+    internal static JsonObject KeyUsesSearch(string tenantId) => new()
+    {
+        ["size"] = 0,
+        ["query"] = new JsonObject { ["term"] = new JsonObject { ["tenantId"] = tenantId } },
+        ["aggs"] = new JsonObject
+        {
+            ["keys"] = new JsonObject
+            {
+                ["terms"] = new JsonObject { ["field"] = "keyId", ["size"] = 200 },
+                ["aggs"] = new JsonObject { ["last"] = new JsonObject { ["max"] = new JsonObject { ["field"] = "@timestamp" } } }
+            }
+        }
+    };
+
+    public async Task<(bool Success, IReadOnlyDictionary<string, DateTime> Uses)> TryGetKeyUsesAsync(string tenantId)
+    {
+        var uses = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+        var (read, answer) = await SearchAsync(settings.KeyUsesStream, KeyUsesSearch(tenantId), "agent keys' uses");
+        if (!read) return (false, uses);
+        foreach (var bucket in answer?["aggregations"]?["keys"]?["buckets"]?.AsArray() ?? [])
+            if (bucket?["key"]?.GetValue<string>() is { } key && Number(bucket["last"]?["value"]) is { } last)
+                uses[key] = DateTimeOffset.FromUnixTimeMilliseconds((long)last).UtcDateTime;
+        return (true, uses);
+    }
+
     private static double? Number(JsonNode? node) => node is JsonValue v && v.TryGetValue<double>(out var d) ? d : null;
 
     /// <summary>One search of a stream: its answer, null when the stream is not made yet; false when the store did not answer.</summary>

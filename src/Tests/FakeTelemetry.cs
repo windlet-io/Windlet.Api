@@ -8,8 +8,23 @@ namespace Windlet.Tests;
 /// telemetry store answers (<see cref="ITelemetryReader"/>); a device's readings are the test's (<see cref="Readings"/>), and
 /// what each was asked is <see cref="Asked"/>. <see cref="Readable"/> off: every read fails.
 /// </summary>
-public sealed class FakeTelemetry : ILogsBus, INodeLogs, ITelemetryReader
+public sealed class FakeTelemetry : ILogsBus, IKeyUseBus, INodeLogs, ITelemetryReader
 {
+    private readonly Dictionary<(string Tenant, string Key), DateTime> _keyUses = [];
+
+    public Task PublishAsync(string tenantId, string keyId, DateTime usedAt)
+    {
+        lock (_gate) _keyUses[(tenantId, keyId)] = usedAt;
+        return Task.CompletedTask;
+    }
+
+    public Task<(bool Success, IReadOnlyDictionary<string, DateTime> Uses)> TryGetKeyUsesAsync(string tenantId)
+    {
+        lock (_gate)
+            return Task.FromResult<(bool, IReadOnlyDictionary<string, DateTime>)>((Readable,
+                Readable ? _keyUses.Where(u => u.Key.Tenant == tenantId).ToDictionary(u => u.Key.Key, u => u.Value) : new Dictionary<string, DateTime>()));
+    }
+
     private readonly object _gate = new();
     private readonly SortedDictionary<(string Tenant, string Order, long Seq), LogChunk> _chunks = new();
     private readonly List<JobLogs> _published = [];

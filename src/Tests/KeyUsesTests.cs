@@ -1,0 +1,107 @@
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Windlet.Api.Auth;
+using Windlet.Contracts;
+using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
+
+namespace Windlet.Tests;
+
+/// <summary>A key's use: told once in its time for each key, never a request's cost, and what cannot be told never fails a request.</summary>
+public class KeyUsesTests
+{
+    private sealed class Bus : IKeyUseBus
+    {
+        public List<(string Tenant, string Key, DateTime At)> Told { get; } = [];
+        public bool Down { get; set; }
+
+        public Task PublishAsync(string tenantId, string keyId, DateTime usedAt)
+        {
+            if (Down) throw new InvalidOperationException("down");
+            Told.Add((tenantId, keyId, usedAt));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class Clock(DateTimeOffset now) : TimeProvider
+    {
+        public void Advance(TimeSpan by) => now += by;
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private Bus _bus = null!;
+    private Clock _clock = null!;
+    private KeyUses _uses = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _bus = new Bus();
+        _clock = new Clock(new DateTimeOffset(2026, 11, 4, 1, 0, 0, TimeSpan.Zero));
+        _uses = new KeyUses(_bus, new AppSettings { KeyUseSeconds = 60 }, _clock, NullLogger<KeyUses>.Instance);
+    }
+
+    [Test]
+    public async Task A_key_is_told_once_in_its_time_however_many_requests_and_another_on_its_own()
+    {
+        for (var i = 0; i < 50; i++) await _uses.Note("t-1", "hash-a");
+        await _uses.Note("t-1", "hash-b");
+        Assert.That(_bus.Told.Select(t => t.Key), Is.EqualTo(new[] { Account.UseIdOf("hash-a"), Account.UseIdOf("hash-b") }));
+
+        _clock.Advance(TimeSpan.FromSeconds(59));
+        await _uses.Note("t-1", "hash-a");
+        Assert.That(_bus.Told, Has.Count.EqualTo(2));
+
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        await _uses.Note("t-1", "hash-a");
+        Assert.That(_bus.Told, Has.Count.EqualTo(3));
+        Assert.That(_bus.Told[^1].At, Is.EqualTo(_clock.GetUtcNow().UtcDateTime));
+    }
+
+    [Test]
+    public async Task A_use_that_cannot_be_told_fails_nothing()
+    {
+        _bus.Down = true;
+        await _uses.Note("t-1", "hash-a");
+        Assert.That(_bus.Told, Is.Empty);
+    }
+
+    [Test]
+    public async Task A_key_used_shows_its_last_use_on_get_account_and_another_of_the_account_stays_unchanged()
+    {
+        await using var factory = new WindletServerFactory();
+        var account = "key-uses-" + Guid.NewGuid().ToString("N");
+        var used = await Testbed.KeyFor(factory, account, "used");
+        await Testbed.KeyFor(factory, account, "other");
+        using var agent = factory.WithKey(used);
+
+        JsonElement[] keys = [];
+        Assert.That(await Testbed.Eventually(async () =>
+        {
+            var read = await agent.GetAsync($"/api/best/tenants/{account}/queries/get-account");
+            keys = (await Testbed.Json(read)).GetProperty("keys").EnumerateArray().Where(k => k.GetProperty("kind").GetString() == "agent").Select(k => k.Clone()).ToArray();
+            return keys.Single(k => k.GetProperty("label").GetString() == "used").GetProperty("last_used_at").ValueKind == JsonValueKind.String;
+        }, TimeSpan.FromSeconds(10)), Is.True, "the key used shows its use");
+        Assert.That(keys.Single(k => k.GetProperty("label").GetString() == "other").GetProperty("last_used_at").ValueKind, Is.EqualTo(JsonValueKind.Null), "the other is unchanged");
+    }
+
+    [Test]
+    public async Task An_account_is_read_though_its_keys_uses_cannot_be()
+    {
+        await using var factory = new WindletServerFactory();
+        var account = "key-uses-" + Guid.NewGuid().ToString("N");
+        using var agent = factory.WithKey(await Testbed.KeyFor(factory, account));
+        factory.Telemetry.Readable = false;
+        var read = await agent.GetAsync($"/api/best/tenants/{account}/queries/get-account");
+        Assert.That(read.IsSuccessStatusCode, Is.True, await read.Content.ReadAsStringAsync());
+    }
+
+    [Test]
+    public void The_id_a_use_is_kept_under_opens_nothing_and_is_the_same_for_a_key_each_time()
+    {
+        Assert.That(Account.UseIdOf("hash-a"), Is.EqualTo(Account.UseIdOf("hash-a")));
+        Assert.That(Account.UseIdOf("hash-a"), Is.Not.EqualTo(Account.UseIdOf("hash-b")));
+        Assert.That(Account.UseIdOf("hash-a"), Has.Length.EqualTo(16));
+        Assert.That(Account.UseIdOf("hash-a"), Does.Not.Contain("hash-a"));
+    }
+}

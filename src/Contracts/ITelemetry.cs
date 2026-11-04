@@ -19,6 +19,15 @@ public interface ILogsBus
     Task PublishAsync(JobLogs logs);
 }
 
+/// <summary>
+/// That an agent key was used, on its own fan-out exchange (<see cref="Model.AppSettings.KeyUsesExchange"/>): telemetry, never an
+/// event nor a field of the read model. Windlet.Telemetry keeps it.
+/// </summary>
+public interface IKeyUseBus
+{
+    Task PublishAsync(string tenantId, string keyId, DateTime usedAt);
+}
+
 /// <summary>A page of an order's logs, its lines in order; whether the run's last chunk has landed; the most bytes its node said it dropped.</summary>
 public sealed record LogsPage(IReadOnlyList<LogChunk> Lines, bool LastLanded, long DroppedBytes);
 
@@ -48,5 +57,8 @@ public interface ITelemetryReader
     Task<(bool Success, LogsPage Page)> TryGetLogsAsync(string tenantId, string order, long after, bool fromEnd, int limit);
 
     /// <summary>A device's readings from <paramref name="from"/> to <paramref name="to"/>, in at most <paramref name="points"/> points.</summary>
+    /// <summary>When each of the account's agent keys was last used, as far back as Windlet.Telemetry keeps it, by the id of its hash.</summary>
+    Task<(bool Success, IReadOnlyDictionary<string, DateTime> Uses)> TryGetKeyUsesAsync(string tenantId);
+
     Task<(bool Success, DeviceReadings? Readings)> TryGetDeviceReadingsAsync(string nodeId, string device, DateTime from, DateTime to, int points);
 }

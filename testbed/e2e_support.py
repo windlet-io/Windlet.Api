@@ -39,7 +39,8 @@ TELEMETRY_ES = os.environ.get("WINDLET_TELEMETRY_ES", "http://127.0.0.1:5188")
 TELEMETRY_INDEX = "windlet-telemetry-dev"
 HISTORY_STREAM = "windlet-readings-history"
 LOGS_STREAM = "windlet-logs"
-TELEMETRY_QUEUES = ("windlet-telemetry", "windlet-telemetry-logs")
+KEY_USES_STREAM = "windlet-key-uses"
+TELEMETRY_QUEUES = ("windlet-telemetry", "windlet-telemetry-logs", "windlet-telemetry-key-uses")
 QUEUE = "sbq-windlet-accounting"
 MARKET_QUEUE = "sbq-windlet-market"
 PLATFORM_KEY = os.environ.get("WINDLET_PLATFORM_KEY", "dev-only-platform-key-windlet")
@@ -118,7 +119,7 @@ def delete_telemetry(tenant):
     if nodes is None:
         return None
     total = 0
-    for query, index in (({"term": {"tenantId": tenant}}, TELEMETRY_INDEX), ({"terms": {"nodeId": nodes}}, HISTORY_STREAM), ({"term": {"tenantId": tenant}}, LOGS_STREAM)):
+    for query, index in (({"term": {"tenantId": tenant}}, TELEMETRY_INDEX), ({"terms": {"nodeId": nodes}}, HISTORY_STREAM), ({"term": {"tenantId": tenant}}, LOGS_STREAM), ({"term": {"tenantId": tenant}}, KEY_USES_STREAM)):
         if index == HISTORY_STREAM and not nodes:
             continue
         deleted = delete_by_query(query, index, TELEMETRY_ES)

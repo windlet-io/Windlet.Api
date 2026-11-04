@@ -89,6 +89,12 @@ public class AppSettings
     public int LogsDays { get; set; } = 7;
     /// <summary>The fan-out exchange a job's logs are published to, for Windlet.Telemetry to keep: apart from the readings.</summary>
     public string LogsExchange { get; set; } = "windlet-logs";
+    /// <summary>The fan-out exchange an agent key's use is published to, for Windlet.Telemetry to keep (its KEY_USES_EXCHANGE).</summary>
+    public string KeyUsesExchange { get; set; } = "windlet-key-uses";
+    /// <summary>Windlet.Telemetry's data stream of agent keys' uses: get-account reads it.</summary>
+    public string KeyUsesStream { get; set; } = "windlet-key-uses";
+    /// <summary>The most a key's use is told, once for a key in this many seconds: the lag get-account's last_used_at states.</summary>
+    public int KeyUseSeconds { get; set; } = 60;
     /// <summary>The fan-out exchange a node's readings are published to, for Windlet.Telemetry (and any other reader) to consume.</summary>
     public string ReadingsExchange { get; set; } = "windlet-readings";
     /// <summary>How often this host's pulse goes on the readings exchange: a reader counts a node's silence only while it is fresh.</summary>
