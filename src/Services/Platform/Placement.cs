@@ -95,9 +95,10 @@ public static class Placement
 
     /// <summary>
     /// How much room a filter has now (spec#251): the devices of every offer it accepts, apart since a card sells as one offer, and of
-    /// those the ones that could start an order at once. On a node with cards of several of its offers, the open cards are capped by the
-    /// most jobs its host memory and disk still hold for any one of those offers that has a card open, since its orders share the node's
-    /// pool: a node with a free 3090 and a free 4090 and disk for one job has one free, not two.
+    /// those the ones that could start an order at once. On a node with cards of several of its offers, its orders share the node's host
+    /// memory and disk, so its free cards are the most orders of those offers its open cards and what is left of its pool hold together
+    /// (<see cref="MostJobs"/>): a free 3090 and a free 5090 on a node with 120 GiB of disk free are one, since either order leaves too little
+    /// for the other.
     /// </summary>
     public static (int Devices, int Free) CountAny(IReadOnlyList<Size> floors, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
     {
@@ -110,10 +111,28 @@ public static class Placement
                 .Where(p => p.Serving > 0).ToList();
             devices += parts.Sum(p => p.Serving);
             if (node.Draining || NodeContract.Held(node)) continue;
-            var jobs = parts.Where(p => p.Open > 0).Select(p => JobsLeft(node, p.Floors, livePlaced, pendingOutputs ?? [])).DefaultIfEmpty(0).Max();
-            free += (int)Math.Min(parts.Sum(p => p.Open), jobs);
+            var hostLeft = node.HostMemoryBytes is { } pool ? Math.Max(0, pool - livePlaced.Where(o => o.NodeId == node.Id).Sum(o => o.HostMemoryBytes ?? 0)) : (long?)null;
+            var diskLeft = node.FreeDiskBytes is { } room ? Math.Max(0, room - HeldDisk(node.Id, livePlaced, pendingOutputs ?? [])) : (long?)null;
+            free += MostJobs([.. parts.Where(p => p.Open > 0).Select(p => (p.Open,
+                Host: hostLeft is null ? 0 : p.Floors.HostMemoryBytes is > 0 and var h ? h : 0,
+                Disk: diskLeft is null ? 0 : p.Floors.DiskBytes is > 0 and var d ? d : 0))], hostLeft ?? 0, diskLeft ?? 0);
         }
         return (devices, free);
+    }
+
+    /// <summary>
+    /// The most orders that fit at once: up to <c>Open</c> of each kind, each taking its host memory and disk of what is left (0 for a
+    /// floor that is not checked, as <see cref="JobsLeft"/> does not check it). Exact, by trying each count of the first kind and the
+    /// best of the rest: a node has a few cards.
+    /// </summary>
+    private static int MostJobs(IReadOnlyList<(int Open, long Host, long Disk)> kinds, long hostLeft, long diskLeft)
+    {
+        if (kinds.Count == 0) return 0;
+        var (open, host, disk) = kinds[0];
+        var best = 0;
+        for (var n = 0; n <= open && n * host <= hostLeft && n * disk <= diskLeft; n++)
+            best = Math.Max(best, n + MostJobs([.. kinds.Skip(1)], hostLeft - n * host, diskLeft - n * disk));
+        return best;
     }
 
     /// <summary>

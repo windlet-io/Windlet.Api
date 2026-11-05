@@ -151,6 +151,19 @@ public class OfferMenuTests
     }
 
     [Test]
+    public void Offers_of_unequal_floors_on_one_node_count_only_the_orders_its_pool_holds_together()
+    {
+        var node = Node(cards: [Card("gpu-0", "NVIDIA GeForce RTX 3090", 25446842368L), Rtx5090("gpu-1")]);
+        node.FreeDiskBytes = 120 * GiB;
+        var both = new[] { OfferOf("rtx-3090").Floors, OfferOf("rtx-5090").Floors };
+        Assert.That(Placement.CountAny(both, Shipped, [node], []), Is.EqualTo((2, 1)), "a 3090 order leaves 70 GiB, under the 5090's 100; a 5090 order leaves 20, under the 3090's 50");
+        node.FreeDiskBytes = 150 * GiB;
+        Assert.That(Placement.CountAny(both, Shipped, [node], []), Is.EqualTo((2, 2)), "50 + 100 fit in 150");
+        node.HostMemoryBytes = 40 * GiB;
+        Assert.That(Placement.CountAny(both, Shipped, [node], []), Is.EqualTo((2, 1)), "24 + 28 GiB of host memory do not fit in 40");
+    }
+
+    [Test]
     public void A_filter_whose_cards_are_all_booked_is_short_of_booked_and_one_with_a_card_free_of_nothing()
     {
         var nodes = new[] { Node(cards: Rtx5090()), Node(id: "n-2", cards: Card("gpu-0", "NVIDIA GeForce RTX 3090", 25446842368L)) };
