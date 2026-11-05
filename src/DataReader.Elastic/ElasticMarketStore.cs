@@ -214,7 +214,6 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         node.Devices = Devices(readings.DevicesJson);
         node.HostMemoryBytes = readings.HostMemoryBytes;
         node.Build = readings.Build;
-        node.SmallestSize = readings.SmallestSize;
         node.DownloadBytesPerSecond = readings.DownloadBytesPerSecond;
         node.DownloadMeasuredAt = readings.DownloadMeasuredAt is { } measured ? DateTime.SpecifyKind(measured, DateTimeKind.Utc) : null;
         node.LinkMbps = readings.LinkMbps;

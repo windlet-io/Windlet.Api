@@ -121,25 +121,17 @@ public class NodeTests
     }
 
     [Test]
-    public async Task A_nodes_smallest_size_reaches_market_pm_with_every_reading_as_its_floor()
+    public async Task Readings_of_a_node_on_an_earlier_release_that_still_name_a_smallest_size_are_taken_and_the_size_ignored()
     {
-        var kept = await _node.PostAsync($"{Surface}/commands",
-            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Devices = new[] { Rtx }, SmallestSize = "large" }));
-        Assert.That(kept.StatusCode, Is.EqualTo(HttpStatusCode.Created), await kept.Content.ReadAsStringAsync());
-        var published = _factory.Market.Published.Single();
-        Assert.That((published.SmallestSize, published.SmallestMemoryBytes), Is.EqualTo(("large", 32L * 1024 * 1024 * 1024)));
-        var message = JsonNode.Parse(RabbitMqReadingsBus.Message(published).Body)!;
-        Assert.That((message["smallestSize"]!.GetValue<string>(), message["smallestMemoryBytes"]!.GetValue<long>()), Is.EqualTo(("large", 32L * 1024 * 1024 * 1024)),
-            "a node registered or restarted after market-pm read the board is placed by its floor from its first reading");
-
-        var huge = await _node.PostAsync($"{Surface}/commands",
-            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Devices = new[] { Rtx }, SmallestSize = "huge" }));
-        Assert.That(huge.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
-        Assert.That(await huge.Content.ReadAsStringAsync(), Does.Contain("SmallestSize"));
-
-        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
-        var every = JsonNode.Parse(RabbitMqReadingsBus.Message(_factory.Market.Published.Last()).Body)!;
-        Assert.That((every["smallestSize"], every["smallestMemoryBytes"]), Is.EqualTo(((JsonNode?)null, (JsonNode?)null)), "no smallest size named: every size");
+        foreach (var smallest in new[] { "large", "huge" })
+        {
+            var kept = await _node.PostAsync($"{Surface}/commands",
+                Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = _nodeName, Devices = new[] { Rtx }, SmallestSize = smallest }));
+            Assert.That(kept.StatusCode, Is.EqualTo(HttpStatusCode.Created), $"{smallest}: {await kept.Content.ReadAsStringAsync()}");
+            var message = JsonNode.Parse(RabbitMqReadingsBus.Message(_factory.Market.Published.Last()).Body)!.AsObject();
+            Assert.That(message.Select(p => p.Key), Has.None.StartsWith("smallest"), $"{smallest}: nothing of it reaches the telemetry or market-pm");
+        }
+        Assert.That(_factory.Market.Published, Has.Count.EqualTo(2));
     }
 
     [Test]

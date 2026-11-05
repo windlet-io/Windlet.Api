@@ -245,19 +245,7 @@ public class ReviewTests
         cam.FreeDiskBytes = null;
         Assert.That(Placement.Sizes(cam, disked).Single().Next!.StoppedBy.Select(st => st.Floor), Is.EqualTo(new[] { "device_memory", "host_memory" }), "a node that says no free disk is not held to it");
 
-        cam.SmallestSize = "large";
-        Assert.That(Placement.Sizes(cam, menu).Single().SellsAs, Is.EqualTo(new[] { "large" }), "its owner keeps it for large");
-        Assert.That(Placement.Room(small, menu, [cam], []), Is.EqualTo((false, false)), "small is not sold on it");
-        Assert.That(Placement.Room(large, menu, [cam], []), Is.EqualTo((true, true)));
-        Assert.That(Placement.SmallestFloor(cam, menu), Is.EqualTo(32 * GiB), "what market-pm places by");
-        cam.HostMemoryBytes = 16 * GiB;
-        var kept = Placement.Sizes(cam, menu).Single();
-        Assert.That(kept.SellsAs, Is.Empty);
-        Assert.That(kept.Next!.Size, Is.EqualTo("large"), "medium is no next for a node kept for large: raising its host memory to 24 GiB would sell nothing");
-        Assert.That(kept.Next.StoppedBy.Single(), Is.EqualTo(new Stop("host_memory", NeedsBytes: 28 * GiB, HasBytes: 16 * GiB)));
-        cam.HostMemoryBytes = 30 * GiB;
-        cam.SmallestSize = "huge";
-        Assert.That(Placement.SmallestFloor(cam, menu), Is.Null, "a size no longer on the menu: every size, as before it said");
+        Assert.That(Placement.Room(small, menu, [cam], []), Is.EqualTo((true, true)), "small is sold on the large card: no card is kept for a larger size");
 
         var old = new NodeRecord { Id = "n-2", Name = "old", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 64 * GiB, Devices = [Device("gpu-0", 24 * GiB, "12.4")] };
         var stopped = Placement.Sizes(old, menu).Single();

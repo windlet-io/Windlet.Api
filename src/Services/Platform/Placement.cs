@@ -14,7 +14,7 @@ public static class Placement
 {
     public static (bool Offered, bool AvailableNow) Room(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
     {
-        var offered = keyedNodes.Where(n => n.OnMarket && Sells(n, size, menu) && Gives(n, size)).Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
+        var offered = keyedNodes.Where(n => n.OnMarket && Gives(n, size)).Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
         return (offered, Count(size, menu, keyedNodes, livePlaced, pendingOutputs).Free > 0);
     }
 
@@ -23,7 +23,7 @@ public static class Placement
     /// device that meets its floors (up or not).
     /// </summary>
     public static bool Serves(NodeRecord node, Size size, Menu menu) =>
-        node.OnMarket && node.KeyHash is not null && Sells(node, size, menu) && Gives(node, size) && node.Devices.OfType<JsonObject>().Any(d => Fits(d, size));
+        node.OnMarket && node.KeyHash is not null && Gives(node, size) && node.Devices.OfType<JsonObject>().Any(d => Fits(d, size));
 
     /// <summary>
     /// Whether a node pulls an image of this size (spec#163): one that said no image bound pulls any; one that did, an image whose layers,
@@ -69,7 +69,7 @@ public static class Placement
     public static (int Devices, int Free) Count(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
     {
         var (devices, free) = (0, 0);
-        foreach (var node in keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up && Sells(n, size, menu) && Gives(n, size)))
+        foreach (var node in keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up && Gives(n, size)))
         {
             var serving = node.Devices.OfType<JsonObject>().Where(d => Fits(d, size) && BestEvents.Text(d, "id") is not null).ToList();
             devices += serving.Count;
@@ -105,7 +105,7 @@ public static class Placement
         var (devices, free) = (0, 0);
         foreach (var node in keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up))
         {
-            var parts = floors.Where(f => Sells(node, f, menu) && Gives(node, f))
+            var parts = floors.Where(f => Gives(node, f))
                 .Select(f => (Floors: f, Open: OpenOn(node, [.. node.Devices.OfType<JsonObject>().Where(d => Fits(d, f) && BestEvents.Text(d, "id") is not null)], livePlaced),
                     Serving: node.Devices.OfType<JsonObject>().Count(d => Fits(d, f) && BestEvents.Text(d, "id") is not null)))
                 .Where(p => p.Serving > 0).ToList();
@@ -146,7 +146,7 @@ public static class Placement
     {
         if (!Room(size, menu, keyedNodes, livePlaced, pendingOutputs).Offered || Count(size, menu, keyedNodes, livePlaced, pendingOutputs).Free > 0) return [];
         var reasons = new HashSet<string>(StringComparer.Ordinal);
-        var up = keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up && Sells(n, size, menu) && Gives(n, size)).ToList();
+        var up = keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up && Gives(n, size)).ToList();
         foreach (var node in up)
         {
             var serving = node.Devices.OfType<JsonObject>().Where(d => Fits(d, size) && BestEvents.Text(d, "id") is not null).ToList();
@@ -195,23 +195,10 @@ public static class Placement
     }
 
     /// <summary>
-    /// The device memory floor of the smallest size a node sells, by its readings: null when they named none, or a size no longer on
-    /// the menu (the node sells every size then, as before it said). What get-market-board serves market-pm, which places by it.
-    /// </summary>
-    public static long? SmallestFloor(NodeRecord node, Menu menu) => menu.Find(node.SmallestSize)?.MemoryBytes;
-
-    /// <summary>
-    /// Whether a node sells a size: one whose device memory floor is not below its smallest size's. An offer's floors are always sold:
-    /// a card sells as its own model's offer, so no smaller order takes a larger card at a lower price (spec#249, decision 5).
-    /// </summary>
-    public static bool Sells(NodeRecord node, Size size, Menu menu) => size.DeviceNames is not null || SmallestFloor(node, menu) is not { } floor || size.MemoryBytes >= floor;
-
-    /// <summary>
     /// What a node's owner reads of each device on the host space, and the administrators on the fleet's: the sizes it is sold as now
-    /// (those whose floors it and its node meet, from the node's smallest size up, as get-menu offers them; the market places an order
-    /// on the smallest device that holds it), and the next size up that the node sells, with every floor that stops it and by how much,
-    /// the node's latest free disk among them when it is under the size's disk: never one below its smallest, which no floor met would
-    /// sell. A device with no size the node sells above the largest it meets has no next.
+    /// (every size whose floors it and its node meet, as get-menu offers them; the market places an order on the smallest device that
+    /// holds it), and the next size up, with every floor that stops it and by how much, the node's latest free disk among them when it
+    /// is under the size's disk. A device with no size above the largest it meets has no next.
     /// </summary>
     public static IReadOnlyList<DeviceSizes> Sizes(NodeRecord node, Menu menu)
     {
@@ -221,9 +208,9 @@ public static class Placement
         {
             if (BestEvents.Text(device, "id") is not { } id) continue;
             var meets = sizes.Where(s => Fits(device, s) && Gives(node, s)).ToList();
-            var sold = meets.Where(s => Sells(node, s, menu)).Select(s => s.Name).ToList();
+            var sold = meets.Select(s => s.Name).ToList();
             var largest = meets.Count > 0 ? meets[^1] : null;
-            var next = sizes.FirstOrDefault(s => (largest is null || s.MemoryBytes > largest.MemoryBytes) && Sells(node, s, menu));
+            var next = sizes.FirstOrDefault(s => largest is null || s.MemoryBytes > largest.MemoryBytes);
             var name = BestEvents.Text(device, "name")?.Trim();
             var offer = menu.Offers.FirstOrDefault(o => Named(device, o.DeviceNames));
             result.Add(new DeviceSizes(id, sold, next is null ? null : new NextSize(next.Name, Stops(device, node, next)), name is { Length: > 0 } ? name : null, offer?.Id));

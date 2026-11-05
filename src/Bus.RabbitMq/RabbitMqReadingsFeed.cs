@@ -65,7 +65,7 @@ public sealed class RabbitMqReadingsFeed(AppSettings settings) : IReadingsFeed
             DateTime? Instant(string name) => DateTime.TryParse(Text(name), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null;
             if (Instant("receivedAt") is not { } received) return null;
             var devices = m["devices"] is JsonArray d ? (JsonArray)d.DeepClone() : [];
-            return new NodeReadings(tenant, nodeId, node, Text("driver"), devices, received, Number("hostMemoryBytes"), Text("build"), Text("smallestSize"), Number("smallestMemoryBytes"),
+            return new NodeReadings(tenant, nodeId, node, Text("driver"), devices, received, Number("hostMemoryBytes"), Text("build"),
                 Number("downloadBytesPerSecond"), Instant("downloadMeasuredAt"), Number("linkMbps"), Number("freeDiskBytes"), Number("imageBoundBytes"), m["draining"] is JsonValue drains && drains.TryGetValue<bool>(out var draining) && draining,
                 m["contract"] is JsonValue c && c.TryGetValue<int>(out var contract) ? contract : null, m["held"] is JsonValue h && h.TryGetValue<bool>(out var held) && held, Text("failedBuild"),
                 m["jobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork,

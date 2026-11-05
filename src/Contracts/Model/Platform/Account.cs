@@ -90,8 +90,6 @@ public sealed class NodeRecord
     public long? HostMemoryBytes { get; set; }
     /// <summary>The commit the node was built from, as its latest readings said (Windlet.Telemetry's). Null: they said none.</summary>
     public string? Build { get; set; }
-    /// <summary>The smallest size the node sells, by name, as its latest readings said (Windlet.Telemetry's). Null: they said none, every size its devices meet.</summary>
-    public string? SmallestSize { get; set; }
     /// <summary>How fast the node downloaded from the platform's registry at its last speed test, in bytes a second, as its latest readings said (Windlet.Telemetry's). Null: they said none. The administrators' alone.</summary>
     public long? DownloadBytesPerSecond { get; set; }
     /// <summary>When that speed test ended. Null with it.</summary>

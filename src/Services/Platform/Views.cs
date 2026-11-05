@@ -89,7 +89,6 @@ public static class Views
         observed_at = n.ObservedAt,
         devices = n.Devices.DeepClone(),
         host_memory_bytes = n.HostMemoryBytes,
-        smallest_size = n.SmallestSize,
         draining = n.Draining,
         job_network = n.JobNetwork,
         job_port = n.JobPort,

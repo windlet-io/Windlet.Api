@@ -12,7 +12,7 @@ namespace Windlet.Services;
 /// Feeds <see cref="LiveTelemetry"/> on this host. The readings exchange read back gives every node's readings to the admin lane;
 /// the menu is read again (as get-menu reads it) after anything that may move it: a fact on the admin feed (an order placed or
 /// ended, a node up, lost, opened or closed, on any account) or a reading that changes what a node offers (its devices, their
-/// availability or memory, its host memory, its smallest size); told to the streams only when it differs. Every read waits
+/// availability or memory, its host memory); told to the streams only when it differs. Every read waits
 /// <see cref="Gather"/>, so a burst is one read. A fact asks for the platform index to be refreshed before the read (taken
 /// atomically, so none is lost to a read already gathering): the Synchroniser told the fact once it had written it, but its write
 /// waits for no refresh. A reading asks for a read <see cref="Settle"/> later and once more after <see cref="Confirm"/>, since
@@ -145,7 +145,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     {
         var devices = r.Devices.Select(d => d is null ? "" : string.Join(",",
             d["id"]?.ToJsonString(), d["name"]?.ToJsonString(), d["availability"]?.ToJsonString(), d["memory"]?["total_bytes"]?.ToJsonString(), d["compute"]?.ToJsonString(), d["slicing"]?.ToJsonString()));
-        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.SmallestSize ?? "", r.JobNetwork.ToString(), r.JobPort.ToString(), r.JobLand.ToString(), (Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes) / MenuQueries.ImageMostStep)?.ToString(CultureInfo.InvariantCulture) ?? "", r.Draining.ToString(), r.Held.ToString(), .. devices]);
+        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.JobNetwork.ToString(), r.JobPort.ToString(), r.JobLand.ToString(), (Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes) / MenuQueries.ImageMostStep)?.ToString(CultureInfo.InvariantCulture) ?? "", r.Draining.ToString(), r.Held.ToString(), .. devices]);
         var held = _held.GetValueOrDefault(r.NodeId);
         string Jobs(long? freeDisk) => string.Join("|", _menu.AllFloors.Where(s => s.DiskBytes is > 0).Select(s => freeDisk is { } free
             ? $"{Math.Min(r.Devices.Count, Math.Max(0, free - held) / s.DiskBytes!.Value).ToString(CultureInfo.InvariantCulture)}{(free < s.DiskBytes ? "-" : "+")}" : "")

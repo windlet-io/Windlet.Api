@@ -33,8 +33,6 @@ public sealed class RabbitMqReadingsBus(AppSettings settings, ILogger<RabbitMqRe
             ["devices"] = readings.Devices.DeepClone(),
             ["hostMemoryBytes"] = readings.HostMemoryBytes,
             ["build"] = readings.Build,
-            ["smallestSize"] = readings.SmallestSize,
-            ["smallestMemoryBytes"] = readings.SmallestMemoryBytes,
             ["downloadBytesPerSecond"] = readings.DownloadBytesPerSecond,
             ["downloadMeasuredAt"] = readings.DownloadMeasuredAt?.ToUniversalTime().ToString("O"),
             ["linkMbps"] = readings.LinkMbps,

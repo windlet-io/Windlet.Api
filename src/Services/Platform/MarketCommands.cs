@@ -575,17 +575,13 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var (read, node) = await market.TryGetNodeAsync(tenant, name);
         if (!read) throw new PlatformUnavailableException("The node could not be read; try again in a moment.");
         if (node is null) throw new InvalidPayloadException("Node: no node of this account with this name.", new { field = "Node" });
-        var smallest = Text(payload, "SmallestSize");
-        var floor = menu.Find(smallest);
-        if (smallest is not null && floor is null)
-            throw new InvalidPayloadException($"SmallestSize: '{smallest}' is not on the menu. The sizes are {string.Join(", ", menu.Sizes.Select(s => s.Name))}: set the node's smallest size to one of them, or leave it out to sell every size its devices meet.", new { field = "SmallestSize" });
         var fetching = await FetchingAsync(payload, node.Id);
         var build = Text(payload, "Build");
         var contract = NodeContract.Of(payload["Contract"] is JsonValue said && said.TryGetValue<int>(out var c) ? c : null, build);
         try
         {
             await readings.PublishAsync(new NodeReadings(tenant, node.Id, node.Name, Text(payload, "Driver"), payload["Devices"] as JsonArray ?? [], DateTime.UtcNow,
-                Number(payload, "HostMemoryBytes"), build, smallest, floor?.MemoryBytes,
+                Number(payload, "HostMemoryBytes"), build,
                 Number(payload, "DownloadBytesPerSecond"), Instant(payload, "DownloadMeasuredAt"), Number(payload, "LinkMbps"), Number(payload, "FreeDiskBytes"), Number(payload, "ImageBoundBytes"),
                 payload["Draining"] is JsonValue drains && drains.TryGetValue<bool>(out var draining) && draining,
                 contract, NodeContract.Held(contract), Text(payload, "FailedBuild"),

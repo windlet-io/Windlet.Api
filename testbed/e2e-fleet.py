@@ -331,21 +331,25 @@ if reading[1].get("type") != "NodeReadings" or "id" in reading[1] or reading[1][
     fail(f"the reading on the admin lane's stream is not telemetry showing what the node said: {reading[1]}")
 print(f"ok: the node's reading arrived on the admin lane's stream {reading[0] - told:.2f} s after it was sent, with no id, showing its driver and device")
 
-# 3b. The smallest size its owner sells goes with its readings, through the telemetry, to the board market-pm places by (spec#153).
-if readings(key, smallest="huge") != 400:
-    fail("readings naming a size the menu does not list were taken")
-if readings(key, smallest="large") != 201:
-    fail("readings naming the node's smallest size were refused")
-floor = None
+# 3b. A node of an earlier release still names its owner's smallest size in its readings: they are taken and the size ignored
+# (spec#255), so its A100 is still sold as small and market-pm's board carries nothing of it.
+for smallest in ("xlarge", "huge"):
+    if readings(key, smallest=smallest) != 201:
+        fail(f"readings naming the smallest size {smallest} were refused")
+sells, on_board = None, None
 for _ in range(30):
+    s, fleet_read = http("GET", f"{LANE}/queries/get-fleet-node?node={NAME}", headers={"X-Api-Key": PLATFORM_KEY})
+    sells = next((d.get("sells_as") for d in (fleet_read or {}).get("node", {}).get("sizes", [])), None) if s == 200 else None
     s, board = http("GET", f"{LANE}/queries/get-market-board", headers={"X-Api-Key": PLATFORM_KEY})
-    floor = next((n.get("smallest_memory_bytes") for n in (board or {}).get("nodes", []) if n.get("name") == NAME), None) if s == 200 else None
-    if floor == 32 << 30:
+    on_board = next((n for n in (board or {}).get("nodes", []) if n.get("name") == NAME), None) if s == 200 else None
+    if sells and "small" in sells and on_board is not None:
         break
     time.sleep(1)
-if floor != 32 << 30:
-    fail(f"get-market-board does not give market-pm the floor of the node's smallest size: {floor}")
-print("ok: the node's smallest size, large, reaches market-pm's board as its floor; a size off the menu is refused")
+if not sells or "small" not in sells:
+    fail(f"get-fleet-node does not sell the A100 as small after readings naming xlarge as the smallest size: {sells}")
+if on_board is None or any(k.startswith("smallest") for k in on_board):
+    fail(f"get-market-board's node is missing or still carries a smallest size: {on_board}")
+print(f"ok: readings still naming a smallest size are taken and the size ignored: the A100 sells as {', '.join(sells)}, and market-pm's board names none")
 
 # 3c. Its link (spec#165): the speed test's layer from the registry with get-speed-test's pull, the rate in its readings, on
 # get-fleet-node for the administrators.

@@ -24,10 +24,10 @@ public class OfferMenuTests
 
     private static JsonObject Rtx5090(string id = "gpu-0") => Card(id, "NVIDIA GeForce RTX 5090", 34190917632L);
 
-    private static NodeRecord Node(string? smallest = null, string id = "n-1", params JsonObject[] cards) => new()
+    private static NodeRecord Node(string id = "n-1", params JsonObject[] cards) => new()
     {
         Id = id, Name = "cam-01", AccountId = "t-1", KeyHash = "k", State = NodeStates.Up, HostMemoryBytes = 64 * GiB, FreeDiskBytes = 400 * GiB,
-        Contract = NodeContract.Current, SmallestSize = smallest, Devices = [.. cards.Select(c => (JsonNode?)c)]
+        Contract = NodeContract.Current, Devices = [.. cards.Select(c => (JsonNode?)c)]
     };
 
     private static readonly Menu Shipped = Menu.Load(Testbed.MenuPath());
@@ -93,14 +93,6 @@ public class OfferMenuTests
         var small = Node(cards: Rtx5090());
         small.HostMemoryBytes = 16 * GiB;
         Assert.That(Count(OfferOf("rtx-5090"), small), Is.EqualTo((0, 0)), "a pool under the offer's 28 GiB of host memory");
-    }
-
-    [Test]
-    public void A_nodes_smallest_size_never_keeps_a_card_off_its_own_offer()
-    {
-        var node = Node(smallest: "xlarge", cards: Rtx5090());
-        Assert.That(Placement.Count(Shipped.Find("large")!, Shipped, [node], []), Is.EqualTo((0, 0)), "below the node's smallest size");
-        Assert.That(Count(OfferOf("rtx-5090"), node), Is.EqualTo((1, 1)));
     }
 
     [Test]

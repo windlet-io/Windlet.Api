@@ -10,7 +10,7 @@ public sealed record Compute(string Api, string? Version = null);
 /// <summary>
 /// One size on the menu (behavioralstate/spec#64): a name, its floors and a price. The fee is already in <c>price_per_second</c>: the
 /// menu shows one price. An offer's floors are a size too (<see cref="Offer.Floors"/>), with <paramref name="DeviceNames"/>: then only a
-/// device whose reported name is one of them serves it, whatever its memory, and a node's smallest size does not apply (spec#249).
+/// device whose reported name is one of them serves it, whatever its memory (spec#249).
 /// </summary>
 public sealed record Size(
     string Name,

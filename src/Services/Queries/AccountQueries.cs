@@ -62,7 +62,7 @@ public static class AccountQueries
     internal const string SizesSchema = """
         {
           "type": "array",
-          "description": "What each device is sold as, by its id: sells_as, the sizes on the menu it and its node meet from the node's smallest size up, smallest first (an order is placed on the smallest device that holds it); next, the next size up and every floor that stops it, the node's latest free disk among them when it is under the size's disk (null when no size is larger). A device meets a device memory floor 3% short of it, which the driver keeps.",
+          "description": "What each device is sold as, by its id: sells_as, every size on the menu it and its node meet, smallest first (an order is placed on the smallest device that holds it); next, the next size up and every floor that stops it, the node's latest free disk among them when it is under the size's disk (null when no size is larger). A device meets a device memory floor 3% short of it, which the driver keeps.",
           "items": {
             "type": "object",
             "required": ["device", "sells_as", "next"],
@@ -118,7 +118,6 @@ public static class AccountQueries
             "contract": { "type": ["integer", "null"], "description": "The node's contract its latest readings spoke (spec#134): the platform serves the current one and the one before. Null before its first readings." },
             "held": { "type": ["string", "null"], "description": "Why no order is placed on the node, in words to act on: its build is older than the platform serves, and running the install command again on its host upgrades it. Null while it is served." },
             "failed_build": { "type": ["string", "null"], "description": "The last build the node's installer put back because it did not come up with its readings accepted (spec#134); the node never upgrades itself to it again, though the install command run by hand does not ask, and it stays named once the node has moved on to a later build. Null: none." },
-            "smallest_size": { "type": ["string", "null"], "description": "The smallest size the node sells, as its owner set it (WINDLET_SMALLEST_SIZE). Null: every size its devices meet." },
             "sizes": {{SizesSchema}}
           }
         }

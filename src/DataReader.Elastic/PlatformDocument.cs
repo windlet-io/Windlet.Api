@@ -171,7 +171,6 @@ internal sealed class TelemetryDocument
     public DateTime? ReceivedAt { get; set; }
     public long? HostMemoryBytes { get; set; }
     public string? Build { get; set; }
-    public string? SmallestSize { get; set; }
     public long? DownloadBytesPerSecond { get; set; }
     public DateTime? DownloadMeasuredAt { get; set; }
     public long? LinkMbps { get; set; }
