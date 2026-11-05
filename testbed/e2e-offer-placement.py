@@ -7,8 +7,8 @@ With the 4090 busy an order by offer (rtx-4090) waits, as does a second order by
 card takes no order. get-usage's cap then holds the placed order at rtx-3090's price and each waiting one at the highest it accepts.
 Once the 4090 is free again the order by offer is placed on it at rtx-4090's price and runs a few seconds to JobFinished: get-usage
 bills it at that price and names the offer and its model. The 3090's node then fails the first order before it starts: it is queued
-again, placed on the 4090, and its receipt names rtx-4090 at that price, the model it got. No account read names a host, a node or a
-device. Free, about a minute.
+again, placed on the 4090, and its receipt names rtx-4090 at that price, the model it got; it runs there and get-usage bills it
+at that price. No account read names a host, a node or a device. Free, about a minute.
 
     python Windlet.Api/testbed/e2e-offer-placement.py           (KEEP=1 leaves the account standing)
 
@@ -218,5 +218,11 @@ for what, text in (("get-orders", json.dumps(r)), ("get-usage", json.dumps(usage
             fail(f"{what} names {secret}")
 print("ok: get-orders and get-usage name no node, no node id, no device and no device name")
 
-command(owner, "stop-job", "StopJob", {"CorrelationId": by_filter, "TenantId": owner}, owner_key)
+command(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": "e2e-place-b", "Facts": [fact("JobStarted", by_filter, "e2e-place-b")]}, b_key)
+time.sleep(3)
+command(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": "e2e-place-b", "Facts": [fact("JobFinished", by_filter, "e2e-place-b", {"exit_code": 0})]}, b_key)
+job = eventually(f"get-usage billing {by_filter}", lambda: next((j for j in usage()["jobs"] if j["order"] == by_filter and j.get("cause")), None))
+if (job["asked"], job["offer"], job["model"], job["intervals"][0]["price_per_second"]) != ("cuda-24gb", "rtx-4090", models["rtx-4090"], prices["rtx-4090"])         or job["seconds"] <= 0 or abs(job["cost"] - round(job["seconds"] * prices["rtx-4090"], 6)) > 1e-6:
+    fail(f"get-usage does not bill the order by cuda-24gb at rtx-4090's price, the model it ran on: {job}")
+print(f"ok: the order by cuda-24gb runs on the 4090 and get-usage bills it {job['cost']} for {job['seconds']} s at rtx-4090's price, naming that model")
 print("E2E OFFER PLACEMENT GREEN: an order by offer or filter is placed on the cheapest card its offers name, at that offer's price, on every attempt")
