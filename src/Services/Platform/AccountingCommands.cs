@@ -220,7 +220,10 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         var filters = payload["Filters"] is JsonArray f ? f.OfType<JsonObject>().Select(ToFilter).ToList() : now.Filters;
         var problems = new Menu { Currency = now.Currency, Sizes = now.Sizes, Offers = offers, Filters = filters }.Problems();
         if (problems.Count > 0)
-            throw new InvalidPayloadException($"{(payload["Offers"] is null ? "Filters" : "Offers")}: the menu would not hold: {string.Join("; ", problems)}. Read get-offers and send the lists again.", new { field = payload["Offers"] is null ? "Filters" : "Offers", problems });
+        {
+            var field = ProblemField(payload, problems);
+            throw new InvalidPayloadException($"{field}: the menu would not hold: {string.Join("; ", problems)}. Read get-offers and send the lists again.", new { field, problems });
+        }
         var values = new List<(string Name, string Value)>();
         if (payload["Offers"] is not null) values.Add((PlatformSettings.MenuOffers, Menu.Canonical(offers)));
         if (payload["Filters"] is not null) values.Add((PlatformSettings.MenuFilters, Menu.Canonical(filters)));
@@ -232,6 +235,18 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         }
         if (!await Settle.UntilAsync(async () => (await store.TryGetPlatformSettingsAsync()) is (true, var all) && values.All(v => all.Any(s => s.Name == v.Name && s.Value == v.Value)), Within))
             throw new PlatformUnavailableException("The new menu is not confirmed yet: read get-offers in a moment, and send it again if it does not show.");
+    }
+
+    /// <summary>
+    /// The list a refusal of set-offers names: the one sent when only one was; with both, Filters when every problem is a filter's,
+    /// Offers when none is, and both when the problems are of each.
+    /// </summary>
+    private static string ProblemField(JsonObject payload, IReadOnlyCollection<string> problems)
+    {
+        if (payload["Offers"] is null) return "Filters";
+        if (payload["Filters"] is null) return "Offers";
+        var ofFilters = problems.Count(p => p.StartsWith("filter ", StringComparison.Ordinal));
+        return ofFilters == problems.Count ? "Filters" : ofFilters == 0 ? "Offers" : "Offers and Filters";
     }
 
     /// <summary>The most a setting's value holds: Windlet.Accounting's set-platform-setting bound.</summary>

@@ -176,11 +176,14 @@ print("ok: with the 4090 busy an order by rtx-4090 waits, and so does another by
 readings(owner, "e2e-place-b", b_key, [card("GPU-e2e-4090", "NVIDIA GeForce RTX 4090", 24)])
 placed_as(by_offer, b_id, "GPU-e2e-4090", "rtx-4090")
 print(f"ok: once the 4090 is free the order by rtx-4090 is placed on it, at {prices['rtx-4090']} a second")
+# The other order by cuda-24gb is stopped while the 4090 is still taken, so it never reaches the card the requeue below needs.
+command(owner, "stop-job", "StopJob", {"CorrelationId": second, "TenantId": owner}, owner_key)
+stopped = eventually(f"{second} stopped", lambda: (d := order_doc(owner, second) or {}).get("phase") == "ended" and d)
+if stopped.get("nodeId"):
+    fail(f"{second} was placed before it was stopped, on {stopped.get('device')}")
 command(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": "e2e-place-b", "Facts": [fact("JobStarted", by_offer, "e2e-place-b"),
                                                                                                     fact("JobFinished", by_offer, "e2e-place-b", {"exit_code": 0})]}, b_key)
 eventually(f"{by_offer} finished", lambda: (order_doc(owner, by_offer) or {}).get("phase") == "ended")
-command(owner, "stop-job", "StopJob", {"CorrelationId": second, "TenantId": owner}, owner_key)
-eventually(f"{second} stopped", lambda: (order_doc(owner, second) or {}).get("phase") not in (None, "queued"))
 readings(owner, "e2e-place-b", b_key, [card("GPU-e2e-4090", "NVIDIA GeForce RTX 4090", 24)])
 
 command(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": "e2e-place-a", "Facts": [fact("JobFailed", by_filter, "e2e-place-a", {"reason": REASON})]}, a_key)

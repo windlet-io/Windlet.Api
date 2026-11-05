@@ -100,6 +100,35 @@ public class SetOffersTests
     }
 
     [Test]
+    public async Task Both_lists_sent_a_filter_that_accepts_no_offer_is_refused_naming_Filters_and_a_size_past_the_largest_naming_its_field()
+    {
+        var both = await SetOffers(new
+        {
+            Offers = _menu.Offers.Select(Wire).ToArray(),
+            Filters = _menu.Filters.Select(Wire).Append(Wire(new Filter("cuda-200gb", null, 200 * GiB, new Compute("cuda", "12"), null, null))).ToArray()
+        });
+        var said = await both.Content.ReadAsStringAsync();
+        Assert.That(both.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(said, Does.Contain("Filters: the menu would not hold").And.Not.Contain("Offers: the menu would not hold"), said);
+
+        var huge = _menu.Offers.Select(o => o.Id == "rtx-3090" ? Huge(Wire(o)) : Wire(o)).ToArray();
+        var past = await SetOffers(new { Offers = huge });
+        var told = await past.Content.ReadAsStringAsync();
+        Assert.That(past.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), told);
+        Assert.That(told, Does.Contain("MemoryBytes"), told);
+
+        var offers = await Read(_admin, $"{Lane}/queries/get-offers");
+        Assert.That(offers.GetProperty("offers_set").ValueKind, Is.EqualTo(JsonValueKind.Null), "nothing was recorded");
+    }
+
+    private static object Huge(object offer)
+    {
+        var wire = JsonSerializer.SerializeToNode(offer)!.AsObject();
+        wire["MemoryBytes"] = System.Text.Json.Nodes.JsonValue.Create(1e30);
+        return wire;
+    }
+
+    [Test]
     public async Task An_account_cannot_set_the_menu()
     {
         var person = Guid.NewGuid().ToString();

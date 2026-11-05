@@ -224,7 +224,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-orders",
             Version: "1.0",
-            Description: "Every order the account placed, newest first, the ended ones included: its phase (queued, pulling, running, ended), its outcome and reason once ended, the size it was ordered by and the receipt (the size and the price per second). The hardware that served it is never named. Parameters: phase narrows to one phase; limit caps the list (default 100, at most 500).",
+            Description: "Every order the account placed, newest first, the ended ones included: its phase (queued, pulling, running, ended), its outcome and reason once ended, the size it was ordered by or, for an order by an offer or a filter, what it asked (asked) and the receipt (the size and its price per second; or the offers it accepts at their prices and, once placed, the offer and model its card sells as at that offer's price). The hardware that served it is never named. Parameters: phase narrows to one phase; limit caps the list (default 100, at most 500).",
             ParametersSchema: $$"""
                 {
                   "description": "The account's orders, newest first.",
@@ -252,7 +252,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-order",
             Version: "1.0",
-            Description: "One order of the account by its id, as get-orders shows it, however old: its phase, outcome and reason once ended, the size and the receipt. Read it to follow one order without paging the list. Parameter: order, the id run-job's answer gave as its correlationId (get-orders lists them). An order of another account reads as none.",
+            Description: "One order of the account by its id, as get-orders shows it, however old: its phase, outcome and reason once ended, the size or what it asked (asked) and the receipt. Read it to follow one order without paging the list. Parameter: order, the id run-job's answer gave as its correlationId (get-orders lists them). An order of another account reads as none.",
             ParametersSchema: $$"""
                 {
                   "description": "One order of the account.",
@@ -291,7 +291,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-usage",
             Version: "1.0",
-            Description: "What the account's orders by size used and what they cost: each job from its start to its end (a running one up to now), the seconds and the cost at the receipt's price with factor 1 (a job has its device to itself), and once it ended, the platform's metering of its end with its cause (a job its node ended after its start costs nothing), the totals by currency, and the spending cap: its amount, what was spent, what the open orders may still spend. from and to bound the window (RFC 3339; to is now when not said) and each job is clipped to it; a from after to is refused.",
+            Description: "What the account's orders (by size, by an offer or by a filter) used and what they cost: each job from its start to its end (a running one up to now), the seconds and the cost at the receipt's price with factor 1 (a job has its device to itself), and once it ended, the platform's metering of its end with its cause (a job its node ended after its start costs nothing), the totals by currency, and the spending cap: its amount, what was spent, what the open orders may still spend. from and to bound the window (RFC 3339; to is now when not said) and each job is clipped to it; a from after to is refused.",
             ParametersSchema: """
                 {
                   "description": "The account's usage over a window.",
