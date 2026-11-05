@@ -250,6 +250,27 @@ public class AdminFleetTests
     }
 
     [Test]
+    public async Task An_order_by_an_offer_on_a_node_names_what_it_asked_for_and_no_size_in_both_fleet_views()
+    {
+        using var agent = _factory.WithKey(_renterKey ??= await Testbed.KeyFor(_factory, _renter));
+        var id = Guid.NewGuid().ToString();
+        var sent = await agent.PostAsync($"/api/best/tenants/{_renter}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = _renter, Offer = "rtx-3090", Image = "ghcr.io/example/render:1" }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        _factory.Market.Place(id, Fleet, "fleet-a1", device: "MIG-0000-test");
+
+        var onFleet = (await Read($"{Lane}/queries/get-fleet")).GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == "fleet-a1").GetProperty("orders").EnumerateArray().Single();
+        var inDepth = await Read($"{Lane}/queries/get-fleet-node?node={_fleetNodeId}");
+        var listed = inDepth.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == id);
+        var onNode = inDepth.GetProperty("node").GetProperty("orders").EnumerateArray().Single();
+        Assert.Multiple(() =>
+        {
+            foreach (var (view, o) in new[] { ("get-fleet", onFleet), ("get-fleet-node's orders", listed), ("get-fleet-node's node", onNode) })
+                Assert.That((o.GetProperty("asked").GetString(), o.GetProperty("size").ValueKind), Is.EqualTo(("rtx-3090", JsonValueKind.Null)), view);
+        });
+    }
+
+    [Test]
     public async Task A_node_is_read_by_its_id_or_its_name_and_a_name_on_an_account_needs_that_account()
     {
         Assert.That((await Read($"{Lane}/queries/get-fleet-node?node=fleet-a1")).GetProperty("node").GetProperty("node_id").GetString(), Is.EqualTo(_fleetNodeId), "the fleet's by its name");

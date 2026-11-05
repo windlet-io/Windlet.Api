@@ -7,7 +7,9 @@ offer and by a filter: each order's get-orders shows what it asked for and the o
 price; a MaxPricePerSecond below every accepted offer is refused naming it, and an order by size still reads as it did. The
 administrator then reads get-offers, prices an offer up and adds a device name to another through set-offers alone: get-menu answers the
 new price and get-offers the new name, both orders keep the prices they were queued with, and a new order takes the new one. A device
-name on two offers is refused. The menu is put back as it was found. Free (nothing is placed), under a minute.
+name on two offers is refused. The menu is put back with the lists the run found,
+as the menu.offers and menu.filters settings, which then stand (a platform setting is never unset): from then on set-offers,
+not menu.json, changes this testbed's menu. Free (nothing is placed), under a minute.
 
     python Windlet.Api/testbed/e2e-offer-orders.py           (KEEP=1 leaves the account standing)
 

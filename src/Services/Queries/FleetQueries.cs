@@ -17,7 +17,7 @@ public static class FleetQueries
 
     private const string OrderSchema = """
         { "type": "object", "properties": {
-          "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": "string" }, "phase": { "type": "string", "enum": ["queued", "pulling", "running"] },
+          "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size it was ordered by; null for an order by an offer or a filter" }, "asked": { "type": ["string", "null"], "description": "The offer or filter an order by one asked for (spec#252); null for an order by size" }, "phase": { "type": "string", "enum": ["queued", "pulling", "running"] },
           "device": { "type": ["string", "null"] }, "started_at": { "type": ["string", "null"], "format": "date-time" } } }
         """;
 
@@ -105,7 +105,7 @@ public static class FleetQueries
                       "orders": { "type": "array" },
                       "jobs_truncated": { "type": "boolean", "description": "True only when an ended order is left out: jobs lists every live order and the newest 200 orders of the node" },
                       "jobs": { "type": "array", "items": { "type": "object", "properties": {
-                        "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": "string" }, "phase": { "type": "string" }, "device": { "type": ["string", "null"] },
+                        "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size it was ordered by; null for an order by an offer or a filter" }, "asked": { "type": ["string", "null"], "description": "The offer or filter an order by one asked for (spec#252); null for an order by size" }, "phase": { "type": "string" }, "device": { "type": ["string", "null"] },
                         "image": { "type": "string" }, "queued_at": { "type": "string", "format": "date-time" }, "placed_at": { "type": ["string", "null"], "format": "date-time" },
                         "started_at": { "type": ["string", "null"], "format": "date-time" }, "ended_at": { "type": ["string", "null"], "format": "date-time" },
                         "outcome": { "type": ["string", "null"] }, "reason": { "type": ["string", "null"] } } } },
@@ -139,7 +139,7 @@ public static class FleetQueries
                     node = View(node, settings, menu.SetBy(set), onNode),
                     orders = recent.Take(RecentJobs).Select(o => new
                     {
-                        order = o.Id, account = o.AccountId, size = o.Size, phase = o.Phase, device = o.Device, queued_at = o.QueuedAt, started_at = o.StartedAt,
+                        order = o.Id, account = o.AccountId, size = Views.SizeOf(o), asked = o.Asked, phase = o.Phase, device = o.Device, queued_at = o.QueuedAt, started_at = o.StartedAt,
                         ended_at = o.EndedAt, outcome = o.Outcome, reason = o.Reason
                     }).ToArray(),
                     jobs = jobs.Select(Views.FleetJob).ToArray(),
@@ -185,6 +185,6 @@ public static class FleetQueries
         failed_build = n.FailedBuild,
         sizes = Views.Sizes(n, menu),
         orders = orders.OrderBy(o => o.QueuedAt).ThenBy(o => o.Id, StringComparer.Ordinal)
-            .Select(o => new { order = o.Id, account = o.AccountId, size = o.Size, phase = o.Phase, device = o.Device, started_at = o.StartedAt }).ToArray()
+            .Select(o => new { order = o.Id, account = o.AccountId, size = Views.SizeOf(o), asked = o.Asked, phase = o.Phase, device = o.Device, started_at = o.StartedAt }).ToArray()
     };
 }
