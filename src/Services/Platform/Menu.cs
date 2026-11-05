@@ -8,8 +8,9 @@ namespace Windlet.Services.Platform;
 public sealed record Compute(string Api, string? Version = null);
 
 /// <summary>
-/// One size on the menu (behavioralstate/spec#64): a name, its floors and a price. A client deals in sizes; nothing here names
-/// the hardware that serves one. The fee is already in <c>price_per_second</c>: the menu shows one price.
+/// One size on the menu (behavioralstate/spec#64): a name, its floors and a price. The fee is already in <c>price_per_second</c>: the
+/// menu shows one price. An offer's floors are a size too (<see cref="Offer.Floors"/>), with <paramref name="DeviceNames"/>: then only a
+/// device whose reported name is one of them serves it, whatever its memory, and a node's smallest size does not apply (spec#249).
 /// </summary>
 public sealed record Size(
     string Name,
@@ -19,6 +20,48 @@ public sealed record Size(
     long? HostMemoryBytes,
     double Share,
     double PricePerSecond,
+    long? DiskBytes,
+    IReadOnlyList<string>? DeviceNames = null);
+
+/// <summary>
+/// One offer on the menu (behavioralstate/spec#249, #251): a GPU model pooled across every host's cards of it. <paramref name="Id"/> is the
+/// model's slug (<c>rtx-5090</c>), <paramref name="Model"/> its name as a renter reads it (<c>RTX 5090</c>), and <paramref name="DeviceNames"/>
+/// the names nodes report the card by (<c>NVIDIA GeForce RTX 5090</c>), a list the platform keeps so a renamed driver string does not drop a
+/// card off its offer. A card sells as the one offer that names it. The floors are what an order of it gets: device memory and the compute
+/// API at a least version, host memory and disk. <paramref name="Bf16Tflops"/> is the vendor's dense bf16 figure, stated and never
+/// measured here. Nothing names a host or a device.
+/// </summary>
+public sealed record Offer(
+    string Id,
+    string Model,
+    string? Description,
+    IReadOnlyList<string> DeviceNames,
+    long MemoryBytes,
+    Compute Compute,
+    long? HostMemoryBytes,
+    long? DiskBytes,
+    double? Bf16Tflops,
+    double PricePerSecond)
+{
+    /// <summary>The offer's floors as placement reads a size: a whole card, matched by its name.</summary>
+    public Size Floors => new(Id, Description, MemoryBytes, Compute, HostMemoryBytes, 1, PricePerSecond, DiskBytes, DeviceNames);
+
+    /// <summary>How the offer reads in a list: model, device memory in whole GB, the compute API and its least version (<c>RTX 5090 · 32 GB · CUDA 12.8</c>).</summary>
+    public string Title => $"{Model} · {(MemoryBytes + Menu.GiB / 2) / Menu.GiB} GB · {ApiName(Compute.Api)}{(Compute.Version is { Length: > 0 } v ? " " + v : "")}";
+
+    private static string ApiName(string api) => api.ToLowerInvariant() switch { "cuda" => "CUDA", "rocm" => "ROCm", _ => api };
+}
+
+/// <summary>
+/// A size filter (behavioralstate/spec#249, #251): floors with no price of their own, named after what they promise (<c>cuda-24gb</c>). It
+/// accepts every offer that meets all of them (<see cref="Menu.Accepts"/>), so an order of it takes whichever such card is free first.
+/// </summary>
+public sealed record Filter(
+    string Id,
+    string? Description,
+    long MemoryBytes,
+    Compute Compute,
+    long? HostMemoryBytes,
     long? DiskBytes);
 
 /// <summary>The platform's menu, priced in one currency, read from <c>menu.json</c> beside the host.</summary>
@@ -36,6 +79,43 @@ public sealed class Menu
     public string Currency { get; init; } = "EUR";
     public List<Size> Sizes { get; init; } = [];
 
+    /// <summary>The offers, one per GPU model (spec#249): what the catalogue lists.</summary>
+    public List<Offer> Offers { get; init; } = [];
+
+    /// <summary>The size filters, each accepting the offers that meet its floors.</summary>
+    public List<Filter> Filters { get; init; } = [];
+
+    /// <summary>The offers a filter accepts: each whose device memory, host memory and disk are the filter's or more, on its compute API at its version or newer, cheapest first.</summary>
+    public IReadOnlyList<Offer> Accepts(Filter filter) => [.. Offers
+        .Where(o => o.MemoryBytes >= filter.MemoryBytes
+            && string.Equals(o.Compute.Api, filter.Compute.Api, StringComparison.OrdinalIgnoreCase)
+            && Placement.VersionAtLeast(o.Compute.Version, filter.Compute.Version)
+            && (o.HostMemoryBytes ?? 0) >= (filter.HostMemoryBytes ?? 0)
+            && (o.DiskBytes ?? 0) >= (filter.DiskBytes ?? 0))
+        .OrderBy(o => o.PricePerSecond).ThenBy(o => o.Id, StringComparer.Ordinal)];
+
+    /// <summary>Every set of floors a node's readings may move the room of: each size and each offer.</summary>
+    public IEnumerable<Size> AllFloors => Sizes.Concat(Offers.Select(o => o.Floors));
+
+    /// <summary>
+    /// What is wrong with the menu's offers and filters, in words, none when nothing is: an id not of <see cref="NameShape"/> or used twice
+    /// across offers and filters, an offer with no device name, a device name two offers claim (a card sells as one offer), and a filter that
+    /// accepts no offer.
+    /// </summary>
+    public IReadOnlyList<string> Problems()
+    {
+        var problems = new List<string>();
+        var ids = Offers.Select(o => o.Id).Concat(Filters.Select(f => f.Id)).ToList();
+        problems.AddRange(ids.Where(id => !NameShape.IsMatch(id)).Select(id => $"'{id}' is not a name of lowercase letters, digits and hyphens"));
+        problems.AddRange(ids.GroupBy(id => id, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => $"'{g.Key}' names more than one offer or filter"));
+        problems.AddRange(Offers.Where(o => o.DeviceNames.Count == 0).Select(o => $"offer '{o.Id}' names no device"));
+        problems.AddRange(Offers.SelectMany(o => o.DeviceNames.Select(n => (Name: n.Trim(), o.Id)))
+            .GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Select(d => d.Id).Distinct().Count() > 1)
+            .Select(g => $"device '{g.Key}' is named by offers {string.Join(", ", g.Select(d => d.Id).Distinct())}"));
+        problems.AddRange(Filters.Where(f => Accepts(f).Count == 0).Select(f => $"filter '{f.Id}' accepts no offer"));
+        return problems;
+    }
+
     /// <summary>The most disk an order may ask for (run-job's DiskBytes, behavioralstate/spec#190); none sells no disk past a size's own.</summary>
     public long? MaxDiskBytes { get; init; }
 
@@ -51,14 +131,17 @@ public sealed class Menu
 
     /// <summary>
     /// The menu as the platform's settings hold it: each size at the price its amounts make (behavioralstate/spec#201) and with the disk
-    /// its setting holds (behavioralstate/spec#241), its floors as they are. Every reader of a size's price or disk reads this one.
+    /// its setting holds (behavioralstate/spec#241), its floors as they are. Every reader of a size's price or disk reads this one. The
+    /// offers and filters are menu.json's: no setting prices them yet (an administrator's edit of them is spec#257).
     /// </summary>
     public Menu SetBy(IReadOnlyList<PlatformSetting> set) => new()
     {
         Currency = Currency,
         MaxDiskBytes = MaxDiskBytes,
         ExtraDiskPricePerGibSecond = ExtraDiskPricePerGibSecond,
-        Sizes = [.. Sizes.Select(s => PlatformSettings.Sized(set, PlatformSettings.Priced(set, s)))]
+        Sizes = [.. Sizes.Select(s => PlatformSettings.Sized(set, PlatformSettings.Priced(set, s)))],
+        Offers = Offers,
+        Filters = Filters
     };
 
     public Size? Find(string? name) => name is null ? null : Sizes.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));

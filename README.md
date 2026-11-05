@@ -74,7 +74,10 @@ those five events. `Payments__AutomaticTax=false` turns the provider's tax off, 
 
 **The public space** (no credential): the root manifest at `/.well-known/best`, the public surface at
 `/api/best/public` with `get-menu` (the sizes, their floors and prices, and the disk an order may buy past its size's, `max_disk_bytes` and
-`extra_disk_price_per_gib_second`, from `src/Api/menu.json`, each size at the price of its `price.*` platform settings and with the disk of its `size.<name>.disk_bytes` once an administrator has set one, spec#241),
+`extra_disk_price_per_gib_second`, from `src/Api/menu.json`, each size at the price of its `price.*` platform settings and with the disk of its `size.<name>.disk_bytes` once an administrator has set one, spec#241; and the catalogue, spec#251: `offers`, one per GPU model
+pooled across every host's cards of it, matched by the device names a node reports (`device_names` in `menu.json`, a card selling as the one offer
+that names it, whatever its node's smallest size), each with its model, title, floors, the vendor's stated bf16 TFLOPS and its price per second and
+per hour, and `filters`, floors with no price that accept every offer meeting them, with their price range, each with the room a size has),
 `get-onboarding-info` and, on a host with a registry signing key, `get-runtimes` (spec#161: the runtimes the nodes keep,
 each its public `from` to build on and the platform's copy a node pulls when it starts unless its owner turned that off,
 and how to layer an image so a node pulls it fast: every layer about 1 GB but a model its engine reads as one file, a node downloading 8 at once where its
@@ -264,7 +267,8 @@ A node's two are token buckets given back one permit each window/limit (every qu
 refused node's 429 says in its `Retry-After` when its next permit comes (1 second here), well inside the 90 seconds of silence that mark a node
 lost; every other refusal says the window. A 429's body says the same in words, and to pace what follows.
 
-Nothing an account reads names the hardware: an order names a size, and the receipt names the size and its price.
+Nothing an account reads names a host, a node or a device. It may read the GPU model, which get-menu's offers name (spec#249); an
+order names a size, and the receipt names the size and its price.
 
 ### Workspaces
 

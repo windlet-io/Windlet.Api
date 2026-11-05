@@ -38,6 +38,64 @@ public static class MenuQueries
         }
         """;
 
+    /// <summary>The room an offer or a filter has, told as a size's is.</summary>
+    private const string RoomProperties = """
+            "offered": { "type": "boolean", "description": "Whether some card it accepts is on the market, on a node that gives its host memory, up or not: short_of says when none can take an order now" },
+            "available_now": { "type": "boolean", "description": "Whether a card it accepts has the room now: free, on a node that is up, neither draining nor held for its build's contract, whose running orders leave its host memory and disk" },
+            "free_share": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "How much of its cards could start an order at once, 0 to 1; null when it is not offered" },
+            "short_of": { "type": "array", "items": { "type": "string", "enum": ["booked", "owner", "disk", "draining", "contract", "down"] }, "description": "Why it is offered and has no card free now, every reason that holds, as a size's short_of says them; empty when one is free or it is not offered" },
+            "devices": { "type": "integer", "description": "Signed in only: how many cards it accepts are up on the market" },
+            "devices_free": { "type": "integer", "description": "Signed in only: how many of them could start an order at once" }
+        """;
+
+    private const string ComputeProperty = """
+            "compute": { "type": "object", "properties": { "api": { "type": "string", "description": "cuda or rocm: the API an order's image must be built for" }, "version": { "type": ["string", "null"], "description": "The least version a card's driver offers; null takes any" } } }
+        """;
+
+    public const string OfferSchema = $$"""
+        {
+          "type": "object",
+          "required": ["id", "model", "title", "memory_bytes", "compute", "price_per_second", "price_per_hour", "offered", "available_now", "short_of"],
+          "properties": {
+            "id": { "type": "string", "description": "The offer's name, the model's slug, such as rtx-5090" },
+            "model": { "type": "string", "description": "The GPU model every card of the offer is, such as RTX 5090: an order of it runs on one of them, on whichever host has one free, never named" },
+            "title": { "type": "string", "description": "How the offer reads in a list: model, device memory, compute API and version" },
+            "description": { "type": ["string", "null"] },
+            "memory_bytes": { "type": "integer", "description": "The card's device memory, the whole of it the job's" },
+            {{ComputeProperty}},
+            "host_memory_bytes": { "type": ["integer", "null"], "description": "The host memory an order of it is given" },
+            "disk_bytes": { "type": ["integer", "null"], "description": "The disk an order of it includes for /input, /output and /work" },
+            "speed": {
+              "type": ["object", "null"],
+              "description": "How fast the model is, as its vendor states it: dense bf16 tensor TFLOPS with FP32 accumulate, the figure a training or inference job's speed follows most. Stated, never measured on a host's card, which may run slower (power limits, cooling); null when none is stated. Compare models by it, never promise a job's time from it.",
+              "properties": { "bf16_tflops": { "type": "number" }, "source": { "type": "string", "enum": ["stated"] } }
+            },
+            "price_per_second": { "type": "number", "description": "What a second of it costs, in the menu's currency, the fee included" },
+            "price_per_hour": { "type": "number", "description": "The same price for an hour, as the catalogue shows it; a job is billed by the second" },
+            {{RoomProperties}}
+          }
+        }
+        """;
+
+    public const string FilterSchema = $$"""
+        {
+          "type": "object",
+          "required": ["id", "memory_bytes", "compute", "offers", "offered", "available_now", "short_of"],
+          "properties": {
+            "id": { "type": "string", "description": "The filter's name, after what it promises, such as cuda-24gb" },
+            "description": { "type": ["string", "null"] },
+            "memory_bytes": { "type": "integer", "description": "The least device memory of the offers it accepts" },
+            {{ComputeProperty}},
+            "host_memory_bytes": { "type": ["integer", "null"], "description": "The least host memory of the offers it accepts" },
+            "disk_bytes": { "type": ["integer", "null"], "description": "The least disk of the offers it accepts" },
+            "offers": { "type": "array", "items": { "type": "string" }, "description": "The offers it accepts, every one meeting all its floors, cheapest first: an order of it would take whichever of their cards is free first" },
+            "price_per_second": { "type": ["object", "null"], "description": "The cheapest and the dearest of its offers' prices per second: what an order of it would pay depends on the card it runs on", "properties": { "low": { "type": "number" }, "high": { "type": "number" } } },
+            "price_per_hour": { "type": ["object", "null"], "description": "The same range for an hour", "properties": { "low": { "type": "number" }, "high": { "type": "number" } } },
+            {{RoomProperties}}
+          }
+        }
+        """;
+
     /// <summary>get-menu's answer: what the streams push as the menu too (<see cref="LiveTelemetry"/>).</summary>
     public static async Task<object> ReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, bool counts) => (await TryReadAsync(menu, market, accounts, counts)).Answer;
 
@@ -118,14 +176,14 @@ public static class MenuQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-menu",
             Version: "1.0",
-            Description: "The menu: the sizes a job is ordered by, each with its name, its floors (device memory, compute API and version, host memory, disk) and its price per second in one currency, the fee included, the most disk an order may ask for and what each GiB past a size's own costs a second, whether the platform offers it and has room for it now, free_share, how much of its room is free (1 all, 0 an order queues), and short_of, why it has none: a booking that ends, or a node short of disk that may outlast an order's deadline. Signed in, each size also counts its devices (devices, devices_free) and says the most disk and the largest image an order of it can get now (disk_most_bytes, image_most_bytes); without a credential it never does. Nothing names the hardware: an order names a size (run-job), and the receipt names the size and its price. Takes no parameters; needs no credential.",
+            Description: "The menu: the sizes a job is ordered by, each with its name, its floors (device memory, compute API and version, host memory, disk) and its price per second in one currency, the fee included, the most disk an order may ask for and what each GiB past a size's own costs a second, whether the platform offers it and has room for it now, free_share, how much of its room is free (1 all, 0 an order queues), and short_of, why it has none: a booking that ends, or a node short of disk that may outlast an order's deadline. Signed in, each size also counts its devices (devices, devices_free) and says the most disk and the largest image an order of it can get now (disk_most_bytes, image_most_bytes); without a credential it never does. Beside the sizes, the catalogue: offers, one per GPU model pooled across every host's cards of it, each with its model, floors, stated speed (bf16 TFLOPS) and its own price per second and per hour, and filters, floors with no price that accept every offer meeting them and give their price range, each with the same offered, available_now, free_share and short_of (and, signed in, devices and devices_free). A renter may read the GPU model, never the host, the node or the device. An order names a size (run-job) until run-job takes an offer, and the receipt names the size and its price. Takes no parameters; needs no credential.",
             ParametersSchema: $$"""
                 {
                   "description": "The menu: each size's floors and price, whether it is offered and has room now, why it has none (short_of), and the windows and bounds an order is sized against. Each field below says what it means. Takes no parameters.",
                   "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
                   "response": {
                     "type": "object",
-                    "required": ["cloud", "currency", "sizes"],
+                    "required": ["cloud", "currency", "sizes", "offers", "filters"],
                     "properties": {
                       "cloud": { "type": "string" },
                       "currency": { "type": ["string", "null"], "description": "ISO 4217; null when nothing is published" },
@@ -147,7 +205,9 @@ public static class MenuQueries
                         "description": "What run-job's Land gives: the sizes a node on the market that offers it serves now; an order for another size waits, or ends unplaced at no charge.",
                         "properties": { "sizes": { "type": "array", "items": { "type": "string" } } }
                       },
-                      "sizes": { "type": "array", "items": {{SizeSchema}} }
+                      "sizes": { "type": "array", "items": {{SizeSchema}} },
+                      "offers": { "type": "array", "description": "The catalogue: one offer per GPU model, pooled across every host's cards of it, each with its own price. Read beside sizes; run-job takes a size until it takes an offer.", "items": {{OfferSchema}} },
+                      "filters": { "type": "array", "description": "The size filters: floors with no price of their own, each accepting every offer that meets them", "items": {{FilterSchema}} }
                     }
                   }
                 }

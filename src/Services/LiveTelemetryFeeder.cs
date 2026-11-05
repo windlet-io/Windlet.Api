@@ -135,7 +135,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
 
     /// <summary>
     /// Whether a node's readings change what it offers since its last: what the menu is read from, and nothing a reading moves every
-    /// time. Its free disk, the last and this one, counts as <see cref="Placement.Count"/> weighs it: by the jobs of each size it
+    /// time, a device's name among it, since an offer matches a card by its name. Its free disk, the last and this one, counts as <see cref="Placement.Count"/> weighs it: by the jobs of each size and offer it
     /// holds after the disk the node's orders hold now (as the last read of the menu saw them; a fact that moves them is read
     /// anyway), and never more jobs than the node has devices, and by the steps <c>disk_most_bytes</c> is told in up to the most the
     /// menu sells, with what is held and without, and by whether it holds each size's disk with nothing held (<c>short_of</c>'s <c>disk</c>), so a disk that hovers
@@ -144,10 +144,10 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     private bool Offers(NodeReadings r)
     {
         var devices = r.Devices.Select(d => d is null ? "" : string.Join(",",
-            d["id"]?.ToJsonString(), d["availability"]?.ToJsonString(), d["memory"]?["total_bytes"]?.ToJsonString(), d["compute"]?.ToJsonString(), d["slicing"]?.ToJsonString()));
+            d["id"]?.ToJsonString(), d["name"]?.ToJsonString(), d["availability"]?.ToJsonString(), d["memory"]?["total_bytes"]?.ToJsonString(), d["compute"]?.ToJsonString(), d["slicing"]?.ToJsonString()));
         var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.SmallestSize ?? "", r.JobNetwork.ToString(), r.JobPort.ToString(), r.JobLand.ToString(), (Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes) / MenuQueries.ImageMostStep)?.ToString(CultureInfo.InvariantCulture) ?? "", r.Draining.ToString(), r.Held.ToString(), .. devices]);
         var held = _held.GetValueOrDefault(r.NodeId);
-        string Jobs(long? freeDisk) => string.Join("|", _menu.Sizes.Where(s => s.DiskBytes is > 0).Select(s => freeDisk is { } free
+        string Jobs(long? freeDisk) => string.Join("|", _menu.AllFloors.Where(s => s.DiskBytes is > 0).Select(s => freeDisk is { } free
             ? $"{Math.Min(r.Devices.Count, Math.Max(0, free - held) / s.DiskBytes!.Value).ToString(CultureInfo.InvariantCulture)}{(free < s.DiskBytes ? "-" : "+")}" : "")
             .Prepend(freeDisk is { } left ? $"{Math.Min(Math.Max(0, left - held), _menu.MaxDiskBytes ?? long.MaxValue) / MenuQueries.ImageMostStep}/{Math.Min(left, _menu.MaxDiskBytes ?? long.MaxValue) / MenuQueries.ImageMostStep}" : ""));
         var same = _offers.TryGetValue(r.NodeId, out var was) && was.Offer == offer && Jobs(was.FreeDisk) == Jobs(r.FreeDiskBytes);

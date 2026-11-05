@@ -123,8 +123,11 @@ public static class Placement
             }
         }
         if (reasons.Count == 0) reasons.Add(ShortDown);
-        return [.. new[] { ShortBooked, ShortOwner, ShortDisk, ShortDraining, ShortContract, ShortDown }.Where(reasons.Contains)];
+        return [.. ShortOrder.Where(reasons.Contains)];
     }
+
+    /// <summary>The order short_of tells its reasons in.</summary>
+    public static readonly IReadOnlyList<string> ShortOrder = [ShortBooked, ShortOwner, ShortDisk, ShortDraining, ShortContract, ShortDown];
 
     public const string ShortBooked = "booked";
     public const string ShortOwner = "owner";
@@ -153,8 +156,11 @@ public static class Placement
     /// </summary>
     public static long? SmallestFloor(NodeRecord node, Menu menu) => menu.Find(node.SmallestSize)?.MemoryBytes;
 
-    /// <summary>Whether a node sells a size: one whose device memory floor is not below its smallest size's.</summary>
-    public static bool Sells(NodeRecord node, Size size, Menu menu) => SmallestFloor(node, menu) is not { } floor || size.MemoryBytes >= floor;
+    /// <summary>
+    /// Whether a node sells a size: one whose device memory floor is not below its smallest size's. An offer's floors are always sold:
+    /// a card sells as its own model's offer, so no smaller order takes a larger card at a lower price (spec#249, decision 5).
+    /// </summary>
+    public static bool Sells(NodeRecord node, Size size, Menu menu) => size.DeviceNames is not null || SmallestFloor(node, menu) is not { } floor || size.MemoryBytes >= floor;
 
     /// <summary>
     /// What a node's owner reads of each device on the host space, and the administrators on the fleet's: the sizes it is sold as now
@@ -233,10 +239,12 @@ public static class Placement
 
     /// <summary>
     /// Whether a reported device meets the size's floors a device is held to: its memory (<see cref="MeetsMemory"/>), and the compute
-    /// API at the size's version or newer. The host memory and the disk are the node's (<see cref="Gives"/>, <see cref="HasDisk"/>).
+    /// API at the size's version or newer. The host memory and the disk are the node's (<see cref="Gives"/>, <see cref="HasDisk"/>). An
+    /// offer's floors also hold the device to its name: one the offer names, whitespace and case aside (<see cref="Named"/>).
     /// </summary>
     public static bool Fits(JsonObject device, Size size)
     {
+        if (size.DeviceNames is { } names && !Named(device, names)) return false;
         var total = device["memory"] is JsonObject m && m["total_bytes"] is JsonValue t && t.TryGetValue<long>(out var bytes) ? bytes : 0;
         if (!MeetsMemory(total, size.MemoryBytes)) return false;
         if (device["compute"] is not JsonArray apis) return false;
@@ -244,6 +252,10 @@ public static class Placement
             string.Equals(BestEvents.Text(c, "api"), size.Compute.Api, StringComparison.OrdinalIgnoreCase)
             && VersionAtLeast(BestEvents.Text(c, "version"), size.Compute.Version));
     }
+
+    /// <summary>Whether a reported device's name is one of <paramref name="names"/>, whitespace at either end and case aside: a device that reports none is none of them.</summary>
+    public static bool Named(JsonObject device, IReadOnlyList<string> names) =>
+        BestEvents.Text(device, "name")?.Trim() is { Length: > 0 } name && names.Any(n => string.Equals(n.Trim(), name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Dotted numbers compared part by part: 13.0 is at least 12.8, 12 is not; a size that names no version takes any; a device that names none meets only that.</summary>
     public static bool VersionAtLeast(string? offered, string? wanted)

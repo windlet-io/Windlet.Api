@@ -43,12 +43,12 @@ holds every change to.
   args, the nodes' registration and lifecycle, and the platform's settings as set), on the admin lane's events and nowhere else: no account's credential,
   the platform's included, reads it, and every authenticated route that names `admin-001` as a tenant is refused (the anonymous `/.well-known/best/{tenantId}` manifest names no data).
 - Facts are events on the account's stream, under the order's correlation, with an id that is their place in the
-  stream. A node's facts are re-told verbatim. Nothing an account reads names the hardware; an order names a size.
+  stream. A node's facts are re-told verbatim. Nothing an account reads names a host, a node or a device; it may name the GPU model (get-menu's offers, spec#249), and an order names a size.
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from
   the environment or from the placeholders in `appsettings.Development.json`.
 - A device meets a size's device memory floor 3% short of it at most (`Placement.MemoryTolerancePercent`), what the driver
   and the system keep, the same rule as market-pm's `Fit`: get-menu's offered, available now and `free_share` (its devices free, each node's
-  capped by the jobs its host memory and disk still hold), `short_of`, `disk_most_bytes` and placement, never differ. A node sells no size below the smallest its readings name (`SmallestSize`, a name on the menu or refused); the
+  capped by the jobs its host memory and disk still hold), `short_of`, `disk_most_bytes` and placement, never differ. An offer (spec#251) is a size's floors held to the device names it lists as well, matched whole, case and the whitespace at either end aside, and a card sells as the one offer that names it (`Menu.Problems` holds a name to one offer); a filter's room is its offers' together. A node sells no size below the smallest its readings name (`SmallestSize`, a name on the menu or refused); the
   board and every reading give market-pm that size's floor, so market-pm never reads the menu. The menu keeps its round numbers.
 - A node's contract (spec#134) is `Services/Platform/NodeContract.cs` alone: the platform serves `Current` and the one before; a
   node below is held, up and counted, never placed on, and told why in words its owner acts on (the readings' answer, get-nodes,
