@@ -102,14 +102,24 @@ public class SetOffersTests
     [Test]
     public async Task Both_lists_sent_a_filter_that_accepts_no_offer_is_refused_naming_Filters_and_a_size_past_the_largest_naming_its_field()
     {
-        var both = await SetOffers(new
+        var accepting = await SetOffers(new
         {
             Offers = _menu.Offers.Select(Wire).ToArray(),
             Filters = _menu.Filters.Select(Wire).Append(Wire(new Filter("cuda-200gb", null, 200 * GiB, new Compute("cuda", "12"), null, null))).ToArray()
         });
-        var said = await both.Content.ReadAsStringAsync();
-        Assert.That(both.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        var said = await accepting.Content.ReadAsStringAsync();
+        Assert.That(accepting.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That(said, Does.Contain("Filters: the menu would not hold").And.Not.Contain("Offers: the menu would not hold"), said);
+
+        var twice = await SetOffers(new { Offers = _menu.Offers.Select(Wire).ToArray(), Filters = _menu.Filters.Select(Wire).Append(Wire(_menu.Filters[0])).ToArray() });
+        var repeated = await twice.Content.ReadAsStringAsync();
+        Assert.That(twice.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(repeated, Does.Contain("Filters: the menu would not hold").And.Contain("\"field\":\"Filters\""), repeated);
+
+        var clash = await SetOffers(new { Offers = _menu.Offers.Select(Wire).ToArray(), Filters = _menu.Filters.Select(Wire).Append(Wire(_menu.Filters[0] with { Id = "rtx-3090" })).ToArray() });
+        var both = await clash.Content.ReadAsStringAsync();
+        Assert.That(clash.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(both, Does.Contain("Offers and Filters: the menu would not hold").And.Contain("\"fields\":[\"Offers\",\"Filters\"]"), both);
 
         var huge = _menu.Offers.Select(o => o.Id == "rtx-3090" ? Huge(Wire(o)) : Wire(o)).ToArray();
         var past = await SetOffers(new { Offers = huge });

@@ -221,8 +221,9 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         var problems = new Menu { Currency = now.Currency, Sizes = now.Sizes, Offers = offers, Filters = filters }.Problems();
         if (problems.Count > 0)
         {
-            var field = ProblemField(payload, problems);
-            throw new InvalidPayloadException($"{field}: the menu would not hold: {string.Join("; ", problems)}. Read get-offers and send the lists again.", new { field, problems });
+            var fields = ProblemFields(payload, problems, offers, filters);
+            throw new InvalidPayloadException($"{string.Join(" and ", fields)}: the menu would not hold: {string.Join("; ", problems)}. Read get-offers and send the lists again.",
+                new { field = fields[0], fields, problems });
         }
         var values = new List<(string Name, string Value)>();
         if (payload["Offers"] is not null) values.Add((PlatformSettings.MenuOffers, Menu.Canonical(offers)));
@@ -238,15 +239,26 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
     }
 
     /// <summary>
-    /// The list a refusal of set-offers names: the one sent when only one was; with both, Filters when every problem is a filter's,
-    /// Offers when none is, and both when the problems are of each.
+    /// The lists a refusal of set-offers names (its field the first of them): the one sent when only one was; with both, each list a
+    /// problem is in. An offer's or a device name's problem is the offers', a filter's the filters', and an id's problem (its shape, or
+    /// named twice) the list or lists that hold that id.
     /// </summary>
-    private static string ProblemField(JsonObject payload, IReadOnlyCollection<string> problems)
+    private static List<string> ProblemFields(JsonObject payload, IReadOnlyList<string> problems, IReadOnlyList<Offer> offers, IReadOnlyList<Filter> filters)
     {
-        if (payload["Offers"] is null) return "Filters";
-        if (payload["Filters"] is null) return "Offers";
-        var ofFilters = problems.Count(p => p.StartsWith("filter ", StringComparison.Ordinal));
-        return ofFilters == problems.Count ? "Filters" : ofFilters == 0 ? "Offers" : "Offers and Filters";
+        if (payload["Offers"] is null) return ["Filters"];
+        if (payload["Filters"] is null) return ["Offers"];
+        bool inOffers = false, inFilters = false;
+        foreach (var problem in problems)
+        {
+            if (problem.StartsWith("offer ", StringComparison.Ordinal) || problem.StartsWith("device ", StringComparison.Ordinal)) inOffers = true;
+            else if (problem.StartsWith("filter ", StringComparison.Ordinal)) inFilters = true;
+            else if (problem.Split('\'') is [_, var id, ..])
+            {
+                inOffers |= offers.Any(o => o.Id == id);
+                inFilters |= filters.Any(f => f.Id == id);
+            }
+        }
+        return inOffers && !inFilters ? ["Offers"] : inFilters && !inOffers ? ["Filters"] : ["Offers", "Filters"];
     }
 
     /// <summary>The most a setting's value holds: Windlet.Accounting's set-platform-setting bound.</summary>
