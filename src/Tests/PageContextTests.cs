@@ -71,6 +71,7 @@ public class PageContextTests
             Assert.That(ended["actions"]!.AsArray(), Is.Empty, "an ended order takes nothing");
             Assert.That(ended["shows"]!["order"]!["outcome"]!.GetValue<string>(), Is.EqualTo("failed"));
             Assert.That(old["shows"]!["order"]!["outcome"]!.GetValue<string>(), Is.EqualTo("finished"), "read by its id, however old: never out of the newest get-orders lists");
+            Assert.That(old["shows"]!["order"]!["asked"]?.GetValue<string>(), Is.EqualTo("rtx-3090"), "an order by an offer is told by what it asked for");
             Assert.That(live["reads"]!.AsArray().Select(r => r!["query"]!.GetValue<string>()), Does.Contain("get-job-logs").And.Contain("get-order"));
             Assert.That(live.ToJsonString(), Does.Not.Contain("printed-secret"), "what a job printed is read only when asked");
             Assert.That(unknown["says"]!.GetValue<string>(), Does.Contain("no such order"));
@@ -225,7 +226,7 @@ public class PageContextTests
         {
             [LiveOrder] = $$$"""{"order":{"order":"{{{LiveOrder}}}","size":"small","phase":"running","args":["printed-secret"]}}""",
             [EndedOrder] = $$$"""{"order":{"order":"{{{EndedOrder}}}","size":"small","phase":"ended","outcome":"failed","reason":"out of memory"}}""",
-            [OldOrder] = $$$"""{"order":{"order":"{{{OldOrder}}}","size":"small","phase":"ended","outcome":"finished","exit_code":0}}"""
+            [OldOrder] = $$$"""{"order":{"order":"{{{OldOrder}}}","size":null,"asked":"rtx-3090","phase":"ended","outcome":"finished","exit_code":0}}"""
         };
         endpoint.Register(new QueryRegistration("get-order", "1.0", "get-order", """{"parameters":{"type":"object"}}""",
             (_, p) => Task.FromResult(failing == "get-order" ? QueryResult.Unavailable("UNAVAILABLE", "no")

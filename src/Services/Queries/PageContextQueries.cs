@@ -185,8 +185,8 @@ public static class PageContextQueries
         var orders = List(live?["workloads"]).Take(20).ToArray();
         var shows = new JsonObject
         {
-            ["liveOrders"] = live is null ? Unread("get-workloads") : Picked(orders, "order", "size", "phase", "queued_at", "started_at", "deadline_seconds"),
-            ["lastEnded"] = ended is null ? Unread("get-orders") : Picked(List(ended["orders"]), "order", "size", "outcome", "reason", "ended_at"),
+            ["liveOrders"] = live is null ? Unread("get-workloads") : Picked(orders, "order", "size", "asked", "phase", "queued_at", "started_at", "deadline_seconds"),
+            ["lastEnded"] = ended is null ? Unread("get-orders") : Picked(List(ended["orders"]), "order", "size", "asked", "outcome", "reason", "ended_at"),
             ["spent"] = usage is null ? Unread("get-usage") : usage["totals"]?.DeepClone()
         };
         return new Page(
@@ -211,7 +211,7 @@ public static class PageContextQueries
         var order = answer?["order"] as JsonObject;
         var shows = new JsonObject
         {
-            ["order"] = order is null ? null : Picked(order, "order", "size", "phase", "attempt", "queued_at", "started_at", "ended_at", "outcome", "reason", "deadline_seconds", "network", "port", "endpoint", "land", "landed_count")
+            ["order"] = order is null ? null : Picked(order, "order", "size", "asked", "phase", "attempt", "queued_at", "started_at", "ended_at", "outcome", "reason", "deadline_seconds", "network", "port", "endpoint", "land", "landed_count")
         };
         var says = order is null
             ? "An order's page, but this account has no such order, or it could not be read just now."
@@ -301,7 +301,7 @@ public static class PageContextQueries
         var workloads = List(answer?["workloads"]).Take(20).Select(w =>
         {
             var mine = Text(w["holder"]) == "self";
-            var kept = Picked(w, "size", "phase", "started_at", "ended_at");
+            var kept = Picked(w, "size", "asked", "phase", "started_at", "ended_at");
             kept["own"] = mine;
             if (mine) kept["order"] = Text(w["order"]);
             return kept;
