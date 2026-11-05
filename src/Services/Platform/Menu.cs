@@ -44,9 +44,11 @@ public sealed record Offer(
     double PricePerSecond)
 {
     /// <summary>The offer's floors as placement reads a size: a whole card, matched by its name.</summary>
+    [JsonIgnore]
     public Size Floors => new(Id, Description, MemoryBytes, Compute, HostMemoryBytes, 1, PricePerSecond, DiskBytes, DeviceNames);
 
     /// <summary>How the offer reads in a list: model, device memory in whole GB, the compute API and its least version (<c>RTX 5090 · 32 GB · CUDA 12.8</c>).</summary>
+    [JsonIgnore]
     public string Title => $"{Model} · {(MemoryBytes + Menu.GiB / 2) / Menu.GiB} GB · {ApiName(Compute.Api)}{(Compute.Version is { Length: > 0 } v ? " " + v : "")}";
 
     private static string ApiName(string api) => api.ToLowerInvariant() switch { "cuda" => "CUDA", "rocm" => "ROCm", _ => api };
@@ -131,8 +133,9 @@ public sealed class Menu
 
     /// <summary>
     /// The menu as the platform's settings hold it: each size at the price its amounts make (behavioralstate/spec#201) and with the disk
-    /// its setting holds (behavioralstate/spec#241), its floors as they are. Every reader of a size's price or disk reads this one. The
-    /// offers and filters are menu.json's: no setting prices them yet (an administrator's edit of them is spec#257).
+    /// its setting holds (behavioralstate/spec#241), its floors as they are; the offers and the filters as an administrator last set them
+    /// (set-offers, spec#257, the settings <see cref="PlatformSettings.MenuOffers"/> and <see cref="PlatformSettings.MenuFilters"/>), else
+    /// menu.json's. Every reader of a price, a disk, an offer or a filter reads this one.
     /// </summary>
     public Menu SetBy(IReadOnlyList<PlatformSetting> set) => new()
     {
@@ -140,9 +143,20 @@ public sealed class Menu
         MaxDiskBytes = MaxDiskBytes,
         ExtraDiskPricePerGibSecond = ExtraDiskPricePerGibSecond,
         Sizes = [.. Sizes.Select(s => PlatformSettings.Sized(set, PlatformSettings.Priced(set, s)))],
-        Offers = Offers,
-        Filters = Filters
+        Offers = ListSet<Offer>(set, PlatformSettings.MenuOffers) ?? Offers,
+        Filters = ListSet<Filter>(set, PlatformSettings.MenuFilters) ?? Filters
     };
+
+    /// <summary>A list an administrator set, as its JSON; null when none is set or it does not read, so menu.json's holds.</summary>
+    private static List<T>? ListSet<T>(IReadOnlyList<PlatformSetting> set, string name)
+    {
+        if (set.FirstOrDefault(s => s.Name == name)?.Value is not { Length: > 0 } json) return null;
+        try { return JsonSerializer.Deserialize<List<T>>(json, Json) is { } list && list.All(i => i is not null) ? list : null; }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>A list as set-offers records it: the menu's own JSON, snake_case, with no field that is null.</summary>
+    public static string Canonical<T>(IReadOnlyList<T> list) => JsonSerializer.Serialize(list, Json);
 
     public Size? Find(string? name) => name is null ? null : Sizes.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));
 

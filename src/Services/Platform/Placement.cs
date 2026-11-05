@@ -224,7 +224,9 @@ public static class Placement
             var sold = meets.Where(s => Sells(node, s, menu)).Select(s => s.Name).ToList();
             var largest = meets.Count > 0 ? meets[^1] : null;
             var next = sizes.FirstOrDefault(s => (largest is null || s.MemoryBytes > largest.MemoryBytes) && Sells(node, s, menu));
-            result.Add(new DeviceSizes(id, sold, next is null ? null : new NextSize(next.Name, Stops(device, node, next))));
+            var name = BestEvents.Text(device, "name")?.Trim();
+            var offer = menu.Offers.FirstOrDefault(o => Named(device, o.DeviceNames));
+            result.Add(new DeviceSizes(id, sold, next is null ? null : new NextSize(next.Name, Stops(device, node, next)), name is { Length: > 0 } ? name : null, offer?.Id));
         }
         return result;
     }
@@ -320,7 +322,8 @@ public static class Placement
 }
 
 /// <summary>One device of a node as its owner reads it: the sizes it is sold as (smallest first; none when it meets no size the node sells) and the next size up, if any.</summary>
-public sealed record DeviceSizes(string Device, IReadOnlyList<string> SellsAs, NextSize? Next);
+/// <summary>A device's sizes, its reported name, and the offer that names it (spec#257): null when none does, so it sells as nothing.</summary>
+public sealed record DeviceSizes(string Device, IReadOnlyList<string> SellsAs, NextSize? Next, string? Name = null, string? Offer = null);
 
 /// <summary>The next size up from what a device is sold as, and every floor that stops it.</summary>
 public sealed record NextSize(string Size, IReadOnlyList<Stop> StoppedBy);

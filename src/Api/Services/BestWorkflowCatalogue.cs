@@ -216,6 +216,14 @@ public static class BestWorkflowCatalogue
                 new("command", "set-platform-setting", "Name = the setting, Value = a whole number in its unit (bytes for the registry quota: 107374182400 is 100 GiB), the hosts separated by commas for type sites, the name for type text. To put a setting back, Value = its default. Say the new value to the administrator and send it only once they confirm: it holds for every account at once."),
                 new("query", "get-platform-settings", "Read it again: value is the new one and set_by_self is true.")
             ]),
+        new("io.windlet.workflows.change-the-menu",
+            "Change the menu's offers",
+            "Use when the administrator asks to add, price or remove a GPU model on the menu, change a size filter, or sell a card that sells as nothing (spec#257). An offer is one GPU model pooled across hosts, matched by the device names nodes report; a filter is floors that accept every offer meeting them. The menu changes for every account at once, and an order already queued keeps what it was taken with.",
+            [
+                new("query", "get-offers", "Read the offers with their device names, the filters with the offers they accept and their price range, and unsold: the device names nodes report that no offer names, each a card that sells as nothing until its name is on an offer."),
+                new("command", "set-offers", "Send Offers, Filters or both, each the WHOLE list as get-offers gave it with only the asked change made: an entry left out is removed. To sell an unsold card, add its device_name to the DeviceNames of the offer of its model; a price is PricePerSecond, the hour's price / 3600. Say the change and the new prices to the administrator and send it only once they confirm. A 400 names what would not hold (an id twice, an offer with no device, a name on two offers, a filter accepting none): tell them and fix that."),
+                new("query", "get-offers", "Read it again: the lists are the new ones, offers_set or filters_set names who set them and when, and a card now named is gone from unsold.")
+            ]),
         new("io.windlet.workflows.set-the-prices",
             "Set the prices",
             "Use when the administrator asks to change what a size costs, the fleet's return, or a price for one account. A price is base + return x multiplier: the base is the rent or the platform's fee and is paid at every multiplier, so a multiplier of 0 charges nothing on top and is never a free job.",

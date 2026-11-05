@@ -14,7 +14,8 @@ public static class Views
         job = o.Job ?? o.Id,
         order = o.Id,
         cloud = o.Cloud,
-        size = o.Size,
+        size = SizeOf(o),
+        asked = o.Asked,
         phase = o.Phase,
         attempt = o.Attempt,
         attempts = Attempts(o),
@@ -33,8 +34,20 @@ public static class Views
         billed = Metered(o) is var (billedSeconds, billedCost) ? new { seconds = (long)billedSeconds, cost = billedCost, cause = o.MeteredCause } : null,
         landed_bytes = o.LandedBytes,
         output_state = o.Output,
-        receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes }
+        receipt = Receipt(o)
     };
+
+    /// <summary>The size an order names: none on an order by an offer or a filter (spec#252), which names what it <c>asked</c> for instead.</summary>
+    public static string? SizeOf(Order o) => o.Asked is null ? o.Size : null;
+
+    /// <summary>
+    /// An order's receipt: by size, the size, its price, the currency and the disk; by an offer or a filter (spec#252), what it asked for and
+    /// the offers it accepts at the prices they had when it was queued, with the highest as its price, the one the cap holds, until its
+    /// placement sets one (spec#253, #254).
+    /// </summary>
+    public static object Receipt(Order o) => o.Asked is { } asked
+        ? new { asked, accepted = o.Accepted.Select(a => new { offer = a.Offer, price_per_second = a.PricePerSecond }).ToArray(), price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes }
+        : new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes };
 
     /// <summary>The attempts its nodes failed before this one, without the nodes: another account's node is opaque to the orderer.</summary>
     public static object[] Attempts(Order o) => o.Attempts.Select(a => (object)new { attempt = a.Attempt, reason = a.Reason, ended_at = a.EndedAt }).ToArray();
@@ -45,7 +58,8 @@ public static class Views
         job = o.Job ?? o.Id,
         order = o.Id,
         cloud = o.Cloud,
-        size = o.Size,
+        size = SizeOf(o),
+        asked = o.Asked,
         phase = o.Phase,
         attempt = o.Attempt,
         queued_at = o.QueuedAt,
@@ -54,7 +68,7 @@ public static class Views
         outcome = o.Outcome,
         reason = ReasonOf(o),
         deadline_seconds = o.DeadlineSeconds,
-        receipt = new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes },
+        receipt = Receipt(o),
         node = o.Node,
         device = o.Device,
         holder = string.Equals(o.AccountId, viewerAccount, StringComparison.Ordinal) ? "self" : Opaque(o.AccountId)
@@ -86,6 +100,8 @@ public static class Views
     public static object[] Sizes(NodeRecord n, Menu menu) => Placement.Sizes(n, menu).Select(d => (object)new
     {
         device = d.Device,
+        device_name = d.Name,
+        offer = d.Offer,
         sells_as = d.SellsAs,
         next = d.Next is { } next ? new
         {
@@ -99,7 +115,8 @@ public static class Views
     {
         order = o.Id,
         account = o.AccountId,
-        size = o.Size,
+        size = SizeOf(o),
+        asked = o.Asked,
         phase = o.Phase,
         device = o.Device,
         image = o.Image,
@@ -217,7 +234,8 @@ public static class Views
                 ordered_by_kind = o.OrderedByKind,
                 cloud = o.Cloud,
                 peer = (string?)null,
-                size = o.Size,
+                size = SizeOf(o),
+        asked = o.Asked,
                 currency = o.Currency,
                 started = clipFrom,
                 ended = o.EndedAt is null ? null : (DateTime?)clipTo,

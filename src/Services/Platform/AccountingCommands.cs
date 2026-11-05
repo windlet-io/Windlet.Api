@@ -15,7 +15,7 @@ namespace Windlet.Services.Platform;
 /// Accounting answers nothing and refuses silently (a malformed message it dead-letters), so the edge has refused in words already; a key is minted here and only
 /// its hash leaves. A command a person waits on (a key, a decision) answers once its effect shows in the store.
 /// </summary>
-public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, NodeUpgradeModes upgrades, CommandAnswers answers, AppSettings settings, ILogger<AccountingCommands> logger) : IMessageSender
+public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, NodeUpgradeModes upgrades, CommandAnswers answers, AppSettings settings, Menu menu, ILogger<AccountingCommands> logger) : IMessageSender
 {
     /// <summary>The commands Accounting takes, each with the fields its schema declares.</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -36,6 +36,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["forget-apikey"] = ["User"],
         // The platform's settings (spec#148): on the platform's own stream, the administrator who set one its sender (spec#149).
         ["set-platform-setting"] = ["CorrelationId", "Name", "Value"],
+        // The menu's offers and filters (spec#257): the edge's own command, checked whole and recorded as two platform settings.
+        ["set-offers"] = ["Offers", "Filters"],
         // An administrator's override of a global price for one account (spec#201): on that account's stream, the administrator its sender.
         ["set-account-price"] = ["TenantId", "Name", "Value"],
         // The account's own settings (spec#148 decision 9): on its own stream, its person or agent the sender.
@@ -102,6 +104,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             case "revoke-admin-key": await RevokeAdminKeyAsync(request, payload); break;
             case "forget-apikey": await ForgetApiKeyAsync(request, payload); break;
             case "set-platform-setting": await SetPlatformSettingAsync(request, payload); break;
+            case "set-offers": await SetOffersAsync(request, payload); break;
             case "set-account-price": await SetAccountPriceAsync(request, payload); break;
             case "set-setting": await SetSettingAsync(request, payload); break;
             case "set-model-provider-key": await SetModelProviderKeyAsync(request, payload); break;
@@ -200,6 +203,50 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         if (!await Settle.UntilAsync(async () => (await store.TryGetPlatformSettingsAsync()) is (true, var all) && all.Any(s => s.Name == definition.Name && s.Value == value), Within))
             throw new PlatformUnavailableException($"The new value of {definition.Name} is not confirmed yet: read get-platform-settings in a moment, and set it again if it does not show.");
     }
+
+    /// <summary>
+    /// The menu's offers, its filters or both, each the whole list (behavioralstate/spec#257): read into the menu's own shape, checked
+    /// together with what the other list holds now (<see cref="Menu.Problems"/>: an id twice or of the wrong shape, an offer with no
+    /// device, a device name on two offers, a filter that accepts no offer), and recorded as the platform settings
+    /// <see cref="PlatformSettings.MenuOffers"/> and <see cref="PlatformSettings.MenuFilters"/>, each its canonical JSON, on the
+    /// platform's stream with the administrator its sender. Answered once get-offers reads both.
+    /// </summary>
+    private async Task SetOffersAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var (read, set) = await store.TryGetPlatformSettingsAsync();
+        if (!read) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
+        var now = menu.SetBy(set);
+        var offers = payload["Offers"] is JsonArray o ? o.OfType<JsonObject>().Select(ToOffer).ToList() : now.Offers;
+        var filters = payload["Filters"] is JsonArray f ? f.OfType<JsonObject>().Select(ToFilter).ToList() : now.Filters;
+        var problems = new Menu { Currency = now.Currency, Sizes = now.Sizes, Offers = offers, Filters = filters }.Problems();
+        if (problems.Count > 0)
+            throw new InvalidPayloadException($"{(payload["Offers"] is null ? "Filters" : "Offers")}: the menu would not hold: {string.Join("; ", problems)}. Read get-offers and send the lists again.", new { field = payload["Offers"] is null ? "Filters" : "Offers", problems });
+        var values = new List<(string Name, string Value)>();
+        if (payload["Offers"] is not null) values.Add((PlatformSettings.MenuOffers, Menu.Canonical(offers)));
+        if (payload["Filters"] is not null) values.Add((PlatformSettings.MenuFilters, Menu.Canonical(filters)));
+        foreach (var (name, value) in values)
+        {
+            if (value.Length > SettingValueLongest)
+                throw new InvalidPayloadException($"{(name == PlatformSettings.MenuOffers ? "Offers" : "Filters")}: the list takes {value.Length} characters as the platform records it, and a setting holds at most {SettingValueLongest}. Shorten the descriptions or the device names.");
+            await ForwardAsync(request, "set-platform-setting", new JsonObject { ["CorrelationId"] = settings.PlatformTenantId, ["Name"] = name, ["Value"] = value });
+        }
+        if (!await Settle.UntilAsync(async () => (await store.TryGetPlatformSettingsAsync()) is (true, var all) && values.All(v => all.Any(s => s.Name == v.Name && s.Value == v.Value)), Within))
+            throw new PlatformUnavailableException("The new menu is not confirmed yet: read get-offers in a moment, and send it again if it does not show.");
+    }
+
+    /// <summary>The most a setting's value holds: Windlet.Accounting's set-platform-setting bound.</summary>
+    public const int SettingValueLongest = 65536;
+
+    private static Offer ToOffer(JsonObject o) => new(
+        Text(o, "Id")!, Text(o, "Model")!.Trim(), Text(o, "Description")?.Trim(), [.. (o["DeviceNames"] as JsonArray ?? []).Select(n => n!.GetValue<string>().Trim())],
+        Long(o, "MemoryBytes")!.Value, new Compute(Text(o, "ComputeApi")!, Text(o, "ComputeVersion")), Long(o, "HostMemoryBytes"), Long(o, "DiskBytes"),
+        o["PricePerSecond"]!.GetValue<double>());
+
+    private static Filter ToFilter(JsonObject f) => new(
+        Text(f, "Id")!, Text(f, "Description")?.Trim(), Long(f, "MemoryBytes")!.Value, new Compute(Text(f, "ComputeApi")!, Text(f, "ComputeVersion")),
+        Long(f, "HostMemoryBytes"), Long(f, "DiskBytes"));
+
+    private static long? Long(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<double>(out var n) ? (long)n : null;
 
     /// <summary>
     /// A global price overridden for one account (spec#201), or the override ended with Value "default". Recorded as the account's

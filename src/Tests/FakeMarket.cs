@@ -152,7 +152,8 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 if (_orders.ContainsKey(id)) return;
                 var order = new Order
                 {
-                    Id = id, AccountId = tenant, Size = Text(data, "Size")!, Image = Text(data, "Image")!, DeadlineSeconds = data["DeadlineSeconds"]?.GetValue<int>(),
+                    Id = id, AccountId = tenant, Size = Text(data, "Size") ?? string.Empty, Asked = Text(data, "Asked"),
+                    Accepted = (data["Accepted"] as JsonArray ?? []).OfType<JsonObject>().Select(a => new AcceptedOffer(Text(a, "Offer")!, a["PricePerSecond"]!.GetValue<double>())).ToList(), Image = Text(data, "Image")!, DeadlineSeconds = data["DeadlineSeconds"]?.GetValue<int>(),
                     PricePerSecond = data["PricePerSecond"]!.GetValue<double>(), Currency = Text(data, "Currency")!, QueuedAt = now,
                     OrderedBy = Text(data, CommandSender.IdField), OrderedByKind = Text(data, CommandSender.KindField),
                     MemoryBytes = data["MemoryBytes"]!.GetValue<long>(), ComputeApi = Text(data, "ComputeApi")!, ComputeVersion = Text(data, "ComputeVersion"),
@@ -421,7 +422,9 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         told.Remove("device");
     }
 
-    private static JsonObject Receipt(Order o) => new() { ["size"] = o.Size, ["price_per_second"] = o.PricePerSecond, ["currency"] = o.Currency };
+    private static JsonObject Receipt(Order o) => o.Asked is { } asked
+        ? new() { ["asked"] = asked, ["accepted"] = new JsonArray([.. o.Accepted.Select(a => (JsonNode)new JsonObject { ["offer"] = a.Offer, ["price_per_second"] = a.PricePerSecond })]), ["price_per_second"] = o.PricePerSecond, ["currency"] = o.Currency }
+        : new() { ["size"] = o.Size, ["price_per_second"] = o.PricePerSecond, ["currency"] = o.Currency };
 
     // ── the index ──
 
@@ -497,7 +500,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
 
     private static Order? Copy(Order? o) => o is null ? null : new Order
     {
-        Id = o.Id, AccountId = o.AccountId, Size = o.Size, Image = o.Image, DeadlineSeconds = o.DeadlineSeconds, PricePerSecond = o.PricePerSecond, Currency = o.Currency,
+        Id = o.Id, AccountId = o.AccountId, Size = o.Size, Asked = o.Asked, Accepted = o.Accepted, Image = o.Image, DeadlineSeconds = o.DeadlineSeconds, PricePerSecond = o.PricePerSecond, Currency = o.Currency,
         MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion, HostMemoryBytes = o.HostMemoryBytes,
         DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Network = o.Network, Land = o.Land, LandedCount = o.LandedCount, ExitCode = o.ExitCode, LandedBytes = o.LandedBytes, Sites = o.Sites, Port = o.Port, Endpoint = o.Endpoint, ListeningAt = o.ListeningAt, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount,
         OutputFiles = o.OutputFiles, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason,

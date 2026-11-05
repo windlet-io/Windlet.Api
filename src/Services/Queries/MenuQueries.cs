@@ -252,5 +252,77 @@ public static class MenuQueries
                 }));
             },
             Scope: QueryLanes.Public));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-offers",
+            Version: "1.0",
+            Description: "The menu's offers and filters as set-offers takes them, for an administrator (behavioralstate/spec#257): each offer with the device names its cards are matched by, its floors and price, each filter with its floors and the offers it accepts at their price range, who set the lists and when (null while menu.json's hold), and unsold: each device name the nodes on the market report that no offer names, with how many such cards there are, since such a card sells as nothing until its name is added to an offer's device_names. Change them with set-offers, sending each list whole. Takes no parameters.",
+            ParametersSchema: """
+                {
+                  "description": "The menu's offers and filters, with the device names. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["currency", "offers", "filters", "unsold"],
+                    "properties": {
+                      "currency": { "type": "string" },
+                      "offers": { "type": "array", "items": { "type": "object", "required": ["id", "model", "title", "device_names", "memory_bytes", "compute", "price_per_second", "price_per_hour", "cards"], "properties": {
+                        "id": { "type": "string" }, "model": { "type": "string" }, "title": { "type": "string" }, "description": { "type": ["string", "null"] },
+                        "device_names": { "type": "array", "items": { "type": "string" } },
+                        "memory_bytes": { "type": "integer" }, "compute": { "type": "object", "properties": { "api": { "type": "string" }, "version": { "type": ["string", "null"] } } },
+                        "host_memory_bytes": { "type": ["integer", "null"] }, "disk_bytes": { "type": ["integer", "null"] },
+                        "price_per_second": { "type": "number" }, "price_per_hour": { "type": "number" },
+                        "cards": { "type": "integer", "description": "How many cards of the nodes on the market report one of its device names" } } } },
+                      "filters": { "type": "array", "items": { "type": "object", "required": ["id", "memory_bytes", "compute", "offers", "price_per_second"], "properties": {
+                        "id": { "type": "string" }, "description": { "type": ["string", "null"] },
+                        "memory_bytes": { "type": "integer" }, "compute": { "type": "object" }, "host_memory_bytes": { "type": ["integer", "null"] }, "disk_bytes": { "type": ["integer", "null"] },
+                        "offers": { "type": "array", "items": { "type": "string" }, "description": "The offers it accepts, cheapest first" },
+                        "price_per_second": { "type": "object", "properties": { "low": { "type": "number" }, "high": { "type": "number" } } },
+                        "price_per_hour": { "type": "object", "properties": { "low": { "type": "number" }, "high": { "type": "number" } } } } } },
+                      "offers_set": { "type": ["object", "null"], "description": "Who set the offers last and when; null while menu.json's hold", "properties": { "set_by": { "type": ["string", "null"] }, "set_at": { "type": "string", "format": "date-time" } } },
+                      "filters_set": { "type": ["object", "null"], "description": "Who set the filters last and when; null while menu.json's hold", "properties": { "set_by": { "type": ["string", "null"] }, "set_at": { "type": "string", "format": "date-time" } } },
+                      "unsold": { "type": "array", "description": "Device names reported by nodes on the market that no offer names", "items": { "type": "object", "properties": { "device_name": { "type": "string" }, "cards": { "type": "integer" } } } }
+                    }
+                  }
+                }
+                """,
+            Execute: async (_, _) =>
+            {
+                var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
+                var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
+                if (!settingsRead || !nodesRead) return QueryResult.Unavailable("UNAVAILABLE", "The menu or the nodes could not be read; try again in a moment.");
+                var shown = menu.SetBy(set);
+                var names = nodes.SelectMany(n => n.Devices.OfType<System.Text.Json.Nodes.JsonObject>())
+                    .Select(d => BestEvents.Text(d, "name")?.Trim()).OfType<string>().Where(n => n.Length > 0).ToList();
+                int Cards(Offer o) => names.Count(n => o.DeviceNames.Any(d => string.Equals(d.Trim(), n, StringComparison.OrdinalIgnoreCase)));
+                object? SetOf(string name) => set.FirstOrDefault(s => s.Name == name) is { } held ? new { set_by = held.SenderId, set_at = held.SetAt } : null;
+                return QueryResult.Ok(new
+                {
+                    currency = shown.Currency,
+                    offers = shown.Offers.Select(o => new
+                    {
+                        id = o.Id, model = o.Model, title = o.Title, description = o.Description, device_names = o.DeviceNames,
+                        memory_bytes = o.MemoryBytes, compute = new { api = o.Compute.Api, version = o.Compute.Version }, host_memory_bytes = o.HostMemoryBytes, disk_bytes = o.DiskBytes,
+                        price_per_second = o.PricePerSecond, price_per_hour = Math.Round(o.PricePerSecond * 3600, 6), cards = Cards(o)
+                    }).ToArray(),
+                    filters = shown.Filters.Select(f =>
+                    {
+                        var accepts = shown.Accepts(f);
+                        var (low, high) = accepts.Count == 0 ? (0d, 0d) : (accepts.Min(o => o.PricePerSecond), accepts.Max(o => o.PricePerSecond));
+                        return new
+                        {
+                            id = f.Id, description = f.Description, memory_bytes = f.MemoryBytes, compute = new { api = f.Compute.Api, version = f.Compute.Version },
+                            host_memory_bytes = f.HostMemoryBytes, disk_bytes = f.DiskBytes, offers = accepts.Select(o => o.Id).ToArray(),
+                            price_per_second = new { low, high }, price_per_hour = new { low = Math.Round(low * 3600, 6), high = Math.Round(high * 3600, 6) }
+                        };
+                    }).ToArray(),
+                    offers_set = SetOf(PlatformSettings.MenuOffers),
+                    filters_set = SetOf(PlatformSettings.MenuFilters),
+                    unsold = names.Where(n => !shown.Offers.Any(o => o.DeviceNames.Any(d => string.Equals(d.Trim(), n, StringComparison.OrdinalIgnoreCase))))
+                        .GroupBy(n => n, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.Ordinal)
+                        .Select(g => new { device_name = g.Key, cards = g.Count() }).ToArray()
+                });
+            },
+            Scope: QueryLanes.Admin));
     }
 }

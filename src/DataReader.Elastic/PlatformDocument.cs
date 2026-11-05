@@ -55,6 +55,9 @@ internal sealed class PlatformDocument
     // An order (the ordering account's partition) and a node (its operator's), as the Synchroniser folds Windlet.Market's facts.
     public string? Cloud { get; set; }
     public string? Size { get; set; }
+    /// <summary>An order by an offer or a filter (spec#252): what it asked for, and the offers it accepts at their queued prices as JSON.</summary>
+    public string? Asked { get; set; }
+    public string? AcceptedJson { get; set; }
     public string? Phase { get; set; }
     public string? Outcome { get; set; }
     public string? Reason { get; set; }

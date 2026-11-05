@@ -89,6 +89,13 @@ public static partial class PlatformSettings
     public const string JobsLandedPerOrder = "jobs.landed_per_order";
     public const string ConsoleModel = "console.model";
     public const string ConsoleTurnsPerDay = "console.turns_per_day";
+    /// <summary>
+    /// The menu's offers and filters as an administrator set them (set-offers, behavioralstate/spec#257), each a JSON list on the platform's
+    /// stream as any setting is; not in the catalogue, since set-offers checks them together and set-platform-setting never takes them.
+    /// While neither is set, menu.json's hold.
+    /// </summary>
+    public const string MenuOffers = "menu.offers";
+    public const string MenuFilters = "menu.filters";
     public const string Datacenter = "datacenter";
     public const string Consumer = "consumer";
 

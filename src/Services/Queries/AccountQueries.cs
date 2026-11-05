@@ -16,7 +16,8 @@ public static class AccountQueries
             "job": { "type": ["string", "null"] },
             "order": { "type": "string" },
             "cloud": { "type": "string" },
-            "size": { "type": ["string", "null"] },
+            "size": { "type": ["string", "null"], "description": "The size an order by size names; null on an order by an offer or a filter, which names asked" },
+            "asked": { "type": ["string", "null"], "description": "The offer's or the filter's id an order by one asked for (get-menu's offers and filters); null on an order by size" },
             "phase": { "type": "string", "enum": ["queued", "pulling", "running", "ended"] },
             "attempt": { "type": "integer", "description": "1, or 2 and 3 once a node failed it before its job started (it stopped, restarted or was lost, or its engine, device, disk or link let it down) and the market placed it again on another node; never on the same node twice. Queued with an attempt above 1, it waits only for a node it has not tried, until its deadline (with none, the queue's wait), which counts again from there, then ends at no charge. With one node on the market that may be the whole deadline: stop-job ends it now, at no charge, to order it again" },
             "attempts": { "type": "array", "description": "The attempts before this one, oldest first: why each ended and when. Nothing of them was billed.", "items": { "type": "object", "properties": { "attempt": { "type": "integer" }, "reason": { "type": "string" }, "ended_at": { "type": "string", "format": "date-time" } } } },
@@ -37,7 +38,7 @@ public static class AccountQueries
             "network": { "type": "string", "enum": ["none", "sites"], "description": "What the order asked to reach: none, or the sites get-menu's job_network lists" },
             "port": { "type": ["integer", "null"], "description": "The one port the order's job answers on; null for none" },
             "endpoint": { "type": ["string", "null"], "description": "The address the order's port answers at, once its job first answered and until the order ends, with the account's key on every request (X-Api-Key or Authorization: Bearer); null otherwise" },
-            "receipt": { "type": ["object", "null"], "properties": { "size": { "type": "string" }, "price_per_second": { "type": "number", "description": "The size's price, with the order's disk past the size's at the extra disk's price" }, "currency": { "type": "string" }, "disk_bytes": { "type": ["integer", "null"], "description": "The order's disk: the size's, or what DiskBytes asked for" } } }
+            "receipt": { "type": ["object", "null"], "description": "An order by size: its size and price. An order by an offer or a filter: what it asked, the offers it accepts at the prices they had when it was queued (a menu change after never moves them), and the highest of them as its price, the one the account's cap holds", "properties": { "size": { "type": "string" }, "asked": { "type": "string" }, "accepted": { "type": "array", "items": { "type": "object", "properties": { "offer": { "type": "string" }, "price_per_second": { "type": "number" } } } }, "price_per_second": { "type": "number", "description": "The size's price, or the highest accepted offer's, with the order's disk past its own at the extra disk's price" }, "currency": { "type": "string" }, "disk_bytes": { "type": ["integer", "null"], "description": "The order's disk: the size's, or what DiskBytes asked for" } } }
           }
         }
         """;
@@ -67,6 +68,8 @@ public static class AccountQueries
             "required": ["device", "sells_as", "next"],
             "properties": {
               "device": { "type": "string" },
+              "device_name": { "type": ["string", "null"], "description": "The name the node reports the card by" },
+              "offer": { "type": ["string", "null"], "description": "The offer whose device_names name the card, the one GPU model it sells as (get-menu's offers); null when no offer names it, so it sells as no offer until an administrator adds its name to one" },
               "sells_as": { "type": "array", "items": { "type": "string" } },
               "next": {
                 "type": ["object", "null"],

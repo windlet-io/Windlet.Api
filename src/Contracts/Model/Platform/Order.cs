@@ -21,6 +21,11 @@ public sealed record InputObject(string Key, long Bytes);
 
 public sealed record OutputFile(string Path, long Bytes);
 
+/// <summary>One offer an order by an offer or a filter accepts (behavioralstate/spec#252), at its price per second when the order was queued, its disk included.</summary>
+public sealed record AcceptedOffer(
+    string Offer,
+    [property: System.Text.Json.Serialization.JsonPropertyName("price_per_second")] double PricePerSecond);
+
 /// <summary>An attempt its node failed before its job started: why, when, and the node (the market's to know, never an account's).</summary>
 public sealed record OrderAttempt(
     int Attempt,
@@ -46,7 +51,12 @@ public sealed class Order
     public required string Id { get; init; }
     public required string AccountId { get; init; }
     public string Cloud { get; set; } = "windlet";
+    /// <summary>The size ordered; empty on an order by an offer or a filter.</summary>
     public required string Size { get; init; }
+    /// <summary>The offer's or the filter's id an order by one asked for (spec#252); null on an order by size.</summary>
+    public string? Asked { get; init; }
+    /// <summary>The offers an order by an offer or a filter accepts, at their queued prices; empty on an order by size. Its <see cref="PricePerSecond"/> is the highest of them.</summary>
+    public IReadOnlyList<AcceptedOffer> Accepted { get; init; } = [];
     public string Image { get; init; } = string.Empty;
     public int? DeadlineSeconds { get; init; }
     public double PricePerSecond { get; init; }

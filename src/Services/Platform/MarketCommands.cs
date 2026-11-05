@@ -24,7 +24,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Network", "Sites", "Port", "Endpoint", "Land", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
+        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Asked", "Accepted", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Network", "Sites", "Port", "Endpoint", "Land", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
         ["stop-job"] = ["CorrelationId", "TenantId"],
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
@@ -112,7 +112,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
         switch (schema!.ToLowerInvariant())
         {
-            case "run-job": await RunJobAsync(request, payload); break;
+            case "run-job": await RunJobAsync(request, data, payload); break;
             case "stop-job": await StopJobAsync(request, payload); break;
             case "register-node": await RegisterNodeAsync(request, payload); break;
             case "revoke-node-key": await RevokeNodeKeyAsync(request, payload); break;
@@ -130,8 +130,11 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     // ── orders ──
 
-    private async Task RunJobAsync(CloudEventRequest request, JsonObject payload)
+    private async Task RunJobAsync(CloudEventRequest request, JsonObject data, JsonObject payload)
     {
+        // What an order accepts and at what prices is the edge's to write from its menu, never the sender's.
+        payload.Remove("Asked");
+        payload.Remove("Accepted");
         var id = Text(payload, "CorrelationId")!;
         if (Guid.TryParse(id, out var uuid) && uuid == Guid.Empty)
             throw new InvalidPayloadException("CorrelationId: the empty UUID is no order's id; mint a fresh one.", new { field = "CorrelationId" });
@@ -158,14 +161,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
         if (!settingsRead) throw new PlatformUnavailableException("The menu's prices and disks could not be read; try again in a moment.");
         var setMenu = menu.SetBy(set);
-        var sizeName = Text(payload, "Size");
-        var size = setMenu.Find(sizeName)
-            ?? throw new InvalidPayloadException($"Size: '{sizeName}' is not on the menu. The sizes are {string.Join(", ", setMenu.Sizes.Select(s => s.Name))}: read get-menu.", new { field = "Size" });
-        if (own && await images.TryGetBytesAsync(image) is { } imageBytes)
-        {
-            await HeldSomewhereAsync(size, imageBytes);
-            payload["ImageBytes"] = imageBytes;
-        }
+        var (size, label, accepting) = Asked(setMenu, payload, data);
         var (read, existing) = await market.TryGetOrderAsync(id);
         if (!read) throw new PlatformUnavailableException("The orders could not be read; try again in a moment.");
         if (existing is not null) throw new InvalidPayloadException("CorrelationId: an order with this id exists; mint a fresh one for a new order.", new { field = "CorrelationId" });
@@ -178,7 +174,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var sited = Text(payload, "Network") == Sites;
         if (!sited) payload.Remove("Network");
         if (sited && payload["DiskBytes"] is not JsonValue)
-            throw new InvalidPayloadException($"DiskBytes: an order with Network {Sites} keeps what it downloads on its disk, under /work, so it names a DiskBytes that holds that, from size {size.Name}'s disk_bytes up to get-menu's max_disk_bytes.", new { field = "DiskBytes" });
+            throw new InvalidPayloadException($"DiskBytes: an order with Network {Sites} keeps what it downloads on its disk, under /work, so it names a DiskBytes that holds that, from {label}'s disk_bytes up to get-menu's max_disk_bytes.", new { field = "DiskBytes" });
         var port = payload["Port"] is JsonValue portAsked && portAsked.TryGetValue<double>(out var portNumber) ? (int?)portNumber : null;
         if (port is { } answers)
         {
@@ -187,18 +183,30 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             if (id != id.ToLowerInvariant())
                 throw new InvalidPayloadException("CorrelationId: an order with Port is answered at its id as a host name, which reads in lowercase. Send the id in lowercase.", new { field = "CorrelationId" });
             if (payload["DiskBytes"] is not JsonValue)
-                throw new InvalidPayloadException($"DiskBytes: an order with Port keeps what its job writes on its disk, under /work, so it names a DiskBytes that holds that, from size {size.Name}'s disk_bytes up to get-menu's max_disk_bytes.", new { field = "DiskBytes" });
+                throw new InvalidPayloadException($"DiskBytes: an order with Port keeps what its job writes on its disk, under /work, so it names a DiskBytes that holds that, from {label}'s disk_bytes up to get-menu's max_disk_bytes.", new { field = "DiskBytes" });
             payload["Port"] = answers;
             payload["Endpoint"] = settings.Gateway.Endpoint(id);
         }
-        var disk = OrderDisk(size, payload["DiskBytes"]);
+        var disk = OrderDisk(size, label, payload["DiskBytes"]);
         if (disk is { } bytes) payload["DiskBytes"] = bytes;
         else payload.Remove("DiskBytes");
         if (payload["Land"] is not JsonValue land || !land.TryGetValue<bool>(out var lands) || !lands) payload.Remove("Land");
         else if (disk is null)
-            throw new InvalidPayloadException($"Land: size {size.Name} sells no disk, and what a job lands waits on its disk. Order a size with a disk_bytes.", new { field = "Land" });
-        await ResolveStorageAsync(tenantId, size, disk, payload);
-        payload["PricePerSecond"] = disk is { } held ? setMenu.PriceWithDisk(size, held) : size.PricePerSecond;
+            throw new InvalidPayloadException($"Land: {label} sells no disk, and what a job lands waits on its disk. Order one with a disk_bytes.", new { field = "Land" });
+        await ResolveStorageAsync(tenantId, label, disk, payload);
+        var priced = Priced(setMenu, size, accepting, disk, data["MaxPricePerSecond"], label);
+        if (own && await images.TryGetBytesAsync(image) is { } imageBytes)
+        {
+            await HeldSomewhereAsync([.. priced.Select(p => p.Floors)], label, imageBytes);
+            payload["ImageBytes"] = imageBytes;
+        }
+        payload["PricePerSecond"] = priced.Max(p => p.Price);
+        if (accepting is not null)
+        {
+            payload.Remove("Size");
+            payload["Asked"] = size.Name;
+            payload["Accepted"] = new JsonArray([.. priced.Select(p => (JsonNode)new JsonObject { ["Offer"] = p.Floors.Name, ["PricePerSecond"] = p.Price })]);
+        }
         payload["Currency"] = menu.Currency;
         if (sited) payload["Sites"] = new JsonArray([.. PlatformSettings.Sites(set).Select(s => (JsonNode?)s)]);
         await ForwardAsync(request, "run-job", payload);
@@ -208,19 +216,77 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     }
 
     /// <summary>
-    /// An image no node that serves the size pulls is refused at once, naming both sizes (spec#163): the nodes on the market that hold a
-    /// key and serve it (<see cref="Placement.Serves"/>) each said their image bound, and every one is under the image's layers. With no
-    /// such node at all, or nodes that cannot be read, the order is taken and waits as any other; market-pm places it only on a node that
-    /// holds the image.
+    /// What the order asked for (behavioralstate/spec#252): a size, an offer or a filter, exactly one, with the floors it is held to and
+    /// how a refusal names it. An order by size accepts no offer (null); one by an offer accepts that offer alone; one by a filter every
+    /// offer that meets its floors (<see cref="Menu.Accepts"/>), cheapest first, and its floors are the filter's. Size is still taken
+    /// while the pages order by it (Windlet.Ui, spec#256).
     /// </summary>
-    private async Task HeldSomewhereAsync(Size size, long imageBytes)
+    private static (Size Floors, string Label, IReadOnlyList<Offer>? Accepting) Asked(Menu setMenu, JsonObject payload, JsonObject data)
+    {
+        var sizeName = Text(payload, "Size");
+        var offerName = Text(data, "Offer");
+        var filterName = Text(data, "Filter");
+        var named = new[] { sizeName, offerName, filterName }.Count(n => n is not null);
+        var choices = $"The offers are {string.Join(", ", setMenu.Offers.Select(o => o.Id))} and the filters {string.Join(", ", setMenu.Filters.Select(f => f.Id))}: read get-menu.";
+        if (named > 1)
+            throw new InvalidPayloadException($"Offer: an order names one of Offer, Filter or Size, never more: Offer for one GPU model, Filter for any model that meets its floors. {choices}", new { field = offerName is not null ? "Offer" : "Filter" });
+        if (named == 0)
+            throw new InvalidPayloadException($"Offer: name what to run on, Offer for one GPU model or Filter for any model that meets its floors. {choices}", new { field = "Offer" });
+        if (offerName is not null)
+        {
+            var offer = setMenu.Offers.FirstOrDefault(o => string.Equals(o.Id, offerName, StringComparison.Ordinal))
+                ?? throw new InvalidPayloadException($"Offer: '{offerName}' is not on the menu. {choices}", new { field = "Offer" });
+            return (offer.Floors, $"offer {offer.Id}", [offer]);
+        }
+        if (filterName is not null)
+        {
+            var filter = setMenu.Filters.FirstOrDefault(f => string.Equals(f.Id, filterName, StringComparison.Ordinal))
+                ?? throw new InvalidPayloadException($"Filter: '{filterName}' is not on the menu. {choices}", new { field = "Filter" });
+            var accepts = setMenu.Accepts(filter);
+            if (accepts.Count == 0)
+                throw new InvalidPayloadException($"Filter: '{filterName}' accepts no offer on the menu now. {choices}", new { field = "Filter" });
+            return (new Size(filter.Id, filter.Description, filter.MemoryBytes, filter.Compute, filter.HostMemoryBytes, 1, accepts.Max(o => o.PricePerSecond), filter.DiskBytes),
+                $"filter {filter.Id}", accepts);
+        }
+        var size = setMenu.Find(sizeName)
+            ?? throw new InvalidPayloadException($"Size: '{sizeName}' is not on the menu. The sizes are {string.Join(", ", setMenu.Sizes.Select(s => s.Name))}. {choices}", new { field = "Size" });
+        return (size, $"size {size.Name}", null);
+    }
+
+    /// <summary>
+    /// What the order may pay on each set of floors it accepts, its disk included: an order by size its size's price, one by an offer or a
+    /// filter each accepted offer's, the extra disk priced on top of each as <see cref="Menu.PriceWithDisk"/> does. MaxPricePerSecond drops
+    /// every one above it; an order left with none is refused, naming the cheapest.
+    /// </summary>
+    private static IReadOnlyList<(Size Floors, double Price)> Priced(Menu setMenu, Size size, IReadOnlyList<Offer>? accepting, long? disk, JsonNode? most, string label)
+    {
+        double Price(Size floors) => disk is { } held ? setMenu.PriceWithDisk(floors, held) : floors.PricePerSecond;
+        var all = (accepting?.Select(o => o.Floors) ?? [size]).Select(f => (Floors: f, Price: Price(f))).ToList();
+        if (most is not JsonValue value || !value.TryGetValue<double>(out var cap)) return all;
+        var kept = all.Where(p => p.Price <= cap).ToList();
+        if (kept.Count > 0) return kept;
+        var cheapest = all.MinBy(p => p.Price);
+        var which = accepting is null ? label : $"offer {cheapest.Floors.Name}";
+        throw new InvalidPayloadException($"MaxPricePerSecond: {label} costs {Decimal(cheapest.Price)} {setMenu.Currency} a second at the least ({which}, its disk included), above the {Decimal(cap)} this order pays at most. Raise MaxPricePerSecond, or order a cheaper offer (get-menu).",
+            new { field = "MaxPricePerSecond", price_per_second = cheapest.Price });
+    }
+
+    private static string Decimal(double value) => value.ToString("0.############", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// An image no node that serves what the order accepts pulls is refused at once, naming it (spec#163): the nodes on the market that
+    /// hold a key and serve any of its floors (<see cref="Placement.Serves"/>) each said their image bound, and every one is under the
+    /// image's layers. With no such node at all, or nodes that cannot be read, the order is taken and waits as any other; market-pm places
+    /// it only on a node that holds the image.
+    /// </summary>
+    private async Task HeldSomewhereAsync(IReadOnlyList<Size> floors, string label, long imageBytes)
     {
         var (read, nodes) = await market.TryGetKeyedNodesAsync();
         if (!read) return;
-        var serving = nodes.Where(n => Placement.Serves(n, size, menu)).ToList();
+        var serving = nodes.Where(n => floors.Any(f => Placement.Serves(n, f, menu))).ToList();
         if (serving.Count == 0 || serving.Any(n => Placement.HoldsImage(n, imageBytes))) return;
         var largest = serving.Max(n => n.ImageBoundBytes!.Value);
-        throw new InvalidPayloadException($"Image: its layers are {Gigabytes(imageBytes)} as the registry holds them, and no node on the market that serves size {size.Name} pulls an image that large: the largest any takes is {Gigabytes(largest)}. Make the image smaller (build it on a runtime get-runtimes lists and keep only what the job needs), or order it again later.",
+        throw new InvalidPayloadException($"Image: its layers are {Gigabytes(imageBytes)} as the registry holds them, and no node on the market that serves {label} pulls an image that large: the largest any takes is {Gigabytes(largest)}. Make the image smaller (build it on a runtime get-runtimes lists and keep only what the job needs), or order it again later.",
             new { field = "Image", image_bytes = imageBytes, largest_image_bytes = largest });
     }
 
@@ -238,16 +304,16 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// The order's disk: the size's own, or the DiskBytes it asks for, from the size's disk up to the menu's most
     /// (behavioralstate/spec#190). Anything else is refused by name, never clamped.
     /// </summary>
-    private long? OrderDisk(Size size, JsonNode? asked)
+    private long? OrderDisk(Size size, string label, JsonNode? asked)
     {
         if (asked is not JsonValue value || !value.TryGetValue<double>(out var raw)) return size.DiskBytes;
         var bytes = (long)raw;
         var own = size.DiskBytes ?? 0;
         if (bytes == own) return bytes;
         if (menu.MaxDiskBytes is not { } most || menu.ExtraDiskPricePerGibSecond is null)
-            throw new InvalidPayloadException($"DiskBytes: the menu sells no disk past a size's own, so size {size.Name}'s disk is {own} bytes. Leave DiskBytes out.", new { field = "DiskBytes", disk_bytes = own });
+            throw new InvalidPayloadException($"DiskBytes: the menu sells no disk past what an order includes, so {label}'s disk is {own} bytes. Leave DiskBytes out.", new { field = "DiskBytes", disk_bytes = own });
         if (bytes < own)
-            throw new InvalidPayloadException($"DiskBytes: size {size.Name} includes a disk of {own} bytes, and an order's disk is at least that. Leave DiskBytes out for the size's own, or ask for more.", new { field = "DiskBytes", disk_bytes = own });
+            throw new InvalidPayloadException($"DiskBytes: {label} includes a disk of {own} bytes, and an order's disk is at least that. Leave DiskBytes out for its own, or ask for more.", new { field = "DiskBytes", disk_bytes = own });
         if (bytes > most)
             throw new InvalidPayloadException($"DiskBytes: an order's disk is at most {most} bytes (get-menu's max_disk_bytes). Ask for less, or keep what the job does not need at once in the account's storage.", new { field = "DiskBytes", max_disk_bytes = most });
         return bytes;
@@ -258,7 +324,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// something, each orders/&lt;order&gt;/ must be an earlier order of this account whose output is stored. The expansion is recorded on the
     /// order, so what the job reads is fixed. An account over its storage quota is refused by name.
     /// </summary>
-    private async Task ResolveStorageAsync(string tenantId, Size size, long? disk, JsonObject payload)
+    private async Task ResolveStorageAsync(string tenantId, string label, long? disk, JsonObject payload)
     {
         var entries = (payload["Inputs"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList();
         if (!settings.Storage.Enabled)
@@ -280,7 +346,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             return;
         }
         if (disk is not > 0)
-            throw new InvalidPayloadException($"Inputs: size {size.Name} has no disk for them. Order a size whose disk holds the inputs (get-menu lists disk_bytes), or ask for one with DiskBytes.", new { field = "Inputs" });
+            throw new InvalidPayloadException($"Inputs: {label} has no disk for them. Order one whose disk holds the inputs (get-menu lists disk_bytes), or ask for one with DiskBytes.", new { field = "Inputs" });
         var resolved = new List<InputObject>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         void Add(string key, long bytes)
