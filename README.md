@@ -270,7 +270,10 @@ refused node's 429 says in its `Retry-After` when its next permit comes (1 secon
 lost; every other refusal says the window. A 429's body says the same in words, and to pace what follows.
 
 Nothing an account reads names a host, a node or a device. It may read the GPU model, which get-menu's offers name (spec#249); an
-order names a size, and the receipt names the size and its price.
+order names a size, an offer or a filter. An order by size's receipt names the size and its price; an order by an offer or a
+filter's names what it asked for and the offers it accepts at their prices, and once placed the offer and model its card sells as at
+that offer's price (spec#254), which `get-usage` bills it at and names on its job. The spend cap holds a queued one at its highest
+accepted price and a placed one at its offer's.
 
 ### Workspaces
 

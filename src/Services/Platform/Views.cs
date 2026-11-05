@@ -194,8 +194,10 @@ public static class Views
 
     /// <summary>
     /// get-usage: each job from its start to its end (a running one up to now, never past it, whatever window is asked), at its
-    /// receipt's price, factor 1, or by its metering once ended (a window that cuts the run takes its share of it); its cause;
-    /// totals by currency; the cap.
+    /// receipt's price (for an order by an offer or a filter, the price of the offer it was placed as, named with its model;
+    /// spec#254), factor 1, or by its metering once ended (a window that cuts the run takes its share of it); its cause;
+    /// totals by currency; the cap, whose held counts a queued order by an offer or a filter at its highest accepted price and a
+    /// placed one at its offer's.
     /// </summary>
     public static object Usage(IEnumerable<Order> orders, DateTime? from, DateTime to, DateTime now, double capAmount, string currency)
     {
@@ -239,7 +241,9 @@ public static class Views
                 cloud = o.Cloud,
                 peer = (string?)null,
                 size = SizeOf(o),
-        asked = o.Asked,
+                asked = o.Asked,
+                offer = o.Offer,
+                model = o.Model,
                 currency = o.Currency,
                 started = clipFrom,
                 ended = o.EndedAt is null ? null : (DateTime?)clipTo,

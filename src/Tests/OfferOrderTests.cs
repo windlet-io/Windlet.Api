@@ -215,4 +215,38 @@ public class OfferOrderTests
             Assert.That(receipt.GetProperty("price_per_second").GetDouble(), Is.EqualTo(Price("rtx-3090")), "the price set at placement");
         });
     }
+
+    [Test]
+    public async Task A_filter_orders_cap_holds_the_highest_accepted_price_until_placed_then_its_offers_and_usage_bills_it_there_naming_no_host()
+    {
+        var id = Guid.NewGuid().ToString();
+        Assert.That((await Order(id, new() { ["Filter"] = "cuda-24gb", ["DeadlineSeconds"] = 600 })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var highest = (await OrderView(id)).GetProperty("receipt").GetProperty("accepted").EnumerateArray().Max(a => a.GetProperty("price_per_second").GetDouble());
+        async Task<JsonElement> Usage() => await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_person}/queries/get-usage"));
+
+        Assert.That((await Usage()).GetProperty("cap").GetProperty("held").GetDouble(), Is.EqualTo(Math.Round(600 * highest, 6)), "queued: the highest accepted price");
+
+        var host = Guid.NewGuid().ToString();
+        var (_, node, _) = await Testbed.NodeKeyFor(_factory, host, "lab-3090");
+        var nodeId = _factory.Market.Node(host, node)!.Id;
+        _factory.Market.Place(id, host, node, "gpu-0", "rtx-3090");
+        Assert.That((await Usage()).GetProperty("cap").GetProperty("held").GetDouble(), Is.EqualTo(Math.Round(600 * Price("rtx-3090"), 6)), "placed: the offer's price");
+
+        _factory.Market.Start(id);
+        var usage = await Usage();
+        var job = usage.GetProperty("jobs").EnumerateArray().Single(j => j.GetProperty("order").GetString() == id);
+        var orders = (await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_person}/queries/get-orders"))).GetRawText();
+        Assert.Multiple(() =>
+        {
+            Assert.That((job.GetProperty("asked").GetString(), job.GetProperty("offer").GetString(), job.GetProperty("model").GetString()),
+                Is.EqualTo(("cuda-24gb", "rtx-3090", _menu.Offers.Single(o => o.Id == "rtx-3090").Model)));
+            Assert.That(job.GetProperty("intervals")[0].GetProperty("price_per_second").GetDouble(), Is.EqualTo(Price("rtx-3090")));
+            Assert.That(job.GetProperty("cost").GetDouble(), Is.EqualTo(Math.Round(job.GetProperty("seconds").GetDouble() * Price("rtx-3090"), 6)).Within(0.000001));
+            foreach (var named in new[] { host, node, nodeId, "gpu-0" })
+            {
+                Assert.That(orders, Does.Not.Contain(named), "get-orders names no host, node or device");
+                Assert.That(usage.GetRawText(), Does.Not.Contain(named), "get-usage names no host, node or device");
+            }
+        });
+    }
 }

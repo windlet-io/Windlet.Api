@@ -1,12 +1,14 @@
-"""PLACEMENT ON THE CARD'S MODEL (spec#253): through the API, Windlet.Market, Windlet.Synchroniser and market-pm.
+"""PLACEMENT ON THE CARD'S MODEL AND ITS BILL (spec#253, #254): through the API, Windlet.Market, Windlet.Synchroniser and market-pm.
 
 A throwaway account is onboarded and keyed through the bus, and two nodes of its own are brought up, which this lane plays with their
 keys: one with an RTX 3090 and a 96 GB card no offer names, the other with an RTX 4090. An order by filter (cuda-24gb), with the 3090
 and the 4090 both free, is placed by market-pm on the 3090, the cheaper offer, and its receipt names rtx-3090, its model and its price.
 With the 4090 busy an order by offer (rtx-4090) waits, as does a second order by filter, while the card no offer names is free: that
-card takes no order. Once the 4090 is free again the order by offer is placed on it at rtx-4090's price and runs to JobFinished. The
-3090's node then fails the first order before it starts: it is queued again, placed on the 4090, and its receipt names rtx-4090 at
-that price, the model it got. No account read names a device. Free, about a minute.
+card takes no order. get-usage's cap then holds the placed order at rtx-3090's price and each waiting one at the highest it accepts.
+Once the 4090 is free again the order by offer is placed on it at rtx-4090's price and runs a few seconds to JobFinished: get-usage
+bills it at that price and names the offer and its model. The 3090's node then fails the first order before it starts: it is queued
+again, placed on the 4090, and its receipt names rtx-4090 at that price, the model it got. No account read names a host, a node or a
+device. Free, about a minute.
 
     python Windlet.Api/testbed/e2e-offer-placement.py           (KEEP=1 leaves the account standing)
 
@@ -132,6 +134,13 @@ def placed_as(order, node_id, gpu, offer, attempt=1):
     return receipt
 
 
+def usage():
+    s, r = http("GET", f"{API}/api/best/tenants/{owner}/queries/get-usage", headers={"X-Api-Key": owner_key})
+    if s != 200:
+        fail(f"get-usage answered {s}")
+    return r
+
+
 def waits(order, seconds=6):
     time.sleep(seconds)
     if (order_doc(owner, order) or {}).get("nodeId"):
@@ -172,6 +181,12 @@ second = run_job({"Filter": "cuda-24gb"})
 waits(by_offer)
 waits(second, 0)
 print("ok: with the 4090 busy an order by rtx-4090 waits, and so does another by cuda-24gb, while the card no offer names is free")
+highest = max(a["price_per_second"] for a in view(second)["receipt"]["accepted"])
+expected = round(600 * (prices["rtx-3090"] + prices["rtx-4090"] + highest), 6)
+held = usage()["cap"]["held"]
+if abs(held - expected) > 1e-6:
+    fail(f"the cap holds {held}, not {expected}: the placed order at rtx-3090's price and each waiting one at the highest it accepts")
+print(f"ok: the cap holds the placed order at rtx-3090's price and the waiting ones at the highest they accept ({held})")
 
 readings(owner, "e2e-place-b", b_key, [card("GPU-e2e-4090", "NVIDIA GeForce RTX 4090", 24)])
 placed_as(by_offer, b_id, "GPU-e2e-4090", "rtx-4090")
@@ -181,9 +196,15 @@ command(owner, "stop-job", "StopJob", {"CorrelationId": second, "TenantId": owne
 stopped = eventually(f"{second} stopped", lambda: (d := order_doc(owner, second) or {}).get("phase") == "ended" and d)
 if stopped.get("nodeId"):
     fail(f"{second} was placed before it was stopped, on {stopped.get('device')}")
-command(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": "e2e-place-b", "Facts": [fact("JobStarted", by_offer, "e2e-place-b"),
-                                                                                                    fact("JobFinished", by_offer, "e2e-place-b", {"exit_code": 0})]}, b_key)
+command(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": "e2e-place-b", "Facts": [fact("JobStarted", by_offer, "e2e-place-b")]}, b_key)
+time.sleep(3)
+command(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": "e2e-place-b", "Facts": [fact("JobFinished", by_offer, "e2e-place-b", {"exit_code": 0})]}, b_key)
 eventually(f"{by_offer} finished", lambda: (order_doc(owner, by_offer) or {}).get("phase") == "ended")
+job = eventually(f"get-usage billing {by_offer}", lambda: next((j for j in usage()["jobs"] if j["order"] == by_offer and j.get("cause")), None))
+if (job["asked"], job["offer"], job["model"], job["intervals"][0]["price_per_second"]) != ("rtx-4090", "rtx-4090", models["rtx-4090"], prices["rtx-4090"]) \
+        or job["seconds"] <= 0 or abs(job["cost"] - round(job["seconds"] * prices["rtx-4090"], 6)) > 1e-6:
+    fail(f"get-usage does not bill the order by rtx-4090 at that offer's price, naming it and its model: {job}")
+print(f"ok: get-usage bills the order by rtx-4090 {job['cost']} for {job['seconds']} s at {prices['rtx-4090']} a second, naming the offer and its model")
 readings(owner, "e2e-place-b", b_key, [card("GPU-e2e-4090", "NVIDIA GeForce RTX 4090", 24)])
 
 command(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": "e2e-place-a", "Facts": [fact("JobFailed", by_filter, "e2e-place-a", {"reason": REASON})]}, a_key)
@@ -191,11 +212,11 @@ placed_as(by_filter, b_id, "GPU-e2e-4090", "rtx-4090", attempt=2)
 print(f"ok: failed on the 3090's node, the order by cuda-24gb is queued again and placed on the 4090, its receipt rtx-4090 at {prices['rtx-4090']} a second")
 
 s, r = http("GET", f"{API}/api/best/tenants/{owner}/queries/get-orders", headers={"X-Api-Key": owner_key})
-text = json.dumps(r)
-for secret in ("NVIDIA", "GPU-e2e", "device_names"):
-    if secret in text:
-        fail(f"get-orders names {secret}")
-print("ok: get-orders names no device and no device name")
+for what, text in (("get-orders", json.dumps(r)), ("get-usage", json.dumps(usage()))):
+    for secret in ("NVIDIA", "GPU-e2e", "device_names", "e2e-place-a", "e2e-place-b", a_id, b_id):
+        if secret in text:
+            fail(f"{what} names {secret}")
+print("ok: get-orders and get-usage name no node, no node id, no device and no device name")
 
 command(owner, "stop-job", "StopJob", {"CorrelationId": by_filter, "TenantId": owner}, owner_key)
 print("E2E OFFER PLACEMENT GREEN: an order by offer or filter is placed on the cheapest card its offers name, at that offer's price, on every attempt")
