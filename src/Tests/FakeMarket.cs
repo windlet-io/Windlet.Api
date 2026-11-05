@@ -153,7 +153,8 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 var order = new Order
                 {
                     Id = id, AccountId = tenant, Size = Text(data, "Size") ?? string.Empty, Asked = Text(data, "Asked"),
-                    Accepted = (data["Accepted"] as JsonArray ?? []).OfType<JsonObject>().Select(a => new AcceptedOffer(Text(a, "Offer")!, a["PricePerSecond"]!.GetValue<double>())).ToList(), Image = Text(data, "Image")!, DeadlineSeconds = data["DeadlineSeconds"]?.GetValue<int>(),
+                    Accepted = (data["Accepted"] as JsonArray ?? []).OfType<JsonObject>().Select(a => new AcceptedOffer(Text(a, "Offer")!, a["PricePerSecond"]!.GetValue<double>(), Text(a, "Model"),
+                        (a["DeviceNames"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList())).ToList(), Image = Text(data, "Image")!, DeadlineSeconds = data["DeadlineSeconds"]?.GetValue<int>(),
                     PricePerSecond = data["PricePerSecond"]!.GetValue<double>(), Currency = Text(data, "Currency")!, QueuedAt = now,
                     OrderedBy = Text(data, CommandSender.IdField), OrderedByKind = Text(data, CommandSender.KindField),
                     MemoryBytes = data["MemoryBytes"]!.GetValue<long>(), ComputeApi = Text(data, "ComputeApi")!, ComputeVersion = Text(data, "ComputeVersion"),
@@ -194,7 +195,12 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
             case "place-job":
                 if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var toPlace) && toPlace.AccountId == tenant && toPlace.IsLive && toPlace.NodeId is null
                     && _nodes.ContainsKey(Text(data, "NodeId")!))
+                {
+                    var asOffer = Text(data, "Offer");
+                    if (toPlace.Asked is null ? asOffer is not null : toPlace.Accepted.All(a => a.Offer != asOffer)) break;
+                    if (toPlace.Accepted.FirstOrDefault(a => a.Offer == asOffer) is { } sold) (toPlace.Offer, toPlace.Model, toPlace.PricePerSecond) = (sold.Offer, sold.Model, sold.PricePerSecond);
                     PlaceOrder(toPlace, _nodes[Text(data, "NodeId")!], Text(data, "Device")!);
+                }
                 break;
             case "fail-job":
                 if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var toFail) && toFail.AccountId == tenant)
@@ -320,10 +326,16 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
 
     // ── the market's process manager, as the test drives it ──
 
-    /// <summary>Places the order on a node, as the process manager would, and tells JobPlaced to the node.</summary>
-    public void Place(string orderId, string nodeTenant, string nodeName, string device = "gpu-0")
+    /// <summary>Places the order on a node, as the process manager would, and tells JobPlaced to the node; an order by an offer or a filter as one of its offers, at that offer's price.</summary>
+    public void Place(string orderId, string nodeTenant, string nodeName, string device = "gpu-0", string? offer = null)
     {
-        lock (_gate) PlaceOrder(_orders[orderId], _nodes[NodeIdOf(nodeTenant, nodeName)], device);
+        lock (_gate)
+        {
+            var order = _orders[orderId];
+            if (offer is not null && order.Accepted.Single(a => a.Offer == offer) is var sold)
+                (order.Offer, order.Model, order.PricePerSecond) = (sold.Offer, sold.Model, sold.PricePerSecond);
+            PlaceOrder(order, _nodes[NodeIdOf(nodeTenant, nodeName)], device);
+        }
     }
 
     private void PlaceOrder(Order order, NodeRecord node, string device)
@@ -423,7 +435,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
     }
 
     private static JsonObject Receipt(Order o) => o.Asked is { } asked
-        ? new() { ["asked"] = asked, ["accepted"] = new JsonArray([.. o.Accepted.Select(a => (JsonNode)new JsonObject { ["offer"] = a.Offer, ["price_per_second"] = a.PricePerSecond })]), ["price_per_second"] = o.PricePerSecond, ["currency"] = o.Currency }
+        ? new() { ["asked"] = asked, ["accepted"] = new JsonArray([.. o.Accepted.Select(a => (JsonNode)new JsonObject { ["offer"] = a.Offer, ["model"] = a.Model, ["price_per_second"] = a.PricePerSecond })]), ["offer"] = o.Offer, ["model"] = o.Model, ["price_per_second"] = o.PricePerSecond, ["currency"] = o.Currency }
         : new() { ["size"] = o.Size, ["price_per_second"] = o.PricePerSecond, ["currency"] = o.Currency };
 
     // ── the index ──
@@ -500,7 +512,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
 
     private static Order? Copy(Order? o) => o is null ? null : new Order
     {
-        Id = o.Id, AccountId = o.AccountId, Size = o.Size, Asked = o.Asked, Accepted = o.Accepted, Image = o.Image, DeadlineSeconds = o.DeadlineSeconds, PricePerSecond = o.PricePerSecond, Currency = o.Currency,
+        Id = o.Id, AccountId = o.AccountId, Size = o.Size, Asked = o.Asked, Accepted = o.Accepted, Offer = o.Offer, Model = o.Model, Image = o.Image, DeadlineSeconds = o.DeadlineSeconds, PricePerSecond = o.PricePerSecond, Currency = o.Currency,
         MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion, HostMemoryBytes = o.HostMemoryBytes,
         DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Network = o.Network, Land = o.Land, LandedCount = o.LandedCount, ExitCode = o.ExitCode, LandedBytes = o.LandedBytes, Sites = o.Sites, Port = o.Port, Endpoint = o.Endpoint, ListeningAt = o.ListeningAt, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount,
         OutputFiles = o.OutputFiles, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason,

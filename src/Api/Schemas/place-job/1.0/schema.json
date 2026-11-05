@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "PlaceJob",
-  "description": "Places a queued order on a free device of a node that is up, holds a key and meets the order's floors, sent by the market's process manager, which found it so. An order placed already, ended, of another account, or one this node failed before (it is never placed there again): nothing. Produces: JobPlacedV1.",
+  "description": "Places a queued order on a free device of a node that is up, holds a key and meets the order's floors, sent by the market's process manager, which found it so. An order placed already, ended, of another account, or one this node failed before (it is never placed there again): nothing. An order by an offer or a filter is placed only as one of the offers it accepts, at that offer's queued price (spec#253); one by size names none. Produces: JobPlacedV1, JobPlacedV2, or JobPlacedV3 for an order by an offer or a filter.",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, the CorrelationId of its run-job." },
@@ -9,7 +9,8 @@
     "NodeId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The node's id, as the market keys it: made from its operator's account and its name." },
     "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." },
     "NodeTenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The node's operator's account." },
-    "Device": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 128, "description": "The device's id, as the node reported it." }
+    "Device": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 128, "description": "The device's id, as the node reported it." },
+    "Offer": { "type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "For an order by an offer or a filter: the accepted offer whose device names the device's name matched, which sets its price from what the order accepted (spec#253). Null for an order by size." }
   },
   "required": ["CorrelationId", "TenantId", "NodeId", "Node", "NodeTenantId", "Device"],
   "additionalProperties": false,

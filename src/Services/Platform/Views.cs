@@ -46,7 +46,11 @@ public static class Views
     /// placement sets one (spec#253, #254).
     /// </summary>
     public static object Receipt(Order o) => o.Asked is { } asked
-        ? new { asked, accepted = o.Accepted.Select(a => new { offer = a.Offer, price_per_second = a.PricePerSecond }).ToArray(), price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes }
+        ? new
+        {
+            asked, accepted = o.Accepted.Select(a => new { offer = a.Offer, model = a.Model, price_per_second = a.PricePerSecond }).ToArray(), offer = o.Offer, model = o.Model,
+            price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes
+        }
         : new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes };
 
     /// <summary>The attempts its nodes failed before this one, without the nodes: another account's node is opaque to the orderer.</summary>

@@ -21,10 +21,16 @@ public sealed record InputObject(string Key, long Bytes);
 
 public sealed record OutputFile(string Path, long Bytes);
 
-/// <summary>One offer an order by an offer or a filter accepts (behavioralstate/spec#252), at its price per second when the order was queued, its disk included.</summary>
+/// <summary>
+/// One offer an order by an offer or a filter accepts (behavioralstate/spec#252), at its price per second when the order was queued, its disk
+/// included, with its model and the device names its cards were matched by then (spec#253). The device names are market-pm's to place by,
+/// on get-market-board alone: no account's view serves them.
+/// </summary>
 public sealed record AcceptedOffer(
     string Offer,
-    [property: System.Text.Json.Serialization.JsonPropertyName("price_per_second")] double PricePerSecond);
+    [property: System.Text.Json.Serialization.JsonPropertyName("price_per_second")] double PricePerSecond,
+    string? Model = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("device_names")] IReadOnlyList<string>? DeviceNames = null);
 
 /// <summary>An attempt its node failed before its job started: why, when, and the node (the market's to know, never an account's).</summary>
 public sealed record OrderAttempt(
@@ -57,9 +63,12 @@ public sealed class Order
     public string? Asked { get; init; }
     /// <summary>The offers an order by an offer or a filter accepts, at their queued prices; empty on an order by size. Its <see cref="PricePerSecond"/> is the highest of them.</summary>
     public IReadOnlyList<AcceptedOffer> Accepted { get; init; } = [];
+    /// <summary>The accepted offer an order by an offer or a filter was placed as (spec#253), and its model; null until it is placed.</summary>
+    public string? Offer { get; set; }
+    public string? Model { get; set; }
     public string Image { get; init; } = string.Empty;
     public int? DeadlineSeconds { get; init; }
-    public double PricePerSecond { get; init; }
+    public double PricePerSecond { get; set; }
     /// <summary>Who sent the order: the person (their own account's id) and how (person, agent), what a workspace's usage names.</summary>
     public string? OrderedBy { get; init; }
     public string? OrderedByKind { get; init; }

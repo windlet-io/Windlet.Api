@@ -74,7 +74,8 @@ public static class MarketBoardQueries
         order = o.Id, tenant_id = o.AccountId, queued_at = o.QueuedAt, deadline_seconds = o.DeadlineSeconds, memory_bytes = o.MemoryBytes,
         compute_api = o.ComputeApi, compute_version = o.ComputeVersion, host_memory_bytes = o.HostMemoryBytes, disk_bytes = o.DiskBytes, image_bytes = o.ImageBytes, network = o.Network, port = o.Port, land = o.Land, placed_at = o.PlacedAt, node_id = o.NodeId, device = o.Device, started_at = o.StartedAt,
         stopping_since = o.StoppingSince, attempt = o.Attempt, requeued_at = o.RequeuedAt,
-        tried_nodes = o.Attempts.Select(a => a.NodeId).OfType<string>().Distinct().ToArray()
+        tried_nodes = o.Attempts.Select(a => a.NodeId).OfType<string>().Distinct().ToArray(),
+        accepted = o.Asked is null ? null : o.Accepted.Select(a => new { offer = a.Offer, price_per_second = a.PricePerSecond, device_names = a.DeviceNames ?? [] }).ToArray()
     };
 
     private static object Node(NodeRecord n, Menu menu) => new

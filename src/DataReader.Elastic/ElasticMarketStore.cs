@@ -271,6 +271,8 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         Size = d.Size ?? string.Empty,
         Asked = d.Asked,
         Accepted = Parse<List<AcceptedOffer>>(d.AcceptedJson) ?? [],
+        Offer = d.Offer,
+        Model = d.Model,
         OrderedBy = d.SenderId,
         OrderedByKind = d.SenderKind,
         Image = d.Image ?? string.Empty,

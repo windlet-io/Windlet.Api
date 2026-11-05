@@ -169,4 +169,50 @@ public class OfferOrderTests
         Assert.That((order.GetProperty("size").GetString(), order.GetProperty("asked").ValueKind), Is.EqualTo(("small", JsonValueKind.Null)));
         Assert.That(order.GetProperty("receipt").EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "size", "price_per_second", "currency", "disk_bytes" }));
     }
+
+    [Test]
+    public async Task An_order_by_a_filter_records_each_offers_model_and_device_names_for_market_pm_and_no_account_reads_a_device_name()
+    {
+        var id = Guid.NewGuid().ToString();
+        var taken = await Order(id, new() { ["Filter"] = "cuda-24gb" });
+        Assert.That(taken.StatusCode, Is.EqualTo(HttpStatusCode.Created), await taken.Content.ReadAsStringAsync());
+
+        var sent = _factory.Market.SentOf("run-job").Single()["Accepted"]!.AsArray().Select(a => (a!["Offer"]!.GetValue<string>(), a["Model"]!.GetValue<string>(), a["DeviceNames"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray())).ToList();
+        var board = await Testbed.Json(await _factory.AsPlatform().GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
+        var onBoard = board.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == id).GetProperty("accepted").EnumerateArray()
+            .Select(a => (a.GetProperty("offer").GetString()!, a.GetProperty("device_names").EnumerateArray().Select(n => n.GetString()!).ToArray())).ToList();
+        var read = (await _agent.GetStringAsync($"/api/best/tenants/{_person}/queries/get-orders")) + await _agent.GetStringAsync($"/api/best/tenants/{_person}/queries/get-order?order={id}");
+        var rtx3090 = _menu.Offers.Single(o => o.Id == "rtx-3090");
+        Assert.Multiple(() =>
+        {
+            Assert.That(sent.Single(a => a.Item1 == "rtx-3090"), Is.EqualTo(("rtx-3090", rtx3090.Model, rtx3090.DeviceNames.ToArray())));
+            Assert.That(onBoard.Single(a => a.Item1 == "rtx-3090").Item2, Is.EqualTo(rtx3090.DeviceNames.ToArray()), "market-pm places it by these names");
+            Assert.That(onBoard.Select(a => a.Item1), Is.EqualTo(sent.Select(a => a.Item1)));
+            foreach (var name in _menu.Offers.SelectMany(o => o.DeviceNames)) Assert.That(read, Does.Not.Contain(name), "no account's view names a card");
+        });
+    }
+
+    [Test]
+    public async Task A_filter_order_placed_as_one_of_its_offers_reads_that_offer_and_its_price_and_is_never_placed_as_one_it_does_not_accept()
+    {
+        var id = Guid.NewGuid().ToString();
+        Assert.That((await Order(id, new() { ["Filter"] = "cuda-24gb" })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var host = Guid.NewGuid().ToString();
+        var (_, node, _) = await Testbed.NodeKeyFor(_factory, host, "lab-3090");
+        var nodeId = _factory.Market.Node(host, node)!.Id;
+        async Task<HttpResponseMessage> Place(string? offer) => await _factory.AsPlatform().PostAsync($"/api/best/tenants/{_person}/commands", Testbed.Envelope("place-job", "PlaceJob",
+            new { CorrelationId = id, TenantId = _person, NodeId = nodeId, Node = node, NodeTenantId = host, Device = "gpu-0", Offer = offer }));
+
+        Assert.That((await Place("h100-80gb")).StatusCode, Is.EqualTo(HttpStatusCode.Created), "taken, and a silent no-op in the market");
+        Assert.That((await OrderView(id)).GetProperty("phase").GetString(), Is.EqualTo("queued"), "never placed as an offer it does not accept");
+        Assert.That((await Place("rtx-3090")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var receipt = (await OrderView(id)).GetProperty("receipt");
+        Assert.Multiple(() =>
+        {
+            Assert.That(_factory.Market.SentOf("place-job").Last()["Offer"]!.GetValue<string>(), Is.EqualTo("rtx-3090"), "the edge forwards the offer");
+            Assert.That((receipt.GetProperty("offer").GetString(), receipt.GetProperty("model").GetString()), Is.EqualTo(("rtx-3090", _menu.Offers.Single(o => o.Id == "rtx-3090").Model)));
+            Assert.That(receipt.GetProperty("price_per_second").GetDouble(), Is.EqualTo(Price("rtx-3090")), "the price set at placement");
+        });
+    }
 }

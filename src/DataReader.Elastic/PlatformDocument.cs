@@ -58,6 +58,8 @@ internal sealed class PlatformDocument
     /// <summary>An order by an offer or a filter (spec#252): what it asked for, and the offers it accepts at their queued prices as JSON.</summary>
     public string? Asked { get; set; }
     public string? AcceptedJson { get; set; }
+    public string? Offer { get; set; }
+    public string? Model { get; set; }
     public string? Phase { get; set; }
     public string? Outcome { get; set; }
     public string? Reason { get; set; }

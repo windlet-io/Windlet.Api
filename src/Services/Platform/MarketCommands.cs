@@ -29,7 +29,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
         ["report-facts"] = ["TenantId", "Node", "Facts"],
-        ["place-job"] = ["CorrelationId", "TenantId", "NodeId", "Node", "NodeTenantId", "Device"],
+        ["place-job"] = ["CorrelationId", "TenantId", "NodeId", "Node", "NodeTenantId", "Device", "Offer"],
         ["fail-job"] = ["CorrelationId", "TenantId", "Why", "NodeId"],
         ["stop-overdue-job"] = ["CorrelationId", "TenantId"],
         ["end-unconfirmed-stop"] = ["CorrelationId", "TenantId"],
@@ -205,7 +205,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         {
             payload.Remove("Size");
             payload["Asked"] = size.Name;
-            payload["Accepted"] = new JsonArray([.. priced.Select(p => (JsonNode)new JsonObject { ["Offer"] = p.Floors.Name, ["PricePerSecond"] = p.Price })]);
+            payload["Accepted"] = new JsonArray([.. priced.Select(p => accepting.Single(o => o.Id == p.Floors.Name)).Zip(priced, (o, p) => (JsonNode)new JsonObject
+            {
+                ["Offer"] = o.Id, ["PricePerSecond"] = p.Price, ["Model"] = o.Model, ["DeviceNames"] = new JsonArray([.. o.DeviceNames.Select(n => (JsonNode?)n)])
+            })]);
         }
         payload["Currency"] = menu.Currency;
         if (sited) payload["Sites"] = new JsonArray([.. PlatformSettings.Sites(set).Select(s => (JsonNode?)s)]);
