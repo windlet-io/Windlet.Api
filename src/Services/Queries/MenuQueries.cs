@@ -128,7 +128,8 @@ public static class MenuQueries
             size => read ? DownloadOf(size, shown, nodes) : null,
             size => read ? ImageMostOf(size, shown, nodes) : null,
             size => read ? Placement.ShortOf(size, shown, nodes, placed, outputs) : [],
-            size => read ? DiskMostOf(size, shown, nodes, placed, outputs) : null), held, shown);
+            size => read ? DiskMostOf(size, shown, nodes, placed, outputs) : null,
+            floors => read ? Placement.CountAny(floors, shown, nodes, placed, outputs) : (0, 0)), held, shown);
     }
 
     /// <summary>

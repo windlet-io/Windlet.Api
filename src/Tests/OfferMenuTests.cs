@@ -43,7 +43,7 @@ public class OfferMenuTests
             var (offered, available) = Placement.Room(size, Shipped, nodes, live);
             var (devices, free) = Placement.Count(size, Shipped, nodes, live);
             return (offered, available, devices, free);
-        }, counts, [], [], [], 1, [], shortOf: size => Placement.ShortOf(size, Shipped, nodes, live));
+        }, counts, [], [], [], 1, [], shortOf: size => Placement.ShortOf(size, Shipped, nodes, live), countAny: floors => Placement.CountAny(floors, Shipped, nodes, live));
         return JsonNode.Parse(JsonSerializer.Serialize(view))!.AsObject();
     }
 
@@ -132,6 +132,22 @@ public class OfferMenuTests
         Assert.That(Entry(menu, "filters", "cuda-32gb")["devices"]!.GetValue<int>(), Is.EqualTo(1), "the 3090 is under 32 GB");
         Assert.That(Entry(menu, "filters", "cuda-80gb")["offered"]!.GetValue<bool>(), Is.False);
         Assert.That(Entry(menu, "filters", "cuda-80gb")["free_share"], Is.Null);
+    }
+
+    [Test]
+    public void A_node_with_cards_of_two_offers_and_disk_for_one_job_gives_a_filter_one_free_card_not_two()
+    {
+        var node = Node(cards: [Card("gpu-0", "NVIDIA GeForce RTX 3090", 25446842368L), Card("gpu-1", "NVIDIA GeForce RTX 4090", 25446842368L)]);
+        node.FreeDiskBytes = 60 * GiB;
+        var filter = Entry(View([node], counts: true), "filters", "cuda-24gb");
+        Assert.That((filter["devices"]!.GetValue<int>(), filter["devices_free"]!.GetValue<int>()), Is.EqualTo((2, 1)), "each offer's 50 GiB: one job fits in 60");
+        Assert.That(filter["free_share"]!.GetValue<double>(), Is.EqualTo(0.5));
+        Assert.That(Count(OfferOf("rtx-3090"), node), Is.EqualTo((1, 1)), "each offer alone still has its card free");
+
+        node.FreeDiskBytes = 400 * GiB;
+        Assert.That(Placement.CountAny([OfferOf("rtx-3090").Floors, OfferOf("rtx-4090").Floors], Shipped, [node], []), Is.EqualTo((2, 2)));
+        Order live = new() { Id = "o-1", AccountId = "t-2", Size = "medium", NodeId = "n-1", Device = "gpu-0", DiskBytes = 50 * GiB, HostMemoryBytes = 24 * GiB };
+        Assert.That(Placement.CountAny([OfferOf("rtx-3090").Floors, OfferOf("rtx-4090").Floors], Shipped, [node], [live]), Is.EqualTo((2, 1)), "the 3090 is booked");
     }
 
     [Test]

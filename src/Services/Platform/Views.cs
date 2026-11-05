@@ -249,7 +249,7 @@ public static class Views
     /// devices serving it that are free (null when it is not offered). The counts themselves only when <paramref name="counts"/>: the
     /// public surface never tells how many devices the platform has (behavioralstate/spec#187).
     /// </summary>
-    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts, IReadOnlyList<string> sites, IReadOnlyList<string> sizesWithNetwork, IReadOnlyList<string> sizesWithPort, long relayGibPerOrder, IReadOnlyList<string> sizesThatLand, long? inputSeconds = null, Func<Size, (long Low, long High, DateTime MeasuredSince)?>? download = null, Func<Size, long?>? imageMost = null, Func<Size, IReadOnlyList<string>>? shortOf = null, Func<Size, long?>? diskMost = null) => new
+    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts, IReadOnlyList<string> sites, IReadOnlyList<string> sizesWithNetwork, IReadOnlyList<string> sizesWithPort, long relayGibPerOrder, IReadOnlyList<string> sizesThatLand, long? inputSeconds = null, Func<Size, (long Low, long High, DateTime MeasuredSince)?>? download = null, Func<Size, long?>? imageMost = null, Func<Size, IReadOnlyList<string>>? shortOf = null, Func<Size, long?>? diskMost = null, Func<IReadOnlyList<Size>, (int Devices, int Free)>? countAny = null) => new
     {
         cloud = "windlet",
         currency = menu.Sizes.Count == 0 && menu.Offers.Count == 0 ? null : menu.Currency,
@@ -303,8 +303,9 @@ public static class Views
         {
             var accepted = menu.Accepts(f);
             var rooms = accepted.Select(o => (Floors: o.Floors, Room: room(o.Floors))).ToList();
-            var (offered, available) = (rooms.Any(r => r.Room.Offered), rooms.Any(r => r.Room.AvailableNow));
-            var (devices, free) = (rooms.Sum(r => r.Room.Devices), rooms.Sum(r => r.Room.Free));
+            var offered = rooms.Any(r => r.Room.Offered);
+            var (devices, free) = countAny?.Invoke([.. rooms.Select(r => r.Floors)]) ?? (rooms.Sum(r => r.Room.Devices), rooms.Sum(r => r.Room.Free));
+            var available = offered && free > 0;
             IReadOnlyList<string> reasons = available || !offered ? [] : [.. Placement.ShortOrder.Where(rooms.Where(r => r.Room.Offered).SelectMany(r => shortOf?.Invoke(r.Floors) ?? []).ToHashSet().Contains)];
             var view = new JsonObject
             {
@@ -331,7 +332,7 @@ public static class Views
     /// <summary>
     /// An offer's or a filter's room, told as a size's is: offered, available now, free_share and short_of for anyone, the counts only for a
     /// caller a door authenticated (behavioralstate/spec#187). A filter's room is its offers' together: their cards are apart, since a card
-    /// sells as one offer.
+    /// sells as one offer, and the cards one node has free are capped by the jobs its shared host memory and disk hold (<see cref="Placement.CountAny"/>).
     /// </summary>
     private static void Room(JsonObject view, bool offered, bool available, int devices, int free, IReadOnlyList<string> shortOf, bool counts)
     {

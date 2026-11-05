@@ -85,10 +85,35 @@ public static class Placement
     private static int FreeOn(NodeRecord node, IReadOnlyList<JsonObject> serving, Size size, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order> pendingOutputs)
     {
         if (node.Draining || NodeContract.Held(node)) return 0;
-        var open = serving.Count(d =>
-            !(d["availability"] is JsonObject a && BestEvents.Text(a, "state") == "busy")
-            && !livePlaced.Any(o => o.NodeId == node.Id && o.Device == BestEvents.Text(d, "id")));
-        return (int)Math.Min(open, JobsLeft(node, size, livePlaced, pendingOutputs));
+        return (int)Math.Min(OpenOn(node, serving, livePlaced), JobsLeft(node, size, livePlaced, pendingOutputs));
+    }
+
+    /// <summary>How many of a node's serving devices are not busy with their owner and run no live order.</summary>
+    private static int OpenOn(NodeRecord node, IReadOnlyList<JsonObject> serving, IReadOnlyList<Order> livePlaced) => serving.Count(d =>
+        !(d["availability"] is JsonObject a && BestEvents.Text(a, "state") == "busy")
+        && !livePlaced.Any(o => o.NodeId == node.Id && o.Device == BestEvents.Text(d, "id")));
+
+    /// <summary>
+    /// How much room a filter has now (spec#251): the devices of every offer it accepts, apart since a card sells as one offer, and of
+    /// those the ones that could start an order at once. On a node with cards of several of its offers, the open cards are capped by the
+    /// most jobs its host memory and disk still hold for any one of those offers that has a card open, since its orders share the node's
+    /// pool: a node with a free 3090 and a free 4090 and disk for one job has one free, not two.
+    /// </summary>
+    public static (int Devices, int Free) CountAny(IReadOnlyList<Size> floors, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
+    {
+        var (devices, free) = (0, 0);
+        foreach (var node in keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up))
+        {
+            var parts = floors.Where(f => Sells(node, f, menu) && Gives(node, f))
+                .Select(f => (Floors: f, Open: OpenOn(node, [.. node.Devices.OfType<JsonObject>().Where(d => Fits(d, f) && BestEvents.Text(d, "id") is not null)], livePlaced),
+                    Serving: node.Devices.OfType<JsonObject>().Count(d => Fits(d, f) && BestEvents.Text(d, "id") is not null)))
+                .Where(p => p.Serving > 0).ToList();
+            devices += parts.Sum(p => p.Serving);
+            if (node.Draining || NodeContract.Held(node)) continue;
+            var jobs = parts.Where(p => p.Open > 0).Select(p => JobsLeft(node, p.Floors, livePlaced, pendingOutputs ?? [])).DefaultIfEmpty(0).Max();
+            free += (int)Math.Min(parts.Sum(p => p.Open), jobs);
+        }
+        return (devices, free);
     }
 
     /// <summary>
