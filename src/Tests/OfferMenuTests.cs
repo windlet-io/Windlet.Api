@@ -8,7 +8,7 @@ namespace Windlet.Tests;
 /// <summary>
 /// The menu as offers by GPU model and the size filters that group them (behavioralstate/spec#249, #251): a card counts under the one
 /// offer that names it and under every filter that accepts that offer, never by its memory alone, and get-menu tells each offer's model,
-/// stated speed and price, and each filter's price range, never a host or a device.
+/// and price and no speed, and each filter's price range, never a host or a device.
 /// </summary>
 public class OfferMenuTests
 {
@@ -104,13 +104,12 @@ public class OfferMenuTests
     }
 
     [Test]
-    public void Get_menu_tells_each_offer_its_model_title_stated_speed_and_price_by_the_second_and_the_hour()
+    public void Get_menu_tells_each_offer_its_model_title_and_price_by_the_second_and_the_hour_and_no_speed()
     {
         var offer = Entry(View([Node(cards: Rtx5090())], counts: false), "offers", "rtx-5090");
         Assert.That(offer["model"]!.GetValue<string>(), Is.EqualTo("RTX 5090"));
         Assert.That(offer["title"]!.GetValue<string>(), Is.EqualTo("RTX 5090 · 32 GB · CUDA 12.8"));
-        Assert.That(offer["speed"]!["bf16_tflops"]!.GetValue<double>(), Is.EqualTo(209.5));
-        Assert.That(offer["speed"]!["source"]!.GetValue<string>(), Is.EqualTo("stated"));
+        Assert.That(offer.ContainsKey("speed"), Is.False, "a speed would read as a promise the host's card may not keep");
         Assert.That(offer["price_per_second"]!.GetValue<double>(), Is.EqualTo(0.00019));
         Assert.That(offer["price_per_hour"]!.GetValue<double>(), Is.EqualTo(0.684).Within(1e-9));
         Assert.That(offer["offered"]!.GetValue<bool>() && offer["available_now"]!.GetValue<bool>(), Is.True);
@@ -188,9 +187,9 @@ public class OfferMenuTests
         {
             Offers =
             [
-                new Offer("rtx-4090", "RTX 4090", null, ["NVIDIA GeForce RTX 4090"], 24 * GiB, cuda, 24 * GiB, 50 * GiB, 165.2, 0.00011),
-                new Offer("rtx-4090d", "RTX 4090 D", null, ["nvidia geforce rtx 4090"], 24 * GiB, cuda, 24 * GiB, 50 * GiB, null, 0.0001),
-                new Offer("Bad Id", "?", null, [], 24 * GiB, cuda, null, null, null, 0.0001)
+                new Offer("rtx-4090", "RTX 4090", null, ["NVIDIA GeForce RTX 4090"], 24 * GiB, cuda, 24 * GiB, 50 * GiB, 0.00011),
+                new Offer("rtx-4090d", "RTX 4090 D", null, ["nvidia geforce rtx 4090"], 24 * GiB, cuda, 24 * GiB, 50 * GiB, 0.0001),
+                new Offer("Bad Id", "?", null, [], 24 * GiB, cuda, null, null, 0.0001)
             ],
             Filters = [new Filter("rtx-4090", null, 24 * GiB, cuda, null, null), new Filter("rocm-32gb", null, 32 * GiB, new Compute("rocm", "6"), null, null)]
         };

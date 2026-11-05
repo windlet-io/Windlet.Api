@@ -28,8 +28,9 @@ public sealed record Size(
 /// model's slug (<c>rtx-5090</c>), <paramref name="Model"/> its name as a renter reads it (<c>RTX 5090</c>), and <paramref name="DeviceNames"/>
 /// the names nodes report the card by (<c>NVIDIA GeForce RTX 5090</c>), a list the platform keeps so a renamed driver string does not drop a
 /// card off its offer. A card sells as the one offer that names it. The floors are what an order of it gets: device memory and the compute
-/// API at a least version, host memory and disk. <paramref name="Bf16Tflops"/> is the vendor's dense bf16 figure, stated and never
-/// measured here. Nothing names a host or a device.
+/// API at a least version, host memory and disk. No speed is told: how fast a job runs on a card depends on the host (power limits,
+/// cooling, the job itself), so the model is what a renter compares by, never a figure that would read as a promise. Nothing names a host
+/// or a device.
 /// </summary>
 public sealed record Offer(
     string Id,
@@ -40,7 +41,6 @@ public sealed record Offer(
     Compute Compute,
     long? HostMemoryBytes,
     long? DiskBytes,
-    double? Bf16Tflops,
     double PricePerSecond)
 {
     /// <summary>The offer's floors as placement reads a size: a whole card, matched by its name.</summary>

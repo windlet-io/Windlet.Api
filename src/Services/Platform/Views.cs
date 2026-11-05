@@ -292,7 +292,6 @@ public static class Views
                 ["compute"] = ComputeView(o.Compute),
                 ["host_memory_bytes"] = o.HostMemoryBytes,
                 ["disk_bytes"] = o.DiskBytes,
-                ["speed"] = o.Bf16Tflops is { } tflops ? new JsonObject { ["bf16_tflops"] = tflops, ["source"] = "stated" } : null,
                 ["price_per_second"] = o.PricePerSecond,
                 ["price_per_hour"] = PerHour(o.PricePerSecond)
             };

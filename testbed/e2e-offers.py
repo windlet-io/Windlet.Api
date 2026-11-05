@@ -4,7 +4,7 @@ A throwaway account is onboarded and keyed through the bus, and a node of its ow
 with its key: an A100 80GB, a model the menu offers, and a 96 GB card no offer names. get-menu, read by the account, then counts the
 A100 under its own offer (a100-80gb) and under every filter that accepts that offer (cuda-24gb, cuda-32gb, cuda-80gb), never under
 another model's offer, and the unnamed card under no offer while it still serves the sizes its floors meet. Every filter lists the offers
-it accepts with their price range, every offer its model, title, stated speed and price by the second and the hour. Read anonymously,
+it accepts with their price range, every offer its model, title and price by the second and the hour, and no speed. Read anonymously,
 get-menu counts no cards, and neither answer names the node, its id or a device. Free, under a minute.
 
     python Windlet.Api/testbed/e2e-offers.py           (KEEP=1 leaves the account standing)
@@ -116,9 +116,9 @@ before = menu(owner, owner_key)
 for name in ("a100-80gb", "rtx-5090", "rtx-4090", "rtx-3090"):
     offer = entry(before, "offers", name)
     if not offer.get("model") or not offer.get("title") or offer.get("price_per_hour") != round(offer["price_per_second"] * 3600, 6) \
-            or (offer.get("speed") or {}).get("source") != "stated" or not offer["speed"].get("bf16_tflops"):
-        fail(f"offer {name} does not say its model, title, stated speed and price by the second and the hour: {offer}")
-print(f"ok: get-menu lists {len(before['offers'])} offers by model, each with its title, stated speed and price per second and per hour")
+            or "speed" in offer:
+        fail(f"offer {name} does not say its model, title and price by the second and the hour, or tells a speed: {offer}")
+print(f"ok: get-menu lists {len(before['offers'])} offers by model, each with its title and price per second and per hour, and no speed")
 
 wide = entry(before, "filters", "cuda-24gb")
 prices = {o["id"]: o["price_per_second"] for o in before["offers"]}
