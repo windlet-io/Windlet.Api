@@ -25,7 +25,7 @@ public static class StackQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-templates",
             Version: "1.0",
-            Description: "Proven starting points for an order: each names what to run and a deadline, to send with run-job on a size of the menu. Use one when the person wants to try the platform or has no image of their own; show its title and description and let them choose. Produces nothing and costs nothing to read.",
+            Description: "Proven starting points for an order: each names what to run and a deadline, to send with run-job on the size it names, or on a GPU model or filter whose floors meet it. Use one when the person wants to try the platform or has no image of their own; show its title and description and let them choose. Produces nothing and costs nothing to read.",
             ParametersSchema: """
                 {
                   "description": "The order templates. Takes no parameters.",

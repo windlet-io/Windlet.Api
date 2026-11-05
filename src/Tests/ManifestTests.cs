@@ -191,6 +191,36 @@ public class ManifestTests
     }
 
     [Test]
+    public async Task Nothing_an_agent_reads_says_a_job_is_ordered_by_a_size_alone()
+    {
+        var key = await Testbed.KeyFor(_factory, "acc-ordering");
+        using var client = _factory.WithKey(key);
+        var read = new List<string>
+        {
+            await client.GetStringAsync("/.well-known/best"),
+            await client.GetStringAsync("/.well-known/best/acc-ordering"),
+            await client.GetStringAsync("/api/best/tenants/acc-ordering/queries"),
+            await client.GetStringAsync("/api/best/tenants/acc-ordering/queries/get-menu/1.0"),
+            await client.GetStringAsync("/api/best/tenants/acc-ordering/queries/get-templates/1.0"),
+            await client.GetStringAsync("/api/best/tenants/acc-ordering/queries/get-page-context?view=overview")
+        };
+        var index = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/workflows"));
+        foreach (var w in index.GetProperty("workflows").EnumerateArray())
+            read.Add(await client.GetStringAsync($"/api/best/tenants/acc-ordering/workflows/{w.GetProperty("id").GetString()}"));
+        Assert.That(read, Has.None.Match(@"(?i)((ordered|order it|order a job) by (a )?size\b|on a size of the menu|for a size of the menu|choose a size from the menu|a job is ordered by a size|until run-job takes an offer)"),
+            "run-job takes an Offer, a Filter or a Size (spec#267)");
+
+        var runAJob = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/workflows/io.windlet.workflows.run-a-job"));
+        var pushAndRun = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/workflows/io.windlet.workflows.push-and-run-an-image"));
+        foreach (var recipe in new[] { runAJob, pushAndRun })
+        {
+            var guidance = recipe.GetProperty("steps").EnumerateArray().Select(s => (Schema: s.GetProperty("dataschema").GetString()!.Split('/')[^2], Text: s.GetProperty("guidance").GetString()!)).ToList();
+            Assert.That(guidance.Single(g => g.Schema == "run-job").Text, Does.Contain("Offer").And.Contain("Filter").And.Contain("MaxPricePerSecond").And.Contain("Size"));
+            Assert.That(guidance.Single(g => g.Schema == "get-menu").Text, Does.Contain("offers").And.Contain("filters"));
+        }
+    }
+
+    [Test]
     public async Task The_upgrade_recipe_ends_on_the_nodes_so_an_agent_tells_which_are_held_draining_or_put_back()
     {
         var key = await Testbed.KeyFor(_factory, "acc-upgrades");

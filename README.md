@@ -1,7 +1,7 @@
 # Windlet.Api
 
 The API of **Windlet**, the platform of Amarcode-Studios that sells GPU workloads by the second: a job is ordered by a
-size from the menu, runs on a machine the person is told nothing about, scales to zero and is billed for the seconds it
+GPU model, a filter of the models it takes or a size from the menu, runs on a machine the person is told nothing about, scales to zero and is billed for the seconds it
 ran. Agent-first, exposed through the [BEST protocol](https://behavioralstate.io/) in the shape of Sudio's and
 DotQuant's `Api.Baas` (behavioralstate/spec#55, decisions 7 and 8): one entry point for commands as CloudEvents, a JSON
 schema per command validated before ingestion, the host allow-list and the schema's `x-scope` as the two gates, the
@@ -10,7 +10,7 @@ stream, by name through the catalogues; there is no resource-style route.
 
 The accounts, their agent keys and the agents' registrations are **Windlet.Accounting**'s (behavioralstate/spec#126): the
 API sends their commands to its queue on RabbitMQ and reads them where **Windlet.Synchroniser** folds its facts, one
-Elasticsearch index. The market (orders by size and the nodes that run them) is **Windlet.Market**'s (spec#127), the
+Elasticsearch index. The market (orders and the nodes that run them) is **Windlet.Market**'s (spec#127), the
 same way: its commands go to its queue, its orders and nodes are read from the same index, and the account's event stream
 is the Synchroniser's change stream (`windlet-changes`, a RabbitMQ stream kept a day, spec#124). When an order is placed,
 failed or stopped for its deadline, and when a node is up or lost, is decided by the market's process manager (market-pm,

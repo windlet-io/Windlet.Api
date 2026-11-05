@@ -193,12 +193,12 @@ public static class PageContextQueries
             "The person's overview: their live orders, the ones that ended, what they spent, and the catalogue of GPU models with the form that places an order. \"This order\" is the one they name, or their only live one.",
             shows,
             [
-                Action("Orders", "run-job", "Order", [], "Places an order for a size of the menu, with its image, arguments and deadline. It starts billing by the second when its workload starts."),
+                Action("Orders", "run-job", "Order", [], "Places an order for a GPU model, a filter of models or a size of the menu, with its image, arguments and deadline. It starts billing by the second when its workload starts."),
                 .. orders.Where(o => Text(o["order"]) is not null).Select(o => Stop(Text(o["order"])!))
             ],
             [],
             [
-                ReadOf("get-menu", [], "The sizes with their prices and whether each can start now."),
+                ReadOf("get-menu", [], "The GPU models and filters with their prices, the sizes, and whether each can start now."),
                 ReadOf("get-templates", [], "Proven starting points for an order."),
                 ReadOf("get-orders", [], "Every order, ended ones included.")
             ]);
