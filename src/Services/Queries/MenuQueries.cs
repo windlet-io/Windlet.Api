@@ -240,7 +240,7 @@ public static class MenuQueries
                 var o = settings.Onboarding;
                 return Task.FromResult(QueryResult.Ok(new
                 {
-                    service = "Windlet sells GPU workloads by the second: a job is ordered by a size from the menu, runs on a machine the person is told nothing about, and is billed for the seconds it ran.",
+                    service = "Windlet sells GPU workloads by the second: a job is ordered by a GPU model, by a filter of the models it takes, or by a size from the menu, runs on a machine the person is told nothing about, and is billed for the seconds it ran.",
                     account = "An account is the person's own: their orders, their usage and their nodes. Signing in with the site's own sign-in creates the account on the first visit. A workspace is an account of its own that several people work in, each with their own sign-in and key, on its own bill: create-workspace opens one, list-workspaces names the ones the person is in.",
                     verificationUri = o.VerificationUri,
                     registrationTtlMinutes = o.RegistrationTtlMinutes,

@@ -190,7 +190,7 @@ public static class PageContextQueries
             ["spent"] = usage is null ? Unread("get-usage") : usage["totals"]?.DeepClone()
         };
         return new Page(
-            "The person's overview: their live orders, the ones that ended, what they spent, and the menu of sizes with the form that places an order. \"This order\" is the one they name, or their only live one.",
+            "The person's overview: their live orders, the ones that ended, what they spent, and the catalogue of GPU models with the form that places an order. \"This order\" is the one they name, or their only live one.",
             shows,
             [
                 Action("Orders", "run-job", "Order", [], "Places an order for a size of the menu, with its image, arguments and deadline. It starts billing by the second when its workload starts."),

@@ -27,12 +27,12 @@ public class WellKnownController(AppSettings settings) : ControllerBase
     // Manifest descriptions say what a thing IS (BEST Manifest Discipline): no URLs, no header names, no operation names, no
     // steps, 500 characters at most. Where it is, what opens it and what it offers are structure.
     private const string ServiceDescription =
-        "Windlet sells GPU workloads by the second: a job is ordered by a size from the menu, runs on a machine the person is told nothing about, " +
+        "Windlet sells GPU workloads by the second: a job is ordered by a GPU model, by a filter of the models it takes, or by a size from the menu, runs on a machine the person is told nothing about, " +
         "scales to zero and is billed for the seconds it ran. An account is the person's own: its orders, its usage and the nodes they connect. " +
         "The person's agent holds one of the account's keys; a node holds a key of its own and speaks the same protocol both ways.";
 
     private const string PublicDescription =
-        "What anyone may read before holding an account: the menu of sizes with their floors and prices, and what a person should hear before they approve an agent. It needs no credential.";
+        "What anyone may read before holding an account: the menu of GPU models, the filters that take several of them and the sizes, with their prices, and what a person should hear before they approve an agent. It needs no credential.";
 
     private const string AdminDescription =
         "The administrators' lane of Windlet: the administrators' own agents and the admin keys they hold, read and acted on as the administrator whose key you hold, on the platform tenant's route. Not an account's surface: nothing of an account is ordered here. The key is an administrator's: they approve your registration on the admin site.";
