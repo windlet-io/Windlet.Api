@@ -89,6 +89,8 @@ public class PageContextTests
         var actions = page["actions"]!.AsArray().Select(a => (a!["command"]!.GetValue<string>(), a["inputs"]!["CorrelationId"]?.GetValue<string>()));
         Assert.That(actions, Is.EqualTo(new (string, string?)[] { ("run-job", null), ("stop-job", LiveOrder) }));
         Assert.That(page["shows"]!["liveOrders"]!.AsArray().Single()!["phase"]!.GetValue<string>(), Is.EqualTo("running"));
+        Assert.That(page["shows"]!["liveOrders"]!.AsArray().Single()!["asked"]?.GetValue<string>(), Is.EqualTo("cuda-24gb"), "an order by a filter is told by what it asked for");
+        Assert.That(page["shows"]!["lastEnded"]!.AsArray().Single(o => o!["order"]!.GetValue<string>() == EndedOrder)!["asked"]?.GetValue<string>(), Is.EqualTo("rtx-3090"), "and an ended one by an offer");
     }
 
     [Test]
@@ -145,6 +147,7 @@ public class PageContextTests
         Assert.Multiple(() =>
         {
             Assert.That(workloads[0]!["order"]!.GetValue<string>(), Is.EqualTo(LiveOrder));
+            Assert.That(workloads[0]!["asked"]?.GetValue<string>(), Is.EqualTo("cuda-24gb"), "a workload by a filter is told by what it asked for");
             Assert.That(workloads[1]!["own"]!.GetValue<bool>(), Is.False);
             Assert.That(workloads[1]!["order"], Is.Null, "another account's order is not theirs to read");
             Assert.That(page.ToJsonString(), Does.Not.Contain("A100").And.Not.Contain("handle-7"));
@@ -217,10 +220,10 @@ public class PageContextTests
             {"account_id":"{{Me}}","email":"person@example.com","kind":"individual","created_at":"2026-10-01T00:00:00Z","billing_identity":null,
              "keys":[{"id":"default","label":"agent","kind":"agent","created_at":"2026-10-01T00:00:00Z","last_used_at":null},{"id":"5f2a9c1e7b3d4860","label":"office","kind":"agent","created_at":"2026-10-02T00:00:00Z","last_used_at":null},{"label":"node","kind":"node","node":"rig-1"}]}
             """);
-        Serve("get-workloads", $$"""{"workloads":[{"order":"{{LiveOrder}}","size":"small","phase":"running","reason":"printed-secret"}]}""");
+        Serve("get-workloads", $$"""{"workloads":[{"order":"{{LiveOrder}}","size":null,"asked":"cuda-24gb","phase":"running","reason":"printed-secret"}]}""");
         Serve("get-orders", $$"""
             {"orders":[{"order":"{{LiveOrder}}","size":"small","phase":"running","args":["printed-secret"]},
-                       {"order":"{{EndedOrder}}","size":"small","phase":"ended","outcome":"failed","reason":"out of memory"}]}
+                       {"order":"{{EndedOrder}}","size":null,"asked":"rtx-3090","phase":"ended","outcome":"failed","reason":"out of memory"}]}
             """);
         var orders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -239,7 +242,7 @@ public class PageContextTests
         Serve("get-nodes", """{"nodes":[{"name":"rig-1","state":"up","status":"open","driver":"A100","devices":[{"name":"A100"}]}]}""");
         Serve("get-node", $$"""
             {"node":{"name":"rig-1","state":"up","status":"open","driver":"A100","devices":[{"name":"A100"}]},
-             "workloads":[{"order":"{{LiveOrder}}","size":"small","phase":"running","holder":"self"},{"order":"cccccccc","size":"small","phase":"running","holder":"handle-7"}]}
+             "workloads":[{"order":"{{LiveOrder}}","size":null,"asked":"cuda-24gb","phase":"running","holder":"self"},{"order":"cccccccc","size":"small","phase":"running","holder":"handle-7"}]}
             """);
 
         PageContextQueries.RegisterWith(endpoint,

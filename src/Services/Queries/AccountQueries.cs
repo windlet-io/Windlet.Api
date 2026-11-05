@@ -129,7 +129,8 @@ public static class AccountQueries
           "type": "object",
           "required": ["job", "order", "cloud", "size", "phase", "node", "holder"],
           "properties": {
-            "job": { "type": ["string", "null"] }, "order": { "type": "string" }, "cloud": { "type": "string" }, "size": { "type": ["string", "null"] },
+            "job": { "type": ["string", "null"] }, "order": { "type": "string" }, "cloud": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size it was ordered by; null for an order by an offer or a filter" },
+            "asked": { "type": ["string", "null"], "description": "The offer or filter an order by one asked for (spec#252); null for an order by size" },
             "phase": { "type": "string" }, "attempt": { "type": "integer" },
             "queued_at": { "type": "string" }, "started_at": { "type": ["string", "null"] }, "ended_at": { "type": ["string", "null"] },
             "outcome": { "type": ["string", "null"] }, "reason": { "type": ["string", "null"] }, "deadline_seconds": { "type": ["integer", "null"] },
