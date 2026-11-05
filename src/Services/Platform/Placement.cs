@@ -4,8 +4,7 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// What get-menu says of a size, read off the nodes the index holds: offered when some node holding a key sells the size (it is not
-/// below the node's smallest), has the size's host memory in the pool its jobs share and a device that meets its floors, available now when such a device is on a node that is up
+/// What get-menu says of a size, read off the nodes the index holds: offered when some node holding a key has the size's host memory in the pool its jobs share and a device that meets its floors, available now when such a device is on a node that is up
 /// and neither draining to upgrade itself nor held for a contract below the platform's (spec#134), is free and runs no live order, and the node's pool, less the host memory floors of its live orders, still holds the size's. The
 /// same rules market-pm places by (Windlet.ProcessManagers, its Fit), on the nodes on the market (a node of the fleet once opened, one
 /// registered on an account until closed); market-pm decides, this only answers the menu.
@@ -308,7 +307,7 @@ public static class Placement
     }
 }
 
-/// <summary>One device of a node as its owner reads it: the sizes it is sold as (smallest first; none when it meets no size the node sells) and the next size up, if any.</summary>
+/// <summary>One device of a node as its owner reads it: the sizes it is sold as (smallest first; none when it meets no size) and the next size up, if any.</summary>
 /// <summary>A device's sizes, its reported name, and the offer that names it (spec#257): null when none does, so it sells as nothing.</summary>
 public sealed record DeviceSizes(string Device, IReadOnlyList<string> SellsAs, NextSize? Next, string? Name = null, string? Offer = null);
 

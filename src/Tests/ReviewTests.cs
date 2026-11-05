@@ -208,7 +208,7 @@ public class ReviewTests
     }
 
     [Test]
-    public void A_node_sells_no_size_below_its_smallest_and_its_owner_reads_what_each_device_sells_as_and_what_stops_the_next()
+    public void A_node_sells_every_size_it_meets_and_its_owner_reads_what_each_device_sells_as_and_what_stops_the_next()
     {
         const long GiB = 1024L * 1024 * 1024;
         var small = new Size("small", null, 8 * GiB, new Compute("cuda", "12"), 16 * GiB, 1, 0.00004, null);
