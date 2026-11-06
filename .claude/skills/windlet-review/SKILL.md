@@ -56,7 +56,7 @@ conversation that wrote the code. Each gets this prompt, filled in (`<branch>` i
 > - Facts are events; an event is versioned, never mutated; a redelivery is idempotent; nothing is clamped silently. A
 >   refusal names the field and the fix.
 > - Only the Synchroniser writes the read model: ONE flat `PlatformDoc` in ONE index; a fold that changed a document tells
->   its account's group, ids and a status only. Components append under `Windlet*` categories; never a sibling's (Sudio's
+>   it on the change stream, by its name and ids, never its data. Components append under `Windlet*` categories; never a sibling's (Sudio's
 >   `Synion*`, DotQuant's) queue, category, index or port (Windlet's ports are 5180-5189).
 > - Telemetry is never an event nor a field of the read model: a node's readings are Windlet.Telemetry's index. A process
 >   manager (Windlet.ProcessManagers) reads only the API's queries and sends only commands, through the API.
