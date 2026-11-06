@@ -525,4 +525,13 @@ public class LiveStreamTests
         Assert.That(BestEvents.Types, Does.Contain(LiveTelemetry.FetchingType));
         Assert.That(BestEvents.Described, Does.Contain(LiveTelemetry.FetchingType));
     }
+
+    [Test]
+    public void An_accounts_stream_carries_and_describes_its_own_change_so_a_type_filter_may_name_it()
+    {
+        var change = new JsonObject { ["type"] = "AccountChanged", ["correlationid"] = "t-1", ["data"] = new JsonObject { ["event"] = "ApiKeyGenerated" } };
+        Assert.That(BestEvents.Passes(change, BestEvents.Types.ToHashSet(StringComparer.Ordinal), null), Is.True, "spec#246");
+        Assert.That(BestEvents.Described, Does.Contain("AccountChanged (the account itself changed").And.Contain("read get-account again"));
+        Assert.That(BestEvents.Types.Distinct().Count(), Is.EqualTo(BestEvents.Types.Length));
+    }
 }
