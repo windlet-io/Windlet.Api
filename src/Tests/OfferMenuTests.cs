@@ -43,7 +43,7 @@ public class OfferMenuTests
             var (offered, available) = Placement.Room(size, Shipped, nodes, live);
             var (devices, free) = Placement.Count(size, Shipped, nodes, live);
             return (offered, available, devices, free);
-        }, counts, [], [], [], 1, [], shortOf: size => Placement.ShortOf(size, Shipped, nodes, live), countAny: floors => Placement.CountAny(floors, Shipped, nodes, live));
+        }, counts, [], [], [], 1, [], shortOf: size => Placement.ShortOf(size, Shipped, nodes, live));
         return JsonNode.Parse(JsonSerializer.Serialize(view))!.AsObject();
     }
 
@@ -122,7 +122,7 @@ public class OfferMenuTests
     }
 
     [Test]
-    public void Get_menu_tells_a_filter_its_offers_and_price_range_and_its_room_as_theirs_together()
+    public void Get_menu_tells_a_filter_its_offers_and_price_range_and_its_room_on_the_cards_they_name()
     {
         var menu = View([Node(cards: Rtx5090()), Node(id: "n-2", cards: Card("gpu-0", "NVIDIA GeForce RTX 3090", 25446842368L))], counts: true);
         var filter = Entry(menu, "filters", "cuda-24gb");
@@ -142,27 +142,39 @@ public class OfferMenuTests
         var node = Node(cards: [Card("gpu-0", "NVIDIA GeForce RTX 3090", 25446842368L), Card("gpu-1", "NVIDIA GeForce RTX 4090", 25446842368L)]);
         node.FreeDiskBytes = 60 * GiB;
         var filter = Entry(View([node], counts: true), "filters", "cuda-24gb");
-        Assert.That((filter["devices"]!.GetValue<int>(), filter["devices_free"]!.GetValue<int>()), Is.EqualTo((2, 1)), "each offer's 50 GiB: one job fits in 60");
+        Assert.That((filter["devices"]!.GetValue<int>(), filter["devices_free"]!.GetValue<int>()), Is.EqualTo((2, 1)), "the filter's 50 GiB: one job fits in 60");
         Assert.That(filter["free_share"]!.GetValue<double>(), Is.EqualTo(0.5));
         Assert.That(Count(OfferOf("rtx-3090"), node), Is.EqualTo((1, 1)), "each offer alone still has its card free");
 
         node.FreeDiskBytes = 400 * GiB;
-        Assert.That(Placement.CountAny([OfferOf("rtx-3090").Floors, OfferOf("rtx-4090").Floors], Shipped, [node], []), Is.EqualTo((2, 2)));
+        Assert.That(FilterCount(View([node], counts: true), "cuda-24gb"), Is.EqualTo((2, 2)));
         Order live = new() { Id = "o-1", AccountId = "t-2", Size = "medium", NodeId = "n-1", Device = "gpu-0", DiskBytes = 50 * GiB, HostMemoryBytes = 24 * GiB };
-        Assert.That(Placement.CountAny([OfferOf("rtx-3090").Floors, OfferOf("rtx-4090").Floors], Shipped, [node], [live]), Is.EqualTo((2, 1)), "the 3090 is booked");
+        Assert.That(FilterCount(View([node], counts: true, live), "cuda-24gb"), Is.EqualTo((2, 1)), "the 3090 is booked");
+    }
+
+    private static (int Devices, int Free) FilterCount(JsonObject menu, string filter)
+    {
+        var entry = Entry(menu, "filters", filter);
+        return (entry["devices"]!.GetValue<int>(), entry["devices_free"]!.GetValue<int>());
     }
 
     [Test]
-    public void Offers_of_unequal_floors_on_one_node_count_only_the_orders_its_pool_holds_together()
+    public void A_filters_room_is_counted_by_its_own_floors_as_market_pm_places_its_orders()
     {
         var node = Node(cards: [Card("gpu-0", "NVIDIA GeForce RTX 3090", 25446842368L), Rtx5090("gpu-1")]);
         node.FreeDiskBytes = 120 * GiB;
-        var both = new[] { OfferOf("rtx-3090").Floors, OfferOf("rtx-5090").Floors };
-        Assert.That(Placement.CountAny(both, Shipped, [node], []), Is.EqualTo((2, 1)), "a 3090 order leaves 70 GiB, under the 5090's 80; a 5090 order leaves 40, under the 3090's 50");
-        node.FreeDiskBytes = 150 * GiB;
-        Assert.That(Placement.CountAny(both, Shipped, [node], []), Is.EqualTo((2, 2)), "50 + 80 fit in 150");
+        Assert.That(FilterCount(View([node], counts: true), "cuda-24gb"), Is.EqualTo((2, 2)),
+            "two cuda-24gb orders hold 50 GiB of disk each, the filter's, though the 5090's offer asks 80 (spec#268)");
         node.HostMemoryBytes = 40 * GiB;
-        Assert.That(Placement.CountAny(both, Shipped, [node], []), Is.EqualTo((2, 1)), "24 + 28 GiB of host memory do not fit in 40");
+        Assert.That(FilterCount(View([node], counts: true), "cuda-24gb"), Is.EqualTo((2, 1)), "24 + 24 GiB of host memory do not fit in 40");
+
+        var a100 = Node(cards: [Card("gpu-0", "NVIDIA A100 80GB PCIe", 85899345920L)]);
+        a100.HostMemoryBytes = 30 * GiB;
+        var menu = View([a100], counts: true);
+        var cuda24 = Entry(menu, "filters", "cuda-24gb");
+        Assert.That((cuda24["offered"]!.GetValue<bool>(), cuda24["available_now"]!.GetValue<bool>()), Is.EqualTo((true, true)),
+            "market-pm places a cuda-24gb order on the A100, whose host floor is the filter's 24 GiB");
+        Assert.That(Entry(menu, "offers", "a100-80gb")["offered"]!.GetValue<bool>(), Is.False, "the A100's own offer asks 48 GiB of host memory");
     }
 
     [Test]

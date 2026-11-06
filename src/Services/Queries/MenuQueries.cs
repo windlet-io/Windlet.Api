@@ -126,7 +126,6 @@ public static class MenuQueries
             size => read ? ImageMostOf(size, shown, nodes) : null,
             size => read ? Placement.ShortOf(size, shown, nodes, placed, outputs) : [],
             size => read ? DiskMostOf(size, shown, nodes, placed, outputs) : null,
-            floors => read ? Placement.CountAny(floors, shown, nodes, placed, outputs) : (0, 0),
             ServedBy(n => Placement.GivesNetwork(n, MarketCommands.Sites)),
             ServedBy(n => Placement.GivesPort(n, MarketCommands.AnyPort)),
             ServedBy(n => Placement.GivesLand(n, true))), held, shown);
