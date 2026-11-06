@@ -68,7 +68,7 @@ public class ManifestTests
             Assert.That(description, Does.Not.Contain("http").And.Not.Contain("X-Api-Key"), "manifest discipline: no mechanics in a description");
         }
         var events = best.GetProperty("capabilities").EnumerateArray().Single(c => c.GetProperty("name").GetString() == "io.best.agents.events").GetProperty("description").GetString();
-        Assert.That(events, Does.Contain("AccountChanged").And.Contain("NodeChanged (get-node)").And.Contain("OrderChanged (get-order)").And.Contain("StorageChanged (get-storage)").And.Contain("WorkspaceChanged (list-workspace-members on a workspace, list-workspaces or list-invitations on yours)").And.Contain("TenantSettingSet: get-settings, get-registry").And.Contain("ModelProviderKey*: get-model-keys").And.Contain("on opening and each change").And.Contain("The event log answers the newest facts"), "an agent learns the account's own change from the manifest (spec#246)");
+        Assert.That(events, Does.Contain("AccountChanged").And.Contain("NodeChanged (get-node)").And.Contain("OrderChanged (get-order)").And.Contain("StorageChanged (get-storage)").And.Contain("RegistrationChanged and AccountChanged (get-account;").And.Contain("WorkspaceChanged (list-workspace-members on a workspace, list-workspaces or list-invitations on yours)").And.Contain("TenantSettingSet: get-settings, get-registry").And.Contain("ModelProviderKey*: get-model-keys").And.Contain("on opening and each change").And.Contain("The log answers newest first"), "an agent learns the account's own change from the manifest (spec#246)");
     }
 
     [Test]

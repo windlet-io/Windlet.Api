@@ -540,7 +540,7 @@ public class LiveStreamTests
         Assert.That((BestEvents.Types.Contains(BestEvents.WorkspaceChanged), BestEvents.AdminTypes.Contains(BestEvents.WorkspaceChanged)), Is.EqualTo((true, false)), "a workspace's people are told on the accounts' streams alone");
         foreach (var told in new[] { BestEvents.OrderChanged, BestEvents.RegistrationChanged, BestEvents.StorageChanged })
             Assert.That((BestEvents.Types.Contains(told), BestEvents.AdminTypes.Contains(told)), Is.EqualTo((true, false)), $"{told} is told on the account's stream alone, and a type filter may name it");
-        Assert.That(BestEvents.Described, Does.Contain("get-order with that order reads it again").And.Contain("get-storage reads it again").And.Contain("never its id nor its code").And.Contain("that order's moving on it"));
+        Assert.That(BestEvents.Described, Does.Contain("get-order with that order reads it again").And.Contain("get-storage reads it again").And.Contain("never its id nor its code; get-account lists the key it took").And.Contain("that order's moving on it"));
         Assert.That(BestEvents.Described, Does.Contain("WorkspaceChanged (a workspace's people moved").And.Contain("where list-workspace-members reads it again on the workspace's route").And.Contain("list-invitations read it again on that account's route").And.Not.Contain("not told on it yet"));
         var moved = new JsonObject { ["type"] = BestEvents.NodeChanged, ["correlationid"] = "n-1", ["data"] = new JsonObject { ["node"] = "lab-a", ["event"] = "NodeKeyRevoked" } };
         var state = new JsonObject { ["type"] = "NodeStateChanged", ["correlationid"] = "n-1", ["data"] = new JsonObject { ["node"] = "lab-a", ["state"] = "up" } };
