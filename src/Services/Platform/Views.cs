@@ -269,20 +269,26 @@ public static class Views
     public static string Opaque(string accountId) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("holder:" + accountId)))[..8].ToLowerInvariant();
 
+    /// <summary>The offers and the filters a node giving one of run-job's Network, Port or Land serves now, by their ids.</summary>
+    public sealed record Served(IReadOnlyList<string> Offers, IReadOnlyList<string> Filters)
+    {
+        public static readonly Served None = new([], []);
+    }
+
     /// <summary>
     /// The menu as get-menu answers it: each size, whether some device could hold it, whether one has room now, and the share of the
     /// devices serving it that are free (null when it is not offered). The counts themselves only when <paramref name="counts"/>: the
     /// public surface never tells how many devices the platform has (behavioralstate/spec#187).
     /// </summary>
-    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts, IReadOnlyList<string> sites, IReadOnlyList<string> sizesWithNetwork, IReadOnlyList<string> sizesWithPort, long relayGibPerOrder, IReadOnlyList<string> sizesThatLand, long? inputSeconds = null, Func<Size, (long Low, long High, DateTime MeasuredSince)?>? download = null, Func<Size, long?>? imageMost = null, Func<Size, IReadOnlyList<string>>? shortOf = null, Func<Size, long?>? diskMost = null, Func<IReadOnlyList<Size>, (int Devices, int Free)>? countAny = null, IReadOnlyList<string>? offersWithNetwork = null, IReadOnlyList<string>? offersWithPort = null, IReadOnlyList<string>? offersThatLand = null) => new
+    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts, IReadOnlyList<string> sites, IReadOnlyList<string> sizesWithNetwork, IReadOnlyList<string> sizesWithPort, long relayGibPerOrder, IReadOnlyList<string> sizesThatLand, long? inputSeconds = null, Func<Size, (long Low, long High, DateTime MeasuredSince)?>? download = null, Func<Size, long?>? imageMost = null, Func<Size, IReadOnlyList<string>>? shortOf = null, Func<Size, long?>? diskMost = null, Func<IReadOnlyList<Size>, (int Devices, int Free)>? countAny = null, Served? network = null, Served? port = null, Served? land = null) => new
     {
         cloud = "windlet",
         currency = menu.Sizes.Count == 0 && menu.Offers.Count == 0 ? null : menu.Currency,
         max_disk_bytes = menu.MaxDiskBytes,
         extra_disk_price_per_gib_second = menu.ExtraDiskPricePerGibSecond,
-        job_network = new { sites, sizes = sizesWithNetwork, offers = offersWithNetwork ?? [] },
-        job_port = new { sizes = sizesWithPort, offers = offersWithPort ?? [], relay_gib_per_order = relayGibPerOrder },
-        job_land = new { sizes = sizesThatLand, offers = offersThatLand ?? [] },
+        job_network = new { sites, sizes = sizesWithNetwork, offers = (network ?? Served.None).Offers, filters = (network ?? Served.None).Filters },
+        job_port = new { sizes = sizesWithPort, offers = (port ?? Served.None).Offers, filters = (port ?? Served.None).Filters, relay_gib_per_order = relayGibPerOrder },
+        job_land = new { sizes = sizesThatLand, offers = (land ?? Served.None).Offers, filters = (land ?? Served.None).Filters },
         input_seconds = inputSeconds,
         sizes = menu.Sizes.Select(s =>
         {
@@ -351,15 +357,14 @@ public static class Views
             Room(view, offered, available, devices, free, reasons, counts);
             if (counts)
             {
-                // An order of the filter may be placed as any offer it accepts: the most any of them can get.
-                view["image_most_bytes"] = Most(accepted.Select(o => imageMost?.Invoke(o.Floors)));
-                view["disk_most_bytes"] = Most(accepted.Select(o => diskMost?.Invoke(o.Floors)));
+                // By what an order of the filter is placed by, as a size's are: its own floors, its card one an accepted offer names.
+                var floors = menu.FloorsOf(f);
+                view["image_most_bytes"] = imageMost?.Invoke(floors);
+                view["disk_most_bytes"] = diskMost?.Invoke(floors);
             }
             return view;
         }).ToArray()
     };
-
-    private static long? Most(IEnumerable<long?> figures) => figures.Where(f => f is not null).Max();
 
     private static JsonObject ComputeView(Compute compute) => new() { ["api"] = compute.Api, ["version"] = compute.Version };
 

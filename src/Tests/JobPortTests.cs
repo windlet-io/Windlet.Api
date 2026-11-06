@@ -51,12 +51,13 @@ public class JobPortTests
         return _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob", body));
     }
 
-    private async Task<(string Key, string Node)> Node(string name, bool? ports)
+    private async Task<(string Key, string Node)> Node(string name, bool? ports, long hostMemoryBytes = 200L * 1024 * 1024 * 1024, long? freeDiskBytes = null, long? imageBoundBytes = null)
     {
         var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, name);
         using var client = _factory.WithKey(key);
         var sent = await client.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-readings", "ReportReadings",
-            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024, JobPort = ports }));
+            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = hostMemoryBytes, JobPort = ports,
+                FreeDiskBytes = freeDiskBytes, ImageBoundBytes = imageBoundBytes, ImageRoomBytes = imageBoundBytes }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         return (key, node);
     }
@@ -133,6 +134,26 @@ public class JobPortTests
     }
 
     [Test]
+    public async Task A_filter_is_served_and_sized_by_its_own_floors_on_its_offers_cards_and_an_offer_by_its_own()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var (_, thin) = await Node("thin", true, hostMemoryBytes: 30 * GiB, freeDiskBytes: 400 * GiB, imageBoundBytes: 120 * GiB);
+        _factory.Market.Up(_operator, thin);
+        var menu = await Menu();
+        var port = menu.GetProperty("job_port");
+        Assert.That(port.GetProperty("offers").GetArrayLength(), Is.Zero, "the A100's offer gives its orders 48 GiB of host memory, and this node's jobs share 30");
+        Assert.That(port.GetProperty("filters").EnumerateArray().Select(s => s.GetString()), Is.EqualTo(new[] { "cuda-24gb", "cuda-32gb" }),
+            "a cuda-24gb or cuda-32gb order is placed by its own host floor, on any card an accepted offer names, as market-pm places it (spec#267)");
+
+        var a100 = menu.GetProperty("offers").EnumerateArray().Single(o => o.GetProperty("id").GetString() == "a100-80gb");
+        var cuda24 = menu.GetProperty("filters").EnumerateArray().Single(f => f.GetProperty("id").GetString() == "cuda-24gb");
+        var small = menu.GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small");
+        Assert.That((a100.GetProperty("disk_most_bytes").ValueKind, a100.GetProperty("image_most_bytes").ValueKind), Is.EqualTo((JsonValueKind.Null, JsonValueKind.Null)), "no node serves the offer: nothing known");
+        Assert.That(cuda24.GetProperty("image_most_bytes").GetInt64(), Is.EqualTo(120 * GiB), "the node its orders land on pulls 120 GiB");
+        Assert.That(cuda24.GetProperty("disk_most_bytes").GetInt64(), Is.EqualTo(small.GetProperty("disk_most_bytes").GetInt64()).And.GreaterThan(0), "the same node's disk, as small's");
+    }
+
+    [Test]
     public async Task A_node_says_it_offers_ports_and_the_fleet_the_board_and_the_menu_read_it_back()
     {
         await Node("no-ports", false);
@@ -145,10 +166,7 @@ public class JobPortTests
         Assert.That(menu.GetProperty("job_port").GetProperty("sizes").EnumerateArray().Select(s => s.GetString()), Does.Contain("small"));
         Assert.That(menu.GetProperty("job_port").GetProperty("offers").EnumerateArray().Select(s => s.GetString()), Is.EqualTo(new[] { "a100-80gb" }),
             "an order by an offer can tell whether a node giving ports serves its card (spec#267)");
-        var a100 = menu.GetProperty("offers").EnumerateArray().Single(o => o.GetProperty("id").GetString() == "a100-80gb");
-        var cuda24 = menu.GetProperty("filters").EnumerateArray().Single(f => f.GetProperty("id").GetString() == "cuda-24gb");
-        foreach (var signedIn in new[] { a100, cuda24 })
-            Assert.That(signedIn.TryGetProperty("disk_most_bytes", out _) && signedIn.TryGetProperty("image_most_bytes", out _), Is.True, "signed in, an offer and a filter say the most disk and image, as a size does");
+        Assert.That(menu.GetProperty("job_port").GetProperty("filters").EnumerateArray().Select(s => s.GetString()), Is.EqualTo(new[] { "cuda-24gb", "cuda-32gb", "cuda-80gb" }));
         var open = await Testbed.Json(await _factory.CreateClient().GetAsync("/api/best/public/queries/get-menu"));
         Assert.That(open.GetProperty("offers").EnumerateArray().Concat(open.GetProperty("filters").EnumerateArray()).Any(o => o.TryGetProperty("disk_most_bytes", out _) || o.TryGetProperty("image_most_bytes", out _)), Is.False,
             "without a credential, never");

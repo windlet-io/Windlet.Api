@@ -56,7 +56,7 @@ public sealed record Offer(
 
 /// <summary>
 /// A size filter (behavioralstate/spec#249, #251): floors with no price of their own, named after what they promise (<c>cuda-24gb</c>). It
-/// accepts every offer that meets all of them (<see cref="Menu.Accepts"/>), so an order of it takes whichever such card is free first.
+/// accepts every offer that meets all of them (<see cref="Menu.Accepts"/>), so an order of it takes the cheapest such card that is free (<see cref="Menu.FloorsOf"/>).
 /// </summary>
 public sealed record Filter(
     string Id,
@@ -95,6 +95,17 @@ public sealed class Menu
             && (o.HostMemoryBytes ?? 0) >= (filter.HostMemoryBytes ?? 0)
             && (o.DiskBytes ?? 0) >= (filter.DiskBytes ?? 0))
         .OrderBy(o => o.PricePerSecond).ThenBy(o => o.Id, StringComparer.Ordinal)];
+
+    /// <summary>
+    /// What an order of a filter is placed by (spec#252): the filter's own floors, its card held to a device name one of the offers it accepts
+    /// names, as market-pm places it. An accepted offer's own floors may be higher, so a card a filter order runs on can be one its offer would not.
+    /// </summary>
+    public Size FloorsOf(Filter filter)
+    {
+        var accepted = Accepts(filter);
+        return new Size(filter.Id, filter.Description, filter.MemoryBytes, filter.Compute, filter.HostMemoryBytes, 1,
+            accepted.Count == 0 ? 0 : accepted.Max(o => o.PricePerSecond), filter.DiskBytes, [.. accepted.SelectMany(o => o.DeviceNames)]);
+    }
 
     /// <summary>Every set of floors a node's readings may move the room of: each size and each offer.</summary>
     public IEnumerable<Size> AllFloors => Sizes.Concat(Offers.Select(o => o.Floors));

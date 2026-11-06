@@ -46,8 +46,8 @@ public static class MenuQueries
             "short_of": { "type": "array", "items": { "type": "string", "enum": ["booked", "owner", "disk", "draining", "contract", "down"] }, "description": "Why it is offered and has no card free now, every reason that holds, as a size's short_of says them; empty when one is free or it is not offered" },
             "devices": { "type": "integer", "description": "Signed in only: how many cards it accepts are up on the market" },
             "devices_free": { "type": "integer", "description": "Signed in only: how many of them could start an order at once" },
-            "disk_most_bytes": { "type": ["integer", "null"], "description": "Signed in only: the most run-job's DiskBytes can get now for an order of it, as a size's disk_most_bytes says it (a filter's: the most any offer it accepts can get). It promises nothing" },
-            "image_most_bytes": { "type": ["integer", "null"], "description": "Signed in only: the largest image a node it can be placed on pulls now, as a size's image_most_bytes says it (a filter's: the largest any offer it accepts can get). Null: nothing is known either way" }
+            "disk_most_bytes": { "type": ["integer", "null"], "description": "Signed in only: the most run-job's DiskBytes can get now for an order of it, as a size's disk_most_bytes says it, a filter's by its own floors on the cards its offers name. It promises nothing" },
+            "image_most_bytes": { "type": ["integer", "null"], "description": "Signed in only: the largest image a node it can be placed on pulls now, as a size's image_most_bytes says it, a filter's by its own floors on the cards its offers name. Null: nothing is known either way" }
         """;
 
     private const string ComputeProperty = """
@@ -127,9 +127,14 @@ public static class MenuQueries
             size => read ? Placement.ShortOf(size, shown, nodes, placed, outputs) : [],
             size => read ? DiskMostOf(size, shown, nodes, placed, outputs) : null,
             floors => read ? Placement.CountAny(floors, shown, nodes, placed, outputs) : (0, 0),
-            read ? [.. shown.Offers.Where(o => nodes.Any(n => Placement.Serves(n, o.Floors, shown) && Placement.GivesNetwork(n, MarketCommands.Sites))).Select(o => o.Id)] : [],
-            read ? [.. shown.Offers.Where(o => nodes.Any(n => Placement.Serves(n, o.Floors, shown) && Placement.GivesPort(n, MarketCommands.AnyPort))).Select(o => o.Id)] : [],
-            read ? [.. shown.Offers.Where(o => nodes.Any(n => Placement.Serves(n, o.Floors, shown) && Placement.GivesLand(n, true))).Select(o => o.Id)] : []), held, shown);
+            ServedBy(n => Placement.GivesNetwork(n, MarketCommands.Sites)),
+            ServedBy(n => Placement.GivesPort(n, MarketCommands.AnyPort)),
+            ServedBy(n => Placement.GivesLand(n, true))), held, shown);
+
+        // An offer by its own floors, a filter by what its orders are placed by (Menu.FloorsOf), as market-pm places each.
+        Views.Served ServedBy(Func<NodeRecord, bool> gives) => !read ? Views.Served.None : new(
+            [.. shown.Offers.Where(o => nodes.Any(n => gives(n) && Placement.Serves(n, o.Floors, shown))).Select(o => o.Id)],
+            [.. shown.Filters.Where(f => nodes.Any(n => gives(n) && Placement.Serves(n, shown.FloorsOf(f), shown))).Select(f => f.Id)]);
     }
 
     /// <summary>
@@ -193,18 +198,18 @@ public static class MenuQueries
                       "input_seconds": { "type": ["integer", "null"], "description": "storage.input_seconds: how long an order has from its placement to its start, for its node to pull the image and fetch its Inputs together. Nothing is billed in that time. Past it the order is placed on another node, and after its last attempt it ends at no charge. Fetching takes about the bytes over a size's download_bytes_per_second, so what cannot fit at its low cannot be relied on." },
                       "job_network": {
                         "type": "object",
-                        "description": "What run-job's Network sites gives: the sites such an order may download from over https, and the sizes and offers a node on the market that offers it serves now; an order for a size or an offer it does not list, or for a filter none of whose offers it lists, waits for one and ends unplaced at its deadline, at no charge",
-                        "properties": { "sites": { "type": "array", "items": { "type": "string" } }, "sizes": { "type": "array", "items": { "type": "string" } }, "offers": { "type": "array", "items": { "type": "string" } } }
+                        "description": "What run-job's Network sites gives: the sites such an order may download from over https, and the sizes, offers and filters a node on the market that offers it serves now; an order for one it does not list waits for one and ends unplaced at its deadline, at no charge",
+                        "properties": { "sites": { "type": "array", "items": { "type": "string" } }, "sizes": { "type": "array", "items": { "type": "string" } }, "offers": { "type": "array", "items": { "type": "string" } }, "filters": { "type": "array", "items": { "type": "string" } } }
                       },
                       "job_port": {
                         "type": "object",
-                        "description": "What run-job's Port gives: the sizes and offers a node on the market that offers ports serves now, whose tunnel to the gateway is up; an order for a size or an offer it does not list, or for a filter none of whose offers it lists, waits for one and ends unplaced at its deadline, at no charge. And how much one order's port may carry, both directions counted, in GiB",
-                        "properties": { "sizes": { "type": "array", "items": { "type": "string" } }, "offers": { "type": "array", "items": { "type": "string" } }, "relay_gib_per_order": { "type": "integer" } }
+                        "description": "What run-job's Port gives: the sizes, offers and filters a node on the market that offers ports serves now, whose tunnel to the gateway is up; an order for one it does not list waits for one and ends unplaced at its deadline, at no charge. And how much one order's port may carry, both directions counted, in GiB",
+                        "properties": { "sizes": { "type": "array", "items": { "type": "string" } }, "offers": { "type": "array", "items": { "type": "string" } }, "filters": { "type": "array", "items": { "type": "string" } }, "relay_gib_per_order": { "type": "integer" } }
                       },
                       "job_land": {
                         "type": "object",
-                        "description": "What run-job's Land gives: the sizes and offers a node on the market that offers it serves now; an order for another size or offer, or for a filter none of whose offers it lists, waits, or ends unplaced at no charge.",
-                        "properties": { "sizes": { "type": "array", "items": { "type": "string" } }, "offers": { "type": "array", "items": { "type": "string" } } }
+                        "description": "What run-job's Land gives: the sizes, offers and filters a node on the market that offers it serves now; an order for another waits, or ends unplaced at no charge.",
+                        "properties": { "sizes": { "type": "array", "items": { "type": "string" } }, "offers": { "type": "array", "items": { "type": "string" } }, "filters": { "type": "array", "items": { "type": "string" } } }
                       },
                       "sizes": { "type": "array", "items": {{SizeSchema}} },
                       "offers": { "type": "array", "description": "The catalogue: one offer per GPU model, pooled across every host's cards of it, each with its own price. run-job orders one by Offer, and the filters by Filter.", "items": {{OfferSchema}} },
