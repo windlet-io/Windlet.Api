@@ -7,7 +7,8 @@ namespace Windlet.Tests;
 
 /// <summary>
 /// The menu as offers by GPU model and the size filters that group them (behavioralstate/spec#249, #251): a card counts under the one
-/// offer that names it and under every filter that accepts that offer, never by its memory alone, and get-menu tells each offer's model,
+/// offer that names it and under every filter that accepts that offer when it meets the filter's own floors (spec#268), never by its
+/// memory alone, and get-menu tells each offer's model,
 /// and price and no speed, and each filter's price range, never a host or a device.
 /// </summary>
 public class OfferMenuTests
