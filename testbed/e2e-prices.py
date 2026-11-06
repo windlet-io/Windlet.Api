@@ -310,6 +310,26 @@ if head(stream) != before:
     fail(f"ending an override never set added a fact: {before} to {head(stream)}")
 print("ok: ending an override it does not hold is no fact")
 
+# 3b. The account's own registry quota (spec#148 decision 8), told on the admin feed as AccountSettingSet and never on its stream.
+QUOTA = "registry.quota_bytes"
+s, registry = http("GET", f"{ACCOUNT}/queries/get-registry", headers=AS_AGENT)
+own_quota = registry["quota_bytes"] + GIB if s == 200 else fail(f"get-registry answered {s}: {str(registry)[:300]}")
+send("set-account-setting", "SetAccountSetting", {"TenantId": tenant, "Name": QUOTA, "Value": own_quota})
+told = []
+for _ in range(20):
+    s, feed = http("GET", f"{LANE}/events?type=AccountSettingSet&limit=50", headers=AS_ADMIN)
+    told = [e for e in (feed or {}).get("events", []) if e["data"].get("account") == tenant] if s == 200 else []
+    if told:
+        break
+    time.sleep(0.5)
+if [(e["data"].get("name"), e["data"].get("value"), e["data"].get("set_by")) for e in told] != [(QUOTA, str(own_quota), ADMIN)]:
+    fail(f"the admin feed did not tell the account's own quota once: {s} {str(told)[:300]}")
+s, mine = http("GET", f"{ACCOUNT}/events?type=AccountSettingSet&limit=50", headers=AS_AGENT)
+if s == 200 and mine.get("events"):
+    fail(f"the account's stream told its own quota: {str(mine)[:300]}")
+send("set-account-setting", "SetAccountSetting", {"TenantId": tenant, "Name": QUOTA, "Value": "default"})
+print("ok: an account's own registry quota is told on the admin feed as AccountSettingSet, never on its stream, and ended")
+
 # 4. The disk a size includes is a platform setting (spec#241): get-menu serves it, a new order gets it and is refused less, and an
 # order taken keeps its own once the disk is put back.
 found[DISK] = setting(DISK)["value"]

@@ -117,10 +117,10 @@ public static partial class PlatformSettings
     private const long MostMultiplier = 300;
     private const long ConsumerBasePercent = 30;
 
-    /// <summary>What get-account-prices adds to an amount's own description: an amount may apply globally while an override of it does not yet.</summary>
     /// <summary>Told with a setting one account can hold its own value of, so whoever moves the platform's knows it moves not every account.</summary>
     public const string OwnValueHeld = "One account can hold its own value of it, given with set-account-setting and read with get-account-settings: that account keeps it whatever the platform's becomes (spec#148).";
 
+    /// <summary>What get-account-prices adds to an amount's own description: an amount may apply globally while an override of it does not yet.</summary>
     public const string OverrideHeld = "An override for one account is held, and not applied yet: it applies once an order is priced by the node it runs on (spec#201).";
 
     /// <summary>Each size of the shipped menu.json, in millionths of its currency per hour: what a size costs until an administrator sets its amounts.</summary>

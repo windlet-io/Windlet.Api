@@ -151,18 +151,6 @@ envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-regist
 s, r = http("POST", f"{API}/api/best/tenants/{owner}/commands", envelope, headers={"X-API-Key": owner_key, "Content-Type": "application/cloudevents+json"})
 if s != 400 or "Name" not in str(r) or registry_quota(owner, owner_key) != own:
     fail(f"the account gave itself a quota with set-setting: {s} {str(r)[:300]}")
-told = []
-for _ in range(20):
-    s, feed = http("GET", f"{API}/api/best/tenants/{PLATFORM}/events?type=AccountSettingSet&limit=50", headers=AS_ADMIN)
-    told = [e for e in (feed or {}).get("events", []) if e["data"].get("account") == owner] if s == 200 else []
-    if told:
-        break
-    time.sleep(0.5)
-if [(e["data"].get("name"), e["data"].get("value"), e["data"].get("set_by")) for e in told] != [("registry.quota_bytes", str(own), "e2e-admin-testbed")]:
-    fail(f"the admin feed did not tell the account's own quota once: {s} {str(told)[:300]}")
-s, mine = http("GET", f"{API}/api/best/tenants/{owner}/events?type=AccountSettingSet&limit=50", headers={"X-API-Key": owner_key})
-if s == 200 and mine.get("events"):
-    fail(f"the account's own stream told its quota: {str(mine)[:300]}")
 account_quota("default")
 if registry_quota(owner, owner_key) != platform_quota:
     fail("default did not give the first account the platform's quota again")
