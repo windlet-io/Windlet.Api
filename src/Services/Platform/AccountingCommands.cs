@@ -212,7 +212,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
     /// together with what the other list holds now (<see cref="Menu.Problems"/>: an id twice or of the wrong shape, an offer with no
     /// device, a device name on two offers, a filter that accepts no offer), and recorded as the platform settings
     /// <see cref="PlatformSettings.MenuOffers"/> and <see cref="PlatformSettings.MenuFilters"/>, each its canonical JSON, on the
-    /// platform's stream with the administrator its sender. Answered once get-offers reads both.
+    /// platform's stream with the administrator its sender. Answered once get-offers reads both, naming each offer still on the menu
+    /// that a filter it was in no longer accepts (<see cref="Menu.Dropped"/>), so a change of an offer's floors never quietly takes it out of a filter.
     /// </summary>
     private async Task SetOffersAsync(CloudEventRequest request, JsonObject payload)
     {
@@ -221,7 +222,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         var now = menu.SetBy(set);
         var offers = payload["Offers"] is JsonArray o ? o.OfType<JsonObject>().Select(ToOffer).ToList() : now.Offers;
         var filters = payload["Filters"] is JsonArray f ? f.OfType<JsonObject>().Select(ToFilter).ToList() : now.Filters;
-        var problems = new Menu { Currency = now.Currency, Sizes = now.Sizes, Offers = offers, Filters = filters }.Problems();
+        var next = new Menu { Currency = now.Currency, Sizes = now.Sizes, Offers = offers, Filters = filters };
+        var problems = next.Problems();
         if (problems.Count > 0)
         {
             var fields = ProblemFields(payload, problems, offers, filters);
@@ -239,6 +241,14 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         }
         if (!await Settle.UntilAsync(async () => (await store.TryGetPlatformSettingsAsync()) is (true, var all) && values.All(v => all.Any(s => s.Name == v.Name && s.Value == v.Value)), Within))
             throw new PlatformUnavailableException("The new menu is not confirmed yet: read get-offers in a moment, and send it again if it does not show.");
+        var dropped = Menu.Dropped(now, next);
+        answers.PutPlain(request.Id, new JsonObject
+        {
+            ["dropped"] = new JsonArray([.. dropped.Select(d => (JsonNode)new JsonObject { ["offer"] = d.Offer, ["filter"] = d.Filter })]),
+            ["note"] = dropped.Count == 0
+                ? "No offer left a filter it was in."
+                : $"No longer in a filter it was in: {string.Join("; ", dropped.Select(d => $"{d.Offer} from {d.Filter}"))}. An order of that filter no longer takes that offer's cards; tell the administrator, and lower the filter's floors or raise the offer's if that was not meant."
+        });
     }
 
     /// <summary>

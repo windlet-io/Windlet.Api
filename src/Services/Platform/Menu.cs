@@ -129,6 +129,22 @@ public sealed class Menu
         return problems;
     }
 
+    /// <summary>
+    /// Each offer still on <paramref name="after"/> that a filter of the same id accepted on <paramref name="before"/> and no longer accepts,
+    /// in the filters' order then the offers': what set-offers names in its answer (behavioralstate/spec#274). An offer or a filter removed is
+    /// not one, since its removal was the change asked.
+    /// </summary>
+    public static IReadOnlyList<(string Offer, string Filter)> Dropped(Menu before, Menu after) => [.. after.Filters
+        .Select(f => (Filter: f, Was: before.Filters.FirstOrDefault(b => b.Id == f.Id)))
+        .Where(p => p.Was is not null)
+        .SelectMany(p =>
+        {
+            var still = after.Accepts(p.Filter).Select(o => o.Id).ToHashSet(StringComparer.Ordinal);
+            return before.Accepts(p.Was!).Select(o => o.Id)
+                .Where(id => !still.Contains(id) && after.Offers.Any(o => o.Id == id))
+                .Select(id => (Offer: id, Filter: p.Filter.Id));
+        })];
+
     /// <summary>The most disk an order may ask for (run-job's DiskBytes, behavioralstate/spec#190); none sells no disk past a size's own.</summary>
     public long? MaxDiskBytes { get; init; }
 

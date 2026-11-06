@@ -149,6 +149,36 @@ public class SetOffersTests
     }
 
     [Test]
+    public async Task An_offer_whose_disk_falls_under_a_filters_is_named_in_the_answer_and_one_that_stays_in_names_none()
+    {
+        var lowered = await SetOffers(new { Offers = _menu.Offers.Select(o => Wire(o.Id == "rtx-5090" ? o with { DiskBytes = 60 * GiB } : o)).ToArray() });
+        var body = await lowered.Content.ReadAsStringAsync();
+        Assert.That(lowered.StatusCode, Is.EqualTo(HttpStatusCode.Created), body);
+        var answer = JsonDocument.Parse(body).RootElement.GetProperty("answer");
+        Assert.That(answer.GetProperty("dropped").EnumerateArray().Select(d => (d.GetProperty("offer").GetString(), d.GetProperty("filter").GetString())),
+            Is.EqualTo(new[] { ("rtx-5090", "cuda-32gb") }), "cuda-32gb asks 80 GiB of disk, so the 60 GiB RTX 5090 left it; cuda-24gb's 50 GiB still takes it");
+        Assert.That(answer.GetProperty("note").GetString(), Does.Contain("rtx-5090 from cuda-32gb"));
+
+        var menu = await Read(_factory.CreateClient(), "/api/best/public/queries/get-menu");
+        Assert.That(menu.GetProperty("filters").EnumerateArray().Single(f => f.GetProperty("id").GetString() == "cuda-32gb").GetProperty("offers").EnumerateArray().Select(o => o.GetString()),
+            Does.Not.Contain("rtx-5090"), "the change holds: naming it refuses nothing");
+
+        var both = await SetOffers(new { Filters = _menu.Filters.Select(f => Wire(f.Id == "cuda-32gb" ? f with { DiskBytes = 60 * GiB } : f)).ToArray() });
+        var again = await both.Content.ReadAsStringAsync();
+        Assert.That(both.StatusCode, Is.EqualTo(HttpStatusCode.Created), again);
+        Assert.That(JsonDocument.Parse(again).RootElement.GetProperty("answer").GetProperty("dropped").GetArrayLength(), Is.Zero, "a filter lowered to take it back drops nothing");
+    }
+
+    [Test]
+    public async Task An_offer_removed_is_not_named_as_dropped()
+    {
+        var set = await SetOffers(new { Offers = _menu.Offers.Where(o => o.Id != "rtx-3090").Select(Wire).ToArray() });
+        var body = await set.Content.ReadAsStringAsync();
+        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), body);
+        Assert.That(JsonDocument.Parse(body).RootElement.GetProperty("answer").GetProperty("dropped").GetArrayLength(), Is.Zero, "removing an offer was the change asked");
+    }
+
+    [Test]
     public async Task A_price_set_after_orders_were_queued_leaves_their_accepted_prices_and_prices_the_next()
     {
         var person = Guid.NewGuid().ToString();

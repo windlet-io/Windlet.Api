@@ -144,7 +144,7 @@ public static partial class PlatformSettings
     /// over the menu by <see cref="Menu.SetBy"/> for every reader of it.
     /// </summary>
     public static readonly IReadOnlyList<PlatformSettingDefinition> Disks = [.. MenuDisks.Select(d => new PlatformSettingDefinition(DiskName(d.Size), $"{d.Size}: disk included", "bytes", d.Bytes, GiB, MostDisk,
-        $"The working disk a {d.Size} order gets on its node for /input, /output and /work, and the least an order of it may have (run-job's DiskBytes buys more, up to get-menu's max_disk_bytes). Applies to get-menu, to placement and to every order taken from then on; an order taken already keeps its disk. A node whose free disk, less what its orders hold, is under it is not free for {d.Size}."))];
+        $"The working disk a {d.Size} order gets on its node for /input, /output and /work, and the least an order of it may have (run-job's DiskBytes buys more, up to get-menu's max_disk_bytes). Applies to get-menu, to placement and to every order taken from then on; an order taken already keeps its disk. A node whose free disk, less what its orders hold, is under it is not free for {d.Size}. It reaches only an order by size (run-job's Size): an order of an offer or a filter (run-job's Offer or Filter) gets the disk that offer or filter holds, which set-offers changes and get-offers shows."))];
 
     public static readonly IReadOnlyList<PlatformSettingDefinition> All =
     [
@@ -242,7 +242,7 @@ public static partial class PlatformSettings
     {
         var consumerBase = perHour * ConsumerBasePercent / 100;
         yield return new(AmountName(size, Datacenter, "base"), $"{size}, datacenter: base", PerHour, perHour, LeastBase, MostPerHour,
-            $"What a {size} order on a datacenter machine pays per hour before any return, in millionths of the menu's currency: the rent per hour sold, allowing for idle time, which is paid at every multiplier. Applies to get-menu and to every order placed from then on.");
+            $"What a {size} order on a datacenter machine pays per hour before any return, in millionths of the menu's currency: the rent per hour sold, allowing for idle time, which is paid at every multiplier. Applies to get-menu and to every order of the {size} size placed from then on; an offer's price is its own, which set-offers changes and get-offers shows.");
         yield return new(AmountName(size, Datacenter, "return"), $"{size}, datacenter: return", PerHour, 0, 0, MostPerHour,
             $"What a {size} order on a datacenter machine pays per hour on top of its base at multiplier 1, in millionths of the menu's currency; it is multiplied by {FleetReturnMultiplier}. Applies to get-menu and to every order placed from then on.");
         yield return new(AmountName(size, Consumer, "base"), $"{size}, consumer: base", PerHour, consumerBase, LeastBase, MostPerHour,
