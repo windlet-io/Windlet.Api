@@ -538,7 +538,7 @@ public class LiveStreamTests
         Assert.That(BestEvents.AdminTypes, Does.Not.Contain(BestEvents.NodeChanged), "the admin feed has NodeRegistered and NodeStatusChanged instead");
         Assert.That(BestEvents.Described, Does.Contain("NodeChanged (one of its nodes changed but its state").And.Contain("get-node with that node reads it again"));
         Assert.That((BestEvents.Types.Contains(BestEvents.WorkspaceChanged), BestEvents.AdminTypes.Contains(BestEvents.WorkspaceChanged)), Is.EqualTo((true, false)), "a workspace's people are told on the accounts' streams alone");
-        Assert.That(BestEvents.Described, Does.Contain("WorkspaceChanged (a workspace's people moved").And.Contain("whose list-workspace-members reads it again").And.Not.Contain("not told on it yet"));
+        Assert.That(BestEvents.Described, Does.Contain("WorkspaceChanged (a workspace's people moved").And.Contain("where list-workspace-members reads it again on the workspace's route").And.Contain("list-invitations read it again on that account's route").And.Not.Contain("not told on it yet"));
         var moved = new JsonObject { ["type"] = BestEvents.NodeChanged, ["correlationid"] = "n-1", ["data"] = new JsonObject { ["node"] = "lab-a", ["event"] = "NodeKeyRevoked" } };
         var state = new JsonObject { ["type"] = "NodeStateChanged", ["correlationid"] = "n-1", ["data"] = new JsonObject { ["node"] = "lab-a", ["state"] = "up" } };
         Assert.That((BestEvents.Concerns(moved, "n-1"), BestEvents.Concerns(state, "n-1")), Is.EqualTo((false, true)),
