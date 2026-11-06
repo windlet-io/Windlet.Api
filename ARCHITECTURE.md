@@ -127,7 +127,7 @@ The projector owns the read model.
   "The page re-reads on open" is not a reason.
 - It nudges the account's group on the hub, ids and a status, once the document has landed (and is searchable, where the
   page reads by a search): the pages open now re-read, and a page opened later reads the index. The pages listen on the change
-  stream, which tells a change to the account itself as `AccountChanged`, and to one of its nodes as `NodeChanged` (their names, never their data), beside the market's facts.
+  stream, which tells a change to the account itself as `AccountChanged`, to one of its nodes as `NodeChanged` and to a workspace's people as `WorkspaceChanged` (their names, never their data), beside the market's facts.
   What it tells on the change stream is a log: like every
   subscriber, the stream resumes from its own checkpoint, so what it tells after a restart starts where telling stopped,
   never "live only".

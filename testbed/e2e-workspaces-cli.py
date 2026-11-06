@@ -1,7 +1,8 @@
 """A WORKSPACE WITH best-cli, AS THREE OUTSIDERS: Windlet.Api on the testbed over Accounting, the Market, the Synchroniser and market-pm.
 
 Three throwaway people, each signed in with `best login` by the device flow. One opens a workspace from their own account, reading
-what to do from the catalogue and the recipes. They invite another by email, whom a stranger cannot stand in for. The member pushes an
+what to do from the catalogue and the recipes. They invite another by email, whom a stranger cannot stand in for; the invitation and the join are told as WorkspaceChanged on the invited
+person's own stream and the workspace's, read with `best events`. The member pushes an
 image to the workspace's namespace with Docker, uploads data to its storage and orders a job from them, on the workspace's bill, named
 as who ordered it, with nothing of it on the member's own account. A member is neither offered nor let do what is the owner's. The owner
 hands it over and takes it back, is refused closing it while the order runs, removes the member, whose stream ends and whose key opens
@@ -246,6 +247,21 @@ send("e2e-maria", "accept-invitation", {"TenantId": MARIA, "InvitationId": invit
 if ask("e2e-maria", "get-account", tenant=workspace)["role"] != "member":
     fail("the invited person is not a member of it")
 print("ok: the invited person read it on their own account and joined, on their own key")
+
+
+def workspace_told(person, tenant, events):
+    """The WorkspaceChanged a person's agent reads with `best events`, once each of the events has been told, by their names alone."""
+    def told():
+        seen = (holds(["events", person, "--type", "WorkspaceChanged", "--limit", "100"], tenant) or {}).get("events", [])
+        return seen if set(events) <= {e["data"].get("event") for e in seen} else None
+    seen = eventually(f"WorkspaceChanged for {events} on {person}'s {'workspace' if tenant else 'own'} stream", told)
+    if any(e["data"] != {"workspace": workspace, "event": e["data"].get("event")} for e in seen) or "@" in json.dumps(seen):
+        fail(f"WorkspaceChanged carries more than the workspace and the change's name: {str(seen)[:400]}")
+
+
+workspace_told("e2e-maria", None, ["MemberInvited", "MemberJoined"])
+workspace_told("e2e-owner", workspace, ["WorkspaceOnboarded", "MemberInvited", "MemberJoined"])
+print("ok: the invitation and the join are told as WorkspaceChanged on the invited person's own stream and the workspace's, by name alone (spec#246)")
 
 # 3. A member is neither offered nor let do what is the owner's.
 owners = {"remove-member", "hand-over-workspace", "close-workspace", "set-setting"}

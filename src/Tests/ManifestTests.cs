@@ -68,7 +68,7 @@ public class ManifestTests
             Assert.That(description, Does.Not.Contain("http").And.Not.Contain("X-Api-Key"), "manifest discipline: no mechanics in a description");
         }
         var events = best.GetProperty("capabilities").EnumerateArray().Single(c => c.GetProperty("name").GetString() == "io.best.agents.events").GetProperty("description").GetString();
-        Assert.That(events, Does.Contain("AccountChanged").And.Contain("NodeChanged when a node moves (re-read get-node)").And.Contain("for TenantSettingSet get-settings and get-registry").And.Contain("for ModelProviderKey* get-model-keys").And.Contain("on opening and on each change").And.Contain("The event log answers the newest facts"), "an agent learns the account's own change from the manifest (spec#246)");
+        Assert.That(events, Does.Contain("AccountChanged").And.Contain("NodeChanged (get-node)").And.Contain("WorkspaceChanged (list-workspace-members; on yours list-workspaces, list-invitations)").And.Contain("for TenantSettingSet get-settings and get-registry").And.Contain("for ModelProviderKey* get-model-keys").And.Contain("on opening and on each change").And.Contain("The event log answers the newest facts"), "an agent learns the account's own change from the manifest (spec#246)");
     }
 
     [Test]
