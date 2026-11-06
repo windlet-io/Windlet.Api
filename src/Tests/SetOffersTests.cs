@@ -170,6 +170,15 @@ public class SetOffersTests
     }
 
     [Test]
+    public async Task A_menu_not_confirmed_in_time_names_the_offers_it_takes_out_of_a_filter_since_sending_it_again_will_not()
+    {
+        _factory.Accounting.Applies = false;
+        var lowered = await SetOffers(new { Offers = _menu.Offers.Select(o => Wire(o.Id == "rtx-5090" ? o with { DiskBytes = 60 * GiB } : o)).ToArray() });
+        Assert.That(lowered.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        Assert.That(await lowered.Content.ReadAsStringAsync(), Does.Contain("not confirmed yet").And.Contain("rtx-5090 from cuda-32gb"));
+    }
+
+    [Test]
     public async Task An_offer_removed_is_not_named_as_dropped()
     {
         var set = await SetOffers(new { Offers = _menu.Offers.Where(o => o.Id != "rtx-3090").Select(Wire).ToArray() });

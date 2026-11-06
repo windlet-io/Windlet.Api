@@ -177,7 +177,7 @@ public static partial class PlatformSettings
         new(JobsRelayGibPerOrder, "Traffic an order's port may carry", "GiB", 100, 1, 1024 * 1024,
             "How much one order's port may carry through the gateway, both directions counted, read when the gateway routes a request: past it, its requests are refused in words, and one open is cut. The gateway counts afresh when it restarts, so this is a guard and not a meter. Not priced yet: the gateway's logs say what orders carry, so a price can be set from real figures.", null),
         new(FleetReturnMultiplier, "The fleet's return multiplier", Hundredths, 100, 0, MostMultiplier,
-            "What the fleet's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Each size's datacenter price per second is its base plus its return times this, on get-menu and on every order placed from then on; an order placed already keeps the price on its receipt."),
+            "What the fleet's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Each size's datacenter price per second is its base plus its return times this, on get-menu and on every order by size placed from then on; an order placed already keeps the price on its receipt. An offer's price is its own, which set-offers changes."),
         .. Disks
     ];
 
@@ -244,7 +244,7 @@ public static partial class PlatformSettings
         yield return new(AmountName(size, Datacenter, "base"), $"{size}, datacenter: base", PerHour, perHour, LeastBase, MostPerHour,
             $"What a {size} order on a datacenter machine pays per hour before any return, in millionths of the menu's currency: the rent per hour sold, allowing for idle time, which is paid at every multiplier. Applies to get-menu and to every order of the {size} size placed from then on; an offer's price is its own, which set-offers changes and get-offers shows.");
         yield return new(AmountName(size, Datacenter, "return"), $"{size}, datacenter: return", PerHour, 0, 0, MostPerHour,
-            $"What a {size} order on a datacenter machine pays per hour on top of its base at multiplier 1, in millionths of the menu's currency; it is multiplied by {FleetReturnMultiplier}. Applies to get-menu and to every order placed from then on.");
+            $"What a {size} order on a datacenter machine pays per hour on top of its base at multiplier 1, in millionths of the menu's currency; it is multiplied by {FleetReturnMultiplier}. Applies to get-menu and to every order of the {size} size placed from then on; an offer's price is its own, which set-offers changes and get-offers shows.");
         yield return new(AmountName(size, Consumer, "base"), $"{size}, consumer: base", PerHour, consumerBase, LeastBase, MostPerHour,
             $"What a {size} order on a consumer host's machine pays per hour to the platform, in millionths of the menu's currency, at every multiplier. Held, and not applied yet: it applies once an order can choose the consumer tier (spec#201).");
         yield return new(AmountName(size, Consumer, "return"), $"{size}, consumer: return", PerHour, perHour - consumerBase, 0, MostPerHour,

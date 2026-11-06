@@ -239,9 +239,10 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
                 throw new InvalidPayloadException($"{(name == PlatformSettings.MenuOffers ? "Offers" : "Filters")}: the list takes {value.Length} characters as the platform records it, and a setting holds at most {SettingValueLongest}. Shorten the descriptions or the device names.");
             await ForwardAsync(request, "set-platform-setting", new JsonObject { ["CorrelationId"] = settings.PlatformTenantId, ["Name"] = name, ["Value"] = value });
         }
-        if (!await Settle.UntilAsync(async () => (await store.TryGetPlatformSettingsAsync()) is (true, var all) && values.All(v => all.Any(s => s.Name == v.Name && s.Value == v.Value)), Within))
-            throw new PlatformUnavailableException("The new menu is not confirmed yet: read get-offers in a moment, and send it again if it does not show.");
         var dropped = Menu.Dropped(now, next);
+        if (!await Settle.UntilAsync(async () => (await store.TryGetPlatformSettingsAsync()) is (true, var all) && values.All(v => all.Any(s => s.Name == v.Name && s.Value == v.Value)), Within))
+            throw new PlatformUnavailableException("The new menu is not confirmed yet: read get-offers in a moment, and send it again if it does not show."
+                + (dropped.Count == 0 ? "" : $" Once it shows, these are no longer in a filter they were in, which sending it again will not say: {string.Join("; ", dropped.Select(d => $"{d.Offer} from {d.Filter}"))}."));
         answers.PutPlain(request.Id, new JsonObject
         {
             ["dropped"] = new JsonArray([.. dropped.Select(d => (JsonNode)new JsonObject { ["offer"] = d.Offer, ["filter"] = d.Filter })]),
