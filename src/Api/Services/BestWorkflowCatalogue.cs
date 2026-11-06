@@ -210,11 +210,13 @@ public static class BestWorkflowCatalogue
             ]),
         new("io.windlet.workflows.change-a-platform-setting",
             "Change a platform setting",
-            "Use when the administrator asks to change what the platform allows every account, such as the registry quota, the Console's model or the sites a job may reach: the setting changes for every account at once, with no deploy.",
+            "Use when the administrator asks to change what the platform allows every account, such as the registry quota, the Console's model or the sites a job may reach: the setting changes for every account at once, with no deploy. One account can hold its own value of some of them, the registry quota first.",
             [
                 new("query", "get-platform-settings", "Find the setting by name, or its category when asked what can be set (Storage, Funding, Console, Jobs; Prices has a recipe of its own): value is what it holds now, default what it holds unset, and type, unit, minimum and maximum say what it takes."),
                 new("command", "set-platform-setting", "Name = the setting, Value = a whole number in its unit (bytes for the registry quota: 107374182400 is 100 GiB), the hosts separated by commas for type sites, the name for type text. To put a setting back, Value = its default. Say the new value to the administrator and send it only once they confirm: it holds for every account at once."),
-                new("query", "get-platform-settings", "Read it again: value is the new one and set_by_self is true.")
+                new("query", "get-platform-settings", "Read it again: value is the new one and set_by_self is true."),
+                new("query", "get-account-settings", "Only when the administrator wants one account to hold a value of its own, such as a client whose images need a larger registry quota: account = its id. It lists the settings an account may hold its own value of, with the platform's and the account's.", Optional: true),
+                new("command", "set-account-setting", "TenantId = the account, Name = the setting, Value = the whole number, or default to give it the platform's value again. Say first that this account keeps it whatever the platform's becomes, and send it once they agree; get-account-settings then reads it.", Optional: true)
             ]),
         new("io.windlet.workflows.change-the-menu",
             "Change the menu's offers",

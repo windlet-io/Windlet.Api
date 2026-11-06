@@ -40,6 +40,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["set-offers"] = ["Offers", "Filters"],
         // An administrator's override of a global price for one account (spec#201): on that account's stream, the administrator its sender.
         ["set-account-price"] = ["TenantId", "Name", "Value"],
+        // An account's own value of a platform setting an administrator gave it (spec#148 decision 8): the same, on the account's stream.
+        ["set-account-setting"] = ["TenantId", "Name", "Value"],
         // The account's own settings (spec#148 decision 9): on its own stream, its person or agent the sender.
         ["set-setting"] = ["TenantId", "Name", "Value"],
         ["set-model-provider-key"] = ["TenantId", "Provider", "ProviderKey"],
@@ -106,6 +108,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             case "set-platform-setting": await SetPlatformSettingAsync(request, payload); break;
             case "set-offers": await SetOffersAsync(request, payload); break;
             case "set-account-price": await SetAccountPriceAsync(request, payload); break;
+            case "set-account-setting": await SetAccountSettingAsync(request, payload); break;
             case "set-setting": await SetSettingAsync(request, payload); break;
             case "set-model-provider-key": await SetModelProviderKeyAsync(request, payload); break;
             case "clear-model-provider-key": await ClearModelProviderKeyAsync(request, payload); break;
@@ -280,30 +283,51 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
     /// setting by a name set-setting does not take, so only an administrator sets it and the account never reads it, and answered
     /// once get-account-prices reads it. The fleet holds no account: its amounts are the platform's settings themselves.
     /// </summary>
-    private async Task SetAccountPriceAsync(CloudEventRequest request, JsonObject payload)
+    private Task SetAccountPriceAsync(CloudEventRequest request, JsonObject payload)
     {
         var definition = PlatformSettings.FindAccountPrice(Text(payload, "Name"))
             ?? throw new InvalidPayloadException($"Name must be an amount get-account-prices lists: {string.Join(", ", PlatformSettings.AccountPrices.Select(d => d.Name))}.");
-        var tenant = Text(payload, "TenantId")!;
-        if (string.Equals(tenant.Trim(), settings.FleetTenantId.Trim(), StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(Text(payload, "TenantId")!.Trim(), settings.FleetTenantId.Trim(), StringComparison.OrdinalIgnoreCase))
             throw new InvalidPayloadException("TenantId: the fleet's amounts are the platform's own: change them with set-platform-setting.");
+        return HoldForAccountAsync(request, payload, definition, "get-account-prices", "end the override", "The account's prices", "get-fleet lists the accounts that host a node");
+    }
+
+    /// <summary>
+    /// An account's own value of a platform setting (spec#148 decision 8), or the platform's again with Value "default". Recorded as
+    /// set-account-price records a price, by a name set-setting does not take, so only an administrator gives it; the account reads
+    /// it where the setting applies (get-registry). Answered once get-account-settings reads it.
+    /// </summary>
+    private Task SetAccountSettingAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var definition = PlatformSettings.FindAccountOwn(Text(payload, "Name"))
+            ?? throw new InvalidPayloadException($"Name must be a setting get-account-settings lists: {string.Join(", ", PlatformSettings.AccountOwn.Select(d => d.Name))}.");
+        return HoldForAccountAsync(request, payload, definition, "get-account-settings", "give the account the platform's value again", "The account's settings", "the admin feed's facts and get-fleet name accounts");
+    }
+
+    /// <summary>
+    /// An administrator's value of a setting for one open account, or its end with Value "default", recorded on the account's own
+    /// stream and answered once the read named reads it. Ending what was never set is no change, so no fact: the aggregate would
+    /// record the first value of a name it does not hold.
+    /// </summary>
+    private async Task HoldForAccountAsync(CloudEventRequest request, JsonObject payload, PlatformSettingDefinition definition, string readBack, string ends, string what, string whereAccounts)
+    {
+        var tenant = Text(payload, "TenantId")!;
         var ending = Text(payload, "Value") == PlatformSettings.NoOverride;
         var (value, refusal) = ending ? (PlatformSettings.NoOverride, null) : definition.Canonical(payload["Value"]);
-        if (refusal is not null) throw new InvalidPayloadException($"{refusal} Or {PlatformSettings.NoOverride}, to end the override.");
+        if (refusal is not null) throw new InvalidPayloadException($"{refusal} Or {PlatformSettings.NoOverride}, to {ends}.");
         var (read, account) = await store.TryGetAccountAsync(tenant);
         if (!read) throw new PlatformUnavailableException("The account could not be read; try again in a moment.");
-        if (account is null || account.ClosedAt is not null) throw new InvalidPayloadException("TenantId: no open account has this id; get-fleet lists the accounts that host a node.");
+        if (account is null || account.ClosedAt is not null) throw new InvalidPayloadException($"TenantId: no open account has this id; {whereAccounts}.");
         if (ending)
         {
-            // Ending what was never set is no change, so no fact: the aggregate would record the first value of a name it does not hold.
             var (heldRead, held) = await store.TryGetTenantSettingsAsync(tenant);
-            if (!heldRead) throw new PlatformUnavailableException("The account's prices could not be read; try again in a moment.");
+            if (!heldRead) throw new PlatformUnavailableException($"{what} could not be read; try again in a moment.");
             if (!held.Any(s => s.Name == definition.Name)) return;
         }
         payload["Value"] = value;
         await ForwardAsync(request, "set-setting", payload);
         if (!await Settle.UntilAsync(async () => (await store.TryGetTenantSettingsAsync(tenant)) is (true, var all) && all.Any(s => s.Name == definition.Name && s.Value == value), Within))
-            throw new PlatformUnavailableException($"The new value of {definition.Name} is not confirmed yet: read get-account-prices in a moment, and set it again if it does not show.");
+            throw new PlatformUnavailableException($"The new value of {definition.Name} is not confirmed yet: read {readBack} in a moment, and set it again if it does not show.");
     }
 
     /// <summary>

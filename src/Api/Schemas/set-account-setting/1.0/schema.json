@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetAccountSetting",
+  "description": "USE THIS WHEN AN ADMINISTRATOR SAYS one account should have its own value of a platform setting, such as a larger registry quota for a client whose images need more: gives that account its own value, or the platform's again with Value default (spec#148). Name is a setting get-account-settings lists; Value is a whole number in its unit within the bounds it lists, or default. Every other account keeps the platform's value, and set-platform-setting changing it later moves no account that holds its own. The account reads its value where the setting applies (get-registry's quota_bytes) and never sets it. A value the account already holds, or ending one it does not hold, changes nothing. Produces: TenantSettingSetV1 on the account's stream.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account's id, as the admin feed's facts and get-fleet name it." },
+    "Name": { "type": "string", "enum": ["registry.quota_bytes"], "description": "The setting, as get-account-settings lists it." },
+    "Value": { "type": ["integer", "string"], "description": "The account's own value: a whole number in the setting's unit (bytes for registry.quota_bytes: 107374182400 is 100 GiB), as a JSON integer or its digits, or default to give the account the platform's value again." }
+  },
+  "required": ["TenantId", "Name", "Value"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "admin",
+  "impact": {
+    "categories": ["configuration"],
+    "confirmation": "required",
+    "warning": "This account holds its own value from now, whatever the platform's becomes, until it is set back to default."
+  }
+}

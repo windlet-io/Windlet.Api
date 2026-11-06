@@ -58,7 +58,7 @@ public static class RegistryQueries
                         }
                       },
                       "token_seconds": { "type": "integer", "description": "How long a login's token works; the client asks for another on its own. A token already issued works that long whatever becomes of the key: one issued before the key was revoked still pushes and pulls until it runs out" },
-                      "quota_bytes": { "type": "integer", "description": "The account's quota in the registry, its images' layers counted once each: the platform's registry.quota_bytes setting, which an administrator sets for every account. What it keeps is not measured yet, so no push is refused for it: keep within it" },
+                      "quota_bytes": { "type": "integer", "description": "The account's quota in the registry, its images' layers counted once each: the platform's registry.quota_bytes setting, which an administrator sets for every account, or this account's own when an administrator gave it one. What it keeps is not measured yet, so no push is refused for it: keep within it" },
                       "untagged": { "type": "string", "description": "What becomes of an image no tag points at, and when" }
                     }
                   }
@@ -67,7 +67,8 @@ public static class RegistryQueries
             Execute: async (tenant, _) =>
             {
                 var (read, set) = await reader.TryGetPlatformSettingsAsync();
-                if (!read) return QueryResult.Unavailable("UNAVAILABLE", "The registry's quota could not be read; try again in a moment.");
+                var (ownRead, own) = read ? await reader.TryGetTenantSettingsAsync(tenant) : (false, []);
+                if (!ownRead) return QueryResult.Unavailable("UNAVAILABLE", "The registry's quota could not be read; try again in a moment.");
                 var quota = PlatformSettings.Find(PlatformSettings.RegistryQuotaBytes)!;
                 return QueryResult.Ok(new
             {
@@ -81,7 +82,7 @@ public static class RegistryQueries
                     command = $"docker login {registry.Host} --username {tenant} --password-stdin"
                 },
                 token_seconds = Math.Max(60, registry.TokenSeconds),
-                quota_bytes = quota.ValueOf(set.FirstOrDefault(s => s.Name == quota.Name)),
+                quota_bytes = PlatformSettings.ValueFor(quota, set, own),
                 untagged = Untagged(registry)
             });
             }));

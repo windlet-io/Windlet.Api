@@ -172,6 +172,87 @@ public static class SettingsQueries
             Scope: QueryLanes.Admin));
 
         endpoint.Register(new QueryRegistration(
+            Schema: "get-account-settings",
+            Version: "1.0",
+            Description: "One account's own values of the platform's settings (spec#148): each setting set-account-setting can give it its own value of, the registry quota first, with the platform's value get-platform-settings holds, the account's own when an administrator gave it one, the value that holds for it, its unit and bounds, and who set it and when. The account reads what holds for it where the setting applies (get-registry's quota_bytes). Parameter: account= the account's id, as the admin feed's facts and get-fleet name it.",
+            ParametersSchema: """
+                {
+                  "description": "One account's own values of the platform's settings.",
+                  "parameters": {
+                    "type": "object",
+                    "required": ["account"],
+                    "properties": { "account": { "type": "string", "description": "The account's id, as the admin feed's facts and get-fleet name it" } },
+                    "additionalProperties": false
+                  },
+                  "response": {
+                    "type": "object",
+                    "required": ["account", "settings"],
+                    "properties": {
+                      "account": { "type": "string" },
+                      "settings": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": ["name", "label", "description", "unit", "global", "override", "value", "minimum", "maximum", "set_by", "set_by_self", "set_at"],
+                          "properties": {
+                            "name": { "type": "string", "description": "The setting, as set-account-setting's Name takes it" },
+                            "label": { "type": "string", "description": "The setting in a few words, for a person" },
+                            "description": { "type": "string", "description": "What it governs" },
+                            "unit": { "type": "string" },
+                            "global": { "type": "integer", "description": "What every account holds with no value of its own: the platform's" },
+                            "override": { "type": ["integer", "null"], "description": "This account's own value; null while it holds the platform's" },
+                            "value": { "type": "integer", "description": "What holds for this account" },
+                            "minimum": { "type": "integer" },
+                            "maximum": { "type": "integer" },
+                            "set_by": { "type": ["string", "null"], "description": "The administrator who gave it its own value; null with none" },
+                            "set_by_self": { "type": "boolean", "description": "Whether that administrator is you" },
+                            "set_at": { "type": ["string", "null"], "format": "date-time" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                """,
+            Execute: async (_, p) =>
+            {
+                var account = QueryParameters.Get(p, "account");
+                if (account is null) return QueryResult.Error("INVALID_PARAMETER", "account is required: the account's id, as the admin feed's facts and get-fleet name it.");
+                var caller = QueryParameters.Get(p, QueryEndpoint.AdminParameter);
+                var (exists, holder) = await reader.TryGetAccountAsync(account);
+                var (globalRead, global) = exists ? await reader.TryGetPlatformSettingsAsync() : (false, []);
+                var (accountRead, own) = globalRead ? await reader.TryGetTenantSettingsAsync(account) : (false, []);
+                if (!accountRead) return QueryResult.Unavailable("UNAVAILABLE", "The account's settings could not be read; try again in a moment.");
+                if (holder is null || holder.ClosedAt is not null) return QueryResult.Error("INVALID_PARAMETER", "account: no open account has this id; the admin feed's facts and get-fleet name accounts.");
+                return QueryResult.Ok(new
+                {
+                    account,
+                    settings = PlatformSettings.AccountOwn.Select(d =>
+                    {
+                        var held = own.FirstOrDefault(s => s.Name == d.Name);
+                        var overridden = PlatformSettings.OwnValue(d, own);
+                        var general = d.ValueOf(global.FirstOrDefault(s => s.Name == d.Name));
+                        return new
+                        {
+                            name = d.Name,
+                            label = d.Label,
+                            description = d.Description,
+                            unit = d.Unit,
+                            global = general,
+                            @override = overridden,
+                            value = overridden ?? general,
+                            minimum = d.Minimum,
+                            maximum = d.Maximum,
+                            set_by = overridden is null ? null : held!.SenderId,
+                            set_by_self = overridden is not null && caller is not null && held!.SenderKind == CommandSender.Admin && string.Equals(held.SenderId, caller, StringComparison.Ordinal),
+                            set_at = overridden is null ? null : held!.SetAt
+                        };
+                    }).ToArray()
+                });
+            },
+            Scope: QueryLanes.Admin));
+
+        endpoint.Register(new QueryRegistration(
             Schema: "get-settings",
             Version: "1.0",
             Description: "The account's own settings: how it behaves, chosen by its person (spec#148). Each with its name, what it governs, the values it takes, the value it holds now, its default (held until the account sets one), and who set it and when. Change one with set-setting. node.upgrades says how the nodes this account hosts move to a newer build: manual (the default) or automatic. Takes no parameters.",

@@ -186,6 +186,23 @@ public static partial class PlatformSettings
             "What this account's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Held, and not applied yet: it applies once an order is priced by the node it runs on (spec#201).")
     ];
 
+    /// <summary>
+    /// The platform settings an administrator may give one account its own value of (behavioralstate/spec#148 decision 8), with
+    /// set-account-setting: the registry quota first. The account holds the platform's value until then, and reads its own where the
+    /// setting applies (get-registry), never setting it.
+    /// </summary>
+    public static IReadOnlyList<PlatformSettingDefinition> AccountOwn => [Find(RegistryQuotaBytes)!];
+
+    public static PlatformSettingDefinition? FindAccountOwn(string? name) => AccountOwn.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));
+
+    /// <summary>An account's own value of a setting: what an administrator gave it, when that is one the setting takes; null while it holds the platform's.</summary>
+    public static long? OwnValue(PlatformSettingDefinition definition, IReadOnlyList<PlatformSetting> own) =>
+        own.FirstOrDefault(s => s.Name == definition.Name) is { } held && long.TryParse(held.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var v) && v >= definition.Minimum && v <= definition.Maximum ? v : null;
+
+    /// <summary>What a setting holds for one account: its own value, or else the platform's.</summary>
+    public static long ValueFor(PlatformSettingDefinition definition, IReadOnlyList<PlatformSetting> platform, IReadOnlyList<PlatformSetting> own) =>
+        OwnValue(definition, own) ?? definition.ValueOf(platform.FirstOrDefault(s => s.Name == definition.Name));
+
     /// <summary>The sites a job may reach as the platform's settings hold them.</summary>
     public static IReadOnlyList<string> Sites(IReadOnlyList<PlatformSetting> set) =>
         (set.FirstOrDefault(s => s.Name == JobsAllowedSites)?.Value ?? DefaultSites).Split(',');
