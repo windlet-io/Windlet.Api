@@ -297,7 +297,10 @@ if [(e["data"].get("name"), e["data"].get("value"), e["data"].get("set_by")) for
 s, own = http("GET", f"{ACCOUNT}/events?type=AccountPriceSet&limit=50", headers=AS_AGENT)
 if s == 200 and own.get("events"):
     fail(f"the account's stream told an override: {str(own)[:300]}")
-print("ok: told on the admin feed, never on the account's stream")
+s, own = http("GET", f"{ACCOUNT}/events?type=AccountChanged&limit=50", headers=AS_AGENT)
+if s != 200 or any(e["data"].get("event") == "TenantSettingSet" for e in own.get("events", [])):
+    fail(f"the account's stream told it a price moved, or could not be read: {s} {str(own)[:300]}")
+print("ok: told on the admin feed, never on the account's stream, not even as AccountChanged")
 send("set-account-price", "SetAccountPrice", {"TenantId": tenant, "Name": OVERRIDE, "Value": "default"})
 ended = amount(tenant, OVERRIDE)
 if ended["override"] is not None or ended["value"] != global_value or ended["set_by"] is not None:
@@ -327,8 +330,17 @@ if [(e["data"].get("name"), e["data"].get("value"), e["data"].get("set_by")) for
 s, mine = http("GET", f"{ACCOUNT}/events?type=AccountSettingSet&limit=50", headers=AS_AGENT)
 if s == 200 and mine.get("events"):
     fail(f"the account's stream told its own quota: {str(mine)[:300]}")
+changed = []
+for _ in range(20):
+    s, mine = http("GET", f"{ACCOUNT}/events?type=AccountChanged&limit=50", headers=AS_AGENT)
+    changed = [e for e in (mine or {}).get("events", []) if e["data"].get("event") == "TenantSettingSet"] if s == 200 else []
+    if changed:
+        break
+    time.sleep(0.5)
+if len(changed) != 1 or set(changed[0]["data"]) != {"event"}:
+    fail(f"the account's stream did not tell it once that a setting moved, by name alone (spec#246): {s} {str(changed)[:300]}")
 send("set-account-setting", "SetAccountSetting", {"TenantId": tenant, "Name": QUOTA, "Value": "default"})
-print("ok: an account's own registry quota is told on the admin feed as AccountSettingSet, never on its stream, and ended")
+print("ok: an account's own registry quota is told on the admin feed as AccountSettingSet, its stream hears only AccountChanged, and it ended")
 
 # 4. The disk a size includes is a platform setting (spec#241): get-menu serves it, a new order gets it and is refused less, and an
 # order taken keeps its own once the disk is put back.

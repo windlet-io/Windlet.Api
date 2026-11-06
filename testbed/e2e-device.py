@@ -193,6 +193,18 @@ if agents["e2e unused"]["last_used_at"] is not None:
 if account_newest()["eventNumber"] != before:
     fail("using a key appended a fact to the account's stream")
 print("ok: a key in use shows its last use, a key never used does not, and no fact comes of either")
+# 5e. A key minted is told on the account's stream as AccountChanged, by the change's name alone (spec#246), so an open account
+# page re-reads get-account.
+minted = []
+for _ in range(20):
+    s, told = http("GET", f"{API}/api/best/tenants/{TENANT}/events?type=AccountChanged&limit=100", headers={"X-Api-Key": second})
+    minted = [e for e in (told or {}).get("events", []) if e["data"].get("event") == "ApiKeyGenerated"] if s == 200 else []
+    if minted and any(e["data"].get("event") == "ApiKeyRevoked" for e in told.get("events", [])):
+        break
+    time.sleep(0.5)
+if not minted or any(set(e["data"]) != {"event"} for e in told.get("events", [])) or unused["key_id"] in json.dumps(told):
+    fail(f"the account's stream did not tell its keys' changes as AccountChanged by name alone: {s} {str(told)[:400]}")
+print("ok: the account's stream tells AccountChanged for each key minted and revoked, naming no key")
 command("revoke-api-key", "RevokeApiKey", {"TenantId": TENANT, "KeyId": unused["key_id"]})
 
 # 6. The agent opts the account's nodes into automatic upgrades (spec#134, spec#148 decision 9): one fact on the account's
