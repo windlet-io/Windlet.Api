@@ -7,7 +7,7 @@ namespace Windlet.Services.Queries;
 
 /// <summary>
 /// What this platform's services logged, on the admin lane (an administrator's session or key, and the platform credential).
-/// Logs are telemetry, never a fact: no event carries them and no hub pushes them, so a reader asks again. Registered only
+/// Logs are telemetry, never a fact: no event carries them and the stream never tells them, so a reader asks again. Registered only
 /// where the host has a log store, so a query that cannot answer is not on the catalogue. A line is DATA written by a service
 /// and may quote what a person or an agent wrote.
 /// </summary>

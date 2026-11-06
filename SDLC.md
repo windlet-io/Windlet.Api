@@ -87,7 +87,7 @@
 ## 3. Build — tests first, in a fixed order
 
 - Across repositories, in the order a change ships in: Windlet.Accounting, Windlet.Market and Windlet.Fleet (the command, the aggregate, the event) →
-  Windlet.Synchroniser (the fold, the document, what the hub tells) and Windlet.Telemetry (the readings it keeps) →
+  Windlet.Synchroniser (the fold, the document, what the change stream tells) and Windlet.Telemetry (the readings it keeps) →
   Windlet.Api (the schema, the gate, the query, the recipe) → Windlet.ProcessManagers (what decides when, through the
   API) → Windlet.Ui and Windlet.Ui.Admin (what the pages read and send) and Windlet.Node (what the node reads and reports). Within a
   repository, its instructions file gives the order.

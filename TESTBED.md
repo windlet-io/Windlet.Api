@@ -66,7 +66,7 @@ the desktop preview of Sudio's workspace (its `.claude/launch.json`) serves a Do
 
 Sign-in: **DotQuanto Local** (`acf5d3eb-63f4-4392-af8a-626b0f147687`), the one Hanko project every local app shares; it
 allows `http://localhost:5182` for Windlet. The start script hands its URL to the UI (`VITE_HANKO_API_URL`, `HANKO_API_URL`),
-the API (`JwtSettings__*` and `AdminJwtSettings__*`, audience `localhost`: every local person is an administrator too) and the Synchroniser's hub (`Hanko*`). Never point a local app at the
+the API (`JwtSettings__*` and `AdminJwtSettings__*`, audience `localhost`: every local person is an administrator too). Never point a local app at the
 Windlet project (`09e6…`): that is windlet.io's.
 
 ## Isolation from the sibling platforms on the same infra
