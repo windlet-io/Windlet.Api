@@ -157,6 +157,15 @@ def fact(kind, order, data=None):
             "datacontenttype": "application/json", "correlationid": order, "data": data or {"job": order}}
 
 
+def told(tenant, kind, correlation, key, matching):
+    """The account's own events of one kind and correlation, from the event log, once one of them matches."""
+    def probe():
+        s, r = http("GET", f"{API}/api/best/tenants/{tenant}/events?type={kind}&correlationid={correlation}", headers={"X-Api-Key": key})
+        events = (r.get("events") or []) if s == 200 and isinstance(r, dict) else []
+        return events if any(matching(e) for e in events) else None
+    return eventually(f"{kind} on {tenant}'s stream", probe)
+
+
 def run_order(owner, owner_key, node_tenant, node_id, node_name, **extra):
     order = str(uuid.uuid4())
     s, r = command(owner, "run-job", "RunJob", {"CorrelationId": order, "TenantId": owner, "Size": "small", "Image": "ghcr.io/example/train:1.2",
@@ -193,6 +202,10 @@ s, storage = query(owner, "get-storage", owner_key)
 if s != 200 or [(o["key"], o["bytes"]) for o in storage["objects"]] != [("data/train.bin", len(data))] or storage["used_bytes"] != len(data):
     fail(f"get-storage does not list the upload from its facts: {s} {storage}")
 print(f"ok: the upload is stored and listed from the facts ({storage['used_bytes']} of {storage['quota_bytes']} bytes)")
+stored = told(owner, "StorageChanged", owner, owner_key, lambda e: e["data"].get("event") == "ObjectStored")
+if "data/train.bin" in json.dumps(stored):
+    fail(f"StorageChanged names the object's key: {stored}")
+print("ok: the account's stream tells the object stored as StorageChanged, never its key (spec#246)")
 s, url = query(owner, "get-object-url?key=data/train.bin", owner_key)
 s2, body, _ = raw("GET", url["url"])
 if s != 200 or s2 != 200 or body != data:
@@ -229,6 +242,12 @@ order, s, r = run_order(owner, owner_key, stranger, node_id, node_name, Inputs=[
 if s != 201:
     fail(f"run-job refused the account's own input: {s} {r}")
 place(order, owner, stranger, node_id, node_name)
+told(owner, "OrderChanged", order, owner_key, lambda e: e["data"] == {"order": order, "event": "InputsResolved"})
+print("ok: the order's inputs resolved are told to its account as OrderChanged, the order and the event alone (spec#246)")
+moved = told(stranger, "NodeChanged", node_id, stranger_key, lambda e: e["data"] == {"node": node_name, "event": "JobPlaced"})
+if order in json.dumps(moved) or owner in json.dumps(moved):
+    fail(f"the node's operator was told the order or its account: {moved}")
+print("ok: the node's operator is told another account's order placed on it as NodeChanged, never the order (spec#246)")
 inputs_url = f"{API}/api/best/tenants/{stranger}/queries/get-job-inputs?order={order}"
 inputs = eventually("the inputs", lambda: (lambda sr: sr[1] if sr[0] == 200 else None)(http("GET", inputs_url, headers={"X-Api-Key": node_key})))
 if [(i["key"], i["bytes"], i["unpack"]) for i in inputs] != [("data/train.bin", len(data), False)]:

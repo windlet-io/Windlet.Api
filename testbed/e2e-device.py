@@ -133,6 +133,18 @@ if json.dumps(view).find(first) >= 0 or json.dumps(view).find(second) >= 0:
 if account_with(first)[0] != 200:
     fail("the page key stopped opening the account when an agent signed in")
 print("ok: both keys open the account, each listed by name, and neither is read back")
+deadline = time.time() + 30
+while True:
+    s, told = http("GET", f"{API}/api/best/tenants/{TENANT}/events?type=RegistrationChanged&correlationid={TENANT}", headers={"X-Api-Key": second})
+    told = [e for e in (told.get("events") or [])] if s == 200 and isinstance(told, dict) else []
+    if {"approved", "claimed"} <= {e["data"].get("status") for e in told if e["data"].get("agent") == "e2e-lane on a second machine"}:
+        break
+    if time.time() > deadline:
+        fail(f"the account's stream did not tell the registration claimed as RegistrationChanged with the agent's label: {s} {str(told)[:400]}")
+    time.sleep(0.5)
+if any(device_code.split(".")[0] in json.dumps(e) or registration_id in json.dumps(e) or user_code in json.dumps(e) for e in told):
+    fail("RegistrationChanged names the registration's id or the code the agent showed")
+print("ok: the account's stream tells the registration approved and claimed, by the agent's label alone (spec#246)")
 s, root = http("GET", f"{API}/api/best/tenants", headers={"X-Api-Key": second})
 if s != 200 or root["tenants"][0]["tenant_id"] != TENANT:
     fail(f"the tenants root did not find the account by its key: {s} {str(root)[:300]}")
