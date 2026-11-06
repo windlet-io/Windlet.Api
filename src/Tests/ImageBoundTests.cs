@@ -41,12 +41,19 @@ public class ImageBoundTests
         _factory.Dispose();
     }
 
-    private async Task Node(string name, long? bound, long? room = null, bool draining = false, long hostMemoryBytes = 200L * 1024 * 1024 * 1024)
+    private static object Card(string name, long gib) => new
+    {
+        id = "GPU-" + name.Replace(' ', '-'), vendor = "nvidia", name,
+        memory = new { total_bytes = gib * 1024 * 1024 * 1024, free_bytes = gib * 1024 * 1024 * 1024 },
+        compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
+    };
+
+    private async Task Node(string name, long? bound, long? room = null, bool draining = false, long hostMemoryBytes = 200L * 1024 * 1024 * 1024, object? device = null)
     {
         var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, name);
         using var client = _factory.WithKey(key);
         var sent = await client.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-readings", "ReportReadings",
-            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = hostMemoryBytes, ImageBoundBytes = bound, ImageRoomBytes = room, Draining = draining }));
+            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { device ?? A100 }, HostMemoryBytes = hostMemoryBytes, ImageBoundBytes = bound, ImageRoomBytes = room, Draining = draining }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
     }
 
@@ -112,6 +119,38 @@ public class ImageBoundTests
             Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _renter, Offer = "a100-80gb", Image = Image("qwen"), DeadlineSeconds = 600 }));
         Assert.That(byOffer.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "by the offer only lab-roomy serves it, and it pulls 8 GB at most");
         Assert.That(await byOffer.Content.ReadAsStringAsync(), Does.Contain("Image"));
+    }
+
+    private Task<HttpResponseMessage> ByFilter(string image, double? most = null) =>
+        _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob", most is { } cap
+            ? new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _renter, Filter = "cuda-24gb", Image = image, DeadlineSeconds = 600, MaxPricePerSecond = cap }
+            : (object)new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _renter, Filter = "cuda-24gb", Image = image, DeadlineSeconds = 600 }));
+
+    [Test]
+    public async Task A_filter_order_is_not_held_to_a_node_whose_card_no_accepted_offer_names()
+    {
+        await Node("lab-unnamed", Large, device: Card("a card no offer names", 80));
+        await Node("lab-a100", Small);
+        _factory.Images.Sizes[Image("qwen")] = 9_050_000_000L;
+
+        var refused = await ByFilter(Image("qwen"));
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest),
+            "market-pm places a filter order only on a card an accepted offer names, so the unnamed card's large bound holds nothing (spec#267)");
+        Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("Image"));
+    }
+
+    [Test]
+    public async Task A_filter_order_with_a_cap_is_held_to_the_cards_of_the_offers_the_cap_keeps()
+    {
+        await Node("lab-a100", Large);
+        await Node("lab-4090", Small, device: Card("NVIDIA GeForce RTX 4090", 24));
+        _factory.Images.Sizes[Image("qwen")] = 9_050_000_000L;
+
+        Assert.That((await ByFilter(Image("qwen"))).StatusCode, Is.EqualTo(HttpStatusCode.Created), "uncapped, the A100's offer is accepted and its node holds the image");
+        var refused = await ByFilter(Image("qwen"), most: 0.0003);
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest),
+            "capped below the A100's price, the order is placed on the 4090 alone, whose node pulls 8 GB at most (spec#267)");
+        Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("Image"));
     }
 
     [Test]
