@@ -7,7 +7,7 @@ offer and by a filter: each order's get-orders shows what it asked for and the o
 price; a MaxPricePerSecond below every accepted offer is refused naming it, and an order by size still reads as it did. The
 administrator then reads get-offers, prices an offer up and adds a device name to another through set-offers alone: get-menu answers the
 new price and get-offers the new name, both orders keep the prices they were queued with, and a new order takes the new one. A device
-name on two offers is refused. The menu is put back with the lists the run found,
+name on two offers is refused, and an offer's disk lowered under a filter's is named in set-offers' answer as no longer in it (spec#274). The menu is put back with the lists the run found,
 as the menu.offers and menu.filters settings, which then stand (a platform setting is never unset): from then on set-offers,
 not menu.json, changes this testbed's menu. Free (nothing is placed), under a minute.
 
@@ -35,6 +35,9 @@ registrations = set()
 accounts = []
 found = {}
 last_ms = 0
+
+
+GIB = 1024 ** 3
 
 
 def stamp():
@@ -213,7 +216,9 @@ if "NVIDIA GeForce RTX 3090" not in json.dumps(refused):
     fail(f"a device name on two offers is not refused naming it: {refused}")
 print("ok: a device name on two offers is refused naming it")
 named = [dict(w, DeviceNames=w["DeviceNames"] + [NEW_NAME]) if w["Id"] == "a100-80gb" else w for w in changed]
-send(LANE, "set-offers", "SetOffers", {"Offers": named}, AS_ADMIN)
+answered = send(LANE, "set-offers", "SetOffers", {"Offers": named}, AS_ADMIN)
+if (answered.get("answer") or {}).get("dropped") != []:
+    fail(f"a price and a device name changed took an offer out of a filter, says set-offers: {answered.get('answer')}")
 s, menu = http("GET", f"{API}/api/best/public/queries/get-menu")
 if next(x for x in menu["offers"] if x["id"] == "rtx-4090")["price_per_second"] != dearer:
     fail("get-menu does not answer the price set-offers set")
@@ -228,6 +233,19 @@ after = order({"Offer": "rtx-4090"})
 if view(after)["receipt"]["price_per_second"] != dearer:
     fail(f"a new order does not take the price as set: {view(after)['receipt']}")
 print("ok: both orders keep the prices they were queued with, and a new order takes the price as set")
+
+s, menu = http("GET", f"{API}/api/best/public/queries/get-menu")
+pair = next(((o, f["id"]) for f in offers["filters"] if (f.get("disk_bytes") or 0) > GIB
+             for o in next(x for x in menu["filters"] if x["id"] == f["id"])["offers"]
+             if len(next(x for x in menu["filters"] if x["id"] == f["id"])["offers"]) > 1), None)
+if pair is None:
+    fail("no filter with a disk floor accepts two offers, so no offer can be lowered out of one")
+lowered_offer, lowered_from = pair
+under = [dict(w, DiskBytes=next(f for f in offers["filters"] if f["id"] == lowered_from)["disk_bytes"] - GIB) if w["Id"] == lowered_offer else w for w in named]
+answered = send(LANE, "set-offers", "SetOffers", {"Offers": under}, AS_ADMIN)
+if {"offer": lowered_offer, "filter": lowered_from} not in (answered.get("answer") or {}).get("dropped", []):
+    fail(f"set-offers does not name {lowered_offer} as no longer in {lowered_from} once its disk is under the filter's: {answered.get('answer')}")
+print(f"ok: {lowered_offer}'s disk lowered under {lowered_from}'s, set-offers answers it is no longer in that filter (spec#274)")
 
 for oid in (by_offer, by_filter, by_size, after):
     send(SURFACE, "stop-job", "StopJob", {"CorrelationId": oid, "TenantId": tenant}, AS_RENTER)
