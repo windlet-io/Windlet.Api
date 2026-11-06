@@ -274,15 +274,15 @@ public static class Views
     /// devices serving it that are free (null when it is not offered). The counts themselves only when <paramref name="counts"/>: the
     /// public surface never tells how many devices the platform has (behavioralstate/spec#187).
     /// </summary>
-    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts, IReadOnlyList<string> sites, IReadOnlyList<string> sizesWithNetwork, IReadOnlyList<string> sizesWithPort, long relayGibPerOrder, IReadOnlyList<string> sizesThatLand, long? inputSeconds = null, Func<Size, (long Low, long High, DateTime MeasuredSince)?>? download = null, Func<Size, long?>? imageMost = null, Func<Size, IReadOnlyList<string>>? shortOf = null, Func<Size, long?>? diskMost = null, Func<IReadOnlyList<Size>, (int Devices, int Free)>? countAny = null) => new
+    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts, IReadOnlyList<string> sites, IReadOnlyList<string> sizesWithNetwork, IReadOnlyList<string> sizesWithPort, long relayGibPerOrder, IReadOnlyList<string> sizesThatLand, long? inputSeconds = null, Func<Size, (long Low, long High, DateTime MeasuredSince)?>? download = null, Func<Size, long?>? imageMost = null, Func<Size, IReadOnlyList<string>>? shortOf = null, Func<Size, long?>? diskMost = null, Func<IReadOnlyList<Size>, (int Devices, int Free)>? countAny = null, IReadOnlyList<string>? offersWithNetwork = null, IReadOnlyList<string>? offersWithPort = null, IReadOnlyList<string>? offersThatLand = null) => new
     {
         cloud = "windlet",
         currency = menu.Sizes.Count == 0 && menu.Offers.Count == 0 ? null : menu.Currency,
         max_disk_bytes = menu.MaxDiskBytes,
         extra_disk_price_per_gib_second = menu.ExtraDiskPricePerGibSecond,
-        job_network = new { sites, sizes = sizesWithNetwork },
-        job_port = new { sizes = sizesWithPort, relay_gib_per_order = relayGibPerOrder },
-        job_land = new { sizes = sizesThatLand },
+        job_network = new { sites, sizes = sizesWithNetwork, offers = offersWithNetwork ?? [] },
+        job_port = new { sizes = sizesWithPort, offers = offersWithPort ?? [], relay_gib_per_order = relayGibPerOrder },
+        job_land = new { sizes = sizesThatLand, offers = offersThatLand ?? [] },
         input_seconds = inputSeconds,
         sizes = menu.Sizes.Select(s =>
         {
@@ -321,6 +321,11 @@ public static class Views
                 ["price_per_hour"] = PerHour(o.PricePerSecond)
             };
             Room(view, offered, available, devices, free, shortOf?.Invoke(o.Floors) ?? [], counts);
+            if (counts)
+            {
+                view["image_most_bytes"] = imageMost?.Invoke(o.Floors);
+                view["disk_most_bytes"] = diskMost?.Invoke(o.Floors);
+            }
             return view;
         }).ToArray(),
         filters = menu.Filters.Select(f =>
@@ -344,9 +349,17 @@ public static class Views
                 ["price_per_hour"] = accepted.Count == 0 ? null : new JsonObject { ["low"] = PerHour(accepted.Min(o => o.PricePerSecond)), ["high"] = PerHour(accepted.Max(o => o.PricePerSecond)) }
             };
             Room(view, offered, available, devices, free, reasons, counts);
+            if (counts)
+            {
+                // An order of the filter may be placed as any offer it accepts: the most any of them can get.
+                view["image_most_bytes"] = Most(accepted.Select(o => imageMost?.Invoke(o.Floors)));
+                view["disk_most_bytes"] = Most(accepted.Select(o => diskMost?.Invoke(o.Floors)));
+            }
             return view;
         }).ToArray()
     };
+
+    private static long? Most(IEnumerable<long?> figures) => figures.Where(f => f is not null).Max();
 
     private static JsonObject ComputeView(Compute compute) => new() { ["api"] = compute.Api, ["version"] = compute.Version };
 

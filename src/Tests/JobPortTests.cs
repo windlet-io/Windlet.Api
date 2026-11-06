@@ -136,11 +136,22 @@ public class JobPortTests
     public async Task A_node_says_it_offers_ports_and_the_fleet_the_board_and_the_menu_read_it_back()
     {
         await Node("no-ports", false);
-        Assert.That((await Menu()).GetProperty("job_port").GetProperty("sizes").GetArrayLength(), Is.Zero);
+        var before = await Menu();
+        Assert.That(before.GetProperty("job_port").GetProperty("sizes").GetArrayLength(), Is.Zero);
+        Assert.That(before.GetProperty("job_port").GetProperty("offers").GetArrayLength(), Is.Zero);
 
         await Node("ports", true);
         var menu = await Menu();
         Assert.That(menu.GetProperty("job_port").GetProperty("sizes").EnumerateArray().Select(s => s.GetString()), Does.Contain("small"));
+        Assert.That(menu.GetProperty("job_port").GetProperty("offers").EnumerateArray().Select(s => s.GetString()), Is.EqualTo(new[] { "a100-80gb" }),
+            "an order by an offer can tell whether a node giving ports serves its card (spec#267)");
+        var a100 = menu.GetProperty("offers").EnumerateArray().Single(o => o.GetProperty("id").GetString() == "a100-80gb");
+        var cuda24 = menu.GetProperty("filters").EnumerateArray().Single(f => f.GetProperty("id").GetString() == "cuda-24gb");
+        foreach (var signedIn in new[] { a100, cuda24 })
+            Assert.That(signedIn.TryGetProperty("disk_most_bytes", out _) && signedIn.TryGetProperty("image_most_bytes", out _), Is.True, "signed in, an offer and a filter say the most disk and image, as a size does");
+        var open = await Testbed.Json(await _factory.CreateClient().GetAsync("/api/best/public/queries/get-menu"));
+        Assert.That(open.GetProperty("offers").EnumerateArray().Concat(open.GetProperty("filters").EnumerateArray()).Any(o => o.TryGetProperty("disk_most_bytes", out _) || o.TryGetProperty("image_most_bytes", out _)), Is.False,
+            "without a credential, never");
         Assert.That(menu.GetProperty("job_port").GetProperty("relay_gib_per_order").GetInt64(), Is.EqualTo(100));
 
         var board = await Testbed.Json(await _factory.AsPlatform().GetAsync($"{Lane}/queries/get-market-board"));

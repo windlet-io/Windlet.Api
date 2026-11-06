@@ -142,6 +142,7 @@ public class JobNetworkTests
 
         await Node("lab-b", true);
         Assert.That((await Menu()).GetProperty("job_network").GetProperty("sizes").EnumerateArray().Select(s => s.GetString()), Does.Contain("small"));
+        Assert.That((await Menu()).GetProperty("job_network").GetProperty("offers").EnumerateArray().Select(s => s.GetString()), Is.EqualTo(new[] { "a100-80gb" }), "spec#267");
         var board = (await Board()).GetProperty("nodes").EnumerateArray().ToDictionary(n => n.GetProperty("name").GetString()!, n => n.GetProperty("job_network").GetBoolean());
         Assert.That((board["lab-a"], board["lab-b"]), Is.EqualTo((false, true)));
     }

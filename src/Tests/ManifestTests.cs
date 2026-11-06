@@ -207,11 +207,21 @@ public class ManifestTests
         var index = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/workflows"));
         foreach (var w in index.GetProperty("workflows").EnumerateArray())
             read.Add(await client.GetStringAsync($"/api/best/tenants/acc-ordering/workflows/{w.GetProperty("id").GetString()}"));
-        Assert.That(read, Has.None.Match(@"(?i)((ordered|order it|order a job) by (a )?size\b|on a size of the menu|for a size of the menu|choose a size from the menu|a job is ordered by a size|until run-job takes an offer)"),
+        Assert.That(read, Has.None.Match(@"(?i)((ordered|order it|order a job) by (a )?size\b|on a size of the menu|for a size of the menu|choose a size from the menu|a job is ordered by a size|until (run-job|it) takes an offer|choose a size whose|pick a size that)"),
             "run-job takes an Offer, a Filter or a Size (spec#267)");
 
         var runAJob = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/workflows/io.windlet.workflows.run-a-job"));
         var pushAndRun = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/workflows/io.windlet.workflows.push-and-run-an-image"));
+        var stacked = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/workflows/io.windlet.workflows.run-a-model"));
+        foreach (var w in index.GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()!))
+        {
+            var steps = (await Testbed.Json(await client.GetAsync($"/api/best/tenants/acc-ordering/workflows/{w}"))).GetProperty("steps").EnumerateArray().ToList();
+            var run = steps.Where(s => s.GetProperty("dataschema").GetString()!.Contains("/run-job/")).Select(s => s.GetProperty("guidance").GetString()!).ToList();
+            if (run.Count == 0 || w == "io.windlet.workflows.run-a-model") continue;
+            Assert.That(run.Any(r => r.Contains("offer", StringComparison.OrdinalIgnoreCase) || r.StartsWith("As in run-a-job", StringComparison.Ordinal)), Is.True,
+                $"{w}: a run-job step names an offer or orders as run-a-job does, since a stack alone orders by its size");
+        }
+        Assert.That(stacked.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("guidance").GetString()!.Contains("the stack's size")), Is.True);
         foreach (var recipe in new[] { runAJob, pushAndRun })
         {
             var guidance = recipe.GetProperty("steps").EnumerateArray().Select(s => (Schema: s.GetProperty("dataschema").GetString()!.Split('/')[^2], Text: s.GetProperty("guidance").GetString()!)).ToList();
