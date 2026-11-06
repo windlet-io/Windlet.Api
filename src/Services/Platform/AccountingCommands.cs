@@ -301,6 +301,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
     {
         var definition = PlatformSettings.FindAccountOwn(Text(payload, "Name"))
             ?? throw new InvalidPayloadException($"Name must be a setting get-account-settings lists: {string.Join(", ", PlatformSettings.AccountOwn.Select(d => d.Name))}.");
+        if (string.Equals(Text(payload, "TenantId")!.Trim(), settings.FleetTenantId.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidPayloadException("TenantId: the fleet's account rents nothing and holds the platform's values: change them with set-platform-setting.");
         return HoldForAccountAsync(request, payload, definition, "get-account-settings", "give the account the platform's value again", "The account's settings", "the admin feed's facts and get-fleet name accounts");
     }
 

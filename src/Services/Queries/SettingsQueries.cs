@@ -70,7 +70,7 @@ public static class SettingsQueries
                             name = d.Name,
                             category = d.Category,
                             label = d.Label,
-                            description = d.Description,
+                            description = PlatformSettings.FindAccountOwn(d.Name) is null ? d.Description : $"{d.Description} {PlatformSettings.OwnValueHeld}",
                             type = d.IsSites ? "sites" : d.IsText ? "text" : "integer",
                             unit = d.Unit,
                             value,
@@ -218,6 +218,8 @@ public static class SettingsQueries
             {
                 var account = QueryParameters.Get(p, "account");
                 if (account is null) return QueryResult.Error("INVALID_PARAMETER", "account is required: the account's id, as the admin feed's facts and get-fleet name it.");
+                if (string.Equals(account.Trim(), settings.FleetTenantId.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return QueryResult.Error("INVALID_PARAMETER", "account: the fleet's account rents nothing and holds the platform's values: read them with get-platform-settings.");
                 var caller = QueryParameters.Get(p, QueryEndpoint.AdminParameter);
                 var (exists, holder) = await reader.TryGetAccountAsync(account);
                 var (globalRead, global) = exists ? await reader.TryGetPlatformSettingsAsync() : (false, []);

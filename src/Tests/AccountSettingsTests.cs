@@ -128,6 +128,24 @@ public class AccountSettingsTests
         var read = await session.GetAsync($"{Lane}/queries/get-account-settings?account=no-such-account");
         Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That(await read.Content.ReadAsStringAsync(), Does.Contain("account"));
+
+        var fleet = await Give(session, "fleet-001", Quota, 100 * GiB);
+        Assert.That(fleet.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the fleet's account rents nothing");
+        Assert.That(await fleet.Content.ReadAsStringAsync(), Does.Contain("TenantId").And.Contain("set-platform-setting"));
+        var fleetRead = await session.GetAsync($"{Lane}/queries/get-account-settings?account=fleet-001");
+        Assert.That(fleetRead.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the reader stands in an open account for the fleet, so it is refused by its id");
+        Assert.That(await fleetRead.Content.ReadAsStringAsync(), Does.Contain("get-platform-settings"));
+    }
+
+    [Test]
+    public async Task Get_platform_settings_says_which_settings_one_account_can_hold_its_own_value_of()
+    {
+        using var session = _factory.WithAdminSession(_admin);
+        var read = await session.GetAsync($"{Lane}/queries/get-platform-settings");
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), await read.Content.ReadAsStringAsync());
+        var settings = (await Testbed.Json(read)).GetProperty("settings").EnumerateArray().ToDictionary(s => s.GetProperty("name").GetString()!, s => s.GetProperty("description").GetString()!);
+        Assert.That(settings[Quota], Does.Contain(PlatformSettings.OwnValueHeld), "whoever moves it learns it moves not every account");
+        Assert.That(settings[PlatformSettings.StorageQuotaBytes], Does.Not.Contain(PlatformSettings.OwnValueHeld));
     }
 
     [Test]
