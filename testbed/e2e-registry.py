@@ -1,7 +1,8 @@
 """THE ACCOUNT'S REGISTRY (spec#144): the testbed's registry on :5187, its tokens from the API on :5180.
 
 Two throwaway accounts are onboarded and keyed through the bus (as e2e-accounts.py does). The first reads get-registry (its
-quota the platform's registry.quota_bytes setting, spec#148), logs in with its id and key (`docker login --password-stdin`),
+quota the platform's registry.quota_bytes setting, spec#148; an administrator then gives it a quota of its own with
+set-account-setting, which get-registry serves to it and not to the second, and default gives it the platform's again), logs in with its id and key (`docker login --password-stdin`),
 pushes a small image to its own namespace and pulls it back; the second logs in with its own key and is refused both
 pushing to the first's namespace and pulling from it. Then the first
 orders its image (run-job refuses the second's namespace), the order is placed on a node of the second's, as market-pm would
@@ -110,6 +111,44 @@ quota = [x["value"] for x in (settings or {}).get("settings", []) if x.get("name
 if quota != [registry["quota_bytes"]]:
     fail(f"get-registry's quota {registry['quota_bytes']} is not the platform's registry.quota_bytes setting: {s} {str(settings)[:300]}")
 print(f"ok: get-registry's quota is the platform's setting ({registry['quota_bytes']} bytes)")
+
+# The first account's own quota (spec#148 decision 8), sent for the testbed's administrator as the admin site sends it.
+AS_ADMIN = {"X-Api-Key": PLATFORM_KEY, "X-On-Behalf-Of": "admin:e2e-admin-testbed", "Content-Type": "application/cloudevents+json"}
+
+
+def account_quota(value, expect=201):
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-registry", "type": "SetAccountSetting", "datacontenttype": "application/json",
+                "dataschema": "set-account-setting/1.0", "data": {"TenantId": owner, "Name": "registry.quota_bytes", "Value": value}}
+    s, r = http("POST", f"{API}/api/best/tenants/{PLATFORM}/commands", envelope, headers=AS_ADMIN)
+    if s != expect:
+        fail(f"set-account-setting {value} answered {s}, not {expect}: {str(r)[:300]}")
+    return r
+
+
+def registry_quota(tenant, key):
+    s, r = http("GET", f"{API}/api/best/tenants/{tenant}/queries/get-registry", headers={"X-API-Key": key})
+    if s != 200:
+        fail(f"get-registry answered {s} {str(r)[:300]}")
+    return r["quota_bytes"]
+
+
+platform_quota = registry["quota_bytes"]
+own = platform_quota + 2**30
+account_quota(str(own))
+if (registry_quota(owner, owner_key), registry_quota(stranger, stranger_key)) != (own, platform_quota):
+    fail(f"get-registry does not serve the first account its own quota {own} and the second the platform's {platform_quota}")
+s, held = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/get-account-settings?account={owner}", headers={"X-Api-Key": PLATFORM_KEY, "X-On-Behalf-Of": "admin:e2e-admin-testbed"})
+row = [x for x in (held or {}).get("settings", []) if x.get("name") == "registry.quota_bytes"] if s == 200 else []
+if [(x["override"], x["global"], x["set_by"]) for x in row] != [(own, platform_quota, "e2e-admin-testbed")]:
+    fail(f"get-account-settings does not hold the first account's own quota: {s} {str(held)[:300]}")
+s, refused = http("GET", f"{API}/api/best/tenants/{owner}/queries/get-account-settings?account={owner}", headers={"X-API-Key": owner_key})
+if s == 200:
+    fail("the account read the administrator's view of its own settings")
+account_quota(str(10 * 1024 * 2**30 + 1), expect=400)
+account_quota("default")
+if registry_quota(owner, owner_key) != platform_quota:
+    fail("default did not give the first account the platform's quota again")
+print(f"ok: an administrator gave the first account its own quota ({own} bytes), served to it alone, and default ended it")
 
 code, out = docker("pull", "-q", SOURCE)
 if code != 0:
