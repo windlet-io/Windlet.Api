@@ -186,6 +186,12 @@ if s != 200 or menu["job_land"]["sizes"]:
 plain_id, plain_key = keyed_node(owner, "e2e-land-none")
 up(owner, "e2e-land-none", plain_id, plain_key, False)
 print("ok: a node up that does not offer landing")
+told = eventually("NodeChanged for the node registered", lambda: events(owner, "NodeChanged", plain_id, owner_key))
+if [e["data"] for e in told] != [{"node": "e2e-land-none", "event": "NodeRegistered"}] or "windletnode" in json.dumps(told):
+    fail(f"the account's stream did not tell its node registered as NodeChanged by name alone: {str(told)[:400]}")
+if events(owner, "NodeChanged", plain_id, plain_key):
+    fail("the node's own key read its account's NodeChanged, which is not addressed to it")
+print("ok: the account's stream tells its node registered as NodeChanged, by name alone and not to the node (spec#246)")
 
 order = run_job(owner, owner_key, True)
 time.sleep(5)

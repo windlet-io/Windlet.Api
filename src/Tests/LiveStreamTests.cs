@@ -534,6 +534,9 @@ public class LiveStreamTests
         Assert.That(BestEvents.Described, Does.Contain("AccountChanged (the account itself changed").And.Contain("get-settings and get-registry for TenantSettingSet").And.Contain("AccountClosed or TenantForgotten end the account").And.Contain("get-model-keys for ModelProviderKeySet"));
         Assert.That(BestEvents.Types.Distinct().Count(), Is.EqualTo(BestEvents.Types.Length));
         Assert.That(BestEvents.AdminTypes, Does.Not.Contain(BestEvents.AccountChanged), "the admin feed is never told it, so its lane does not offer it");
+        Assert.That(BestEvents.Types, Does.Contain(BestEvents.NodeChanged), "a type filter may name a node's change too");
+        Assert.That(BestEvents.AdminTypes, Does.Not.Contain(BestEvents.NodeChanged), "the admin feed has NodeRegistered and NodeStatusChanged instead");
+        Assert.That(BestEvents.Described, Does.Contain("NodeChanged (one of its nodes changed but its state").And.Contain("get-node with that node reads it again"));
         Assert.That(BestEvents.AdminTypes, Does.Contain("JobQueued"));
     }
 }
