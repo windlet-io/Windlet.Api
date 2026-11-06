@@ -197,7 +197,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var priced = Priced(setMenu, size, accepting, disk, data["MaxPricePerSecond"], label);
         if (own && await images.TryGetBytesAsync(image) is { } imageBytes)
         {
-            await HeldSomewhereAsync([.. priced.Select(p => p.Floors)], label, imageBytes);
+            // What market-pm places it by: the order's own floors, its card one the offers kept after the cap name (Menu.FloorsOf).
+            await HeldSomewhereAsync([accepting is null ? size : size with { DeviceNames = [.. priced.SelectMany(p => p.Floors.DeviceNames ?? [])] }], label, imageBytes);
             payload["ImageBytes"] = imageBytes;
         }
         payload["PricePerSecond"] = priced.Max(p => p.Price);

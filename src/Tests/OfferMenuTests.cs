@@ -51,6 +51,17 @@ public class OfferMenuTests
         menu[list]!.AsArray().OfType<JsonObject>().Single(e => e["id"]!.GetValue<string>() == id);
 
     [Test]
+    public void A_filters_orders_are_placed_by_its_own_floors_on_a_card_an_accepted_offer_names_and_the_live_menu_weighs_readings_by_them()
+    {
+        var cuda24 = Shipped.Filters.Single(f => f.Id == "cuda-24gb");
+        var floors = Shipped.FloorsOf(cuda24);
+        Assert.That((floors.MemoryBytes, floors.HostMemoryBytes, floors.DiskBytes, floors.Compute), Is.EqualTo((cuda24.MemoryBytes, cuda24.HostMemoryBytes, cuda24.DiskBytes, cuda24.Compute)));
+        Assert.That(floors.DeviceNames, Is.EquivalentTo(Shipped.Accepts(cuda24).SelectMany(o => o.DeviceNames)));
+        Assert.That(floors.PricePerSecond, Is.EqualTo(Shipped.Accepts(cuda24).Max(o => o.PricePerSecond)), "held at the highest accepted price until placed, as run-job holds it");
+        Assert.That(Shipped.AllFloors.Select(f => f.Name), Is.SupersetOf(Shipped.Filters.Select(f => f.Id)), "spec#267: a filter's disk_most_bytes moves on its own disk floor");
+    }
+
+    [Test]
     public void The_shipped_menu_has_no_problem_and_each_filter_accepts_its_offers_cheapest_first()
     {
         Assert.That(Shipped.Problems(), Is.Empty);

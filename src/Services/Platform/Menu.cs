@@ -107,8 +107,8 @@ public sealed class Menu
             accepted.Count == 0 ? 0 : accepted.Max(o => o.PricePerSecond), filter.DiskBytes, [.. accepted.SelectMany(o => o.DeviceNames)]);
     }
 
-    /// <summary>Every set of floors a node's readings may move the room of: each size and each offer.</summary>
-    public IEnumerable<Size> AllFloors => Sizes.Concat(Offers.Select(o => o.Floors));
+    /// <summary>Every set of floors a node's readings may move the room of: each size, each offer and what each filter's orders are placed by.</summary>
+    public IEnumerable<Size> AllFloors => Sizes.Concat(Offers.Select(o => o.Floors)).Concat(Filters.Select(FloorsOf));
 
     /// <summary>
     /// What is wrong with the menu's offers and filters, in words, none when nothing is: an id not of <see cref="NameShape"/> or used twice

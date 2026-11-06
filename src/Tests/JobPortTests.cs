@@ -51,13 +51,14 @@ public class JobPortTests
         return _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob", body));
     }
 
-    private async Task<(string Key, string Node)> Node(string name, bool? ports, long hostMemoryBytes = 200L * 1024 * 1024 * 1024, long? freeDiskBytes = null, long? imageBoundBytes = null)
+    private async Task<(string Key, string Node)> Node(string name, bool? ports, long hostMemoryBytes = 200L * 1024 * 1024 * 1024, long? freeDiskBytes = null, long? imageBoundBytes = null,
+        bool? network = null, bool? land = null, object? device = null)
     {
         var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, name);
         using var client = _factory.WithKey(key);
         var sent = await client.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-readings", "ReportReadings",
-            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = hostMemoryBytes, JobPort = ports,
-                FreeDiskBytes = freeDiskBytes, ImageBoundBytes = imageBoundBytes, ImageRoomBytes = imageBoundBytes }));
+            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { device ?? A100 }, HostMemoryBytes = hostMemoryBytes, JobPort = ports,
+                FreeDiskBytes = freeDiskBytes, ImageBoundBytes = imageBoundBytes, ImageRoomBytes = imageBoundBytes, JobNetwork = network, JobLand = land }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         return (key, node);
     }
@@ -137,20 +138,33 @@ public class JobPortTests
     public async Task A_filter_is_served_and_sized_by_its_own_floors_on_its_offers_cards_and_an_offer_by_its_own()
     {
         const long GiB = 1024L * 1024 * 1024;
-        var (_, thin) = await Node("thin", true, hostMemoryBytes: 30 * GiB, freeDiskBytes: 400 * GiB, imageBoundBytes: 120 * GiB);
+        var (_, thin) = await Node("thin", true, hostMemoryBytes: 30 * GiB, freeDiskBytes: 400 * GiB, imageBoundBytes: 120 * GiB, land: true);
         _factory.Market.Up(_operator, thin);
+        var unnamed = new
+        {
+            id = "GPU-other", vendor = "nvidia", name = "a card no offer names",
+            memory = new { total_bytes = 80L * GiB, free_bytes = 80L * GiB },
+            compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
+        };
+        var (_, other) = await Node("other", null, network: true, device: unnamed);
+        _factory.Market.Up(_operator, other);
         var menu = await Menu();
         var port = menu.GetProperty("job_port");
         Assert.That(port.GetProperty("offers").GetArrayLength(), Is.Zero, "the A100's offer gives its orders 48 GiB of host memory, and this node's jobs share 30");
         Assert.That(port.GetProperty("filters").EnumerateArray().Select(s => s.GetString()), Is.EqualTo(new[] { "cuda-24gb", "cuda-32gb" }),
             "a cuda-24gb or cuda-32gb order is placed by its own host floor, on any card an accepted offer names, as market-pm places it (spec#267)");
+        Assert.That(menu.GetProperty("job_land").GetProperty("filters").EnumerateArray().Select(s => s.GetString()), Is.EqualTo(new[] { "cuda-24gb", "cuda-32gb" }));
+        var network = menu.GetProperty("job_network");
+        Assert.That(network.GetProperty("sizes").EnumerateArray().Select(s => s.GetString()), Does.Contain("xlarge"), "the other node's 80 GB card serves sizes");
+        Assert.That((network.GetProperty("offers").GetArrayLength(), network.GetProperty("filters").GetArrayLength()), Is.EqualTo((0, 0)),
+            "and no offer or filter: no offer names its card, so market-pm places none of their orders on it");
 
         var a100 = menu.GetProperty("offers").EnumerateArray().Single(o => o.GetProperty("id").GetString() == "a100-80gb");
         var cuda24 = menu.GetProperty("filters").EnumerateArray().Single(f => f.GetProperty("id").GetString() == "cuda-24gb");
         var small = menu.GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small");
         Assert.That((a100.GetProperty("disk_most_bytes").ValueKind, a100.GetProperty("image_most_bytes").ValueKind), Is.EqualTo((JsonValueKind.Null, JsonValueKind.Null)), "no node serves the offer: nothing known");
         Assert.That(cuda24.GetProperty("image_most_bytes").GetInt64(), Is.EqualTo(120 * GiB), "the node its orders land on pulls 120 GiB");
-        Assert.That(cuda24.GetProperty("disk_most_bytes").GetInt64(), Is.EqualTo(small.GetProperty("disk_most_bytes").GetInt64()).And.GreaterThan(0), "the same node's disk, as small's");
+        Assert.That(cuda24.GetProperty("disk_most_bytes").GetInt64(), Is.EqualTo(400 * GiB), "the node its orders land on has 400 GiB free and holds none");
     }
 
     [Test]

@@ -41,12 +41,12 @@ public class ImageBoundTests
         _factory.Dispose();
     }
 
-    private async Task Node(string name, long? bound, long? room = null, bool draining = false)
+    private async Task Node(string name, long? bound, long? room = null, bool draining = false, long hostMemoryBytes = 200L * 1024 * 1024 * 1024)
     {
         var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, name);
         using var client = _factory.WithKey(key);
         var sent = await client.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-readings", "ReportReadings",
-            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024, ImageBoundBytes = bound, ImageRoomBytes = room, Draining = draining }));
+            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = hostMemoryBytes, ImageBoundBytes = bound, ImageRoomBytes = room, Draining = draining }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
     }
 
@@ -93,6 +93,25 @@ public class ImageBoundTests
         using var door = _factory.CreateClient();
         var anonymous = await Testbed.Json(await door.GetAsync("/api/best/public/queries/get-menu"));
         Assert.That(anonymous.GetProperty("sizes")[0].TryGetProperty("image_most_bytes", out _), Is.False, "a caller no door authenticated reads no such figure");
+    }
+
+    [Test]
+    public async Task A_filter_order_is_held_to_the_nodes_market_pm_would_place_it_on_by_the_filters_own_floors()
+    {
+        await Node("lab-roomy", Small);
+        await Node("lab-thin", Large, hostMemoryBytes: 30L * 1024 * 1024 * 1024);
+        _factory.Images.Sizes[Image("qwen")] = 9_050_000_000L;
+
+        var order = Guid.NewGuid().ToString();
+        var taken = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = order, TenantId = _renter, Filter = "cuda-24gb", Image = Image("qwen"), DeadlineSeconds = 600 }));
+        Assert.That(taken.StatusCode, Is.EqualTo(HttpStatusCode.Created),
+            "lab-thin's A100 takes a cuda-24gb order, whose host floor is 24 GiB, though the A100's offer asks 48 (spec#267): " + await taken.Content.ReadAsStringAsync());
+
+        var byOffer = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _renter, Offer = "a100-80gb", Image = Image("qwen"), DeadlineSeconds = 600 }));
+        Assert.That(byOffer.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "by the offer only lab-roomy serves it, and it pulls 8 GB at most");
+        Assert.That(await byOffer.Content.ReadAsStringAsync(), Does.Contain("Image"));
     }
 
     [Test]
