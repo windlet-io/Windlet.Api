@@ -67,6 +67,8 @@ public class ManifestTests
             Assert.That(description.Length, Is.LessThanOrEqualTo(500));
             Assert.That(description, Does.Not.Contain("http").And.Not.Contain("X-Api-Key"), "manifest discipline: no mechanics in a description");
         }
+        var events = best.GetProperty("capabilities").EnumerateArray().Single(c => c.GetProperty("name").GetString() == "io.best.agents.events").GetProperty("description").GetString();
+        Assert.That(events, Does.Contain("AccountChanged").And.Contain("get-settings").And.Contain("get-model-keys"), "an agent learns the account's own change from the manifest (spec#246)");
     }
 
     [Test]

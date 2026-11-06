@@ -531,7 +531,9 @@ public class LiveStreamTests
     {
         var change = new JsonObject { ["type"] = "AccountChanged", ["correlationid"] = "t-1", ["data"] = new JsonObject { ["event"] = "ApiKeyGenerated" } };
         Assert.That(BestEvents.Passes(change, BestEvents.Types.ToHashSet(StringComparer.Ordinal), null), Is.True, "spec#246");
-        Assert.That(BestEvents.Described, Does.Contain("AccountChanged (the account itself changed").And.Contain("read get-account again"));
+        Assert.That(BestEvents.Described, Does.Contain("AccountChanged (the account itself changed").And.Contain("get-settings for TenantSettingSet").And.Contain("get-model-keys for ModelProviderKeySet"));
         Assert.That(BestEvents.Types.Distinct().Count(), Is.EqualTo(BestEvents.Types.Length));
+        Assert.That(BestEvents.AdminTypes, Does.Not.Contain(BestEvents.AccountChanged), "the admin feed is never told it, so its lane does not offer it");
+        Assert.That(BestEvents.AdminTypes, Does.Contain("JobQueued"));
     }
 }
