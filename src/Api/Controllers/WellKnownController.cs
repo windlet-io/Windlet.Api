@@ -188,7 +188,7 @@ public class WellKnownController(AppSettings settings) : ControllerBase
                         "Published recipes: running a job from the menu to its receipt, connecting a machine as a node, ending this agent's access. Strictly descriptive: the caller drives every step.",
                         [("GET", "/workflows"), ("GET", "/workflows/{id}")]),
                     CapabilityBlock("io.best.agents.events", ServiceId,
-                        "What happens to the account as CloudEvents: each order's facts under its correlation (queued, placed, pulling, started, finished, failed, stopped), each node's state, its cash, its support thread, and AccountChanged when the account itself changes (event names it: read get-account, get-settings or get-model-keys again). A fact's id is its place in the stream: send it back to resume. The menu is telemetry with no id. A node's stream has only what concerns it.",
+                        "What happens to the account as CloudEvents: each order's facts (queued to stopped), each node's state, its cash, its support thread, and AccountChanged when the account itself moves (re-read get-account; for TenantSettingSet get-settings and get-registry; for ModelProviderKey* get-model-keys). A fact's id is its place: send it back to resume. The menu is telemetry with no id, on opening and on each change. A node's stream has only what concerns it. The event log answers the newest facts.",
                         [("GET", "/events"), ("GET", "/events/stream")], push: new { sse = true })
                 }
             })
