@@ -242,26 +242,32 @@ public sealed class LiveTelemetry
         }
     }
 
-    /// <summary>Whether a key's use would be told now: a stream of its account listens on this host, and the key's last use was told
-    /// <see cref="KeyUseEvery"/> ago or more. Asked before the account is read to name the key.</summary>
-    public bool WantsKeyUse(string account, string useId, DateTime now)
+    /// <summary>Whether a key's use would be told: a stream of its account listens on this host, and the use is
+    /// <see cref="KeyUseEvery"/> or more after the last one told of the key. Uses are compared by when they were used, as the host that
+    /// saw them stamped them, never by when they arrived here, so a use published a minute after the last is told however the bus
+    /// spaced their delivery. Asked before the account is read to name the key.</summary>
+    public bool WantsKeyUse(string account, string useId, DateTime usedAt)
     {
         lock (_gate)
             return _listeners.Any(l => !l.Open && !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal))
-                && !(_keyUseToldAt.TryGetValue((account, useId), out var at) && now - at < KeyUseEvery);
+                && !TooSoon(account, useId, usedAt);
     }
+
+    private bool TooSoon(string account, string useId, DateTime usedAt) =>
+        _keyUseToldAt.TryGetValue((account, useId), out var told) && usedAt - told < KeyUseEvery;
 
     /// <summary>
     /// Tells an agent key's use to its account's streams alone (spec#284), naming the key by its id as get-account does, at most once
-    /// every <see cref="KeyUseEvery"/> a key. Never kept: a stream that opens later reads get-account. Whether it was told.
+    /// every <see cref="KeyUseEvery"/> of use a key (see <see cref="WantsKeyUse"/>). Never kept: a stream that opens later reads
+    /// get-account. Whether it was told.
     /// </summary>
     public bool TellKeyUsed(string account, string useId, string keyId, DateTime usedAt, DateTime now)
     {
         lock (_gate)
         {
-            if (_keyUseToldAt.TryGetValue((account, useId), out var at) && now - at < KeyUseEvery) return false;
+            if (TooSoon(account, useId, usedAt)) return false;
             foreach (var key in _keyUseToldAt.Where(e => now - e.Value > Forget).Select(e => e.Key).ToList()) _keyUseToldAt.Remove(key);
-            _keyUseToldAt[(account, useId)] = now;
+            _keyUseToldAt[(account, useId)] = usedAt;
             var envelope = Envelope(KeyUsedType, new JsonObject { ["key"] = keyId, ["last_used_at"] = usedAt.ToUniversalTime().ToString("O") }, now);
             foreach (var l in _listeners.Where(l => !l.Open && !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal)))
                 l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());

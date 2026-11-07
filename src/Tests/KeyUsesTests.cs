@@ -129,9 +129,13 @@ public class KeyUsesTests
         Assert.That(live.WantsKeyUse("acct", "u-1", now), Is.True);
         Assert.That(live.TellKeyUsed("acct", "u-1", "k-1", now, now), Is.True);
         Assert.That(live.WantsKeyUse("acct", "u-1", now.AddSeconds(30)), Is.False);
-        Assert.That(live.TellKeyUsed("acct", "u-1", "k-1", now, now.AddSeconds(30)), Is.False, "once a minute a key");
+        Assert.That(live.TellKeyUsed("acct", "u-1", "k-1", now.AddSeconds(30), now.AddSeconds(30)), Is.False, "once a minute a key");
         Assert.That(live.TellKeyUsed("acct", "u-2", "k-2", now, now.AddSeconds(30)), Is.True, "another key has its own minute");
-        Assert.That(live.TellKeyUsed("acct", "u-1", "k-1", now, now + LiveTelemetry.KeyUseEvery), Is.True);
+        Assert.That(live.WantsKeyUse("acct", "u-1", now - TimeSpan.FromSeconds(1)), Is.False, "an older use, arriving late, is not told");
+        var minuteOn = now + LiveTelemetry.KeyUseEvery;
+        Assert.That(live.WantsKeyUse("acct", "u-1", minuteOn), Is.True);
+        Assert.That(live.TellKeyUsed("acct", "u-1", "k-1", minuteOn, now.AddSeconds(59.9)), Is.True,
+            "a use a minute after the last told is told though the bus brought it sooner, so a busy key is told each minute, not each other");
         static List<string> Keys(ILiveListener l)
         {
             var keys = new List<string>();

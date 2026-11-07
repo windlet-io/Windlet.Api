@@ -145,7 +145,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
             await using var open = await keyUses.OpenAsync(ct);
             await foreach (var u in open.Uses.ReadAllAsync(ct))
             {
-                if (!live.WantsKeyUse(u.TenantId, u.KeyId, clock.GetUtcNow().UtcDateTime)) continue;
+                if (!live.WantsKeyUse(u.TenantId, u.KeyId, u.UsedAt)) continue;
                 var (read, account) = await accounts.TryGetAccountAsync(u.TenantId);
                 if (read && account?.AgentKeys.FirstOrDefault(k => Account.UseIdOf(k.Hash) == u.KeyId) is { } key)
                     live.TellKeyUsed(u.TenantId, u.KeyId, key.Id, u.UsedAt, clock.GetUtcNow().UtcDateTime);
