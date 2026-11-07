@@ -69,6 +69,8 @@ public class PlatformLogsTests
         Assert.That(RabbitMqPlatformLogsFeed.Read("not json"u8), Is.Empty);
         Assert.That(RabbitMqPlatformLogsFeed.Read("[1,2]"u8), Is.Empty);
         Assert.That(RabbitMqPlatformLogsFeed.Read("""{"resourceLogs":"no"}"""u8), Is.Empty);
+        Assert.That(RabbitMqPlatformLogsFeed.Read("""{"resourceLogs":[{"resource":"x"}]}"""u8), Is.Empty, "parts of the wrong kind are no line, never a throw");
+        Assert.That(RabbitMqPlatformLogsFeed.Read("""{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"s"}}]},"scopeLogs":[{"scope":[1]}]}]}"""u8), Is.Empty);
     }
 
     [Test]

@@ -102,8 +102,9 @@ public sealed class RabbitMqPlatformLogsFeed(AppSettings settings) : IPlatformLo
             }
             return read;
         }
-        catch (System.Text.Json.JsonException)
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException)
         {
+            // Not JSON, or JSON whose parts are not the kinds OTLP gives them (an object where an array is, and so on).
             return [];
         }
     }
