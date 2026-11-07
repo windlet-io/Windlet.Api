@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Windlet.Contracts;
 using Windlet.Contracts.Model.Platform;
+using Windlet.Services;
 using Windlet.Services.Queries;
 
 namespace Windlet.Tests;
@@ -87,6 +88,55 @@ public class JobLogsTests
         Assert.That(rest.GetProperty("complete").GetBoolean(), Is.True);
         var tail = await Testbed.Json(await Logs(_agent, _renter, "&from=end&limit=2"));
         Assert.That(tail.GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("seq").GetInt64()), Is.EqualTo(new[] { 1L, 2L }), "the last lines, in order");
+    }
+
+    [Test]
+    public async Task New_lines_reach_the_ordering_accounts_stream_as_they_land_and_no_one_elses_with_no_id()
+    {
+        using var operatorAgent = _factory.WithKey(await Testbed.KeyFor(_factory, _operator));
+        var mine = Testbed.ReadStreamAsync(_agent, $"/api/best/tenants/{_renter}/events/stream", e => e.Count(x => x.Type() == LiveTelemetry.OrderLogsType) >= 2, TimeSpan.FromSeconds(8), telemetry: true);
+        var theirs = Testbed.ReadStreamAsync(operatorAgent, $"/api/best/tenants/{_operator}/events/stream", _ => false, TimeSpan.FromSeconds(3), telemetry: true);
+        await Task.Delay(300);
+
+        Assert.That((await Report(new { Order = _order, Chunks = new[] { Chunk(1, "two\n", "err", dropped: 64), Chunk(0, "one\n") } })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That((await Report(new { Order = _order, Chunks = new[] { Chunk(2, "done\n", dropped: 64, last: true) } })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var told = (await mine).Where(e => e.Type() == LiveTelemetry.OrderLogsType).ToList();
+        Assert.That(told, Has.Count.EqualTo(2), "one telling a report");
+        var first = told[0].Data.GetProperty("data");
+        var second = told[1].Data.GetProperty("data");
+        Assert.Multiple(() =>
+        {
+            Assert.That(told.Select(e => e.Id), Is.All.Null, "telemetry, no id");
+            Assert.That(first.EnumerateObject().Select(p => p.Name), Is.EquivalentTo(new[] { "order", "lines", "dropped_bytes", "last" }), "the order and its lines, never the node");
+            Assert.That(first.GetProperty("order").GetString(), Is.EqualTo(_order));
+            Assert.That(first.GetProperty("lines").EnumerateArray().Select(l => (l.GetProperty("seq").GetInt64(), l.GetProperty("stream").GetString(), l.GetProperty("text").GetString())),
+                Is.EqualTo(new[] { (0L, "out", "one\n"), (1L, "err", "two\n") }), "in seq order, as get-job-logs reads them");
+            Assert.That(first.GetProperty("lines")[0].EnumerateObject().Select(p => p.Name), Is.EquivalentTo(new[] { "seq", "stream", "at", "text" }));
+            Assert.That((first.GetProperty("dropped_bytes").GetInt64(), first.GetProperty("last").GetBoolean()), Is.EqualTo((64L, false)));
+            Assert.That(second.GetProperty("last").GetBoolean(), Is.True, "the run's last line says so");
+            Assert.That(told.Select(e => e.Data.GetRawText()), Has.None.Contains(_nodeName), "never the node");
+        });
+        Assert.That((await theirs).Select(e => e.Type()), Has.None.EqualTo(LiveTelemetry.OrderLogsType), "the node's operator hears nothing of another account's order");
+        Assert.That(BestEvents.Types, Does.Contain(LiveTelemetry.OrderLogsType), "a ?type= filter on an account's stream can name it");
+        Assert.That(BestEvents.AdminTypes, Does.Not.Contain(LiveTelemetry.OrderLogsType));
+        Assert.That(BestEvents.Described, Does.Contain(LiveTelemetry.OrderLogsDescribed));
+    }
+
+    [Test]
+    public void The_logs_exchange_read_back_gives_each_order_its_chunks_as_the_bus_wrote_them_and_leaves_out_what_does_not_read()
+    {
+        var at = new DateTime(2026, 11, 7, 12, 0, 0, 250, DateTimeKind.Utc);
+        var (properties, body) = Windlet.Bus.RabbitMq.RabbitMqLogsBus.Message(new JobLogs("acct", "o-1", [new LogChunk(9_000_000_000L, "err", at, "x\n", 12, true)]));
+        Assert.That(properties.Type, Is.EqualTo(Windlet.Bus.RabbitMq.RabbitMqLogsBus.LogsType));
+        var read = Windlet.Bus.RabbitMq.RabbitMqLogsFeed.Read(body)!;
+        Assert.That((read.TenantId, read.Order), Is.EqualTo(("acct", "o-1")));
+        Assert.That(read.Chunks.Single(), Is.EqualTo(new LogChunk(9_000_000_000L, "err", at, "x\n", 12, true)));
+
+        var odd = System.Text.Encoding.UTF8.GetBytes("{\"tenantId\":\"acct\",\"order\":\"o-1\",\"chunks\":[{\"seq\":\"x\"},{\"seq\":1,\"stream\":\"out\",\"at\":\"2026-11-07T12:00:00Z\",\"text\":\"ok\"}]}");
+        Assert.That(Windlet.Bus.RabbitMq.RabbitMqLogsFeed.Read(odd)!.Chunks.Select(c => c.Seq), Is.EqualTo(new[] { 1L }), "a chunk that does not read is left out");
+        Assert.That(Windlet.Bus.RabbitMq.RabbitMqLogsFeed.Read("not json"u8), Is.Null);
+        Assert.That(Windlet.Bus.RabbitMq.RabbitMqLogsFeed.Read("{\"order\":\"o-1\"}"u8), Is.Null, "no account, no telling");
     }
 
     [Test]

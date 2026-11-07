@@ -77,6 +77,8 @@ public class Program
         // And read back, every host its own queue, so the streams carry the readings and the menu live (behavioralstate/spec#151, #158).
         builder.Services.AddSingleton<IReadingsFeed, Windlet.Bus.RabbitMq.RabbitMqReadingsFeed>();
         builder.Services.AddSingleton<ILogsBus, Windlet.Bus.RabbitMq.RabbitMqLogsBus>();
+        // And read back, every host its own queue, so an order's page follows its new lines on the stream (behavioralstate/spec#281).
+        builder.Services.AddSingleton<ILogsFeed, Windlet.Bus.RabbitMq.RabbitMqLogsFeed>();
         builder.Services.AddSingleton<IKeyUseBus, Windlet.Bus.RabbitMq.RabbitMqKeyUseBus>();
         builder.Services.AddSingleton<Windlet.Services.Platform.KeyUses>();
         builder.Services.AddSingleton<ITelemetryReader, Windlet.DataReader.Elastic.ElasticTelemetryReader>();

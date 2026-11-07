@@ -8,8 +8,32 @@ namespace Windlet.Tests;
 /// telemetry store answers (<see cref="ITelemetryReader"/>); a device's readings are the test's (<see cref="Readings"/>), and
 /// what each was asked is <see cref="Asked"/>. <see cref="Readable"/> off: every read fails.
 /// </summary>
-public sealed class FakeTelemetry : ILogsBus, IKeyUseBus, INodeLogs, ITelemetryReader
+public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, INodeLogs, ITelemetryReader
 {
+    private readonly List<System.Threading.Channels.Channel<JobLogs>> _logReaders = [];
+
+    /// <summary>The logs exchange read back: every order's logs published from the read on, as each host reads it.</summary>
+    public bool IsOn { get; set; } = true;
+
+    public Task<ILogsSubscription> OpenAsync(CancellationToken ct)
+    {
+        var channel = System.Threading.Channels.Channel.CreateUnbounded<JobLogs>();
+        lock (_gate) _logReaders.Add(channel);
+        return Task.FromResult<ILogsSubscription>(new LogsRead(this, channel));
+    }
+
+    private sealed class LogsRead(FakeTelemetry telemetry, System.Threading.Channels.Channel<JobLogs> channel) : ILogsSubscription
+    {
+        public System.Threading.Channels.ChannelReader<JobLogs> Logs => channel.Reader;
+
+        public ValueTask DisposeAsync()
+        {
+            lock (telemetry._gate) telemetry._logReaders.Remove(channel);
+            channel.Writer.TryComplete();
+            return ValueTask.CompletedTask;
+        }
+    }
+
     private readonly Dictionary<(string Tenant, string Key), DateTime> _keyUses = [];
     private readonly Dictionary<(string Tenant, string Key), int> _keyUsesTold = [];
 
@@ -67,6 +91,7 @@ public sealed class FakeTelemetry : ILogsBus, IKeyUseBus, INodeLogs, ITelemetryR
         {
             _published.Add(logs);
             foreach (var c in logs.Chunks) _chunks.TryAdd((logs.TenantId, logs.Order, c.Seq), c);
+            foreach (var reader in _logReaders) reader.Writer.TryWrite(logs);
         }
         return Task.CompletedTask;
     }

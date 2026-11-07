@@ -1,4 +1,4 @@
-"""AN ORDER LIVE ON ITS ACCOUNT'S STREAM (spec#279), AND A NODE'S READINGS ON ITS HOST'S (spec#280): through the API, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry and market-pm.
+"""AN ORDER LIVE ON ITS ACCOUNT'S STREAM (spec#279), A NODE'S READINGS ON ITS HOST'S (spec#280), AND AN ORDER'S LOGS ON ITS ACCOUNT'S (spec#281): through the API, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry and market-pm.
 
 A throwaway renter opens its account's events stream, as the order page does once signed in, and so does a throwaway host. The host's
 node, played by the lane, comes up with an A100 80GB; the renter's order by a100-80gb is placed on it, and the renter hears JobPlaced,
@@ -7,7 +7,9 @@ reports its readings, and the renter hears OrderReadings: telemetry with no id, 
 charts it (utilisation, memory used of its total, power, temperature), never the node, the host or the device, at most once a second.
 The host, whose node it is, hears no OrderReadings; it hears its own node's NodeReadings instead, as get-node shows its node (driver,
 build, devices, contract, held, sizes and the rest of what readings give, never its state or status), following the readings at most once
-a second, and the renter hears none of them. Once the job ends, the node's readings tell the renter nothing more. Fails at once
+a second, and the renter hears none of them. The node sends what the job wrote (report-logs), and the renter hears each report's new
+lines as OrderLogs, telemetry with no id, in seq order as get-job-logs reads them, the last one saying so, never naming the node; the host
+hears none. Once the job ends, the node's readings tell the renter nothing more. Fails at once
 if another node of the testbed already sells a100-80gb. Free, under a minute.
 
     python Windlet.Api/testbed/e2e-order-live.py
@@ -210,9 +212,14 @@ if hosting.of("OrderReadings"):
 print(f"ok: the renter heard {len(points)} OrderReadings in {time.time() - started:.1f} s, none within a second of another, naming the order and never the node, "
       "the host or the device, as did a stream filtered by ?type=OrderReadings; the host heard none")
 
-own = hosting.of("NodeReadings", started)
+host_since = time.time()
+for use in (41, 52, 63):
+    readings(host, node_key, use)
+    time.sleep(1.2)
+time.sleep(1)
+own = hosting.of("NodeReadings", host_since)
 if len(own) < 2:
-    fail(f"the host heard {len(own)} NodeReadings of its own node while it reported every 0.25-0.5 s: its page cannot follow them (spec#280)")
+    fail(f"the host heard {len(own)} NodeReadings of its own node while it reported three times, over a second apart: its page cannot follow them (spec#280)")
 for _, frame_id, e in own:
     if frame_id is not None or "id" in e:
         fail("NodeReadings carries an id: it is telemetry, never a fact to resume from")
@@ -236,6 +243,40 @@ if page.of("NodeReadings") or charts.of("NodeReadings"):
 print(f"ok: the host heard {len(own)} NodeReadings of its own node, none within a second of another, its device's use moving ({sorted(uses)}), "
       "each as get-node shows what readings give; the renter heard none")
 
+logs_since = time.time()
+
+
+def chunk(seq, text, last=False):
+    return {"Seq": seq, "Stream": "out", "At": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "Text": text, "DroppedBytes": 0, "Last": last}
+
+
+command(host, "report-logs", "ReportLogs", {"TenantId": host, "Node": NODE, "Logs": [{"Order": order, "Chunks": [chunk(1, "two\n"), chunk(0, "one\n")]}]}, node_key)
+command(host, "report-logs", "ReportLogs", {"TenantId": host, "Node": NODE, "Logs": [{"Order": order, "Chunks": [chunk(2, "done\n", last=True)]}]}, node_key)
+told = eventually("the renter's stream telling OrderLogs", lambda: len(page.of("OrderLogs", logs_since)) >= 2 and page.of("OrderLogs", logs_since), seconds=15)
+for _, frame_id, e in told:
+    if frame_id is not None or "id" in e:
+        fail("OrderLogs carries an id: it is telemetry, never a fact to resume from")
+    if set(e.get("data") or {}) != {"order", "lines", "dropped_bytes", "last"} or e["data"]["order"] != order:
+        fail(f"OrderLogs is not the order's lines: {e}")
+heard_lines = [(l["seq"], l["text"]) for _, _, e in told for l in e["data"]["lines"]]
+if heard_lines != [(0, "one\n"), (1, "two\n"), (2, "done\n")]:
+    fail(f"OrderLogs did not tell the lines in seq order, each once: {heard_lines}")
+if [e["data"]["last"] for _, _, e in told] != [False, True]:
+    fail(f"OrderLogs did not say the run's last line with it: {[e['data'] for _, _, e in told]}")
+if any(secret in json.dumps([e for _, _, e in told]) for secret in (NODE, node_id, host)):
+    fail("OrderLogs names the node or its host")
+if hosting.of("OrderLogs"):
+    fail("the host heard OrderLogs of another account's order")
+
+
+def read_back():
+    s, page = http("GET", f"{API}/api/best/tenants/{renter}/queries/get-job-logs?order={order}", headers={"X-Api-Key": renter_key})
+    return s == 200 and [(l["seq"], l["text"]) for l in page["lines"]] == heard_lines
+
+
+eventually("get-job-logs reading what OrderLogs told, once Windlet.Telemetry keeps it", read_back, seconds=20, every=0.5)
+print(f"ok: the node sent what the job wrote and the renter heard {len(told)} OrderLogs, the lines in seq order as get-job-logs reads them, the last saying so; the host heard none")
+
 command(host, "report-facts", "ReportFacts", {"TenantId": host, "Node": NODE, "Facts": [fact("JobFinished", order, NODE, {"exit_code": 0})]}, node_key)
 eventually("the renter's stream telling JobFinished", lambda: page.fact("JobFinished", order))
 eventually(f"{order} ended", lambda: (search(renter, {"term": {"docType.keyword": "Order"}}, {"term": {"id.keyword": order}}) or {}).get("phase") == "ended")
@@ -252,4 +293,4 @@ def quiet():
 eventually("the node's readings telling the renter nothing once the job ended", quiet, seconds=40, every=0)
 print("ok: the job ended, the renter heard JobFinished, and the node's readings tell it nothing more")
 
-print("E2E GREEN: an order's moves and its device's readings reach its account's stream live, a node's readings its host's, and no one else's")
+print("E2E GREEN: an order's moves and its device's readings reach its account's stream live, a node's readings its host's, an order's logs its account's, and no one else's")

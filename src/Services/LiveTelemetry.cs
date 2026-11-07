@@ -20,7 +20,8 @@ public interface ILiveListener : IDisposable
 /// every node's readings go on the admin lane's, at most once a second a node; an order's inputs being fetched go on its account's
 /// and the admin lane's, with each reading that names them; the device a started order runs on goes on that order's account's
 /// alone, at most once a second an order, naming the order and never the node, the host or the device (spec#279); an account's own nodes'
-/// readings go on its streams too, as get-node shows them, at most once a second a node and again when a menu moves their sizes (spec#280). None is a fact: none has an id, so a
+/// readings go on its streams too, as get-node shows them, at most once a second a node and again when a menu moves their sizes (spec#280);
+/// an order's new log lines go on its account's as they land (spec#281). None is a fact: none has an id, so a
 /// Last-Event-ID stays the facts' place, and none is in GET /events.
 /// </summary>
 public sealed class LiveTelemetry
@@ -33,6 +34,8 @@ public sealed class LiveTelemetry
     public const string FetchingDescribed = "InputsFetching (telemetry, no id, told with its node's readings while an order's node fetches its inputs: order, attempt (what it says stops at the next one), objects, objects_fetched, bytes, total_bytes; nothing of the job runs yet, and its end is InputsFetched or the order's JobFailed)";
     public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time a size's, an offer's or a filter's offered, available_now, free_share, short_of, disk_most_bytes or image_most_bytes changes, or what job_network, job_port or job_land list (spec#251, #267); an account's stream is signed in, so it carries the counts, and the public surface's stream, with no credential, never does)";
     public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, download_bytes_per_second, download_measured_at, link_mbps, observed_at; at most once a second a node)";
+    public const string OrderLogsType = "OrderLogs";
+    public const string OrderLogsDescribed = "OrderLogs (telemetry, no id: new lines an order of the account's job wrote, as its node sent them, told as they land: order, lines (each seq, stream, at, text, as get-job-logs reads them), dropped_bytes, the bytes of the run its node dropped so far, and last, true with the run's last line; a stream that was away reads what it missed with get-job-logs after the last seq it holds)";
     public const string NodeReadingsDescribed = "NodeReadings (telemetry, no id, at most once a second a node: one of the account's own nodes' latest readings as get-node shows its node, node (its name), driver, build, observed_at, devices, host_memory_bytes, draining, job_network, job_port, job_land, contract, held, failed_build and sizes, told again when a menu moves its sizes; never its state or status, which facts move, nor another account's node)";
     private const int Held = 256;
 
@@ -174,6 +177,31 @@ public sealed class LiveTelemetry
             foreach (var l in _listeners.Where(l => !l.Open && !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal)))
                 l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Tells an order's new log lines to that order's account's streams alone (spec#281), as get-job-logs reads them, with what its node
+    /// dropped so far and whether the run's last line is among them; never the node. Never kept: a stream that was away reads what it
+    /// missed with get-job-logs.
+    /// </summary>
+    public void TellOrderLogs(JobLogs logs, DateTime now)
+    {
+        if (logs.Chunks.Count == 0) return;
+        var lines = new JsonArray();
+        foreach (var c in logs.Chunks.OrderBy(c => c.Seq))
+            lines.Add(new JsonObject { ["seq"] = c.Seq, ["stream"] = c.Stream, ["at"] = c.At.ToUniversalTime().ToString("O"), ["text"] = c.Text });
+        var envelope = Envelope(OrderLogsType, new JsonObject
+        {
+            ["order"] = logs.Order,
+            ["lines"] = lines,
+            ["dropped_bytes"] = logs.Chunks.Max(c => c.DroppedBytes),
+            ["last"] = logs.Chunks.Any(c => c.Last)
+        }, now);
+        lock (_gate)
+        {
+            foreach (var l in _listeners.Where(l => !l.Open && !l.Admin && string.Equals(l.Account, logs.TenantId, StringComparison.Ordinal)))
+                l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
         }
     }
 

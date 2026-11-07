@@ -110,13 +110,14 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
             // No broker, no Elasticsearch.
             foreach (var d in services.Where(d => d.ServiceType == typeof(ICommandBus) || d.ServiceType == typeof(IAccountStore)
                          || d.ServiceType == typeof(IMarketStore) || d.ServiceType == typeof(IEventFeed) || d.ServiceType == typeof(IReadingsBus) || d.ServiceType == typeof(IReadingsFeed)
-                         || d.ServiceType == typeof(ILogsBus) || d.ServiceType == typeof(IKeyUseBus) || d.ServiceType == typeof(INodeLogs) || d.ServiceType == typeof(ITelemetryReader)).ToList()) services.Remove(d);
+                         || d.ServiceType == typeof(ILogsBus) || d.ServiceType == typeof(ILogsFeed) || d.ServiceType == typeof(IKeyUseBus) || d.ServiceType == typeof(INodeLogs) || d.ServiceType == typeof(ITelemetryReader)).ToList()) services.Remove(d);
             services.AddSingleton<ICommandBus>(new FakeQueues(Accounting, Market));
             services.AddSingleton<IAccountStore>(Accounting);
             services.AddSingleton<IMarketStore>(Market);
             services.AddSingleton<IReadingsBus>(Market);
             services.AddSingleton<IReadingsFeed>(Market);
             services.AddSingleton<ILogsBus>(Telemetry);
+            services.AddSingleton<ILogsFeed>(Telemetry);
             services.AddSingleton<IKeyUseBus>(Telemetry);
             services.AddSingleton<INodeLogs>(Telemetry);
             services.AddSingleton<ITelemetryReader>(Telemetry);
