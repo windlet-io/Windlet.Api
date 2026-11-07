@@ -97,6 +97,8 @@ public class ManifestTests
     {
         var index = await Testbed.Json(await _http.GetAsync("/api/best/public"));
         Assert.That(index.GetProperty("service").GetString(), Is.EqualTo("io.windlet.public"));
+        Assert.That(index.GetProperty("paths").GetProperty("events").GetString(), Does.EndWith("/api/best/public/events/stream"),
+            "events is the stream, as on an account's surface, so a client that follows it hears the menu (spec#278)");
 
         var catalogue = await Testbed.Json(await _http.GetAsync("/api/best/public/queries"));
         var names = catalogue.GetProperty("queries").EnumerateArray().Select(q => q.GetProperty("schema").GetString()).ToList();

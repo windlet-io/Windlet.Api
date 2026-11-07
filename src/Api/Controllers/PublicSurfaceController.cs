@@ -27,7 +27,7 @@ public class PublicSurfaceController(IQueryEndpoint queryEndpoint, LiveTelemetry
     public IActionResult Index() => Ok(new
     {
         service = WellKnownController.PublicServiceId,
-        paths = new { queries = $"{BaseUrl}/queries", events = $"{BaseUrl}/events", stream = $"{BaseUrl}/events/stream" },
+        paths = new { queries = $"{BaseUrl}/queries", events = $"{BaseUrl}/events/stream" },
         note = "The menu and the onboarding facts, with no credential, and the menu told as it changes on the events stream. Everything of an account is on that account's own surface, with its key or the person's session."
     });
 
