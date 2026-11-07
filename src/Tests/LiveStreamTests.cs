@@ -537,6 +537,8 @@ public class LiveStreamTests
                 Is.EqualTo(("o-1", 92d, 6_000_000_000L, (JsonNode?)null, 61d)));
             Assert.That(other.Envelopes.TryRead(out _) || admin.Envelopes.TryRead(out _) || open.Envelopes.TryRead(out _), Is.False, "another account, the admin lane and the public stream hear nothing of it");
             Assert.That(BestEvents.Described, Does.Contain(LiveTelemetry.OrderReadingsType));
+            Assert.That(BestEvents.Types, Does.Contain(LiveTelemetry.OrderReadingsType), "a ?type= filter on an account's stream can name it");
+            Assert.That(BestEvents.AdminTypes, Does.Not.Contain(LiveTelemetry.OrderReadingsType), "the admin lane never carries it");
         });
 
         live.TellOrderReadings(new NodeReadings("host", "n-1", "lab-a", "580", Devices(95), at), [running], at + LiveTelemetry.ReadingsEvery);

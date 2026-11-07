@@ -30,11 +30,11 @@ public static class BestEvents
     public static readonly string[] Types =
     [
         "JobQueued", "JobPlaced", "ImagePulling", "ImagePulled", "JobStarted", "JobListening", "JobFinished", "JobFailed", "JobStopped", "JobStopping",
-        "RunMetered", "NodeStateChanged", NodeChanged, AccountChanged, WorkspaceChanged, OrderChanged, RegistrationChanged, StorageChanged, "CashGranted", "CashBought", "CashTakenBack", "CashRestored", "CashDrawn", "FeedbackSubmitted", "SupportReplyPosted", LiveTelemetry.MenuType, LiveTelemetry.FetchingType
+        "RunMetered", "NodeStateChanged", NodeChanged, AccountChanged, WorkspaceChanged, OrderChanged, RegistrationChanged, StorageChanged, "CashGranted", "CashBought", "CashTakenBack", "CashRestored", "CashDrawn", "FeedbackSubmitted", "SupportReplyPosted", LiveTelemetry.MenuType, LiveTelemetry.FetchingType, LiveTelemetry.OrderReadingsType
     ];
 
     /// <summary>What the admin feed may carry: the account stream's facts, with the platform's node registrations, the lifecycle of the nodes and its settings.</summary>
-    public static readonly string[] AdminTypes = [.. Types.Where(t => t is not (AccountChanged or NodeChanged or WorkspaceChanged or OrderChanged or RegistrationChanged or StorageChanged)), "NodeRegistered", "NodeStatusChanged", "PlatformSettingSet", "AccountPriceSet", "AccountSettingSet", "AdminKeyRevoked", "SupportReplyEmailed", "SupportReplyEmailRejected", "SupportThreadClosed", LiveTelemetry.ReadingsType];
+    public static readonly string[] AdminTypes = [.. Types.Where(t => t is not (AccountChanged or NodeChanged or WorkspaceChanged or OrderChanged or RegistrationChanged or StorageChanged or LiveTelemetry.OrderReadingsType)), "NodeRegistered", "NodeStatusChanged", "PlatformSettingSet", "AccountPriceSet", "AccountSettingSet", "AdminKeyRevoked", "SupportReplyEmailed", "SupportReplyEmailRejected", "SupportThreadClosed", LiveTelemetry.ReadingsType];
 
     public const string Described =
         "JobQueued (an order was taken: its size, or what it asked for an order by an offer or a filter, its image and receipt; again, with attempt 2 or 3 and the reason, when its node failed it before it started and the market places it on another node), JobPlaced (it went to a node: the node, the device, what to run, and for an order by an offer or a filter the offer and model its card sells as, at that offer's price), ImagePulling and ImagePulled, " +

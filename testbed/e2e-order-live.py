@@ -110,11 +110,11 @@ def readings(host, key, use=None):
 class Stream:
     """An account's events stream as its signed-in page reads it: every frame kept, with when it came."""
 
-    def __init__(self, tenant, key):
+    def __init__(self, tenant, key, types=None):
         self.frames = []
         self.lock = threading.Lock()
         self.process = subprocess.Popen(["curl", "-sN", "-H", f"X-Api-Key: {key}", "-H", "Accept: text/event-stream", "--max-time", "120",
-                                         f"{API}/api/best/tenants/{tenant}/events/stream"],
+                                         f"{API}/api/best/tenants/{tenant}/events/stream" + (f"?type={types}" if types else "")],
                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
         atexit.register(self.process.kill)
         threading.Thread(target=self.read, daemon=True).start()
@@ -145,8 +145,9 @@ sweep()
 host, host_key = keyed_account()
 renter, renter_key = keyed_account()
 page = Stream(renter, renter_key)
+charts = Stream(renter, renter_key, "OrderReadings")
 hosting = Stream(host, host_key)
-eventually("both streams open", lambda: page.process.poll() is None and hosting.process.poll() is None and True, seconds=5)
+eventually("the streams open", lambda: all(s.process.poll() is None for s in (page, charts, hosting)), seconds=5)
 time.sleep(1)
 
 node_id, node_key = keyed_node(host, NODE)
@@ -199,10 +200,12 @@ for secret in (NODE, node_id, DEVICE, "NVIDIA", host):
 times = [t for t, _, _ in points]
 if any(b - a < 0.8 for a, b in zip(times, times[1:])):
     fail(f"OrderReadings came more often than once a second: {[round(b - a, 2) for a, b in zip(times, times[1:])]}")
+if not charts.of("OrderReadings", started) or any(e.get("type") != "OrderReadings" for _, _, e in charts.frames):
+    fail("a stream filtered by ?type=OrderReadings did not hear the readings alone")
 if hosting.of("OrderReadings"):
     fail("the host heard OrderReadings of another account's order")
 print(f"ok: the renter heard {len(points)} OrderReadings in {time.time() - started:.1f} s, none within a second of another, naming the order and never the node, "
-      "the host or the device; the host heard none")
+      "the host or the device, as did a stream filtered by ?type=OrderReadings; the host heard none")
 
 command(host, "report-facts", "ReportFacts", {"TenantId": host, "Node": NODE, "Facts": [fact("JobFinished", order, NODE, {"exit_code": 0})]}, node_key)
 eventually("the renter's stream telling JobFinished", lambda: page.fact("JobFinished", order))
