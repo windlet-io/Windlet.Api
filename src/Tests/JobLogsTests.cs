@@ -124,28 +124,42 @@ public class JobLogsTests
     }
 
     [Test]
-    public void A_report_sent_again_tells_none_of_its_lines_twice_and_a_stream_far_behind_is_told_none_of_them()
+    public void A_report_sent_again_tells_none_of_its_lines_twice_and_a_stream_far_behind_is_told_only_the_highest_seq_it_missed()
     {
         var live = new LiveTelemetry();
         using var mine = live.Listen(admin: false, account: "acct");
         using var behind = live.Listen(admin: false, account: "acct");
         var now = DateTime.UtcNow;
-        LogChunk C(long seq) => new(seq, "out", now, $"{seq}\n", 0, false);
-        List<long[]> Heard(ILiveListener l)
+        LogChunk C(long seq, bool last = false) => new(seq, "out", now, $"{seq}\n", 0, last);
+        List<(long[] Seqs, long? Missed, bool Last)> Heard(ILiveListener l, string order = "o-1")
         {
-            var heard = new List<long[]>();
+            var heard = new List<(long[], long?, bool)>();
             while (l.Envelopes.TryRead(out var e))
-                if (e["type"]!.GetValue<string>() == LiveTelemetry.OrderLogsType) heard.Add(e["data"]!["lines"]!.AsArray().Select(x => x!["seq"]!.GetValue<long>()).ToArray());
+            {
+                var d = e["data"]!;
+                if (e["type"]!.GetValue<string>() == LiveTelemetry.OrderLogsType && d["order"]!.GetValue<string>() == order)
+                    heard.Add((d["lines"]!.AsArray().Select(x => x!["seq"]!.GetValue<long>()).ToArray(), d["missed_through"]?.GetValue<long>(), d["last"]!.GetValue<bool>()));
+            }
             return heard;
         }
 
-        for (var i = 0; i < LiveTelemetry.LogsBehind + 1; i++) live.TellOrderLogs(new JobLogs("acct", $"filler-{i}", [C(0)]), now);
+        for (var i = 0; i < LiveTelemetry.LogsBehind; i++) live.TellOrderLogs(new JobLogs("acct", $"filler-{i}", [C(0)]), now);
+        live.TellMenu(new { offers = 1 }, new { offers = 1 }, now);
         Heard(mine);
         live.TellOrderLogs(new JobLogs("acct", "o-1", [C(1), C(0)]), now);
         live.TellOrderLogs(new JobLogs("acct", "o-1", [C(1), C(0)]), now);
-        live.TellOrderLogs(new JobLogs("acct", "o-1", [C(1), C(2)]), now);
-        Assert.That(Heard(mine), Is.EqualTo(new[] { new long[] { 0, 1 }, new long[] { 2 } }), "each seq once, in order");
-        Assert.That(Heard(behind).Where(seqs => seqs.Length > 1 || seqs[0] != 0), Is.Empty, "a stream with more than LogsBehind waiting is told none of o-1's lines");
+        live.TellOrderLogs(new JobLogs("acct", "o-1", [C(1), C(2, last: true)]), now);
+        Assert.That(Heard(mine).Select(h => (string.Join(",", h.Seqs), h.Missed, h.Last)), Is.EqualTo(new[] { ("0,1", (long?)null, false), ("2", (long?)null, true) }), "each seq once, in order; envelopes of other types never count as behind");
+        Assert.That(Heard(behind).Select(h => (h.Seqs.Length, h.Missed, h.Last)), Is.EqualTo(new[] { (0, (long?)1, false), (0, (long?)2, true) }), "a stream with LogsBehind OrderLogs waiting hears no lines, only the highest seq it missed, the last one saying so");
+
+        live.TellOrderLogs(new JobLogs("acct", "o-1", [C(3)]), now);
+        Assert.That(Heard(behind).Select(h => (string.Join(",", h.Seqs), h.Missed)), Is.EqualTo(new[] { ("3", (long?)null) }), "read back under the limit, it hears the lines again");
+
+        var quiet = new LiveTelemetry();
+        quiet.TellOrderLogs(new JobLogs("acct", "o-1", [C(0)]), now);
+        using var opened = quiet.Listen(admin: false, account: "acct");
+        quiet.TellOrderLogs(new JobLogs("acct", "o-1", [C(0)]), now);
+        Assert.That(Heard(opened).Select(h => string.Join(",", h.Seqs)), Is.EqualTo(new[] { "0" }), "a seq no stream heard is not remembered as told");
     }
 
     [Test]
