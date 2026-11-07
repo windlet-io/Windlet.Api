@@ -69,8 +69,8 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, Live
         var correlation = string.IsNullOrWhiteSpace(correlationId) ? null : correlationId.Trim();
         var node = CallerNodeId;
         var events = subscription.Events;
-        // Telemetry beside the facts, never for a node's credential: the menu, on the admin lane every node's readings, and on an
-        // account's its orders' inputs being fetched and their devices' readings. It has
+        // Telemetry beside the facts, never for a node's credential: the menu; on the admin lane every node's readings and every
+        // order's inputs being fetched; on an account's its own orders' inputs being fetched and their devices' readings. It has
         // no id, so the place a reconnect resumes from stays the facts'; and no correlation, so a stream filtered to one has none.
         using var listener = node is null && correlation is null ? live.Listen(OnAdminLane, tenantId) : null;
         var telemetry = listener?.Envelopes;

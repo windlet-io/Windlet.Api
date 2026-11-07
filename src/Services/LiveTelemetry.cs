@@ -46,8 +46,8 @@ public sealed class LiveTelemetry
     private JsonObject? _openMenu;
     private string? _openMenuText;
 
-    /// <summary>A stream's share: the menu, the readings too on the admin lane, and on an account's its orders' inputs being fetched and
-    /// their devices' readings. The menu as it stands is its first envelope.</summary>
+    /// <summary>A stream's share: the menu; on the admin lane every node's readings and every order's inputs being fetched; on an
+    /// account's its own orders' inputs being fetched and their devices' readings. The menu as it stands is its first envelope.</summary>
     public ILiveListener Listen(bool admin, string? account = null) => Add(new Listener(this, admin, account, open: false));
 
     /// <summary>The public surface's share: the menu with no counts, as it stands and each time it changes, and nothing else.</summary>
