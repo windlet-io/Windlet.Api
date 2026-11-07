@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Windlet.Contracts;
 using Windlet.Contracts.Model.Platform;
 
 namespace Windlet.Services.Platform;
@@ -112,6 +114,51 @@ public static class Views
             stopped_by = next.StoppedBy.Select(s => new { floor = s.Floor, needs_bytes = s.NeedsBytes, has_bytes = s.HasBytes, needs_compute = s.NeedsCompute, has_compute = s.HasCompute }).ToArray()
         } : null
     }).ToArray();
+
+    /// <summary>
+    /// What a node's readings give of get-node's node, as <see cref="Node"/> shows them with those readings joined in, the sizes by
+    /// <paramref name="menu"/>: told to the node's own account's streams (spec#280). Never its state or status, which facts move.
+    /// </summary>
+    public static JsonObject NodeReadingsView(NodeReadings r, Menu menu)
+    {
+        var n = new NodeRecord
+        {
+            Id = r.NodeId,
+            Name = r.Node,
+            AccountId = r.TenantId,
+            Driver = r.Driver,
+            ObservedAt = DateTime.SpecifyKind(r.ReceivedAt, DateTimeKind.Utc),
+            Devices = (JsonArray)r.Devices.DeepClone(),
+            HostMemoryBytes = r.HostMemoryBytes,
+            Build = r.Build,
+            FreeDiskBytes = r.FreeDiskBytes,
+            ImageBoundBytes = r.ImageBoundBytes,
+            ImageRoomBytes = r.ImageRoomBytes,
+            Draining = r.Draining,
+            JobNetwork = r.JobNetwork,
+            JobPort = r.JobPort,
+            JobLand = r.JobLand,
+            Contract = r.Contract,
+            FailedBuild = r.FailedBuild
+        };
+        return (JsonObject)JsonSerializer.SerializeToNode(new
+        {
+            node = n.Name,
+            driver = n.Driver,
+            build = n.Build,
+            observed_at = n.ObservedAt,
+            devices = n.Devices,
+            host_memory_bytes = n.HostMemoryBytes,
+            draining = n.Draining,
+            job_network = n.JobNetwork,
+            job_port = n.JobPort,
+            job_land = n.JobLand,
+            contract = NodeContract.Of(n.Contract, n.Build),
+            held = NodeContract.Why(n),
+            failed_build = n.FailedBuild,
+            sizes = Sizes(n, menu)
+        })!;
+    }
 
     /// <summary>An order as the administrators read it on its node: who ordered it, what it runs and how it ended; never its arguments.</summary>
     public static object FleetJob(Order o) => new

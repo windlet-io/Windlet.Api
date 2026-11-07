@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
@@ -18,7 +19,8 @@ namespace Windlet.Services;
 /// <see cref="Gather"/>, so a burst is one read. A fact asks for the platform index to be refreshed before the read (taken
 /// atomically, so none is lost to a read already gathering): the Synchroniser told the fact once it had written it, but its write
 /// waits for no refresh. A reading asks for a read <see cref="Settle"/> later and once more after <see cref="Confirm"/>, since
-/// the telemetry index shows a write only after its refresh. A read the store could not answer is never told, and is tried
+/// the telemetry index shows a write only after its refresh. Each reading is told to its node's own account as get-node shows it, and
+/// told again after a menu read whose sizes it moves (spec#280). A read the store could not answer is never told, and is tried
 /// again after <see cref="Reopen"/>; so is a refresh that failed, by the next reads and at most <see cref="RefreshTries"/> times
 /// a fact. Only a fact's read and those retries refresh, at most one a <see cref="Gather"/> per host.
 /// </summary>
@@ -41,7 +43,11 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     private readonly Dictionary<string, (string Offer, long? FreeDisk)> _offers = new(StringComparer.Ordinal);
     private volatile IReadOnlyDictionary<string, long> _held = new Dictionary<string, long>();
     private volatile IReadOnlyDictionary<string, IReadOnlyList<Order>> _running = new Dictionary<string, IReadOnlyList<Order>>();
+    private readonly ConcurrentDictionary<string, NodeReadings> _nodes = new(StringComparer.Ordinal);
     private readonly Menu _shipped = menu;
+
+    /// <summary>How long a node's latest readings are kept to be told again with a menu's sizes: past it, the node is long lost.</summary>
+    public static TimeSpan ForgetNode { get; set; } = TimeSpan.FromMinutes(10);
     private volatile Menu _menu = menu;
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
@@ -70,6 +76,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                         _running = Running(placed);
                         _menu = shown;
                         live.TellMenu(answer, open!, clock.GetUtcNow().UtcDateTime);
+                        RetellNodes(shown, clock.GetUtcNow().UtcDateTime);
                     }
                     else
                     {
@@ -106,6 +113,8 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
             await foreach (var r in open.Readings.ReadAllAsync(ct))
             {
                 live.TellReadings(r, clock.GetUtcNow().UtcDateTime);
+                _nodes[r.NodeId] = r;
+                live.TellNodeReadings(r.TenantId, r.NodeId, Views.NodeReadingsView(r, _menu), r.ReceivedAt, clock.GetUtcNow().UtcDateTime);
                 live.TellFetching(r, clock.GetUtcNow().UtcDateTime);
                 if (_running.TryGetValue(r.NodeId, out var running)) live.TellOrderReadings(r, running, clock.GetUtcNow().UtcDateTime);
                 if (!Offers(r)) continue;
@@ -125,6 +134,21 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
             // Facts missed while it was closed may have moved the menu.
             Moved(fact: true);
         });
+    }
+
+    /// <summary>Tells each node's latest readings again with the sizes of the menu just read, to its own account, wherever they moved
+    /// (spec#280); forgets the nodes not heard for <see cref="ForgetNode"/>.</summary>
+    private void RetellNodes(Menu shown, DateTime now)
+    {
+        foreach (var (id, r) in _nodes)
+        {
+            if (now - DateTime.SpecifyKind(r.ReceivedAt, DateTimeKind.Utc) > ForgetNode)
+            {
+                if (_nodes.TryRemove(new KeyValuePair<string, NodeReadings>(id, r))) live.ForgetNode(id);
+                continue;
+            }
+            live.TellNodeReadings(r.TenantId, id, Views.NodeReadingsView(r, shown), r.ReceivedAt, now, menuMoved: true);
+        }
     }
 
     /// <summary>The started orders not yet ended, by the node they run on: whose device readings go to their account (spec#279).</summary>

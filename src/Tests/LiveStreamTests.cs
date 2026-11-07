@@ -426,7 +426,7 @@ public class LiveStreamTests
     }
 
     [Test]
-    public async Task The_admin_lane_gets_every_nodes_readings_at_most_once_a_second_and_an_accounts_stream_none()
+    public async Task The_admin_lane_gets_every_nodes_readings_and_its_hosts_stream_its_own_as_get_node_shows_them_and_another_account_none()
     {
         var host = Guid.NewGuid().ToString();
         var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-b");
@@ -436,6 +436,9 @@ public class LiveStreamTests
         using var hosts = _factory.WithKey(await Testbed.KeyFor(_factory, host));
         var watching = Testbed.ReadStreamAsync(admin, $"{Lane}/events/stream", e => e.Any(x => x.Type() == LiveTelemetry.ReadingsType), TimeSpan.FromSeconds(8), telemetry: true);
         var theirs = Testbed.ReadStreamAsync(hosts, $"/api/best/tenants/{host}/events/stream", _ => false, TimeSpan.FromSeconds(3), telemetry: true);
+        var stranger = Guid.NewGuid().ToString();
+        using var strangers = _factory.WithKey(await Testbed.KeyFor(_factory, stranger));
+        var others = Testbed.ReadStreamAsync(strangers, $"/api/best/tenants/{stranger}/events/stream", _ => false, TimeSpan.FromSeconds(3), telemetry: true);
         await Task.Delay(300);
 
         Assert.That((await Readings(node, host, "lab-b")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
@@ -450,7 +453,20 @@ public class LiveStreamTests
         Assert.That(data.GetProperty("driver").GetString(), Is.EqualTo("580.95"));
         Assert.That(data.GetProperty("devices")[0].GetProperty("name").GetString(), Is.EqualTo("NVIDIA GeForce RTX 5090"));
         Assert.That(data.TryGetProperty("observed_at", out _), Is.True);
-        Assert.That((await theirs).Select(e => e.Type()), Has.None.EqualTo(LiveTelemetry.ReadingsType), "the readings are the admin lane's");
+        var own = (await theirs).Where(e => e.Type() == LiveTelemetry.ReadingsType).ToList();
+        Assert.That(own, Has.Count.EqualTo(1), "its host hears its own node's readings, at most once a second (spec#280)");
+        var mine = own[0].Data.GetProperty("data");
+        Assert.Multiple(() =>
+        {
+            Assert.That(own[0].Id, Is.Null, "telemetry, no id");
+            Assert.That(mine.GetProperty("node").GetString(), Is.EqualTo("lab-b"));
+            Assert.That(mine.GetProperty("driver").GetString(), Is.EqualTo("580.95"));
+            Assert.That(mine.GetProperty("devices")[0].GetProperty("name").GetString(), Is.EqualTo("NVIDIA GeForce RTX 5090"));
+            Assert.That(mine.GetProperty("sizes").GetArrayLength(), Is.EqualTo(mine.GetProperty("devices").GetArrayLength()), "what each device sells as, as get-node shows it");
+            Assert.That(mine.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("node_id", "account", "state", "status"),
+                "get-node's shape, never the fleet's, and nothing a fact moves");
+        });
+        Assert.That((await others).Select(e => e.Type()), Has.None.EqualTo(LiveTelemetry.ReadingsType), "another account hears nothing of the node");
     }
 
     [Test]
@@ -468,8 +484,9 @@ public class LiveStreamTests
         var nodes = await Testbed.ReadStreamAsync(node, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(2), telemetry: true);
         Assert.That(nodes, Is.Empty, "a node reads what concerns it, never the menu");
 
-        var refused = await agent.GetAsync($"/api/best/tenants/{account}/events/stream?type={LiveTelemetry.ReadingsType}");
-        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the readings are the admin lane's alone");
+        var refused = await agent.GetAsync($"/api/best/tenants/{account}/events/stream?type=NodeRegistered");
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a type of the admin lane's alone");
+        Assert.That(BestEvents.Types, Does.Contain(LiveTelemetry.ReadingsType), "an account's own nodes' readings are on its stream (spec#280)");
     }
 
     [Test]
@@ -498,7 +515,85 @@ public class LiveStreamTests
         using var late = live.Listen(admin: false);
         Assert.That(late.Envelopes.TryRead(out var first), Is.True, "a stream opened later gets the menu as it stands");
         Assert.That(first!["data"]!.ToJsonString(), Does.Contain("false"));
-        Assert.That(late.Envelopes.TryRead(out _), Is.False, "and no readings: they are the admin lane's");
+        Assert.That(late.Envelopes.TryRead(out _), Is.False, "and no fleet readings: get-fleet-node's shape is the admin lane's");
+    }
+
+    [Test]
+    public void A_nodes_readings_go_to_its_own_account_alone_at_most_once_a_second_and_again_only_when_a_menu_moves_them()
+    {
+        var live = new LiveTelemetry();
+        using var mine = live.Listen(admin: false, account: "host");
+        using var other = live.Listen(admin: false, account: "other");
+        using var admin = live.Listen(admin: true);
+        using var open = live.ListenOpen();
+        var at = DateTime.UtcNow;
+        JsonObject View(int use, string sells = "small") => new()
+        {
+            ["node"] = "lab-a", ["observed_at"] = at.AddSeconds(use).ToString("O"),
+            ["devices"] = new JsonArray(new JsonObject { ["utilisation_pct"] = use }), ["sizes"] = new JsonArray(new JsonObject { ["sells_as"] = sells })
+        };
+        List<JsonObject> Heard(ILiveListener l)
+        {
+            var heard = new List<JsonObject>();
+            while (l.Envelopes.TryRead(out var e)) if (e["type"]!.GetValue<string>() == LiveTelemetry.ReadingsType) heard.Add(e);
+            return heard;
+        }
+
+        Assert.That(live.TellNodeReadings("host", "n-1", View(1), at.AddSeconds(1), at), Is.True);
+        Assert.That(live.TellNodeReadings("host", "n-1", View(2), at.AddSeconds(2), at + LiveTelemetry.ReadingsEvery / 2), Is.False, "at most once a second a node");
+        Assert.That(live.TellNodeReadings("host", "n-2", View(3), at.AddSeconds(3), at + LiveTelemetry.ReadingsEvery / 2), Is.True, "another node of the account has its own second");
+        var heard = Heard(mine);
+        Assert.Multiple(() =>
+        {
+            Assert.That(heard.Select(e => e["data"]!["devices"]![0]!["utilisation_pct"]!.GetValue<int>()), Is.EqualTo(new[] { 1, 3 }));
+            Assert.That(heard[0]["id"], Is.Null, "telemetry, no id");
+            Assert.That(Heard(other).Concat(Heard(admin)).Concat(Heard(open)), Is.Empty, "another account, the admin lane and the public stream hear none of it");
+            Assert.That(BestEvents.Described, Does.Contain(LiveTelemetry.NodeReadingsDescribed));
+        });
+
+        var later = at + LiveTelemetry.ReadingsEvery / 4;
+        Assert.That(live.TellNodeReadings("host", "n-1", View(1), at.AddSeconds(1), later, menuMoved: true), Is.False, "a menu that moves nothing of it tells nothing");
+        Assert.That(live.TellNodeReadings("host", "n-1", View(2), at.AddSeconds(2), later, menuMoved: true), Is.False, "nor one that moves only readings within the second: the readings keep their pace");
+        Assert.That(live.TellNodeReadings("host", "n-1", View(1, "medium"), at.AddSeconds(1), later, menuMoved: true), Is.True, "a menu that moves its sizes tells it at once");
+        Assert.That(live.TellNodeReadings("host", "n-1", View(0, "large"), at, later + LiveTelemetry.ReadingsEvery, menuMoved: true), Is.False, "never readings older than the last told");
+        Assert.That(Heard(mine).Select(e => e["data"]!["sizes"]![0]!["sells_as"]!.GetValue<string>()), Is.EqualTo(new[] { "medium" }));
+
+        live.ForgetNode("n-1");
+        Assert.That(live.TellNodeReadings("host", "n-1", View(1, "medium"), at.AddSeconds(1), later, menuMoved: true), Is.True, "a node forgotten is told afresh");
+    }
+
+    [Test]
+    public void A_nodes_readings_view_is_get_nodes_node_with_those_readings_joined_in_and_its_sizes_by_the_menu()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var at = new DateTime(2026, 11, 7, 12, 0, 0, DateTimeKind.Utc);
+        JsonArray devices = [new JsonObject
+        {
+            ["id"] = "gpu-0", ["name"] = "NVIDIA A100 80GB PCIe", ["memory"] = new JsonObject { ["total_bytes"] = 80 * GiB, ["free_bytes"] = 75 * GiB },
+            ["compute"] = new JsonArray(new JsonObject { ["api"] = "cuda", ["version"] = "12.4" }), ["utilisation_pct"] = 40
+        }];
+        var menu = new Windlet.Services.Platform.Menu
+        {
+            Sizes =
+            [
+                new Windlet.Services.Platform.Size("small", null, 8 * GiB, new Windlet.Services.Platform.Compute("cuda", "12"), 16 * GiB, 1, 0.00004, null),
+                new Windlet.Services.Platform.Size("xlarge", null, 80 * GiB, new Windlet.Services.Platform.Compute("cuda", "12"), 128 * GiB, 1, 0.0006, null)
+            ]
+        };
+        var r = new NodeReadings("host", "n-1", "lab-a", "580.95", devices, at, HostMemoryBytes: 64 * GiB, Build: "abc1234", FreeDiskBytes: 900 * GiB,
+            Draining: true, Contract: 1, FailedBuild: "def5678", JobNetwork: true, JobPort: true);
+        var view = Windlet.Services.Platform.Views.NodeReadingsView(r, menu);
+        var record = new Windlet.Contracts.Model.Platform.NodeRecord
+        {
+            Id = "n-1", Name = "lab-a", AccountId = "host", State = "up", Driver = r.Driver, ObservedAt = at, Devices = (JsonArray)devices.DeepClone(),
+            HostMemoryBytes = r.HostMemoryBytes, Build = r.Build, FreeDiskBytes = r.FreeDiskBytes, Draining = true, JobNetwork = true, JobPort = true, Contract = 1, FailedBuild = "def5678"
+        };
+        var node = JsonSerializer.SerializeToNode(Windlet.Services.Platform.Views.Node(record, menu))!.AsObject();
+        Assert.That(view["node"]!.GetValue<string>(), Is.EqualTo(node["name"]!.GetValue<string>()));
+        foreach (var (key, value) in view.Where(p => p.Key != "node"))
+            Assert.That(value?.ToJsonString(), Is.EqualTo(node[key]?.ToJsonString()), $"{key} as get-node shows it");
+        Assert.That(view.Select(p => p.Key), Is.EquivalentTo(new[] { "node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "sizes" }));
+        Assert.That(view["sizes"]![0]!["sells_as"]!.ToJsonString(), Does.Contain("small").And.Not.Contain("xlarge"), "by the menu given: 64 GiB of host memory is short of xlarge's");
     }
 
     [Test]

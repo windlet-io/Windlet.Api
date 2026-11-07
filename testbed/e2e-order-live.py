@@ -1,11 +1,13 @@
-"""AN ORDER LIVE ON ITS ACCOUNT'S STREAM (spec#279): through the API, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry and market-pm.
+"""AN ORDER LIVE ON ITS ACCOUNT'S STREAM (spec#279), AND A NODE'S READINGS ON ITS HOST'S (spec#280): through the API, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry and market-pm.
 
 A throwaway renter opens its account's events stream, as the order page does once signed in, and so does a throwaway host. The host's
 node, played by the lane, comes up with an A100 80GB; the renter's order by a100-80gb is placed on it, and the renter hears JobPlaced,
 then JobStarted, as the node tells them, each with the order as its correlation id and with no read again. While the job runs the node
 reports its readings, and the renter hears OrderReadings: telemetry with no id, naming the order and the device's point as get-job-stats
 charts it (utilisation, memory used of its total, power, temperature), never the node, the host or the device, at most once a second.
-The host, whose node it is, hears no OrderReadings. Once the job ends, the node's readings tell the renter nothing more. Fails at once
+The host, whose node it is, hears no OrderReadings; it hears its own node's NodeReadings instead, as get-node shows its node (driver,
+build, devices, contract, held, sizes and the rest of what readings give, never its state or status), following the readings at most once
+a second, and the renter hears none of them. Once the job ends, the node's readings tell the renter nothing more. Fails at once
 if another node of the testbed already sells a100-80gb. Free, under a minute.
 
     python Windlet.Api/testbed/e2e-order-live.py
@@ -26,6 +28,7 @@ from e2e_support import API, ES, INDEX, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, fa
 
 last_ms = 0
 NODE = "e2e-order-live"
+NODE_VIEW = {"node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "sizes"}
 OFFER = "a100-80gb"
 DEVICE = "GPU-e2e-ol-0"
 POINT = {"order", "at", "utilisation_pct", "memory_used_bytes", "memory_total_bytes", "power_w", "temperature_c"}
@@ -207,6 +210,32 @@ if hosting.of("OrderReadings"):
 print(f"ok: the renter heard {len(points)} OrderReadings in {time.time() - started:.1f} s, none within a second of another, naming the order and never the node, "
       "the host or the device, as did a stream filtered by ?type=OrderReadings; the host heard none")
 
+own = hosting.of("NodeReadings", started)
+if len(own) < 2:
+    fail(f"the host heard {len(own)} NodeReadings of its own node while it reported every 0.25-0.5 s: its page cannot follow them (spec#280)")
+for _, frame_id, e in own:
+    if frame_id is not None or "id" in e:
+        fail("NodeReadings carries an id: it is telemetry, never a fact to resume from")
+    if set(e.get("data") or {}) != NODE_VIEW or e["data"]["node"] != NODE:
+        fail(f"NodeReadings is not the node as get-node shows what its readings give: {e}")
+uses = {e["data"]["devices"][0].get("utilisation_pct") for _, _, e in own}
+if len(uses) < 2:
+    fail(f"the host's NodeReadings did not follow the device's use: {uses}")
+held_times = [t for t, _, _ in own]
+if any(b - a < 0.8 for a, b in zip(held_times, held_times[1:])):
+    fail(f"NodeReadings came more often than once a second: {[round(b - a, 2) for a, b in zip(held_times, held_times[1:])]}")
+s, detail = http("GET", f"{API}/api/best/tenants/{host}/queries/get-node?node={NODE}", headers={"X-Api-Key": host_key})
+if s != 200:
+    fail(f"get-node answered {s}: {str(detail)[:300]}")
+last = own[-1][2]["data"]
+for key in ("driver", "build", "host_memory_bytes", "contract", "held", "failed_build", "sizes", "job_network", "job_port", "job_land", "draining"):
+    if last[key] != detail["node"].get(key):
+        fail(f"NodeReadings' {key} is {last[key]!r} where get-node shows {detail['node'].get(key)!r}")
+if page.of("NodeReadings") or charts.of("NodeReadings"):
+    fail("the renter heard NodeReadings of another account's node")
+print(f"ok: the host heard {len(own)} NodeReadings of its own node, none within a second of another, its device's use moving ({sorted(uses)}), "
+      "each as get-node shows what readings give; the renter heard none")
+
 command(host, "report-facts", "ReportFacts", {"TenantId": host, "Node": NODE, "Facts": [fact("JobFinished", order, NODE, {"exit_code": 0})]}, node_key)
 eventually("the renter's stream telling JobFinished", lambda: page.fact("JobFinished", order))
 eventually(f"{order} ended", lambda: (search(renter, {"term": {"docType.keyword": "Order"}}, {"term": {"id.keyword": order}}) or {}).get("phase") == "ended")
@@ -223,4 +252,4 @@ def quiet():
 eventually("the node's readings telling the renter nothing once the job ended", quiet, seconds=40, every=0)
 print("ok: the job ended, the renter heard JobFinished, and the node's readings tell it nothing more")
 
-print("E2E GREEN: an order's moves and its device's readings reach its account's stream live, and no one else's")
+print("E2E GREEN: an order's moves and its device's readings reach its account's stream live, a node's readings its host's, and no one else's")

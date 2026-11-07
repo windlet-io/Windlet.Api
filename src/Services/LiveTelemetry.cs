@@ -19,7 +19,8 @@ public interface ILiveListener : IDisposable
 /// the public surface's stream gets it too, as a caller with no credential reads it, with no counts, and nothing else (spec#278);
 /// every node's readings go on the admin lane's, at most once a second a node; an order's inputs being fetched go on its account's
 /// and the admin lane's, with each reading that names them; the device a started order runs on goes on that order's account's
-/// alone, at most once a second an order, naming the order and never the node, the host or the device (spec#279). None is a fact: none has an id, so a
+/// alone, at most once a second an order, naming the order and never the node, the host or the device (spec#279); an account's own nodes'
+/// readings go on its streams too, as get-node shows them, at most once a second a node and again when a menu moves their sizes (spec#280). None is a fact: none has an id, so a
 /// Last-Event-ID stays the facts' place, and none is in GET /events.
 /// </summary>
 public sealed class LiveTelemetry
@@ -32,6 +33,7 @@ public sealed class LiveTelemetry
     public const string FetchingDescribed = "InputsFetching (telemetry, no id, told with its node's readings while an order's node fetches its inputs: order, attempt (what it says stops at the next one), objects, objects_fetched, bytes, total_bytes; nothing of the job runs yet, and its end is InputsFetched or the order's JobFailed)";
     public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time a size's, an offer's or a filter's offered, available_now, free_share, short_of, disk_most_bytes or image_most_bytes changes, or what job_network, job_port or job_land list (spec#251, #267); an account's stream is signed in, so it carries the counts, and the public surface's stream, with no credential, never does)";
     public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, download_bytes_per_second, download_measured_at, link_mbps, observed_at; at most once a second a node)";
+    public const string NodeReadingsDescribed = "NodeReadings (telemetry, no id, at most once a second a node: one of the account's own nodes' latest readings as get-node shows its node, node (its name), driver, build, observed_at, devices, host_memory_bytes, draining, job_network, job_port, job_land, contract, held, failed_build and sizes, told again when a menu moves its sizes; never its state or status, which facts move, nor another account's node)";
     private const int Held = 256;
 
     /// <summary>The least time between two of one node's readings on the streams: a node may report every second, a page needs no more.</summary>
@@ -41,13 +43,14 @@ public sealed class LiveTelemetry
     private readonly List<Listener> _listeners = [];
     private readonly Dictionary<string, DateTime> _toldAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> _orderToldAt = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (DateTime At, string Text, string? Sizes, DateTime Observed)> _nodeTold = new(StringComparer.Ordinal);
     private JsonObject? _menu;
     private string? _menuText;
     private JsonObject? _openMenu;
     private string? _openMenuText;
 
     /// <summary>A stream's share: the menu; on the admin lane every node's readings and every order's inputs being fetched; on an
-    /// account's its own orders' inputs being fetched and their devices' readings. The menu as it stands is its first envelope.</summary>
+    /// account's its own orders' inputs being fetched, their devices' readings and its own nodes' readings. The menu as it stands is its first envelope.</summary>
     public ILiveListener Listen(bool admin, string? account = null) => Add(new Listener(this, admin, account, open: false));
 
     /// <summary>The public surface's share: the menu with no counts, as it stands and each time it changes, and nothing else.</summary>
@@ -151,6 +154,33 @@ public sealed class LiveTelemetry
                     l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
             }
         }
+    }
+
+    /// <summary>
+    /// Tells one of an account's own nodes' readings, as get-node shows them (<see cref="Platform.Views.NodeReadingsView"/>), to that
+    /// account's streams alone (spec#280): a reading at most once every <see cref="ReadingsEvery"/> a node; a menu's moving its sizes
+    /// (<paramref name="menuMoved"/>) whenever they differ from the last told; never readings older than the last told. Never kept: a stream that opens later hears the next
+    /// reading, and get-node reads the node as it stands. Whether it was told.
+    /// </summary>
+    public bool TellNodeReadings(string account, string nodeId, JsonObject view, DateTime observedAt, DateTime now, bool menuMoved = false)
+    {
+        var text = view.ToJsonString();
+        var sizes = view["sizes"]?.ToJsonString();
+        lock (_gate)
+        {
+            if (_nodeTold.TryGetValue(nodeId, out var last) && (last.Text == text || observedAt < last.Observed || (menuMoved ? last.Sizes == sizes : now - last.At < ReadingsEvery))) return false;
+            _nodeTold[nodeId] = (now, text, sizes, observedAt);
+            var envelope = Envelope(ReadingsType, view.DeepClone(), now);
+            foreach (var l in _listeners.Where(l => !l.Open && !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal)))
+                l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
+            return true;
+        }
+    }
+
+    /// <summary>Forgets a node no longer heard of, so a node gone takes no room.</summary>
+    public void ForgetNode(string nodeId)
+    {
+        lock (_gate) _nodeTold.Remove(nodeId);
     }
 
     /// <summary>How long an order is remembered after its last readings told, past which it no longer runs.</summary>
