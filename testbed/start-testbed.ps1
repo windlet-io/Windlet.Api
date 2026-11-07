@@ -29,17 +29,8 @@ foreach ($name in $Started) { Start-Component $name }
 $down = @($Started | Where-Object { -not (Wait-Component $_) })
 if ($down.Count -gt 0) { Write-Host "STOP: $($down -join ', ') did not come up; its log is in testbed\logs"; exit 1 }
 
-# 3. No node floors on the testbed (spec#287): the lanes' nodes say no image room and measure no link, so each size's floor still at
-# its default is set to 0 by the testbed's administrator, through set-platform-setting as an administrator would. e2e-node-floors sets
-# its own and puts back what it found. A floor set already, to 0 or to anything else, is left as it is.
-$lane = 'http://localhost:5180/api/best/tenants/platform-001'
-$asAdmin = @{ 'X-Api-Key' = $PlatformKey; 'X-On-Behalf-Of' = 'admin:e2e-admin-testbed' }
-$floors = @((Invoke-RestMethod "$lane/queries/get-platform-settings" -Headers $asAdmin).settings | Where-Object { $_.name -match '^size\.[^.]+\.(image_room_bytes|download_bytes_per_second)$' -and $_.is_default -and $_.value -ne 0 })
-foreach ($f in $floors) {
-    $envelope = @{ specversion = '1.0'; id = [guid]::NewGuid().ToString(); source = 'start-testbed'; type = 'SetPlatformSetting'; datacontenttype = 'application/json'
-                   dataschema = 'set-platform-setting/1.0'; data = @{ Name = $f.name; Value = '0' } } | ConvertTo-Json -Compress
-    Invoke-RestMethod "$lane/commands" -Method Post -Headers $asAdmin -ContentType 'application/cloudevents+json' -Body $envelope | Out-Null
-    Write-Host "no floor on the testbed: $($f.name) = 0"
-}
+# 3. No node floors on the testbed (spec#287), as no-floors.ps1 says.
+& "$PSScriptRoot\no-floors.ps1"
+if ($LASTEXITCODE -ne 0) { exit 1 }
 
 Write-Host 'Launched. Verify with check-testbed.ps1: sbq-windlet-accounting and sbq-windlet-market consumers=1, the manifest on :5180, the site on :5182.'

@@ -33,13 +33,14 @@ pwsh Windlet.Api/testbed/stop-testbed.ps1                # kills what the start 
 
 Logs: `Windlet.Api/testbed/logs/<name>.log`; PIDs: `Windlet.Api/testbed/pids.txt` (both git-ignored). The component table
 (directories, commands, ports, the Hanko project) is `Windlet.Api/testbed/components.ps1`, read by every script.
-Once its components are up, the start script sets every size's node floor still at its default to 0 (spec#287), as the testbed's
-administrator through set-platform-setting, since the lanes' nodes say no image room and measure no link; `e2e-node-floors.py`
-sets its own and puts back what it found.
+Once its components are up, the start script runs `Windlet.Api/testbed/no-floors.ps1`: every size's node floor still at its
+default is set to 0 (spec#287), as the testbed's administrator through set-platform-setting, since the lanes' nodes say no image
+room and measure no link; a floor set already is left, so it runs again at no cost, and `e2e-node-floors.py` sets its own and puts
+back what it found. A testbed started any other way runs it by hand once the API is up.
 
 On Linux or macOS the components run however the contributor starts them, on the same ports and with the same settings as
 `components.ps1` gives them; `bash Windlet.Api/testbed/check-testbed.sh` is `check-testbed.ps1` and
-`bash Windlet.Api/scripts/fake-node.sh` (`--keep` for `-Keep`) is `fake-node.ps1`. The Python lanes run as they are.
+`bash Windlet.Api/scripts/fake-node.sh` (`--keep` for `-Keep`) is `fake-node.ps1`. `bash Windlet.Api/testbed/no-floors.sh` is `no-floors.ps1`, run once the API is up. The Python lanes run as they are.
 
 ## What runs where
 
