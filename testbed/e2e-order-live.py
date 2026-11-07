@@ -1,0 +1,223 @@
+"""AN ORDER LIVE ON ITS ACCOUNT'S STREAM (spec#279): through the API, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry and market-pm.
+
+A throwaway renter opens its account's events stream, as the order page does once signed in, and so does a throwaway host. The host's
+node, played by the lane, comes up with an A100 80GB; the renter's order by a100-80gb is placed on it, and the renter hears JobPlaced,
+then JobStarted, as the node tells them, each with the order as its correlation id and with no read again. While the job runs the node
+reports its readings, and the renter hears OrderReadings: telemetry with no id, naming the order and the device's point as get-job-stats
+charts it (utilisation, memory used of its total, power, temperature), never the node, the host or the device, at most once a second.
+The host, whose node it is, hears no OrderReadings. Once the job ends, the node's readings tell the renter nothing more. Fails at once
+if another node of the testbed already sells a100-80gb. Free, under a minute.
+
+    python Windlet.Api/testbed/e2e-order-live.py
+
+THE RULE: the run cleans up after itself, whatever happens (atexit): both accounts, the node and the order (`e2e_support.Cleanup`).
+"""
+import atexit
+import datetime
+import hashlib
+import json
+import subprocess
+import threading
+import time
+import urllib.parse
+import uuid
+
+from e2e_support import API, ES, INDEX, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
+
+last_ms = 0
+NODE = "e2e-order-live"
+OFFER = "a100-80gb"
+DEVICE = "GPU-e2e-ol-0"
+POINT = {"order", "at", "utilisation_pct", "memory_used_bytes", "memory_total_bytes", "power_w", "temperature_c"}
+
+
+def stamp():
+    global last_ms
+    last_ms = max(int(time.time() * 1000), last_ms + 1)
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(last_ms // 1000)) + f".{last_ms % 1000:03d}Z"
+
+
+def publish(kind, schema, data, source="accounting", queue=QUEUE):
+    envelope = {"Id": str(uuid.uuid4()), "Time": stamp(), "Type": kind, "Source": source, "DataSchema": schema, "DataContentType": "application/json", "Data": data}
+    s, r = http("POST", f"{RABBIT}/api/exchanges/%2F/amq.default/publish",
+                {"properties": {}, "routing_key": queue, "payload": json.dumps(envelope), "payload_encoding": "string"}, auth="guest:guest")
+    if s != 200 or not r.get("routed"):
+        fail(f"{kind} was not routed to {queue}: {s} {r}")
+
+
+def eventually(what, probe, seconds=30, every=0.2):
+    deadline = time.time() + seconds
+    while True:
+        value = probe()
+        if value:
+            return value
+        if time.time() > deadline:
+            fail(f"{what} did not hold within {seconds}s")
+        time.sleep(every)
+
+
+def search(tenant, *terms):
+    http("POST", f"{ES}/{INDEX}/_refresh")
+    s, r = http("POST", f"{ES}/{INDEX}/_search?size=1", {"query": {"bool": {"filter": [{"term": {"partition.keyword": tenant}}, *terms]}}})
+    hits = r["hits"]["hits"] if s == 200 else []
+    return hits[0]["_source"] if hits else None
+
+
+def keyed_account():
+    tenant, email = new_account()
+    atexit.register(Cleanup(tenant).run)
+    key = uuid.uuid4().hex + uuid.uuid4().hex
+    key_hash = hashlib.sha256(key.encode()).hexdigest()
+    publish("OnboardIndividual", "onboard-individual/1.0", {"UserId": tenant, "Email": email})
+    publish("GenerateApiKey", "generate-api-key/1.0", {"TenantId": tenant, "Hash": key_hash})
+    eventually(f"{tenant} keyed", lambda: (s := http("GET", f"{ES}/{INDEX}/_doc/{urllib.parse.quote(tenant + ':' + tenant, safe='')}"))[0] == 200
+               and key_hash in (s[1]["_source"].get("keyHashes") or []))
+    return tenant, key
+
+
+def command(tenant, schema, kind, data, key):
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-order-live", "type": kind,
+                "datacontenttype": "application/json", "dataschema": f"{schema}/1.0", "data": data}
+    s, r = http("POST", f"{API}/api/best/tenants/{tenant}/commands", envelope, headers={"X-Api-Key": key, "Content-Type": "application/cloudevents+json"})
+    if s != 201:
+        fail(f"{schema} answered {s}: {str(r)[:400]}")
+    return r
+
+
+def keyed_node(tenant, name):
+    key = uuid.uuid4().hex + uuid.uuid4().hex
+    key_hash = hashlib.sha256(key.encode()).hexdigest()
+    publish("RegisterNode", "register-node/1.0", {"TenantId": tenant, "Name": name, "KeyHash": key_hash}, source="market", queue=MARKET_QUEUE)
+    node = eventually(f"node {name} keyed", lambda: (d := search(tenant, {"term": {"docType.keyword": "Node"}}, {"term": {"name.keyword": name}})) and d.get("keyHash") == key_hash and d)
+    return node["id"], key
+
+
+def fact(kind, order, name, data=None):
+    return {"specversion": "1.0", "id": str(uuid.uuid4()), "source": f"best-peer/{name}", "type": kind,
+            "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "datacontenttype": "application/json",
+            "correlationid": order, "data": {"job": order, "order": order, **(data or {})}}
+
+
+def readings(host, key, use=None):
+    device = {"id": DEVICE, "vendor": "nvidia", "name": "NVIDIA A100 80GB PCIe", "memory": {"total_bytes": 80 << 30, "free_bytes": 60 << 30},
+              "compute": [{"api": "cuda", "version": "13.0"}], "slicing": "none", "isolation": "user-namespace", "availability": {"state": "free"}}
+    if use is not None:
+        device.update({"utilisation_pct": use, "power_w": 210, "temperature_c": 64})
+    command(host, "report-readings", "ReportReadings", {"TenantId": host, "Node": NODE, "Driver": "580.95", "Contract": 2, "Devices": [device],
+                                                        "HostMemoryBytes": 200 << 30, "FreeDiskBytes": 500 << 30}, key)
+
+
+class Stream:
+    """An account's events stream as its signed-in page reads it: every frame kept, with when it came."""
+
+    def __init__(self, tenant, key):
+        self.frames = []
+        self.lock = threading.Lock()
+        self.process = subprocess.Popen(["curl", "-sN", "-H", f"X-Api-Key: {key}", "-H", "Accept: text/event-stream", "--max-time", "120",
+                                         f"{API}/api/best/tenants/{tenant}/events/stream"],
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+        atexit.register(self.process.kill)
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        event = {}
+        for line in self.process.stdout:
+            line = line.rstrip("\n")
+            if line.startswith("id:"):
+                event["id"] = line[3:].strip()
+            elif line.startswith("data:"):
+                event["data"] = line[5:].strip()
+            elif line == "" and "data" in event:
+                with self.lock:
+                    self.frames.append((time.time(), event.get("id"), json.loads(event["data"])))
+                event = {}
+
+    def of(self, kind, since=0):
+        with self.lock:
+            return [f for f in self.frames if f[0] >= since and f[2].get("type") == kind]
+
+    def fact(self, kind, order):
+        return next((f for f in self.of(kind) if f[2].get("correlationid") == order), None)
+
+
+require_consumer()
+sweep()
+host, host_key = keyed_account()
+renter, renter_key = keyed_account()
+page = Stream(renter, renter_key)
+hosting = Stream(host, host_key)
+eventually("both streams open", lambda: page.process.poll() is None and hosting.process.poll() is None and True, seconds=5)
+time.sleep(1)
+
+node_id, node_key = keyed_node(host, NODE)
+s, menu = http("GET", f"{API}/api/best/tenants/{renter}/queries/get-menu", headers={"X-Api-Key": renter_key})
+if s == 200 and next((o for o in menu.get("offers", []) if o["id"] == OFFER and o.get("available_now")), None):
+    fail(f"{OFFER} is available before this lane's node is up: another node on this testbed sells it, so this lane cannot place on its own")
+readings(host, node_key)
+eventually(f"{NODE} up (is market-pm running?)", lambda: (d := search(host, {"term": {"id.keyword": node_id}})) and d.get("state") == "up")
+print(f"ok: the renter's and the host's streams open, and the host's node up with an A100 80GB")
+
+order = str(uuid.uuid4())
+command(renter, "run-job", "RunJob", {"CorrelationId": order, "TenantId": renter, "Offer": OFFER, "Image": "busybox:1.36", "DeadlineSeconds": 300}, renter_key)
+eventually(f"{order} placed on {NODE}", lambda: (d := search(renter, {"term": {"docType.keyword": "Order"}}, {"term": {"id.keyword": order}})) and d.get("nodeId") == node_id)
+eventually("the renter's stream telling JobPlaced", lambda: page.fact("JobPlaced", order))
+print("ok: the order placed on the host's node, and the renter heard JobPlaced on its stream with no read again")
+
+command(host, "report-facts", "ReportFacts", {"TenantId": host, "Node": NODE, "Facts": [fact("JobStarted", order, NODE)]}, node_key)
+eventually("the renter's stream telling JobStarted", lambda: page.fact("JobStarted", order))
+print("ok: the node started the job, and the renter heard JobStarted")
+
+started = time.time()
+sent = [0]
+
+
+def heard_readings():
+    readings(host, node_key, 70 + sent[0] % 20)
+    sent[0] += 1
+    return page.of("OrderReadings", started)
+
+
+points = eventually("the renter's stream telling OrderReadings", heard_readings, seconds=30, every=0.5)
+for _ in range(6):
+    readings(host, node_key, 75)
+    time.sleep(0.25)
+time.sleep(1)
+points = page.of("OrderReadings", started)
+for _, frame_id, e in points:
+    if frame_id is not None or "id" in e:
+        fail("OrderReadings carries an id: it is telemetry, never a fact to resume from")
+    data = e.get("data") or {}
+    if set(data) != POINT or data["order"] != order:
+        fail(f"OrderReadings is not the order's point as get-job-stats charts it: {e}")
+first = points[0][2]["data"]
+if first["memory_used_bytes"] != 20 << 30 or first["memory_total_bytes"] != 80 << 30 or first["power_w"] != 210 or first["temperature_c"] != 64 or not 70 <= first["utilisation_pct"] < 90:
+    fail(f"OrderReadings does not carry the device's point: {first}")
+text = json.dumps([e for _, _, e in points])
+for secret in (NODE, node_id, DEVICE, "NVIDIA", host):
+    if secret in text:
+        fail(f"OrderReadings names {secret}")
+times = [t for t, _, _ in points]
+if any(b - a < 0.8 for a, b in zip(times, times[1:])):
+    fail(f"OrderReadings came more often than once a second: {[round(b - a, 2) for a, b in zip(times, times[1:])]}")
+if hosting.of("OrderReadings"):
+    fail("the host heard OrderReadings of another account's order")
+print(f"ok: the renter heard {len(points)} OrderReadings in {time.time() - started:.1f} s, none within a second of another, naming the order and never the node, "
+      "the host or the device; the host heard none")
+
+command(host, "report-facts", "ReportFacts", {"TenantId": host, "Node": NODE, "Facts": [fact("JobFinished", order, NODE, {"exit_code": 0})]}, node_key)
+eventually("the renter's stream telling JobFinished", lambda: page.fact("JobFinished", order))
+eventually(f"{order} ended", lambda: (search(renter, {"term": {"docType.keyword": "Order"}}, {"term": {"id.keyword": order}}) or {}).get("phase") == "ended")
+
+
+def quiet():
+    since = time.time()
+    for _ in range(4):
+        readings(host, node_key, 50)
+        time.sleep(1)
+    return not page.of("OrderReadings", since)
+
+
+eventually("the node's readings telling the renter nothing once the job ended", quiet, seconds=40, every=0)
+print("ok: the job ended, the renter heard JobFinished, and the node's readings tell it nothing more")
+
+print("E2E GREEN: an order's moves and its device's readings reach its account's stream live, and no one else's")
