@@ -12,7 +12,7 @@ function Step($name, [scriptblock]$run) {
 }
 
 Step 'build' { dotnet build (Join-Path $src 'Windlet.Api.slnx') --configuration Release --nologo -v q }
-Step 'test' { dotnet test (Join-Path $src 'Windlet.Api.slnx') --configuration Release --no-build --nologo -v q }
+Step 'test' { dotnet test (Join-Path $src 'Windlet.Api.slnx') --configuration Release --no-build --nologo -v q --logger 'console;verbosity=minimal' }
 
 Write-Host '== best-validate' -ForegroundColor Cyan
 # On the real pipeline served on a port over the fake of Windlet.Accounting (src/Tests/BestValidateTests.cs): no broker, no
