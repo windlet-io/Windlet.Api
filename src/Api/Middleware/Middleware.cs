@@ -77,11 +77,12 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
             || p.Equals(Windlet.Services.Platform.NodeOnboarding.ClaimPath, StringComparison.OrdinalIgnoreCase)
             || p.Equals(Windlet.Services.Platform.PaymentWebhook.Path, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>GET /api/best/tenants/{tenantId}/events/stream, matched the way routing matches it.</summary>
+    /// <summary>GET /api/best/tenants/{tenantId}/events/stream, or the public surface's /api/best/public/events/stream, matched the way routing matches it.</summary>
     public static bool IsEventStream(PathString path) =>
-        path.StartsWithSegments("/api/best/tenants", StringComparison.OrdinalIgnoreCase, out var rest)
-        && rest.Value?.TrimEnd('/').Split('/') is ["", { Length: > 0 }, var events, var stream]
-        && events.Equals("events", StringComparison.OrdinalIgnoreCase) && stream.Equals("stream", StringComparison.OrdinalIgnoreCase);
+        (path.StartsWithSegments("/api/best/tenants", StringComparison.OrdinalIgnoreCase, out var rest)
+            && rest.Value?.TrimEnd('/').Split('/') is ["", { Length: > 0 }, var events, var stream]
+            && events.Equals("events", StringComparison.OrdinalIgnoreCase) && stream.Equals("stream", StringComparison.OrdinalIgnoreCase))
+        || (path.Value?.TrimEnd('/') ?? string.Empty).Equals($"/{Controllers.PublicSurfaceController.PublicPath}/events/stream", StringComparison.OrdinalIgnoreCase);
 
     public async Task InvokeAsync(HttpContext context)
     {

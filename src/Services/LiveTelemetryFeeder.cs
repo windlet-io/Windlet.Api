@@ -60,12 +60,12 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 try
                 {
                     refreshed = refreshed || await market.RefreshAsync();
-                    var (read, answer, held, shown) = await MenuQueries.TryReadAsync(_shipped, market, accounts, counts: true);
+                    var (read, answer, open, held, shown) = await MenuQueries.TryReadAsync(_shipped, market, accounts, counts: true);
                     if (read)
                     {
                         _held = held;
                         _menu = shown;
-                        live.TellMenu(answer, clock.GetUtcNow().UtcDateTime);
+                        live.TellMenu(answer, open, clock.GetUtcNow().UtcDateTime);
                     }
                     else
                     {

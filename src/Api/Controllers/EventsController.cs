@@ -259,16 +259,20 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, Live
     }
 }
 
-/// <summary>How many events streams a credential holds open on this host: a few, never one per stray reconnect.</summary>
+/// <summary>How many events streams a credential holds open on this host: a few, never one per stray reconnect. The public
+/// surface's, which no credential opens, are counted by the address that opened them and all together on the host.</summary>
 public sealed class EventStreams
 {
     public const int PerPerson = 4;
+    public const int PublicPerAddress = 8;
+    public const int PublicOnHost = 2000;
+    public const string Public = "public";
     private readonly ConcurrentDictionary<string, int> _open = new(StringComparer.OrdinalIgnoreCase);
 
-    public IDisposable? TryOpen(string person)
+    public IDisposable? TryOpen(string person, int most = PerPerson)
     {
         var now = _open.AddOrUpdate(person, 1, (_, n) => n + 1);
-        if (now <= PerPerson) return new Place(this, person);
+        if (now <= most) return new Place(this, person);
         Release(person);
         return null;
     }

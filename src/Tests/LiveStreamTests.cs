@@ -478,9 +478,11 @@ public class LiveStreamTests
         var live = new LiveTelemetry();
         using var listener = live.Listen(admin: true);
         var at = DateTime.UtcNow;
-        Assert.That(live.TellMenu(new { sizes = new[] { new { name = "small", available_now = true } } }, at), Is.True);
-        Assert.That(live.TellMenu(new { sizes = new[] { new { name = "small", available_now = true } } }, at.AddSeconds(1)), Is.False, "the same menu is not told again");
-        Assert.That(live.TellMenu(new { sizes = new[] { new { name = "small", available_now = false } } }, at.AddSeconds(2)), Is.True);
+        var free = new { sizes = new[] { new { name = "small", available_now = true } } };
+        var taken = new { sizes = new[] { new { name = "small", available_now = false } } };
+        Assert.That(live.TellMenu(free, free, at), Is.True);
+        Assert.That(live.TellMenu(free, free, at.AddSeconds(1)), Is.False, "the same menu is not told again");
+        Assert.That(live.TellMenu(taken, taken, at.AddSeconds(2)), Is.True);
 
         var readings = new NodeReadings("acct", "n-1", "lab-a", "580", [], at, DownloadBytesPerSecond: 12_500_000, DownloadMeasuredAt: at.AddMinutes(-1), LinkMbps: 1000);
         Assert.That(live.TellReadings(readings, at), Is.True);
@@ -497,6 +499,116 @@ public class LiveStreamTests
         Assert.That(late.Envelopes.TryRead(out var first), Is.True, "a stream opened later gets the menu as it stands");
         Assert.That(first!["data"]!.ToJsonString(), Does.Contain("false"));
         Assert.That(late.Envelopes.TryRead(out _), Is.False, "and no readings: they are the admin lane's");
+    }
+
+    [Test]
+    public void The_public_menu_goes_to_the_open_streams_alone_without_counts_and_only_when_it_changes_and_nothing_else_does()
+    {
+        var live = new LiveTelemetry();
+        using var signedIn = live.Listen(admin: false, account: "acct");
+        using var open = live.ListenOpen();
+        var at = DateTime.UtcNow;
+        var bare = new { sizes = new[] { new { name = "small", available_now = true } } };
+        Assert.That(live.TellMenu(new { sizes = new[] { new { name = "small", available_now = true, devices_free = 2 } } }, bare, at), Is.True);
+        Assert.That(live.TellMenu(new { sizes = new[] { new { name = "small", available_now = true, devices_free = 1 } } }, bare, at.AddSeconds(1)), Is.True,
+            "the counts moved, which the signed-in streams hear");
+
+        var heard = new List<JsonObject>();
+        while (signedIn.Envelopes.TryRead(out var told)) heard.Add(told);
+        Assert.That(heard.Select(e => e["data"]!["sizes"]![0]!["devices_free"]!.GetValue<int>()), Is.EqualTo(new[] { 2, 1 }));
+        Assert.That(open.Envelopes.TryRead(out var first), Is.True);
+        Assert.That((first!["type"]!.GetValue<string>(), first["id"], first["data"]!["sizes"]![0]!["devices_free"]), Is.EqualTo((LiveTelemetry.MenuType, (JsonNode?)null, (JsonNode?)null)),
+            "the menu with no counts and no id");
+        Assert.That(open.Envelopes.TryRead(out _), Is.False, "the counts alone moving tells the public streams nothing");
+
+        live.TellReadings(new NodeReadings("acct", "n-1", "lab-a", "580", [], at), at);
+        live.TellFetching(new NodeReadings("acct", "n-1", "lab-a", "580", [], at, Fetching: [new JsonObject { ["account"] = "acct", ["order"] = "o-1" }]), at);
+        Assert.That(open.Envelopes.TryRead(out _), Is.False, "never a node's readings nor an order's inputs");
+
+        Assert.That(live.TellMenu(new { sizes = new[] { new { name = "small", available_now = false, devices_free = 0 } } }, new { sizes = new[] { new { name = "small", available_now = false } } }, at.AddSeconds(2)), Is.True);
+        Assert.That(open.Envelopes.TryRead(out var takenOpen) && !takenOpen!["data"]!["sizes"]![0]!["available_now"]!.GetValue<bool>(), Is.True, "the size taken is told");
+        using var late = live.ListenOpen();
+        Assert.That(late.Envelopes.TryRead(out var asItStands) && asItStands!["data"]!["sizes"]![0]!["devices_free"] is null, Is.True, "a public stream opened later gets the public menu as it stands");
+    }
+
+    [Test]
+    public async Task A_signed_out_viewers_public_stream_opens_with_the_menu_without_counts_and_follows_it_as_an_order_takes_the_device()
+    {
+        using var anonymous = _factory.CreateClient();
+        var watching = Testbed.ReadStreamAsync(anonymous, "/api/best/public/events/stream",
+            e => e.Count(x => x.Type() == LiveTelemetry.MenuType) >= 3, TimeSpan.FromSeconds(15), telemetry: true);
+        await Task.Delay(300);
+
+        var account = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var host = Guid.NewGuid().ToString();
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-p");
+        using var node = _factory.WithKey(key);
+        Assert.That((await Readings(node, host, "lab-p")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Up(host, "lab-p");
+        _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-p", ["state"] = "up" }, "lab-p");
+        await Task.Delay(500);
+
+        var id = Guid.NewGuid().ToString();
+        var ordered = await agent.PostAsync($"/api/best/tenants/{account}/commands",
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "small", Image = "ghcr.io/example/x:1" }));
+        Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
+        _factory.Market.Place(id, host, "lab-p");
+        _factory.Events.Tell(AdminFeed.Tenant, "JobPlaced", new JsonObject { ["order"] = id, ["account"] = account }, id);
+
+        var seen = await watching;
+        Assert.That(seen.Select(e => e.Type()), Is.All.EqualTo(LiveTelemetry.MenuType), "the menu and nothing else: no fact of any account");
+        Assert.That(seen.Select(Small), Is.EqualTo(new[] { (false, false), (true, true), (true, false) }),
+            "nothing offered at first, then small free once the node is up, then taken by another account's order, with no reload");
+        Assert.That(seen.All(m => m.Id is null), Is.True, "telemetry: no id");
+        var sizes = seen.SelectMany(m => m.Data.GetProperty("data").GetProperty("sizes").EnumerateArray()).ToList();
+        Assert.That(sizes.Any(s => s.TryGetProperty("devices", out _) || s.TryGetProperty("devices_free", out _) || s.TryGetProperty("disk_most_bytes", out _) || s.TryGetProperty("image_most_bytes", out _)), Is.False,
+            "as get-menu answers a caller with no credential: never the counts");
+    }
+
+    [Test]
+    public async Task An_address_holds_a_few_public_streams_at_once_and_the_next_is_refused_naming_the_bound_until_one_closes()
+    {
+        using var anonymous = _factory.CreateClient();
+        var held = new List<HttpResponseMessage>();
+        try
+        {
+            for (var i = 0; i < Api.Controllers.EventStreams.PublicPerAddress; i++)
+            {
+                var opened = await anonymous.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/best/public/events/stream"), HttpCompletionOption.ResponseHeadersRead);
+                Assert.That(opened.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+                Assert.That(opened.Content.Headers.ContentType!.MediaType, Is.EqualTo("text/event-stream"));
+                held.Add(opened);
+            }
+            var refused = await anonymous.GetAsync("/api/best/public/events/stream");
+            Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
+            Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("TOO_MANY_STREAMS").And.Contain($"At most {Api.Controllers.EventStreams.PublicPerAddress} public streams"));
+
+            held[0].Dispose();
+            held.RemoveAt(0);
+            HttpResponseMessage? again = null;
+            for (var waited = 0; waited < 3000; waited += 100)
+            {
+                again = await anonymous.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/best/public/events/stream"), HttpCompletionOption.ResponseHeadersRead);
+                if (again.StatusCode == HttpStatusCode.OK) break;
+                again.Dispose();
+                await Task.Delay(100);
+            }
+            Assert.That(again!.StatusCode, Is.EqualTo(HttpStatusCode.OK), "a closed stream gives its place back");
+            held.Add(again);
+        }
+        finally
+        {
+            foreach (var h in held) h.Dispose();
+        }
+    }
+
+    [Test]
+    public void The_public_stream_is_passed_through_as_an_event_stream_and_get_menu_points_a_watcher_to_it()
+    {
+        Assert.That(Api.Middleware.RequestLoggingMiddleware.IsEventStream(new Microsoft.AspNetCore.Http.PathString("/api/best/public/events/stream")), Is.True, "never held until it closes");
+        Assert.That(Api.Middleware.RequestLoggingMiddleware.IsEventStream(new Microsoft.AspNetCore.Http.PathString("/api/best/public/queries")), Is.False);
+        Assert.That(LiveTelemetry.MenuDescribed, Does.Contain("the public surface's stream, with no credential, never does"));
     }
 
     [Test]

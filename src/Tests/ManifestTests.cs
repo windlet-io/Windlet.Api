@@ -42,8 +42,15 @@ public class ManifestTests
         Assert.That(services.GetProperty("io.windlet.public").GetProperty("authentication").GetProperty("type").GetString(), Is.EqualTo("none"));
         Assert.That(best.GetProperty("tenants").GetProperty("manifest").GetString(), Does.EndWith("/.well-known/best/{tenantId}"));
         var capabilities = best.GetProperty("capabilities").EnumerateArray().ToList();
-        Assert.That(capabilities, Has.Count.EqualTo(1));
-        Assert.That(capabilities[0].GetProperty("service").GetString(), Is.EqualTo("io.windlet.public"), "the root's own capability sits on the public service");
+        Assert.That(capabilities.Select(c => c.GetProperty("name").GetString()), Is.EqualTo(new[] { "io.best.agents.queries", "io.best.agents.events" }));
+        Assert.That(capabilities.Select(c => c.GetProperty("service").GetString()), Is.All.EqualTo("io.windlet.public"), "the root's own capabilities sit on the public service");
+        var events = capabilities[1];
+        Assert.That(events.GetProperty("endpoints").EnumerateArray().Select(e => (e.GetProperty("method").GetString(), e.GetProperty("path").GetString())), Is.EqualTo(new[] { ("GET", "/events/stream") }),
+            "the menu as it changes, with no credential, and no event log: the public surface tells no fact (spec#278)");
+        Assert.That(events.GetProperty("push").GetProperty("sse").GetBoolean(), Is.True);
+        Assert.That(events.GetProperty("description").GetString(), Does.Contain("no credential").And.Contain("never with its counts").And.Contain("no id"));
+        foreach (var c in capabilities)
+            Assert.That(c.GetProperty("description").GetString()!.Length, Is.LessThanOrEqualTo(500));
         foreach (var service in services.EnumerateObject())
             Assert.That(service.Value.GetProperty("description").GetString()!.Length, Is.LessThanOrEqualTo(500));
         Assert.That(services.GetProperty("io.windlet.platform").GetProperty("description").GetString(), Does.Contain("by a GPU model, by a filter").And.Contain("or by a size"),
