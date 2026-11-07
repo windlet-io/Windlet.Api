@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Windlet.Contracts;
+using Windlet.Contracts.Model.Platform;
 using Windlet.Services.Platform;
 using Windlet.Services.Queries;
 
@@ -38,6 +39,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     private int _refresh;
     private readonly Dictionary<string, (string Offer, long? FreeDisk)> _offers = new(StringComparer.Ordinal);
     private volatile IReadOnlyDictionary<string, long> _held = new Dictionary<string, long>();
+    private volatile IReadOnlyDictionary<string, IReadOnlyList<Order>> _running = new Dictionary<string, IReadOnlyList<Order>>();
     private readonly Menu _shipped = menu;
     private volatile Menu _menu = menu;
 
@@ -60,10 +62,11 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 try
                 {
                     refreshed = refreshed || await market.RefreshAsync();
-                    var (read, answer, open, held, shown) = await MenuQueries.TryReadAsync(_shipped, market, accounts, counts: true, open: true);
+                    var (read, answer, open, held, shown, placed) = await MenuQueries.TryReadAsync(_shipped, market, accounts, counts: true, open: true);
                     if (read)
                     {
                         _held = held;
+                        _running = Running(placed);
                         _menu = shown;
                         live.TellMenu(answer, open!, clock.GetUtcNow().UtcDateTime);
                     }
@@ -103,6 +106,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
             {
                 live.TellReadings(r, clock.GetUtcNow().UtcDateTime);
                 live.TellFetching(r, clock.GetUtcNow().UtcDateTime);
+                if (_running.TryGetValue(r.NodeId, out var running)) live.TellOrderReadings(r, running, clock.GetUtcNow().UtcDateTime);
                 if (!Offers(r)) continue;
                 Again(Settle, ct);
                 Again(Confirm, ct);
@@ -121,6 +125,12 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
             Moved(fact: true);
         });
     }
+
+    /// <summary>The started orders not yet ended, by the node they run on: whose device readings go to their account (spec#279).</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<Order>> Running(IEnumerable<Order> placed) => placed
+        .Where(o => o.StartedAt is not null && o.EndedAt is null && o.NodeId is not null && o.Device is not null)
+        .GroupBy(o => o.NodeId!, StringComparer.Ordinal)
+        .ToDictionary(g => g.Key, g => (IReadOnlyList<Order>)g.ToList(), StringComparer.Ordinal);
 
     /// <summary>Marks the menu moved; a fact asks for the platform index to be refreshed before the read, <see cref="RefreshTries"/> times at most.</summary>
     private void Moved(bool fact = false)

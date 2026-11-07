@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Windlet.Contracts;
+using Windlet.Contracts.Model.Platform;
 
 namespace Windlet.Services;
 
@@ -23,6 +25,8 @@ public sealed class LiveTelemetry
 {
     public const string MenuType = "Menu";
     public const string ReadingsType = "NodeReadings";
+    public const string OrderReadingsType = "OrderReadings";
+    public const string OrderReadingsDescribed = "OrderReadings (telemetry, no id, at most once a second an order: the device a started order of the account runs on, as get-job-stats charts it: order, at, utilisation_pct, memory_used_bytes, memory_total_bytes, power_w, temperature_c, each null where the device reads none; never the node, the host or the device; get-job-stats reads its history)";
     public const string FetchingType = "InputsFetching";
     public const string FetchingDescribed = "InputsFetching (telemetry, no id, told with its node's readings while an order's node fetches its inputs: order, attempt (what it says stops at the next one), objects, objects_fetched, bytes, total_bytes; nothing of the job runs yet, and its end is InputsFetched or the order's JobFailed)";
     public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time a size's, an offer's or a filter's offered, available_now, free_share, short_of, disk_most_bytes or image_most_bytes changes, or what job_network, job_port or job_land list (spec#251, #267); an account's stream is signed in, so it carries the counts, and the public surface's stream, with no credential, never does)";
@@ -35,6 +39,7 @@ public sealed class LiveTelemetry
     private readonly object _gate = new();
     private readonly List<Listener> _listeners = [];
     private readonly Dictionary<string, DateTime> _toldAt = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTime> _orderToldAt = new(StringComparer.Ordinal);
     private JsonObject? _menu;
     private string? _menuText;
     private JsonObject? _openMenu;
@@ -110,6 +115,50 @@ public sealed class LiveTelemetry
             return true;
         }
     }
+
+    /// <summary>
+    /// Tells the readings of each device a started order runs on to that order's account's streams alone, at most once every
+    /// <see cref="ReadingsEvery"/> an order, as get-job-stats' series has them, naming the order and never the node, the host or the
+    /// device (spec#279). Never kept: a stream that opens later hears the next reading, and get-job-stats reads the history.
+    /// </summary>
+    public void TellOrderReadings(NodeReadings r, IReadOnlyList<Order> running, DateTime now)
+    {
+        foreach (var o in running)
+        {
+            if (o.Device is not { } id || !string.Equals(o.NodeId, r.NodeId, StringComparison.Ordinal)) continue;
+            if (r.Devices.OfType<JsonObject>().FirstOrDefault(d => d["id"] is JsonValue v && v.TryGetValue<string>(out var s) && s == id) is not { } device) continue;
+            long? total = Whole(device["memory"]?["total_bytes"]);
+            long? free = Whole(device["memory"]?["free_bytes"]);
+            var data = new JsonObject
+            {
+                ["order"] = o.Id,
+                ["at"] = r.ReceivedAt.ToUniversalTime().ToString("O"),
+                ["utilisation_pct"] = Number(device["utilisation_pct"]),
+                ["memory_used_bytes"] = total is { } t && free is { } f && f <= t ? t - f : null,
+                ["memory_total_bytes"] = total,
+                ["power_w"] = Number(device["power_w"]),
+                ["temperature_c"] = Number(device["temperature_c"])
+            };
+            lock (_gate)
+            {
+                if (_orderToldAt.TryGetValue(o.Id, out var at) && now - at < ReadingsEvery) continue;
+                _orderToldAt[o.Id] = now;
+                foreach (var key in _orderToldAt.Where(e => now - e.Value > Forget).Select(e => e.Key).ToList()) _orderToldAt.Remove(key);
+                var envelope = Envelope(OrderReadingsType, data, now);
+                foreach (var l in _listeners.Where(l => !l.Open && !l.Admin && string.Equals(l.Account, o.AccountId, StringComparison.Ordinal)))
+                    l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
+            }
+        }
+    }
+
+    /// <summary>How long an order is remembered after its last readings told, past which it no longer runs.</summary>
+    private static readonly TimeSpan Forget = TimeSpan.FromMinutes(10);
+
+    private static double? Number(JsonNode? node) =>
+        node is JsonValue v && v.GetValueKind() == JsonValueKind.Number
+        && double.TryParse(v.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : null;
+
+    private static long? Whole(JsonNode? node) => Number(node) is { } d && d >= 0 && d == Math.Floor(d) ? (long)d : null;
 
     /// <summary>Tells each order's inputs being fetched to its account's streams and the admin lane's. Never kept: a stream that opens later hears the next reading.</summary>
     public void TellFetching(NodeReadings r, DateTime now)

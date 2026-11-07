@@ -502,6 +502,61 @@ public class LiveStreamTests
     }
 
     [Test]
+    public void A_started_orders_device_readings_go_to_its_account_alone_naming_the_order_never_the_node_or_the_device_at_most_once_a_second()
+    {
+        var live = new LiveTelemetry();
+        using var mine = live.Listen(admin: false, account: "acct");
+        using var other = live.Listen(admin: false, account: "other");
+        using var admin = live.Listen(admin: true);
+        using var open = live.ListenOpen();
+        var at = DateTime.UtcNow;
+        var running = new Windlet.Contracts.Model.Platform.Order
+        {
+            Id = "o-1", AccountId = "acct", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = at, StartedAt = at,
+            Phase = Windlet.Contracts.Model.Platform.OrderPhases.Running, NodeId = "n-1", Device = "MIG-1"
+        };
+        JsonArray Devices(double use) =>
+        [
+            new JsonObject { ["id"] = "gpu-0", ["name"] = "A100", ["utilisation_pct"] = 5 },
+            new JsonObject { ["id"] = "MIG-1", ["name"] = "A100", ["memory"] = new JsonObject { ["total_bytes"] = 10_000_000_000L, ["free_bytes"] = 4_000_000_000L }, ["utilisation_pct"] = use, ["power_w"] = null, ["temperature_c"] = 61 }
+        ];
+        live.TellOrderReadings(new NodeReadings("host", "n-1", "lab-a", "580", Devices(92), at), [running], at);
+        live.TellOrderReadings(new NodeReadings("host", "n-1", "lab-a", "580", Devices(93), at), [running], at + LiveTelemetry.ReadingsEvery / 2);
+        live.TellOrderReadings(new NodeReadings("host", "n-2", "lab-b", "580", Devices(94), at), [running], at + LiveTelemetry.ReadingsEvery);
+
+        var heard = new List<JsonObject>();
+        while (mine.Envelopes.TryRead(out var e)) if (e["type"]!.GetValue<string>() == LiveTelemetry.OrderReadingsType) heard.Add(e);
+        Assert.That(heard, Has.Count.EqualTo(1), "once a second an order, and never another node's device");
+        var data = heard[0]["data"]!.AsObject();
+        Assert.Multiple(() =>
+        {
+            Assert.That(heard[0]["id"], Is.Null, "telemetry, no id");
+            Assert.That(data.Select(p => p.Key), Is.EquivalentTo(new[] { "order", "at", "utilisation_pct", "memory_used_bytes", "memory_total_bytes", "power_w", "temperature_c" }),
+                "the order and its device's point, never the node, the host or the device");
+            Assert.That((data["order"]!.GetValue<string>(), data["utilisation_pct"]!.GetValue<double>(), data["memory_used_bytes"]!.GetValue<long>(), data["power_w"], data["temperature_c"]!.GetValue<double>()),
+                Is.EqualTo(("o-1", 92d, 6_000_000_000L, (JsonNode?)null, 61d)));
+            Assert.That(other.Envelopes.TryRead(out _) || admin.Envelopes.TryRead(out _) || open.Envelopes.TryRead(out _), Is.False, "another account, the admin lane and the public stream hear nothing of it");
+            Assert.That(BestEvents.Described, Does.Contain(LiveTelemetry.OrderReadingsType));
+        });
+
+        live.TellOrderReadings(new NodeReadings("host", "n-1", "lab-a", "580", Devices(95), at), [running], at + LiveTelemetry.ReadingsEvery);
+        Assert.That(mine.Envelopes.TryRead(out var next) && next!["data"]!["utilisation_pct"]!.GetValue<double>() == 95, Is.True, "a second later the next reading is told");
+    }
+
+    [Test]
+    public void The_orders_whose_readings_are_told_are_the_started_ones_not_yet_ended_by_the_node_they_run_on()
+    {
+        var at = DateTime.UtcNow;
+        Windlet.Contracts.Model.Platform.Order Of(string id, string? node, DateTime? started, DateTime? ended = null) => new()
+        {
+            Id = id, AccountId = "acct", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = at, StartedAt = started, EndedAt = ended, NodeId = node, Device = node is null ? null : "gpu-0",
+            Phase = ended is null ? Windlet.Contracts.Model.Platform.OrderPhases.Running : Windlet.Contracts.Model.Platform.OrderPhases.Ended
+        };
+        var running = LiveTelemetryFeeder.Running([Of("a", "n-1", at), Of("b", "n-1", null), Of("c", "n-2", at, at), Of("d", null, at), Of("e", "n-2", at)]);
+        Assert.That(running.ToDictionary(e => e.Key, e => e.Value.Select(o => o.Id).ToArray()), Is.EquivalentTo(new Dictionary<string, string[]> { ["n-1"] = ["a"], ["n-2"] = ["e"] }));
+    }
+
+    [Test]
     public void The_public_menu_goes_to_the_open_streams_alone_without_counts_and_only_when_it_changes_and_nothing_else_does()
     {
         var live = new LiveTelemetry();

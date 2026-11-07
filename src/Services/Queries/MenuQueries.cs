@@ -101,8 +101,9 @@ public static class MenuQueries
     /// only for a caller a door authenticated (<see cref="Views.MenuView"/>). With it, the disk each node's orders hold
     /// (<see cref="Placement.HeldDisk"/>), by node id, which the streams' feeder weighs a node's next free disk by, and the menu as the
     /// settings hold it, whose sizes' disks it weighs by (spec#241). With open, also the same read as a caller with no credential gets
-    /// it, never with the counts: what the public surface's stream tells (spec#278); null when not asked for.</summary>
-    public static async Task<(bool Read, object Answer, object? Open, IReadOnlyDictionary<string, long> HeldDisk, Menu Shown)> TryReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, bool counts, bool open = false)
+    /// it, never with the counts: what the public surface's stream tells (spec#278); null when not asked for. And the live orders placed
+    /// on a node, which the feeder tells each started one's device readings to its account by (spec#279).</summary>
+    public static async Task<(bool Read, object Answer, object? Open, IReadOnlyDictionary<string, long> HeldDisk, Menu Shown, IReadOnlyList<Order> Placed)> TryReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, bool counts, bool open = false)
     {
         var (pricesRead, prices) = await accounts.TryGetPlatformSettingsAsync();
         var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
@@ -130,7 +131,7 @@ public static class MenuQueries
             ServedBy(n => Placement.GivesNetwork(n, MarketCommands.Sites)),
             ServedBy(n => Placement.GivesPort(n, MarketCommands.AnyPort)),
             ServedBy(n => Placement.GivesLand(n, true)));
-        return (read, View(counts), open ? View(false) : null, held, shown);
+        return (read, View(counts), open ? View(false) : null, held, shown, read ? placed : []);
 
         // An offer by its own floors, a filter by what its orders are placed by (Menu.FloorsOf), as market-pm places each.
         Views.Served ServedBy(Func<NodeRecord, bool> gives) => !read ? Views.Served.None : new(
