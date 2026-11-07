@@ -116,6 +116,9 @@ public class NodeFloorsTests
         foreach (var schema in new[] { MenuQueries.SizeSchema, MenuQueries.OfferSchema, MenuQueries.FilterSchema })
             Assert.That(JsonDocument.Parse(schema).RootElement.GetProperty("properties").EnumerateObject().Select(p => p.Name),
                 Does.Contain("image_room_floor_bytes").And.Contain("download_floor_bytes_per_second"));
+        foreach (var schema in new[] { MenuQueries.OfferSchema, MenuQueries.FilterSchema })
+            Assert.That(JsonDocument.Parse(schema).RootElement.GetProperty("properties").GetProperty("image_room_floor_bytes").GetProperty("description").GetString(),
+                Does.Contain("Null or absent: no floor"), "an offer and a filter write the key with null when their size has no floor");
         Assert.That(JsonDocument.Parse(FleetQueries.FleetNodeSchema).RootElement.GetProperty("properties").TryGetProperty("floors", out _), Is.True);
     }
 }
