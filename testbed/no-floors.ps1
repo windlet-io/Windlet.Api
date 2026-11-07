@@ -17,3 +17,4 @@ try {
     Write-Host "STOP: the testbed's node floors could not be set to 0 ($($_.Exception.Message)); is the API up on :5180?"
     exit 1
 }
+exit 0
