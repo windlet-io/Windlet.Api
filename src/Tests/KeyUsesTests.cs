@@ -101,7 +101,8 @@ public class KeyUsesTests
 
         var mine = Testbed.ReadStreamAsync(watcher, $"/api/best/tenants/{account}/events/stream", e => e.Any(x => x.Type() == LiveTelemetry.KeyUsedType && x.Data.GetProperty("data").GetProperty("key").GetString() == usedId), TimeSpan.FromSeconds(8), telemetry: true);
         var theirs = Testbed.ReadStreamAsync(stranger, $"/api/best/tenants/{other}/events/stream", _ => false, TimeSpan.FromSeconds(3), telemetry: true);
-        await Task.Delay(500);
+        var live = factory.Services.GetRequiredService<LiveTelemetry>();
+        for (var waited = 0; waited < 200 && !live.WantsKeyUse(account, "any-use", DateTime.UtcNow); waited++) await Task.Delay(25);   // the stream listens
         using (var used = factory.WithKey(usedKey)) await used.GetAsync($"/api/best/tenants/{account}/queries/get-menu");
 
         var told = (await mine).Where(e => e.Type() == LiveTelemetry.KeyUsedType).Select(e => e.Data.GetProperty("data")).Where(d => d.GetProperty("key").GetString() == usedId).ToList();
