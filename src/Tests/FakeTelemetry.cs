@@ -8,7 +8,7 @@ namespace Windlet.Tests;
 /// telemetry store answers (<see cref="ITelemetryReader"/>); a device's readings are the test's (<see cref="Readings"/>), and
 /// what each was asked is <see cref="Asked"/>. <see cref="Readable"/> off: every read fails.
 /// </summary>
-public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, IKeyUsesFeed, INodeLogs, ITelemetryReader
+public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, IKeyUsesFeed, IPlatformLogsFeed, INodeLogs, ITelemetryReader
 {
     private readonly List<System.Threading.Channels.Channel<JobLogs>> _logReaders = [];
 
@@ -32,6 +32,35 @@ public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, IKeyUsesFee
             channel.Writer.TryComplete();
             return ValueTask.CompletedTask;
         }
+    }
+
+    private readonly List<System.Threading.Channels.Channel<IReadOnlyList<LogLine>>> _platformReaders = [];
+
+    Task<IPlatformLogsSubscription> IPlatformLogsFeed.OpenAsync(CancellationToken ct)
+    {
+        var channel = System.Threading.Channels.Channel.CreateUnbounded<IReadOnlyList<LogLine>>();
+        lock (_gate) _platformReaders.Add(channel);
+        return Task.FromResult<IPlatformLogsSubscription>(new PlatformRead(this, channel));
+    }
+
+    private sealed class PlatformRead(FakeTelemetry telemetry, System.Threading.Channels.Channel<IReadOnlyList<LogLine>> channel) : IPlatformLogsSubscription
+    {
+        public System.Threading.Channels.ChannelReader<IReadOnlyList<LogLine>> Lines => channel.Reader;
+
+        public ValueTask DisposeAsync()
+        {
+            lock (telemetry._gate) telemetry._platformReaders.Remove(channel);
+            channel.Writer.TryComplete();
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    /// <summary>What the log collector publishes on the platform logs exchange: an OTLP JSON export, read back as each host reads it.</summary>
+    public void PublishPlatformLogs(string otlpJson)
+    {
+        var lines = Windlet.Bus.RabbitMq.RabbitMqPlatformLogsFeed.Read(System.Text.Encoding.UTF8.GetBytes(otlpJson));
+        if (lines.Count == 0) return;
+        lock (_gate) foreach (var reader in _platformReaders) reader.Writer.TryWrite(lines);
     }
 
     private readonly List<System.Threading.Channels.Channel<KeyUse>> _useReaders = [];
@@ -98,6 +127,8 @@ public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, IKeyUsesFee
     public Task<bool> TryKeepAsync(string node, IReadOnlyList<NodeLogLine> lines)
     {
         if (NodeLinesTaken) lock (_gate) NodeLines.Add((node, lines));
+        // As the collector does with what OtlpNodeLogs sends it: a copy on the platform logs exchange.
+        if (NodeLinesTaken) PublishPlatformLogs(Windlet.Services.Platform.OtlpNodeLogs.Body(node, lines).ToJsonString());
         return Task.FromResult(NodeLinesTaken);
     }
 

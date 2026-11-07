@@ -1,5 +1,5 @@
 # The Windlet testbed's components, one table for start-testbed.ps1, restart-component.ps1 and check-testbed.ps1.
-# Windlet's ports are 5180-5189, all held, and 5194 for the gateway: the API 5180 (its gate's own host 5181), the UI 5182, the Synchroniser 5185. They are clear of
+# Windlet's ports are 5180-5189, all held, 5195 for the log collector and 5194 for the gateway: the API 5180 (its gate's own host 5181), the UI 5182, the Synchroniser 5185. They are clear of
 # Sudio's (5300/7300, 5164/7275, 5065, 3399, 5173) and DotQuant's (5041/7220, 5064/7175, 5196/7180, 5055, 5067, 5099,
 # 5198/5199), so the three testbeds run side by side on the shared docker infra.
 # The workspace: the folder the repositories are cloned into side by side (testbed\setup-workspace.ps1), whatever its name.
@@ -44,6 +44,16 @@ $Components = [ordered]@{
                       Cmd = "set MOCK_MODE=false&& set WINDLET_API_URL=http://localhost:5180&& set BEST_ENDPOINT=http://localhost:5180&& set SITE_URL=http://localhost:5182&& set VITE_HANKO_API_URL=$Hanko&& set HANKO_API_URL=$Hanko&& npx vite dev --port 5182 --strictPort" }
 }
 
+# The platform's own logs (spec#281), as on windlet.io: every .NET component ships its lines over OTLP to the testbed's log collector
+# (docker, windlet-logs-collector, :5195, its config testbed\logs-store\collector.yaml), which keeps them in the telemetry store's
+# logs-windlet data stream, where the admin Logs page reads them, and publishes a copy to the broker for the API to tell live.
+# A component's name on the store is windlet.io's: windlet-<its name>. The batch delay is a second, so a line shows a second after.
+$LogCollector = 'http://127.0.0.1:5195'
+$ShipsLogs = @('accounting', 'market', 'synchroniser', 'telemetry', 'api', 'market-pm')
+$LogsUser = 'windlet-logs'
+# The testbed broker's own user for the collector, never a real credential: it may only write to the platform logs exchange.
+$LogsPassword = 'windlet-logs-testbed'
+
 # The test-mode payment keys set-stripe-test-keys.ps1 kept: each reaches the one component that uses it through its environment
 # alone, never a command line, and is not there at all until they are placed, so the payment surface stays dark.
 $PaymentKeys = @{
@@ -68,6 +78,26 @@ $Infra = @(
     @{ Port = 2113; Name = 'KurrentDB'; Container = 'kurrentdb-node' },
     @{ Port = 5672; Name = 'RabbitMQ'; Container = 'rabbitmq' }
 )
+
+# The log collector after the store and the broker it writes to: the store's ILM policy, component and index templates (windlet.io's,
+# copied from DotQuant.Iac into testbed\logs-store) and the broker's user for it, each made again at no cost, then its container.
+function Start-LogsCollector {
+    $store = 'http://localhost:5188'
+    $dir = Join-Path $PSScriptRoot 'logs-store'
+    Invoke-RestMethod -Method Put -Uri "$store/_ilm/policy/logs-14d" -ContentType 'application/json' -InFile (Join-Path $dir 'ilm-policy.json') | Out-Null
+    Invoke-RestMethod -Method Put -Uri "$store/_component_template/logs-ecs" -ContentType 'application/json' -InFile (Join-Path $dir 'component-template.json') | Out-Null
+    Invoke-RestMethod -Method Put -Uri "$store/_index_template/logs-windlet" -ContentType 'application/json' -Body '{"index_patterns":["logs-windlet"],"data_stream":{},"composed_of":["logs-ecs"],"priority":200}' | Out-Null
+    docker exec rabbitmq rabbitmqctl add_user $LogsUser $LogsPassword 2>$null | Out-Null
+    docker exec rabbitmq rabbitmqctl set_permissions -p / $LogsUser '^$' '^windlet-platform-logs$' '^$' | Out-Null
+    if (Test-Port 5195) { return $true }
+    docker start windlet-logs-collector 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        docker run -d --name windlet-logs-collector -p 5195:4318 -e "BUS_USER=$LogsUser" -e "BUS_PASSWORD=$LogsPassword" `
+            -v "$(Join-Path $dir 'collector.yaml'):/etc/otelcol-contrib/collector.yaml:ro" `
+            otel/opentelemetry-collector-contrib:0.164.0 --config=/etc/otelcol-contrib/collector.yaml | Out-Null
+    }
+    return (Wait-Port 5195 'Log collector' 60)
+}
 
 function Test-Port($port) {
     Test-NetConnection -ComputerName localhost -Port $port -InformationLevel Quiet -WarningAction SilentlyContinue
@@ -124,10 +154,17 @@ function Start-Component($name) {
     $log = Join-Path $TestbedLogs "$name.log"
     $keys = $PaymentKeys[$name]
     if ($keys) { foreach ($k in $keys.Keys) { Set-Item "env:$k" ([Environment]::GetEnvironmentVariable($keys[$k], 'User')) } }
+    $shipped = @{}
+    if ($ShipsLogs -contains $name) {
+        $shipped = @{ OTEL_EXPORTER_OTLP_ENDPOINT = $LogCollector; OTEL_SERVICE_NAME = "windlet-$name"; OTEL_RESOURCE_ATTRIBUTES = 'service.namespace=windlet'; OTEL_BLRP_SCHEDULE_DELAY = '1000' }
+        if ($name -eq 'api') { $shipped.LogStore_Link = 'http://127.0.0.1:5188' }
+    }
+    foreach ($k in $shipped.Keys) { Set-Item "env:$k" $shipped[$k] }
     try {
         $p = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "$($c.Cmd) > `"$log`" 2>&1" -WorkingDirectory $c.Dir -WindowStyle Hidden -PassThru
     } finally {
         if ($keys) { foreach ($k in $keys.Keys) { Remove-Item "env:$k" -ErrorAction SilentlyContinue } }
+        foreach ($k in $shipped.Keys) { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
     }
     "$name=$($p.Id)" | Add-Content $TestbedPids
     Write-Host "started $name (wrapper pid $($p.Id)); log $log"

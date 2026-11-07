@@ -1,0 +1,91 @@
+# The testbed's log collector (spec#281): windlet.io's (DotQuant.Iac upcloud/telemetry/base/logs/collector.yaml) with Windlet's
+# branch alone and no pod to name. Hosts send OTLP over HTTP on :5195; each line goes to the log store, the testbed's telemetry
+# Elasticsearch on :5188 (data stream logs-windlet, as list-log-lines reads it), and a copy to the broker's windlet-platform-logs
+# exchange, which the API declares and reads back to tell the admin lane's streams. The copy is behind its own batch, so a broker
+# that cannot take it holds up neither the receiver nor the store.
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  otlp_encoding/live:
+    protocol: otlp_json
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+    spike_limit_mib: 50
+  transform/ecs:
+    error_mode: ignore
+    log_statements:
+      - context: scope
+        statements:
+          - set(scope.attributes["elastic.mapping.mode"], "ecs")
+      - context: log
+        statements:
+          - set(log.attributes["log.logger"], instrumentation_scope.name)
+          - set(log.attributes["error.stack_trace"], log.attributes["exception.stacktrace"]) where log.attributes["exception.stacktrace"] != nil
+          - delete_key(log.attributes, "exception.stacktrace")
+          - delete_key(log.attributes, "{OriginalFormat}")
+          - delete_key(log.attributes, "RequestPath")
+          - delete_key(log.attributes, "RequestId")
+          - delete_key(log.attributes, "ConnectionId")
+  batch:
+    timeout: 5s
+    send_batch_size: 500
+  batch/live:
+    timeout: 200ms
+    send_batch_size: 200
+
+connectors:
+  routing/platform:
+    error_mode: ignore
+    table:
+      - context: resource
+        condition: resource.attributes["service.namespace"] == "windlet"
+        pipelines: [logs/windlet, logs/windlet-live]
+
+exporters:
+  elasticsearch/windlet:
+    endpoint: http://host.docker.internal:5188
+    logs_index: logs-windlet
+    retry:
+      enabled: true
+      max_retries: 5
+  rabbitmq/windlet:
+    connection:
+      endpoint: amqp://host.docker.internal:5672
+      name: windlet-logs-collector
+      auth:
+        plain:
+          username: ${env:BUS_USER}
+          password: ${env:BUS_PASSWORD}
+    routing:
+      exchange: windlet-platform-logs
+      routing_key: otlp_logs
+    encoding_extension: otlp_encoding/live
+    durable: false
+
+service:
+  extensions: [health_check, otlp_encoding/live]
+  telemetry:
+    logs:
+      level: info
+  pipelines:
+    logs/in:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/ecs]
+      exporters: [routing/platform]
+    logs/windlet:
+      receivers: [routing/platform]
+      processors: [batch]
+      exporters: [elasticsearch/windlet]
+    logs/windlet-live:
+      receivers: [routing/platform]
+      processors: [batch/live]
+      exporters: [rabbitmq/windlet]

@@ -26,7 +26,7 @@ namespace Windlet.Services;
 /// again after <see cref="Reopen"/>; so is a refresh that failed, by the next reads and at most <see cref="RefreshTries"/> times
 /// a fact. Only a fact's read and those retries refresh, at most one a <see cref="Gather"/> per host.
 /// </summary>
-public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readings, ILogsFeed logs, IKeyUsesFeed keyUses, IEventFeed facts, Menu menu, IMarketStore market, IAccountStore accounts, TimeProvider clock, ILogger<LiveTelemetryFeeder> logger) : BackgroundService
+public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readings, ILogsFeed logs, IPlatformLogsFeed platformLogs, IKeyUsesFeed keyUses, IEventFeed facts, Menu menu, IMarketStore market, IAccountStore accounts, TimeProvider clock, ILogger<LiveTelemetryFeeder> logger) : BackgroundService
 {
     /// <summary>How long after a reading's change the menu is read again: Windlet.Telemetry takes a moment to keep it.</summary>
     public static TimeSpan Settle { get; set; } = TimeSpan.FromSeconds(1);
@@ -53,7 +53,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     private volatile Menu _menu = menu;
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(MenuAsync(stoppingToken), ReadingsAsync(stoppingToken), LogsAsync(stoppingToken), KeyUsesAsync(stoppingToken), FactsAsync(stoppingToken));
+        Task.WhenAll(MenuAsync(stoppingToken), ReadingsAsync(stoppingToken), LogsAsync(stoppingToken), PlatformLogsAsync(stoppingToken), KeyUsesAsync(stoppingToken), FactsAsync(stoppingToken));
 
     private async Task MenuAsync(CancellationToken ct)
     {
@@ -134,6 +134,18 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         {
             await using var open = await logs.OpenAsync(ct);
             await foreach (var l in open.Logs.ReadAllAsync(ct)) live.TellOrderLogs(l, clock.GetUtcNow().UtcDateTime);
+        });
+    }
+
+    /// <summary>The platform's own new log lines, read back off the platform logs exchange, told to the admin lane's streams (spec#281).</summary>
+    private async Task PlatformLogsAsync(CancellationToken ct)
+    {
+        if (!platformLogs.IsOn) return;
+        await ReadAsync("the platform logs exchange", ct, async () =>
+        {
+            await using var open = await platformLogs.OpenAsync(ct);
+            await foreach (var lines in open.Lines.ReadAllAsync(ct))
+                if (live.WantsPlatformLogs()) live.TellPlatformLogs(lines, clock.GetUtcNow().UtcDateTime);
         });
     }
 

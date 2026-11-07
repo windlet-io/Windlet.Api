@@ -149,7 +149,8 @@ public static partial class LogQueries
             }));
     }
 
-    private static object ToWire(LogLine line) => new
+    /// <summary>A line as list-log-lines answers it, and as the admin lane's stream tells a new one (PlatformLogs).</summary>
+    public static object ToWire(LogLine line) => new
     {
         at = line.At,
         service = line.Service,

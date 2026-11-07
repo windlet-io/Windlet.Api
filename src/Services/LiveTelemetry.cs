@@ -38,11 +38,15 @@ public sealed class LiveTelemetry
     public const string OrderLogsType = "OrderLogs";
     public const string OrderLogsDescribed = "OrderLogs (telemetry, no id: new lines an order of the account's job wrote, as its node sent them, told as they land, each seq once: order, lines (each seq, stream, at, text, as get-job-logs reads them), dropped_bytes, the bytes of the run its node dropped so far, and last, true with the run's last line; a stream with 8 or more of them waiting is told instead lines [] and missed_through, the highest seq it missed; a stream that was away, or told missed_through, reads what it missed with get-job-logs after the last seq it holds)";
     public const string NodeReadingsDescribed = "NodeReadings (telemetry, no id, at most once a second a node: one of the account's own nodes' latest readings as get-node shows its node, node (its name), driver, build, observed_at, devices, host_memory_bytes, draining, job_network, job_port, job_land, contract, held, failed_build and sizes, told again when a menu moves its sizes; never its state or status, which facts move, nor another account's node)";
+    public const string PlatformLogsType = "PlatformLogs";
+    public const string PlatformLogsDescribed = "PlatformLogs (telemetry, no id: new lines the platform's services and nodes logged, as the log collector sent them to the log store, told as they come: lines, each as list-log-lines answers it; a stream with 8 or more of them waiting is told instead lines [] and missed, true, so it reads list-log-lines again; a stream that was away reads what it missed with list-log-lines)";
     public const string KeyUsedType = "KeyUsed";
     public const string KeyUsedDescribed = "KeyUsed (telemetry, no id, at most once a minute a key: one of the account's agent keys was used, key, its id as get-account's keys name it, and last_used_at; a node key's use is its node's NodeReadings observed_at)";
     private const int Held = 256;
     /// <summary>The most OrderLogs a stream may have waiting for an order's lines still to be told to it: a stream further behind is told only the highest seq it missed, and reads them with get-job-logs.</summary>
     public const int LogsBehind = 8;
+    /// <summary>The most PlatformLogs a stream may have waiting: a stream further behind is told only that it missed lines, and reads them with list-log-lines.</summary>
+    public const int PlatformLogsBehind = 8;
     /// <summary>The most seqs of one order remembered as told, the latest: a report sent again tells none of them twice.</summary>
     public const int LogsRemembered = 4096;
 
@@ -242,6 +246,36 @@ public sealed class LiveTelemetry
         }
     }
 
+    /// <summary>Whether a stream of the admin lane listens on this host, so the platform's new log lines are worth telling.</summary>
+    public bool WantsPlatformLogs()
+    {
+        lock (_gate) return _listeners.Any(l => l.Admin && !l.Open);
+    }
+
+    /// <summary>
+    /// Tells the platform's new log lines to the admin lane's streams alone (spec#281), each as list-log-lines answers it; never to an
+    /// account's or the public surface's. A stream with <see cref="PlatformLogsBehind"/> PlatformLogs waiting is told instead no lines and
+    /// missed, so it reads list-log-lines again. Never kept: a stream that was away reads what it missed with list-log-lines.
+    /// </summary>
+    public void TellPlatformLogs(IReadOnlyList<LogLine> lines, DateTime now)
+    {
+        if (lines.Count == 0) return;
+        lock (_gate)
+        {
+            JsonObject? full = null, missed = null;
+            foreach (var l in _listeners.Where(l => l.Admin && !l.Open))
+            {
+                if (l.PlatformLogsWaiting < PlatformLogsBehind)
+                    l.Write((JsonObject)(full ??= Envelope(PlatformLogsType, new JsonObject
+                    {
+                        ["lines"] = JsonSerializer.SerializeToNode(lines.OrderBy(x => x.At).Select(Queries.LogQueries.ToWire).ToList())
+                    }, now)).DeepClone());
+                else
+                    l.Write((JsonObject)(missed ??= Envelope(PlatformLogsType, new JsonObject { ["lines"] = new JsonArray(), ["missed"] = true }, now)).DeepClone());
+            }
+        }
+    }
+
     /// <summary>Whether a key's use would be told: a stream of its account listens on this host, and the use is
     /// <see cref="KeyUseEvery"/> or more after the last one told of the key. Uses are compared by when they were used, as the host that
     /// saw them stamped them, never by when they arrived here, so a use published a minute after the last is told however the bus
@@ -329,6 +363,7 @@ public sealed class LiveTelemetry
     {
         private readonly LiveTelemetry _live;
         private int _logsWaiting;
+        private int _platformLogsWaiting;
 
         public Listener(LiveTelemetry live, bool admin, string? account, bool open)
         {
@@ -347,20 +382,29 @@ public sealed class LiveTelemetry
         public Channel<JsonObject> Channel { get; }
         public ChannelReader<JsonObject> Envelopes { get; }
         public int LogsWaiting => Volatile.Read(ref _logsWaiting);
+        public int PlatformLogsWaiting => Volatile.Read(ref _platformLogsWaiting);
         public void Dispose() => _live.Remove(this);
 
         public void Write(JsonObject envelope)
         {
-            if (IsLogs(envelope)) Interlocked.Increment(ref _logsWaiting);
+            switch (TypeOf(envelope))
+            {
+                case OrderLogsType: Interlocked.Increment(ref _logsWaiting); break;
+                case PlatformLogsType: Interlocked.Increment(ref _platformLogsWaiting); break;
+            }
             Channel.Writer.TryWrite(envelope);
         }
 
         public void Gone(JsonObject envelope)
         {
-            if (IsLogs(envelope)) Interlocked.Decrement(ref _logsWaiting);
+            switch (TypeOf(envelope))
+            {
+                case OrderLogsType: Interlocked.Decrement(ref _logsWaiting); break;
+                case PlatformLogsType: Interlocked.Decrement(ref _platformLogsWaiting); break;
+            }
         }
 
-        private static bool IsLogs(JsonObject envelope) => envelope["type"] is JsonValue v && v.TryGetValue<string>(out var type) && type == OrderLogsType;
+        private static string? TypeOf(JsonObject envelope) => envelope["type"] is JsonValue v && v.TryGetValue<string>(out var type) ? type : null;
     }
 
     private sealed class Counted(Listener listener, ChannelReader<JsonObject> inner) : ChannelReader<JsonObject>

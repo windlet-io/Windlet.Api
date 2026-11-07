@@ -13,6 +13,9 @@ foreach ($i in $Infra) {
     if (-not (Wait-Port $i.Port $i.Name 40)) { Write-Host "STOP: $($i.Name) did not come up on :$($i.Port)"; exit 1 }
 }
 
+# 0b. The log collector, once the store and the broker it writes to are up (spec#281).
+if (-not (Start-LogsCollector)) { Write-Host 'STOP: the log collector did not come up on :5195; docker logs windlet-logs-collector says why'; exit 1 }
+
 # 1. Nothing of Windlet's may be running already: a second Accounting or Market is a second consumer on its queue.
 $Started = @($Components.Keys | Where-Object { -not $Components[$_].OnDemand })
 foreach ($name in $Started) {

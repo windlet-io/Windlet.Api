@@ -89,6 +89,11 @@ public class AppSettings
     public int LogsDays { get; set; } = 7;
     /// <summary>The fan-out exchange a job's logs are published to, for Windlet.Telemetry to keep: apart from the readings.</summary>
     public string LogsExchange { get; set; } = "windlet-logs";
+    /// <summary>The direct exchange the log collector publishes a copy of the platform's own log lines to, as OTLP JSON, beside the log
+    /// store (spec#281): the API declares it, binds a queue of each host's own and tells the lines to the admin lane's streams. Empty = none read.</summary>
+    public string PlatformLogsExchange { get; set; } = "windlet-platform-logs";
+    /// <summary>The routing key the collector publishes the platform's lines under: its RabbitMQ exporter's own for logs.</summary>
+    public string PlatformLogsRoutingKey { get; set; } = "otlp_logs";
     /// <summary>The fan-out exchange an agent key's use is published to, for Windlet.Telemetry to keep (its KEY_USES_EXCHANGE).</summary>
     public string KeyUsesExchange { get; set; } = "windlet-key-uses";
     /// <summary>Windlet.Telemetry's data stream of agent keys' uses: get-account reads it.</summary>
