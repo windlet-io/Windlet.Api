@@ -147,7 +147,8 @@ node_id = eventually(f"node {NODE} keyed", lambda: (d := search(owner, {"term": 
 readings(owner, key, 5 * GIB, 20_000_000)
 eventually(f"{NODE} up (is market-pm running?)", lambda: (d := search(owner, {"term": {"id.keyword": node_id}})) and d.get("state") == "up")
 
-short = eventually("get-node's floors saying the 5 GiB of room", lambda: (f := floors_of(get_node(owner, owner_key), "xlarge")) and f["met"] is False and f)
+short = eventually("get-node's floors saying the 5 GiB of room", lambda: (f := floors_of(get_node(owner, owner_key), "xlarge")) and f["met"] is False
+                   and next(x for x in f["floors"] if x["floor"] == "image_room")["has"] is not None and f)
 room = next(x for x in short["floors"] if x["floor"] == "image_room")
 if (room["needs"], room["has"], room["met"]) != (50 * GIB, 5 * GIB, False) or not next(x for x in short["floors"] if x["floor"] == "download")["met"]:
     fail(f"get-node's xlarge floors do not say image room unmet at 5 GiB and the link met: {short}")
