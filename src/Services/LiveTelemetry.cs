@@ -18,7 +18,8 @@ public interface ILiveListener : IDisposable
 /// goes on every account's stream (and the admin lane's), first as it stands when the stream opens and then each time it changes;
 /// the public surface's stream gets it too, as a caller with no credential reads it, with no counts, and nothing else (spec#278);
 /// every node's readings go on the admin lane's, at most once a second a node; an order's inputs being fetched go on its account's
-/// and the admin lane's, with each reading that names them. None is a fact: none has an id, so a
+/// and the admin lane's, with each reading that names them; the device a started order runs on goes on that order's account's
+/// alone, at most once a second an order, naming the order and never the node, the host or the device (spec#279). None is a fact: none has an id, so a
 /// Last-Event-ID stays the facts' place, and none is in GET /events.
 /// </summary>
 public sealed class LiveTelemetry
@@ -45,7 +46,8 @@ public sealed class LiveTelemetry
     private JsonObject? _openMenu;
     private string? _openMenuText;
 
-    /// <summary>A stream's share: the menu, and the readings too on the admin lane. The menu as it stands is its first envelope.</summary>
+    /// <summary>A stream's share: the menu, the readings too on the admin lane, and on an account's its orders' inputs being fetched and
+    /// their devices' readings. The menu as it stands is its first envelope.</summary>
     public ILiveListener Listen(bool admin, string? account = null) => Add(new Listener(this, admin, account, open: false));
 
     /// <summary>The public surface's share: the menu with no counts, as it stands and each time it changes, and nothing else.</summary>

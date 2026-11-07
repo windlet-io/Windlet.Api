@@ -10,7 +10,8 @@ using Windlet.Services.Queries;
 namespace Windlet.Services;
 
 /// <summary>
-/// Feeds <see cref="LiveTelemetry"/> on this host. The readings exchange read back gives every node's readings to the admin lane;
+/// Feeds <see cref="LiveTelemetry"/> on this host. The readings exchange read back gives every node's readings to the admin lane, and
+/// the readings of the device each started order runs on to that order's account (the orders as the last menu read found them placed);
 /// the menu is read again (as get-menu reads it) after anything that may move it: a fact on the admin feed (an order placed or
 /// ended, a node up, lost, opened or closed, on any account) or a reading that changes what a node offers (its devices, their
 /// availability or memory, its host memory); told to the streams only when it differs. Every read waits
