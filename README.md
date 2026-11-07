@@ -275,7 +275,8 @@ Nothing an account reads names a host, a node or a device. It may read the GPU m
 order names a size, an offer or a filter. An order by size's receipt names the size and its price; an order by an offer or a
 filter's names what it asked for and the offers it accepts at their prices, and once placed the offer and model its card sells as at
 that offer's price (spec#254), which `get-usage` bills it at and names on its job. The spend cap holds a queued one at its highest
-accepted price and a placed one at its offer's.
+accepted price and a placed one at its offer's. Each job of `get-usage` says in `held` what it still holds of the cap (the rest of its
+deadline at its price while it runs), so a page moves what a running order costs from held to spent as it runs (spec#283).
 
 ### Workspaces
 

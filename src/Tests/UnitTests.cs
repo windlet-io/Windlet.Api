@@ -100,6 +100,19 @@ public class UnitTests
         var clipped = half.GetProperty("jobs").EnumerateArray().Single();
         Assert.That((clipped.GetProperty("seconds").GetDouble(), clipped.GetProperty("cost").GetDouble()), Is.EqualTo((50d, 0.05)), "a window cutting the run takes its share of the metering");
 
+        var running = new Order { Id = "o4", AccountId = "a", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = t0, StartedAt = t0.AddSeconds(10), Phase = OrderPhases.Running, DeadlineSeconds = 300 };
+        var free = new Order { Id = "o5", AccountId = "a", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = t0, StartedAt = t0.AddSeconds(10), Phase = OrderPhases.Running };
+        var waiting = new Order { Id = "o6", AccountId = "a", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = t0, Phase = OrderPhases.Queued, DeadlineSeconds = 100 };
+        var open = JsonSerializer.SerializeToElement(Views.Usage([running, free, waiting, finished], null, t0.AddSeconds(110), t0.AddSeconds(110), 50, "EUR"), JsonSerializerOptions.Web);
+        var rows = open.GetProperty("jobs").EnumerateArray().ToDictionary(j => j.GetProperty("order").GetString()!, j => j.GetProperty("held").GetDouble());
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows["o4"], Is.EqualTo(0.2).Within(1e-9), "a running order holds the rest of its deadline: 200 s at its price");
+            Assert.That(rows["o5"], Is.Zero, "one with no deadline holds nothing");
+            Assert.That(rows["o1"], Is.Zero, "one that ended holds nothing");
+            Assert.That(open.GetProperty("cap").GetProperty("held").GetDouble(), Is.EqualTo(0.3).Within(1e-9), "the cap's held is its rows' and what orders not yet started hold");
+        });
+
         var before = new Order { Id = "o3", AccountId = "a", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = t0, StartedAt = t0.AddSeconds(10), EndedAt = t0.AddSeconds(30), Phase = OrderPhases.Ended, Outcome = OrderOutcomes.Finished };
         var unmetered = JsonSerializer.SerializeToElement(Views.Usage([before], null, t0.AddSeconds(200), t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web).GetProperty("jobs")[0];
         Assert.That((unmetered.GetProperty("cost").GetDouble(), unmetered.GetProperty("cause").ValueKind), Is.EqualTo((0.02, JsonValueKind.Null)), "an order that ended before metering is billed as before");

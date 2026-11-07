@@ -216,7 +216,8 @@ public static class Views
             var ended = o.EndedAt ?? now;
             var (wholeSeconds, wholeCost) = Billed(o, now);
             spent += Metered(o) is null ? wholeSeconds * o.PricePerSecond : wholeCost;
-            if (o.IsLive && o.DeadlineSeconds is { } deadline) held += Math.Max(0, deadline - wholeSeconds) * o.PricePerSecond;
+            var holds = o.IsLive && o.DeadlineSeconds is { } deadline ? Math.Max(0, deadline - wholeSeconds) * o.PricePerSecond : 0d;
+            held += holds;
 
             var clipFrom = from is { } f && f > started ? f : started;
             var clipTo = ended < to ? ended : to;
@@ -252,6 +253,7 @@ public static class Views
                 seconds,
                 factor = 1,
                 cost,
+                held = Math.Round(holds, 6),
                 intervals = new[] { new { from = clipFrom, to = clipTo, seconds, price_per_second = o.PricePerSecond, factor = 1, cost } }
             });
         }
