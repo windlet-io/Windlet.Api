@@ -160,6 +160,20 @@ public class JobLogsTests
         using var opened = quiet.Listen(admin: false, account: "acct");
         quiet.TellOrderLogs(new JobLogs("acct", "o-1", [C(0)]), now);
         Assert.That(Heard(opened).Select(h => string.Join(",", h.Seqs)), Is.EqualTo(new[] { "0" }), "a seq no stream heard is not remembered as told");
+        Assert.That(LiveTelemetry.OrderLogsDescribed, Does.Contain($"{LiveTelemetry.LogsBehind} or more of them waiting"));
+    }
+
+    [Test]
+    public void A_stream_that_overflowed_hears_lines_again_once_it_has_read_what_waits()
+    {
+        var live = new LiveTelemetry();
+        using var stalled = live.Listen(admin: false, account: "acct");
+        var now = DateTime.UtcNow;
+        for (var i = 0; i < 300; i++) live.TellOrderLogs(new JobLogs("acct", $"o-{i}", [new LogChunk(0, "out", now, "x\n", 0, false)]), now);
+        while (stalled.Envelopes.TryRead(out _)) { }
+        live.TellOrderLogs(new JobLogs("acct", "o-next", [new LogChunk(0, "out", now, "y\n", 0, false)]), now);
+        Assert.That(stalled.Envelopes.TryRead(out var e), Is.True);
+        Assert.That((e!["data"]!["lines"]!.AsArray().Count, e["data"]!["missed_through"]), Is.EqualTo((1, (System.Text.Json.Nodes.JsonNode?)null)), "what the full buffer dropped is no longer counted as waiting");
     }
 
     [Test]
