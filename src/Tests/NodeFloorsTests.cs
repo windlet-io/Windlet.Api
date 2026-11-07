@@ -44,8 +44,21 @@ public class NodeFloorsTests
         var large = Sold.Sizes.Single();
         Assert.That((large.ImageRoomFloorBytes, large.DownloadFloorBytesPerSecond), Is.EqualTo(((long?)(50 * GiB), (long?)15_000_000)));
         var unset = Shipped.SetBy([new PlatformSetting { Name = PlatformSettings.ImageRoomFloorName("large"), Value = "0" }]).Sizes.Single();
-        Assert.That((unset.ImageRoomFloorBytes, unset.DownloadFloorBytesPerSecond), Is.EqualTo(((long?)null, (long?)null)), "0 is no floor, and none set is none");
+        Assert.That((unset.ImageRoomFloorBytes, unset.DownloadFloorBytesPerSecond), Is.EqualTo(((long?)null, (long?)15_000_000)), "0 is no floor, and one not set holds its default");
         Assert.That(PlatformSettings.All.Select(d => d.Name), Does.Contain("size.large.image_room_bytes").And.Contain("size.small.download_bytes_per_second"));
+    }
+
+    [Test]
+    public void Each_size_holds_by_default_the_image_room_of_its_own_weights_and_the_link_that_brings_it_in_within_the_input_window()
+    {
+        var sizes = Menu.Load(Testbed.MenuPath()).SetBy([]).Sizes;
+        Assert.That(sizes.Select(s => (s.Name, s.ImageRoomFloorBytes, s.DownloadFloorBytesPerSecond)), Is.EqualTo(new (string, long?, long?)[]
+        {
+            ("small", 20 * GiB, 6_000_000), ("medium", 30 * GiB, 9_000_000), ("large", 50 * GiB, 15_000_000), ("xlarge", 80 * GiB, 24_000_000)
+        }));
+        var window = PlatformSettings.Find(PlatformSettings.StorageInputSeconds)!.Default;
+        Assert.That(sizes.Select(s => s.ImageRoomFloorBytes!.Value / s.DownloadFloorBytesPerSecond!.Value), Is.All.LessThanOrEqualTo(window),
+            "an image of the floor arrives at the floor's link within the window an order has to start");
     }
 
     [Test]

@@ -267,8 +267,9 @@ never past what the menu sells (`disk_most_bytes`), as each offer and filter doe
 `get-node` tell the node's owner, by device, the sizes it sells as and the next size up with every floor that stops it
 and by how much (`sizes`), what the host space shows, and each size's node floors against the node's own figures (`floors`, spec#287).
 
-A size's node floors (spec#287) are platform settings, `size.<size>.image_room_bytes` and `size.<size>.download_bytes_per_second`, 0
-(none) until an administrator sets one: the least image a node must pull (the lower of its image bound and the room on its
+A size's node floors (spec#287) are platform settings, `size.<size>.image_room_bytes` and `size.<size>.download_bytes_per_second`, by
+default the image room of a size's own weights and the link that brings it in within the hour an order has to start (small 20 GiB
+and 6 MB/s, medium 30 GiB and 9 MB/s, large 50 GiB and 15 MB/s, xlarge 80 GiB and 24 MB/s), 0 being none: the least image a node must pull (the lower of its image bound and the room on its
 engine's disk, past its disk floor) and the least speed its link measured to the registry. A node under either is not offered at
 the size, on get-menu, in the edge's placement and in market-pm's (the order carries them, `JobQueuedV10` and `V11`), checked on
 every reading; a node that said none meets none, and while an order runs on a node its image room holds as it was. An offer or a

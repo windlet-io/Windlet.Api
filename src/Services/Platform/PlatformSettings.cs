@@ -136,8 +136,13 @@ public static partial class PlatformSettings
     /// <summary>Each size's disk in the shipped menu.json: what it includes until an administrator sets otherwise.</summary>
     private static readonly (string Size, long Bytes)[] MenuDisks = [("small", 20 * GiB), ("medium", 50 * GiB), ("large", 100 * GiB), ("xlarge", 150 * GiB)];
 
-    /// <summary>The sizes of the shipped menu.json, smallest first: each has the node floors of spec#287.</summary>
-    private static readonly string[] MenuSizes = ["small", "medium", "large", "xlarge"];
+    /// <summary>
+    /// The sizes of the shipped menu.json, smallest first, each with the node floors of spec#287 it holds until an administrator sets
+    /// otherwise: the image room an image of the size's own weights takes, and the link that brings that image in within the hour an order
+    /// has to start (storage.input_seconds' default).
+    /// </summary>
+    private static readonly (string Size, long ImageRoom, long Download)[] MenuSizes =
+        [("small", 20 * GiB, 6_000_000), ("medium", 30 * GiB, 9_000_000), ("large", 50 * GiB, 15_000_000), ("xlarge", 80 * GiB, 24_000_000)];
 
     /// <summary>The most a node floor may ask: an image of 2 TiB, a link of 10 GB a second.</summary>
     private const long MostImageRoomFloor = 2048 * GiB;
@@ -152,12 +157,16 @@ public static partial class PlatformSettings
     /// not offered at the size, on get-menu and in placement, and an order of an offer or a filter is held to those of the size its device
     /// memory makes it. Read on every reading, so a node that falls under one leaves the size until it meets it again.
     /// </summary>
-    public static readonly IReadOnlyList<PlatformSettingDefinition> NodeFloors = [.. MenuSizes.SelectMany(size => new PlatformSettingDefinition[]
+    public static readonly IReadOnlyList<PlatformSettingDefinition> NodeFloors = [.. MenuSizes.SelectMany(floors =>
     {
-        new(ImageRoomFloorName(size), $"{size}: image room a node needs", "bytes", 0, 0, MostImageRoomFloor,
-            $"The least image a node must be able to pull to be offered at {size}: the lower of its image bound (WINDLET_IMAGE_BOUND) and the room on the disk its container engine pulls to, past its disk floor (WINDLET_DISK_FLOOR). Set it to what an image of the size's own weights takes, so every {size} node pulls one. A node that said neither meets none. While an order runs on a node its image is not in the room the node says, so the floor holds as it was until its orders end. 0: no floor. Applies to get-menu, placement and every {size} order taken from then on, and to the offers and filters whose device memory makes them {size}."),
-        new(DownloadFloorName(size), $"{size}: link speed a node needs", BytesPerSecond, 0, 0, MostDownloadFloor,
-            $"The least speed, in bytes a second, a node's link must have measured to the platform's registry (its speed test when it starts) to be offered at {size}. With {StorageInputSeconds} it says what every {size} node brings in before an order's window ends: this times the window. Set it so the size's image room floor arrives within that window. A node that measured none meets none. 0: no floor. Applies to get-menu, placement and every {size} order taken from then on, and to the offers and filters whose device memory makes them {size}.")
+        var size = floors.Size;
+        return new PlatformSettingDefinition[]
+        {
+            new(ImageRoomFloorName(size), $"{size}: image room a node needs", "bytes", floors.ImageRoom, 0, MostImageRoomFloor,
+                $"The least image a node must be able to pull to be offered at {size}: the lower of its image bound (WINDLET_IMAGE_BOUND) and the room on the disk its container engine pulls to, past its disk floor (WINDLET_DISK_FLOOR). Set it to what an image of the size's own weights takes, so every {size} node pulls one. A node that said neither meets none. While an order runs on a node its image is not in the room the node says, so the floor holds as it was until its orders end. 0: no floor. Applies to get-menu, placement and every {size} order taken from then on, and to the offers and filters whose device memory makes them {size}."),
+            new(DownloadFloorName(size), $"{size}: link speed a node needs", BytesPerSecond, floors.Download, 0, MostDownloadFloor,
+                $"The least speed, in bytes a second, a node's link must have measured to the platform's registry (its speed test when it starts) to be offered at {size}. With {StorageInputSeconds} it says what every {size} node brings in before an order's window ends: this times the window. Set it so the size's image room floor arrives within that window. A node that measured none meets none. 0: no floor. Applies to get-menu, placement and every {size} order taken from then on, and to the offers and filters whose device memory makes them {size}.")
+        };
     })];
 
     /// <summary>The most disk an order may have, the shipped menu.json's max_disk_bytes: no size includes more than an order may ask for.</summary>

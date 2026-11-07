@@ -33,6 +33,9 @@ pwsh Windlet.Api/testbed/stop-testbed.ps1                # kills what the start 
 
 Logs: `Windlet.Api/testbed/logs/<name>.log`; PIDs: `Windlet.Api/testbed/pids.txt` (both git-ignored). The component table
 (directories, commands, ports, the Hanko project) is `Windlet.Api/testbed/components.ps1`, read by every script.
+Once its components are up, the start script sets every size's node floor still at its default to 0 (spec#287), as the testbed's
+administrator through set-platform-setting, since the lanes' nodes say no image room and measure no link; `e2e-node-floors.py`
+sets its own and puts back what it found.
 
 On Linux or macOS the components run however the contributor starts them, on the same ports and with the same settings as
 `components.ps1` gives them; `bash Windlet.Api/testbed/check-testbed.sh` is `check-testbed.ps1` and

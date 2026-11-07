@@ -21,7 +21,7 @@ public sealed class FakeAccounting : IAccountStore
     private readonly Dictionary<string, Registration> _registrations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AdminRegistration> _adminRegistrations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Administrator> _administrators = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, PlatformSetting> _settings = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PlatformSetting> _settings = PlatformSettings.NodeFloors.ToDictionary(d => d.Name, d => new PlatformSetting { Name = d.Name, Value = "0" }, StringComparer.Ordinal);
     private readonly Dictionary<(string Tenant, string Provider), ModelProviderKey> _modelKeys = [];
     private readonly Dictionary<(string Tenant, string Name), PlatformSetting> _tenantSettings = [];
     private readonly Dictionary<string, List<CashFact>> _cash = new(StringComparer.Ordinal);

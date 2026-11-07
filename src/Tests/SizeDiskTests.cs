@@ -80,7 +80,7 @@ public class SizeDiskTests
         };
         var shipped = menu.Find("large")!;
         Assert.That(Placement.Count(shipped, menu, [cam], []), Is.EqualTo((1, 0)), "100 GiB of disk does not fit in 94 GiB free");
-        var lowered = menu.SetBy([Held(PlatformSettings.DiskName("large"), 90 * GiB)]);
+        var lowered = menu.SetBy([Held(PlatformSettings.DiskName("large"), 90 * GiB), .. PlatformSettings.NodeFloors.Select(d => Held(d.Name, 0))]);
         Assert.That(Placement.Count(lowered.Find("large")!, lowered, [cam], []), Is.EqualTo((1, 1)), "90 GiB does");
     }
 
