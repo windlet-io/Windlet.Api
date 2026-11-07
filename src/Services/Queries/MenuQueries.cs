@@ -43,7 +43,7 @@ public static class MenuQueries
     /// <summary>A size's node floors as get-menu tells them (spec#287), on a size and on an offer or a filter, which take the floors of the size their device memory makes them.</summary>
     private const string NodeFloorProperties = """
         "image_room_floor_bytes": { "type": ["integer", "null"], "description": "The least image every node offered at it pulls (spec#287): an image of this many bytes or fewer, as the registry holds its layers, is pulled wherever it is placed. Null or absent: no floor, so a node may pull less (image_most_bytes says what they pull now)." },
-        "download_floor_bytes_per_second": { "type": ["integer", "null"], "description": "The least speed, in bytes a second, every node offered at it measured to the platform's registry (spec#287): an image of image_room_floor_bytes arrives in at most that over this, and inputs of up to this times input_seconds arrive before an order's window ends. Null or absent: no floor (download_bytes_per_second says what they measured)." }
+        "download_floor_bytes_per_second": { "type": ["integer", "null"], "description": "The least speed, in bytes a second, every node offered at it measured to the platform's registry (spec#287): an image of image_room_floor_bytes arrives in at most that over this, and inputs of up to this times input_seconds arrive before an order's window ends. Null or absent: no floor (on a size, download_bytes_per_second says what its nodes measured)." }
         """;
 
     private const string RoomProperties = """
