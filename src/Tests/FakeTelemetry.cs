@@ -8,7 +8,7 @@ namespace Windlet.Tests;
 /// telemetry store answers (<see cref="ITelemetryReader"/>); a device's readings are the test's (<see cref="Readings"/>), and
 /// what each was asked is <see cref="Asked"/>. <see cref="Readable"/> off: every read fails.
 /// </summary>
-public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, INodeLogs, ITelemetryReader
+public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, IKeyUsesFeed, INodeLogs, ITelemetryReader
 {
     private readonly List<System.Threading.Channels.Channel<JobLogs>> _logReaders = [];
 
@@ -34,6 +34,27 @@ public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, INodeLogs, 
         }
     }
 
+    private readonly List<System.Threading.Channels.Channel<KeyUse>> _useReaders = [];
+
+    Task<IKeyUsesSubscription> IKeyUsesFeed.OpenAsync(CancellationToken ct)
+    {
+        var channel = System.Threading.Channels.Channel.CreateUnbounded<KeyUse>();
+        lock (_gate) _useReaders.Add(channel);
+        return Task.FromResult<IKeyUsesSubscription>(new UsesRead(this, channel));
+    }
+
+    private sealed class UsesRead(FakeTelemetry telemetry, System.Threading.Channels.Channel<KeyUse> channel) : IKeyUsesSubscription
+    {
+        public System.Threading.Channels.ChannelReader<KeyUse> Uses => channel.Reader;
+
+        public ValueTask DisposeAsync()
+        {
+            lock (telemetry._gate) telemetry._useReaders.Remove(channel);
+            channel.Writer.TryComplete();
+            return ValueTask.CompletedTask;
+        }
+    }
+
     private readonly Dictionary<(string Tenant, string Key), DateTime> _keyUses = [];
     private readonly Dictionary<(string Tenant, string Key), int> _keyUsesTold = [];
 
@@ -43,6 +64,7 @@ public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, INodeLogs, 
         {
             _keyUses[(tenantId, keyId)] = usedAt;
             _keyUsesTold[(tenantId, keyId)] = _keyUsesTold.GetValueOrDefault((tenantId, keyId)) + 1;
+            foreach (var reader in _useReaders) reader.Writer.TryWrite(new KeyUse(tenantId, keyId, usedAt));
         }
         return Task.CompletedTask;
     }

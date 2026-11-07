@@ -21,11 +21,12 @@ namespace Windlet.Services;
 /// waits for no refresh. A reading asks for a read <see cref="Settle"/> later and once more after <see cref="Confirm"/>, since
 /// the telemetry index shows a write only after its refresh. Each reading is told to its node's own account as get-node shows it, and
 /// told again after a menu read whose sizes it moves (spec#280). Each order's logs read back off the logs exchange are told to its
-/// account as they land (spec#281). A read the store could not answer is never told, and is tried
+/// account as they land (spec#281), and each agent key's use read back off the key uses exchange to its account, the key named as
+/// get-account names it, read only when a stream of the account listens here and the key's last was told a minute ago (spec#284). A read the store could not answer is never told, and is tried
 /// again after <see cref="Reopen"/>; so is a refresh that failed, by the next reads and at most <see cref="RefreshTries"/> times
 /// a fact. Only a fact's read and those retries refresh, at most one a <see cref="Gather"/> per host.
 /// </summary>
-public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readings, ILogsFeed logs, IEventFeed facts, Menu menu, IMarketStore market, IAccountStore accounts, TimeProvider clock, ILogger<LiveTelemetryFeeder> logger) : BackgroundService
+public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readings, ILogsFeed logs, IKeyUsesFeed keyUses, IEventFeed facts, Menu menu, IMarketStore market, IAccountStore accounts, TimeProvider clock, ILogger<LiveTelemetryFeeder> logger) : BackgroundService
 {
     /// <summary>How long after a reading's change the menu is read again: Windlet.Telemetry takes a moment to keep it.</summary>
     public static TimeSpan Settle { get; set; } = TimeSpan.FromSeconds(1);
@@ -52,7 +53,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     private volatile Menu _menu = menu;
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(MenuAsync(stoppingToken), ReadingsAsync(stoppingToken), LogsAsync(stoppingToken), FactsAsync(stoppingToken));
+        Task.WhenAll(MenuAsync(stoppingToken), ReadingsAsync(stoppingToken), LogsAsync(stoppingToken), KeyUsesAsync(stoppingToken), FactsAsync(stoppingToken));
 
     private async Task MenuAsync(CancellationToken ct)
     {
@@ -133,6 +134,22 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         {
             await using var open = await logs.OpenAsync(ct);
             await foreach (var l in open.Logs.ReadAllAsync(ct)) live.TellOrderLogs(l, clock.GetUtcNow().UtcDateTime);
+        });
+    }
+
+    private async Task KeyUsesAsync(CancellationToken ct)
+    {
+        if (!keyUses.IsOn) return;
+        await ReadAsync("the key uses exchange", ct, async () =>
+        {
+            await using var open = await keyUses.OpenAsync(ct);
+            await foreach (var u in open.Uses.ReadAllAsync(ct))
+            {
+                if (!live.WantsKeyUse(u.TenantId, u.KeyId, clock.GetUtcNow().UtcDateTime)) continue;
+                var (read, account) = await accounts.TryGetAccountAsync(u.TenantId);
+                if (read && account?.AgentKeys.FirstOrDefault(k => Account.UseIdOf(k.Hash) == u.KeyId) is { } key)
+                    live.TellKeyUsed(u.TenantId, u.KeyId, key.Id, u.UsedAt, clock.GetUtcNow().UtcDateTime);
+            }
         });
     }
 

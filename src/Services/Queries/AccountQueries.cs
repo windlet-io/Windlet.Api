@@ -160,7 +160,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-account",
             Version: "1.0",
-            Description: "The account itself: its id (the tenant), when it was created, the email its sign-in verified, and the keys it holds: up to 10 agent keys (each its id for revoke-api-key, its label, when it was issued, when it was last used, within about a minute, by a request with the key itself, a stream it holds open, its exchange for a token, a docker login or a connection through a job's port, and null when not in the last 90 days; last_use_known is false when those times could not be read, so a null then says nothing) and one per registered node. Never the keys themselves. Takes no parameters.",
+            Description: "The account itself: its id (the tenant), when it was created, the email its sign-in verified, and the keys it holds: up to 10 agent keys (each its id for revoke-api-key, its label, when it was issued, when it was last used, within about a minute, by a request with the key itself, a stream it holds open, its exchange for a token, a docker login or a connection through a job's port, and null when not in the last 90 days; last_use_known is false when those times could not be read, so a null then says nothing; the account's event stream tells each later use as KeyUsed telemetry, key and last_used_at) and one per registered node (its last use is its node's last readings, NodeReadings' observed_at on the stream). Never the keys themselves. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The account. Takes no parameters.",

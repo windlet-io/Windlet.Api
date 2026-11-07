@@ -80,6 +80,7 @@ public class Program
         // And read back, every host its own queue, so an order's page follows its new lines on the stream (behavioralstate/spec#281).
         builder.Services.AddSingleton<ILogsFeed, Windlet.Bus.RabbitMq.RabbitMqLogsFeed>();
         builder.Services.AddSingleton<IKeyUseBus, Windlet.Bus.RabbitMq.RabbitMqKeyUseBus>();
+        builder.Services.AddSingleton<IKeyUsesFeed, Windlet.Bus.RabbitMq.RabbitMqKeyUsesFeed>();
         builder.Services.AddSingleton<Windlet.Services.Platform.KeyUses>();
         builder.Services.AddSingleton<ITelemetryReader, Windlet.DataReader.Elastic.ElasticTelemetryReader>();
         // The edge's pulse on the same exchange, so a reader of it tells an edge outage from a node gone silent.

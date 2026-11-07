@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
 using Windlet.Contracts.Model.Platform;
+using Windlet.Services;
 using Windlet.Services.Platform;
 
 namespace Windlet.Tests;
@@ -84,6 +85,72 @@ public class KeyUsesTests
             return keys.Single(k => k.GetProperty("label").GetString() == "used").GetProperty("last_used_at").ValueKind == JsonValueKind.String;
         }, TimeSpan.FromSeconds(10)), Is.True, "the key used shows its use");
         Assert.That(keys.Single(k => k.GetProperty("label").GetString() == "other").GetProperty("last_used_at").ValueKind, Is.EqualTo(JsonValueKind.Null), "the other is unchanged");
+    }
+
+    [Test]
+    public async Task A_key_used_is_told_on_its_accounts_stream_by_its_id_as_get_account_names_it_and_no_one_elses()
+    {
+        await using var factory = new WindletServerFactory();
+        var account = "key-uses-" + Guid.NewGuid().ToString("N");
+        var other = "key-uses-" + Guid.NewGuid().ToString("N");
+        using var watcher = factory.WithKey(await Testbed.KeyFor(factory, account, "watcher"));
+        var usedKey = await Testbed.KeyFor(factory, account, "used");
+        using var stranger = factory.WithKey(await Testbed.KeyFor(factory, other));
+        var keys = (await Testbed.Json(await watcher.GetAsync($"/api/best/tenants/{account}/queries/get-account"))).GetProperty("keys").EnumerateArray().ToList();
+        var usedId = keys.Single(k => k.GetProperty("label").GetString() == "used").GetProperty("id").GetString();
+
+        var mine = Testbed.ReadStreamAsync(watcher, $"/api/best/tenants/{account}/events/stream", e => e.Any(x => x.Type() == LiveTelemetry.KeyUsedType && x.Data.GetProperty("data").GetProperty("key").GetString() == usedId), TimeSpan.FromSeconds(8), telemetry: true);
+        var theirs = Testbed.ReadStreamAsync(stranger, $"/api/best/tenants/{other}/events/stream", _ => false, TimeSpan.FromSeconds(3), telemetry: true);
+        await Task.Delay(500);
+        using (var used = factory.WithKey(usedKey)) await used.GetAsync($"/api/best/tenants/{account}/queries/get-menu");
+
+        var told = (await mine).Where(e => e.Type() == LiveTelemetry.KeyUsedType).Select(e => e.Data.GetProperty("data")).Where(d => d.GetProperty("key").GetString() == usedId).ToList();
+        Assert.That(told, Has.Count.EqualTo(1));
+        Assert.Multiple(() =>
+        {
+            Assert.That(told[0].EnumerateObject().Select(p => p.Name), Is.EquivalentTo(new[] { "key", "last_used_at" }), "the key's id and when, never its hash");
+            Assert.That(told[0].GetProperty("last_used_at").ValueKind, Is.EqualTo(JsonValueKind.String));
+        });
+        Assert.That((await theirs).Select(e => e.Type()), Has.None.EqualTo(LiveTelemetry.KeyUsedType), "another account hears none");
+        Assert.That(BestEvents.Types, Does.Contain(LiveTelemetry.KeyUsedType));
+        Assert.That(BestEvents.AdminTypes, Does.Not.Contain(LiveTelemetry.KeyUsedType));
+        Assert.That(BestEvents.Described, Does.Contain(LiveTelemetry.KeyUsedDescribed));
+    }
+
+    [Test]
+    public void A_keys_use_is_told_to_its_account_alone_at_most_once_a_minute_and_wanted_only_where_a_stream_of_it_listens()
+    {
+        var live = new LiveTelemetry();
+        var now = DateTime.UtcNow;
+        Assert.That(live.WantsKeyUse("acct", "u-1", now), Is.False, "no stream listens");
+        using var mine = live.Listen(admin: false, account: "acct");
+        using var admin = live.Listen(admin: true);
+        using var other = live.Listen(admin: false, account: "other");
+        Assert.That(live.WantsKeyUse("acct", "u-1", now), Is.True);
+        Assert.That(live.TellKeyUsed("acct", "u-1", "k-1", now, now), Is.True);
+        Assert.That(live.WantsKeyUse("acct", "u-1", now.AddSeconds(30)), Is.False);
+        Assert.That(live.TellKeyUsed("acct", "u-1", "k-1", now, now.AddSeconds(30)), Is.False, "once a minute a key");
+        Assert.That(live.TellKeyUsed("acct", "u-2", "k-2", now, now.AddSeconds(30)), Is.True, "another key has its own minute");
+        Assert.That(live.TellKeyUsed("acct", "u-1", "k-1", now, now + LiveTelemetry.KeyUseEvery), Is.True);
+        static List<string> Keys(ILiveListener l)
+        {
+            var keys = new List<string>();
+            while (l.Envelopes.TryRead(out var e)) if (e["type"]!.GetValue<string>() == LiveTelemetry.KeyUsedType) keys.Add(e["data"]!["key"]!.GetValue<string>());
+            return keys;
+        }
+        Assert.That(Keys(mine), Is.EqualTo(new[] { "k-1", "k-2", "k-1" }));
+        Assert.That(Keys(admin).Concat(Keys(other)), Is.Empty);
+    }
+
+    [Test]
+    public void The_key_uses_exchange_read_back_gives_each_use_as_the_bus_wrote_it_and_nothing_that_does_not_read()
+    {
+        var at = new DateTime(2026, 11, 7, 12, 0, 0, 250, DateTimeKind.Utc);
+        var (properties, body) = Windlet.Bus.RabbitMq.RabbitMqKeyUseBus.Message("acct", "abc123", at);
+        Assert.That(properties.Type, Is.EqualTo(Windlet.Bus.RabbitMq.RabbitMqKeyUseBus.KeyUseType));
+        Assert.That(Windlet.Bus.RabbitMq.RabbitMqKeyUsesFeed.Read(body), Is.EqualTo(new KeyUse("acct", "abc123", at)));
+        Assert.That(Windlet.Bus.RabbitMq.RabbitMqKeyUsesFeed.Read("not json"u8), Is.Null);
+        Assert.That(Windlet.Bus.RabbitMq.RabbitMqKeyUsesFeed.Read("{\"tenantId\":\"acct\",\"keyId\":\"k\"}"u8), Is.Null, "no time, no use");
     }
 
     [Test]

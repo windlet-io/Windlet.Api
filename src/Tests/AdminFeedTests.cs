@@ -84,7 +84,7 @@ public class AdminFeedTests
     {
         var account = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
-        foreach (var type in new[] { "NodeRegistered", "NodeStatusChanged", "PlatformSettingSet", "AccountPriceSet", "AdminKeyRevoked", "SupportReplyEmailed", "SupportReplyEmailRejected", "SupportThreadClosed" })
+        foreach (var type in new[] { "NodeRegistered", "NodeStatusChanged", "PlatformSettingSet", "AccountPriceSet", "AdminKeyIssued", "AdminKeyRevoked", "AdminRegistrationChanged", "SupportReplyEmailed", "SupportReplyEmailRejected", "SupportThreadClosed" })
             Assert.That((await agent.GetAsync($"/api/best/tenants/{account}/events/stream?type={type}")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), type);
     }
 
@@ -98,6 +98,19 @@ public class AdminFeedTests
         Assert.That(typed.Select(e => e.Type()), Is.EqualTo(new[] { "AdminKeyRevoked" }));
         Assert.That(typed[0].Data.GetProperty("data").GetProperty("admin").GetString(), Is.EqualTo(_admin));
         Assert.That(await (await client.GetAsync("/.well-known/best/admin")).Content.ReadAsStringAsync(), Does.Contain("AdminKeyRevoked"));
+    }
+
+    [Test]
+    public async Task An_administrator_hears_an_agent_key_issued_and_an_agent_registration_decided_by_type_and_the_manifest_names_them()
+    {
+        Tell("AdminRegistrationChanged", new JsonObject { ["status"] = "claimed", ["agent"] = "Claude Code", ["event"] = "AdminRegistrationClaimed" }, _admin);
+        Tell("AdminKeyIssued", new JsonObject { ["admin"] = _admin }, _admin);
+
+        using var client = _factory.WithAdminSession(_admin);
+        var typed = await Read(client, e => e.Count >= 2, lastEventId: "0", query: "?type=AdminKeyIssued,AdminRegistrationChanged");
+        Assert.That(typed.Select(e => e.Type()), Is.EqualTo(new[] { "AdminRegistrationChanged", "AdminKeyIssued" }));
+        var manifest = await (await client.GetAsync("/.well-known/best/admin")).Content.ReadAsStringAsync();
+        Assert.That(manifest, Does.Contain("AdminKeyIssued").And.Contain("AdminRegistrationChanged"));
     }
 
     [Test]

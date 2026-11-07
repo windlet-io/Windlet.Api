@@ -21,7 +21,8 @@ public interface ILiveListener : IDisposable
 /// and the admin lane's, with each reading that names them; the device a started order runs on goes on that order's account's
 /// alone, at most once a second an order, naming the order and never the node, the host or the device (spec#279); an account's own nodes'
 /// readings go on its streams too, as get-node shows them, at most once a second a node and again when a menu moves their sizes (spec#280);
-/// an order's new log lines go on its account's as they land (spec#281). None is a fact: none has an id, so a
+/// an order's new log lines go on its account's as they land (spec#281); an agent key's use goes on its account's, at most once a minute a
+/// key (spec#284). None is a fact: none has an id, so a
 /// Last-Event-ID stays the facts' place, and none is in GET /events.
 /// </summary>
 public sealed class LiveTelemetry
@@ -37,6 +38,8 @@ public sealed class LiveTelemetry
     public const string OrderLogsType = "OrderLogs";
     public const string OrderLogsDescribed = "OrderLogs (telemetry, no id: new lines an order of the account's job wrote, as its node sent them, told as they land, each seq once: order, lines (each seq, stream, at, text, as get-job-logs reads them), dropped_bytes, the bytes of the run its node dropped so far, and last, true with the run's last line; a stream with 8 or more of them waiting is told instead lines [] and missed_through, the highest seq it missed; a stream that was away, or told missed_through, reads what it missed with get-job-logs after the last seq it holds)";
     public const string NodeReadingsDescribed = "NodeReadings (telemetry, no id, at most once a second a node: one of the account's own nodes' latest readings as get-node shows its node, node (its name), driver, build, observed_at, devices, host_memory_bytes, draining, job_network, job_port, job_land, contract, held, failed_build and sizes, told again when a menu moves its sizes; never its state or status, which facts move, nor another account's node)";
+    public const string KeyUsedType = "KeyUsed";
+    public const string KeyUsedDescribed = "KeyUsed (telemetry, no id, at most once a minute a key: one of the account's agent keys was used, key, its id as get-account's keys name it, and last_used_at; a node key's use is its node's NodeReadings observed_at)";
     private const int Held = 256;
     /// <summary>The most OrderLogs a stream may have waiting for an order's lines still to be told to it: a stream further behind is told only the highest seq it missed, and reads them with get-job-logs.</summary>
     public const int LogsBehind = 8;
@@ -46,12 +49,16 @@ public sealed class LiveTelemetry
     /// <summary>The least time between two of one node's readings on the streams: a node may report every second, a page needs no more.</summary>
     public static TimeSpan ReadingsEvery { get; set; } = TimeSpan.FromSeconds(1);
 
+    /// <summary>The least time between two of one key's uses on the streams, as get-account's last_used_at lags.</summary>
+    public static TimeSpan KeyUseEvery { get; set; } = TimeSpan.FromMinutes(1);
+
     private readonly object _gate = new();
     private readonly List<Listener> _listeners = [];
     private readonly Dictionary<string, DateTime> _toldAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> _orderToldAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTime At, string Text, string? Sizes, DateTime Observed)> _nodeTold = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTime At, HashSet<long> Seqs)> _logsTold = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Account, string Use), DateTime> _keyUseToldAt = new();
     private JsonObject? _menu;
     private string? _menuText;
     private JsonObject? _openMenu;
@@ -232,6 +239,33 @@ public sealed class LiveTelemetry
                         ["missed_through"] = fresh[^1].Seq
                     }, now)).DeepClone());
             }
+        }
+    }
+
+    /// <summary>Whether a key's use would be told now: a stream of its account listens on this host, and the key's last use was told
+    /// <see cref="KeyUseEvery"/> ago or more. Asked before the account is read to name the key.</summary>
+    public bool WantsKeyUse(string account, string useId, DateTime now)
+    {
+        lock (_gate)
+            return _listeners.Any(l => !l.Open && !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal))
+                && !(_keyUseToldAt.TryGetValue((account, useId), out var at) && now - at < KeyUseEvery);
+    }
+
+    /// <summary>
+    /// Tells an agent key's use to its account's streams alone (spec#284), naming the key by its id as get-account does, at most once
+    /// every <see cref="KeyUseEvery"/> a key. Never kept: a stream that opens later reads get-account. Whether it was told.
+    /// </summary>
+    public bool TellKeyUsed(string account, string useId, string keyId, DateTime usedAt, DateTime now)
+    {
+        lock (_gate)
+        {
+            if (_keyUseToldAt.TryGetValue((account, useId), out var at) && now - at < KeyUseEvery) return false;
+            foreach (var key in _keyUseToldAt.Where(e => now - e.Value > Forget).Select(e => e.Key).ToList()) _keyUseToldAt.Remove(key);
+            _keyUseToldAt[(account, useId)] = now;
+            var envelope = Envelope(KeyUsedType, new JsonObject { ["key"] = keyId, ["last_used_at"] = usedAt.ToUniversalTime().ToString("O") }, now);
+            foreach (var l in _listeners.Where(l => !l.Open && !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal)))
+                l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
+            return true;
         }
     }
 
