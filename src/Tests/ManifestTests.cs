@@ -45,8 +45,8 @@ public class ManifestTests
         Assert.That(capabilities.Select(c => c.GetProperty("name").GetString()), Is.EqualTo(new[] { "io.best.agents.queries", "io.best.agents.events" }));
         Assert.That(capabilities.Select(c => c.GetProperty("service").GetString()), Is.All.EqualTo("io.windlet.public"), "the root's own capabilities sit on the public service");
         var events = capabilities[1];
-        Assert.That(events.GetProperty("endpoints").EnumerateArray().Select(e => (e.GetProperty("method").GetString(), e.GetProperty("path").GetString())), Is.EqualTo(new[] { ("GET", "/events/stream") }),
-            "the menu as it changes, with no credential, and no event log: the public surface tells no fact (spec#278)");
+        Assert.That(events.GetProperty("endpoints").EnumerateArray().Select(e => (e.GetProperty("method").GetString(), e.GetProperty("path").GetString())), Is.EqualTo(new[] { ("GET", "/events"), ("GET", "/events/stream") }),
+            "the menu as it changes, with no credential, and a log that is always empty: the public surface tells no fact (spec#278)");
         Assert.That(events.GetProperty("push").GetProperty("sse").GetBoolean(), Is.True);
         Assert.That(events.GetProperty("description").GetString(), Does.Contain("no credential").And.Contain("never with its counts").And.Contain("no id"));
         foreach (var c in capabilities)

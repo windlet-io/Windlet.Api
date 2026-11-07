@@ -604,6 +604,26 @@ public class LiveStreamTests
     }
 
     [Test]
+    public async Task The_public_event_log_answers_with_no_credential_and_holds_nothing()
+    {
+        using var anonymous = _factory.CreateClient();
+        var log = await Testbed.Json(await anonymous.GetAsync("/api/best/public/events"));
+        Assert.That(log.GetProperty("events").GetArrayLength(), Is.Zero, "no fact is told here, and telemetry is never kept");
+    }
+
+    [Test]
+    public void A_public_streams_address_is_an_ipv4_address_whole_and_an_ipv6_one_by_its_64_so_minted_addresses_share_one_bound()
+    {
+        static string Of(string address) => Api.Controllers.EventStreams.AddressOf(System.Net.IPAddress.Parse(address));
+        Assert.That(Of("203.0.113.7"), Is.EqualTo("203.0.113.7"));
+        Assert.That(Of("::ffff:203.0.113.7"), Is.EqualTo("203.0.113.7"), "an IPv4 client on a dual-stack socket is its IPv4 address");
+        Assert.That(Of("2001:db8:1:2:aaaa:bbbb:cccc:dddd"), Is.EqualTo(Of("2001:db8:1:2::1")), "one /64, one bound");
+        Assert.That(Of("2001:db8:1:2::1"), Is.EqualTo("2001:db8:1:2::/64"));
+        Assert.That(Of("2001:db8:1:3::1"), Is.Not.EqualTo(Of("2001:db8:1:2::1")));
+        Assert.That(Api.Controllers.EventStreams.AddressOf(null), Is.EqualTo("unknown"));
+    }
+
+    [Test]
     public void The_public_stream_is_passed_through_as_an_event_stream_and_get_menu_points_a_watcher_to_it()
     {
         Assert.That(Api.Middleware.RequestLoggingMiddleware.IsEventStream(new Microsoft.AspNetCore.Http.PathString("/api/best/public/events/stream")), Is.True, "never held until it closes");

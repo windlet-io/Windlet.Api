@@ -27,9 +27,13 @@ public class PublicSurfaceController(IQueryEndpoint queryEndpoint, LiveTelemetry
     public IActionResult Index() => Ok(new
     {
         service = WellKnownController.PublicServiceId,
-        paths = new { queries = $"{BaseUrl}/queries", events = $"{BaseUrl}/events/stream" },
+        paths = new { queries = $"{BaseUrl}/queries", events = $"{BaseUrl}/events", stream = $"{BaseUrl}/events/stream" },
         note = "The menu and the onboarding facts, with no credential, and the menu told as it changes on the events stream. Everything of an account is on that account's own surface, with its key or the person's session."
     });
+
+    /// <summary>GET /events: the public surface's event log, which holds nothing: it tells no fact, and its telemetry is never kept.</summary>
+    [HttpGet("events")]
+    public IActionResult Events() => Ok(new { events = Array.Empty<object>(), note = "The public surface tells no fact: its stream carries the menu as telemetry, which is never kept. Open the stream to follow the menu." });
 
     /// <summary>
     /// GET /events/stream: server-sent events, the menu as get-menu answers a caller with no credential (no counts), as it stands when
@@ -42,7 +46,7 @@ public class PublicSurfaceController(IQueryEndpoint queryEndpoint, LiveTelemetry
         using var onHost = streams.TryOpen(EventStreams.Public, EventStreams.PublicOnHost);
         if (onHost is null)
             return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", "Every public stream this host keeps is open: read get-menu, and open the stream again in a minute."));
-        using var fromAddress = streams.TryOpen($"{EventStreams.Public}:{HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}", EventStreams.PublicPerAddress);
+        using var fromAddress = streams.TryOpen($"{EventStreams.Public}:{EventStreams.AddressOf(HttpContext.Connection.RemoteIpAddress)}", EventStreams.PublicPerAddress);
         if (fromAddress is null)
             return StatusCode(StatusCodes.Status429TooManyRequests, BestError.From("TOO_MANY_STREAMS", $"At most {EventStreams.PublicPerAddress} public streams are open at once from one address: close one, then open this again."));
 

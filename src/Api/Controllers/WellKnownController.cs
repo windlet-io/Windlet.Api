@@ -105,8 +105,8 @@ public class WellKnownController(AppSettings settings) : ControllerBase
                 {
                     CapabilityBlock("io.best.agents.queries", PublicServiceId, "The menu, and what a person should hear before they approve an agent.", QueryEndpoints),
                     CapabilityBlock("io.best.agents.events", PublicServiceId,
-                        "The menu as it changes, with no credential: Menu telemetry as CloudEvents with no id, the menu as it stands on opening and again each time a size, offer or filter is offered, taken or freed, as the menu query answers it without a credential, never with its counts. No facts and nothing to resume from: a reconnect gets the menu again at once. A few streams at once from one address.",
-                        [("GET", "/events/stream")], push: new { sse = true })
+                        "The menu as it changes, with no credential: Menu telemetry as CloudEvents with no id, the menu as it stands on opening and again each time a size, offer or filter is offered, taken or freed, as the menu query answers it without a credential, never with its counts. No facts and nothing to resume from: a reconnect gets the menu again at once, and the log is always empty. A few streams at once from one address.",
+                        [("GET", "/events"), ("GET", "/events/stream")], push: new { sse = true })
                 },
                 ["tenants"] = new { manifest = $"{origin}/.well-known/best/{{tenantId}}" }
             })
