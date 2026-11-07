@@ -109,4 +109,13 @@ public class NodeFloorsTests
         var floors = JsonDocument.Parse(AccountQueries.FloorsSchema).RootElement.GetProperty("items").GetProperty("properties").GetProperty("floors").GetProperty("items").GetProperty("properties").GetProperty("floor").GetProperty("enum").EnumerateArray().Select(e => e.GetString());
         Assert.That(floors, Is.EquivalentTo(new[] { "host_memory", Placement.StopImageRoom, Placement.StopDownload }));
     }
+
+    [Test]
+    public void The_floors_get_menu_and_get_fleet_node_serve_are_in_their_schemas()
+    {
+        foreach (var schema in new[] { MenuQueries.SizeSchema, MenuQueries.OfferSchema, MenuQueries.FilterSchema })
+            Assert.That(JsonDocument.Parse(schema).RootElement.GetProperty("properties").EnumerateObject().Select(p => p.Name),
+                Does.Contain("image_room_floor_bytes").And.Contain("download_floor_bytes_per_second"));
+        Assert.That(JsonDocument.Parse(FleetQueries.FleetNodeSchema).RootElement.GetProperty("properties").TryGetProperty("floors", out _), Is.True);
+    }
 }

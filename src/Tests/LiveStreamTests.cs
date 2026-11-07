@@ -373,6 +373,32 @@ public class LiveStreamTests
         Assert.That(told.Last(), Is.Null, "the node that was the only one can no longer take an order");
     }
 
+    [Test]
+    public async Task A_reading_whose_link_crosses_a_sizes_floor_is_told_on_the_stream_as_the_size_offered()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        _factory.Accounting.HoldPlatformSetting("size.small.download_bytes_per_second", "15000000");
+        var account = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var host = Guid.NewGuid().ToString();
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-l");
+        using var node = _factory.WithKey(key);
+        Task<HttpResponseMessage> Report(long rate) => node.PostAsync($"/api/best/tenants/{host}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = host, Node = "lab-l", Driver = "580.95", Contract = 2, Devices = new[] { Rtx }, HostMemoryBytes = 64 * GiB, FreeDiskBytes = 500 * GiB, ImageRoomBytes = 32 * GiB, DownloadBytesPerSecond = rate, DownloadMeasuredAt = DateTime.UtcNow }));
+        Assert.That((await Report(10_000_000)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Up(host, "lab-l");
+        _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-l", ["state"] = "up" }, "lab-l");
+        await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
+
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(4), telemetry: true);
+        await Task.Delay(300);
+        Assert.That((await Report(20_000_000)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var told = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(Small).ToList();
+        Assert.That(told.First().Offered, Is.False, "a 10 MB/s link is under small's 15");
+        Assert.That(told.Last().Offered, Is.True, "a 20 MB/s link meets it, though no step of its room or disk moved");
+    }
+
     private static long SmallImageMost(Testbed.SseEvent menu) =>
         menu.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small").GetProperty("image_most_bytes").GetInt64();
 

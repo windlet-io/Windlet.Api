@@ -40,13 +40,18 @@ public static class Placement
     /// <paramref name="livePlaced"/> runs on it, its image is not in the room the node says, so the floor holds as it was until its orders end.
     /// </summary>
     public static bool HasImageRoom(NodeRecord node, Size size, IReadOnlyList<Order>? livePlaced = null) =>
-        size.ImageRoomFloorBytes is not > 0
-        || livePlaced is not null && livePlaced.Any(o => o.NodeId == node.Id)
-        || ImageMost(node) is { } most && most >= size.ImageRoomFloorBytes;
+        HasImageRoom(ImageMost(node), livePlaced is not null && livePlaced.Any(o => o.NodeId == node.Id), size);
+
+    /// <summary>The same from a node's figures: the most it pulls now (<see cref="ImageMost(long?, long?)"/>) and whether an order runs on it.</summary>
+    public static bool HasImageRoom(long? imageMost, bool running, Size size) =>
+        size.ImageRoomFloorBytes is not > 0 || running || imageMost is { } most && most >= size.ImageRoomFloorBytes;
 
     /// <summary>Whether a node's link meets a size's link floor: always for a size with none; else when the speed its last test measured is the floor or more. A node that measured none meets it not.</summary>
-    public static bool HasLink(NodeRecord node, Size size) =>
-        size.DownloadFloorBytesPerSecond is not > 0 || node.DownloadBytesPerSecond is { } rate && rate >= size.DownloadFloorBytesPerSecond;
+    public static bool HasLink(NodeRecord node, Size size) => HasLink(node.DownloadBytesPerSecond, size);
+
+    /// <summary>The same from the speed a node measured.</summary>
+    public static bool HasLink(long? downloadBytesPerSecond, Size size) =>
+        size.DownloadFloorBytesPerSecond is not > 0 || downloadBytesPerSecond is { } rate && rate >= size.DownloadFloorBytesPerSecond;
 
     /// <summary>
     /// Whether a node pulls an image of this size (spec#163): one that said no image bound pulls any; one that did, an image whose layers,

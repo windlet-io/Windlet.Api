@@ -348,6 +348,25 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         }, DateTime.UtcNow);
     }
 
+    /// <summary>Orders that ran on a node and ended, newer than every order before them, as an index holds a busy node's past.</summary>
+    public void HoldEndedOn(string nodeTenant, string nodeName, int count)
+    {
+        lock (_gate)
+        {
+            var node = _nodes[NodeIdOf(nodeTenant, nodeName)];
+            for (var i = 0; i < count; i++)
+            {
+                var order = new Order
+                {
+                    Id = Guid.NewGuid().ToString(), AccountId = Guid.NewGuid().ToString(), Size = "small", Image = "ghcr.io/example/x:1", Currency = "EUR",
+                    Phase = OrderPhases.Ended, QueuedAt = DateTime.UtcNow, Node = node.Name, NodeId = node.Id, NodeTenantId = node.AccountId, Device = "gpu-0"
+                };
+                _orders[order.Id] = order;
+                _ordersInOrder.Add(order);
+            }
+        }
+    }
+
     /// <summary>Its job started, as far as the reads go.</summary>
     public void Start(string orderId) { lock (_gate) { _orders[orderId].Phase = OrderPhases.Running; _orders[orderId].StartedAt ??= DateTime.UtcNow.AddSeconds(-5); } }
 

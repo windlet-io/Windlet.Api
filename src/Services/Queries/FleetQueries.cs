@@ -21,7 +21,7 @@ public static class FleetQueries
           "device": { "type": ["string", "null"] }, "started_at": { "type": ["string", "null"], "format": "date-time" } } }
         """;
 
-    private const string FleetNodeSchema = $$"""
+    internal const string FleetNodeSchema = $$"""
         { "type": "object", "required": ["node_id", "name", "account", "state"], "properties": {
             "node_id": { "type": "string" }, "name": { "type": "string" }, "account": { "type": "string" }, "fleet": { "type": "boolean" },
             "owner": { "type": "object", "properties": { "kind": { "type": "string", "enum": ["fleet", "hosted"] }, "account": { "type": "string" } } },
@@ -47,6 +47,7 @@ public static class FleetQueries
             "image_room_bytes": { "type": ["integer", "null"], "description": "The room left for images on the disk the node's container engine pulls to, as its latest readings said, once its disk floor is taken off: what an image may still grow into before the node gives its pull up. An image takes more unpacked than its layers. Null: the node did not say (one built before it did)." },
             "image_bound_bytes": { "type": ["integer", "null"], "description": "The most an order's image may take on the node, as its latest readings said (its WINDLET_IMAGE_BOUND): an order whose image's layers are larger is never placed on it, and a pull that grows past it on the node is given up. Null: the node set no bound, or did not say (one built before it did)." },
             "sizes": {{AccountQueries.SizesSchema}},
+            "floors": {{AccountQueries.FloorsSchema}},
             "orders": { "type": "array", "items": {{OrderSchema}}, "description": "the orders placed on it and not ended" } } }
         """;
 

@@ -286,15 +286,16 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>
     /// An image no node that serves what the order accepts pulls is refused at once, naming it (spec#163): the nodes on the market that
-    /// hold a key and serve any of its floors (<see cref="Placement.Serves"/>) each said their image bound, and every one is under the
+    /// hold a key and serve any of its floors (<see cref="Placement.Serves"/>, an order running on one holding its image room floor as market-pm holds it) each said their image bound, and every one is under the
     /// image's layers. With no such node at all, or nodes that cannot be read, the order is taken and waits as any other; market-pm places
     /// it only on a node that holds the image.
     /// </summary>
     private async Task HeldSomewhereAsync(IReadOnlyList<Size> floors, string label, long imageBytes)
     {
         var (read, nodes) = await market.TryGetKeyedNodesAsync();
-        if (!read) return;
-        var serving = nodes.Where(n => floors.Any(f => Placement.Serves(n, f, menu))).ToList();
+        var (placedRead, placed) = read ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
+        if (!read || !placedRead) return;
+        var serving = nodes.Where(n => floors.Any(f => Placement.Serves(n, f, menu, placed))).ToList();
         if (serving.Count == 0 || serving.Any(n => Placement.HoldsImage(n, imageBytes))) return;
         var largest = serving.Max(n => n.ImageBoundBytes!.Value);
         throw new InvalidPayloadException($"Image: its layers are {Gigabytes(imageBytes)} as the registry holds them, and no node on the market that serves {label} pulls an image that large: the largest any takes is {Gigabytes(largest)}. Make the image smaller (build it on a runtime get-runtimes lists and keep only what the job needs), or order it again later.",

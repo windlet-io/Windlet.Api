@@ -153,6 +153,43 @@ public class ImageBoundTests
         Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("Image"));
     }
 
+    private const long GiB = 1024L * 1024 * 1024;
+
+    /// <summary>A node whose engine's disk its running order's image fills: its bound pulls a large image, its room says 2 GiB.</summary>
+    private async Task Busy(string name)
+    {
+        await Node(name, Large, room: 2 * GiB);
+        var running = Guid.NewGuid().ToString();
+        Assert.That((await RunJob("ghcr.io/example/train:1.2", running)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Place(running, _operator, name);
+    }
+
+    [Test]
+    public async Task A_node_whose_room_its_running_order_fills_still_counts_for_an_image_as_market_pm_places_it()
+    {
+        _factory.Accounting.HoldPlatformSetting("size.small.image_room_bytes", (5 * GiB).ToString());
+        await Busy("lab-busy");
+        await Node("lab-b", Small);
+        _factory.Images.Sizes[Image("qwen")] = 9_050_000_000L;
+
+        var taken = await RunJob(Image("qwen"), Guid.NewGuid().ToString());
+        Assert.That(taken.StatusCode, Is.EqualTo(HttpStatusCode.Created),
+            "lab-busy holds small's image room while its order runs, so its bound takes the image though lab-b's does not: " + await taken.Content.ReadAsStringAsync());
+    }
+
+    [Test]
+    public async Task Get_node_holds_the_image_room_of_a_node_whose_running_order_is_older_than_its_newest_two_hundred()
+    {
+        _factory.Accounting.HoldPlatformSetting("size.small.image_room_bytes", (5 * GiB).ToString());
+        await Busy("lab-busy");
+        _factory.Market.HoldEndedOn(_operator, "lab-busy", 200);
+
+        using var owner = _factory.WithKey(await Testbed.KeyFor(_factory, _operator));
+        var node = (await Testbed.Json(await owner.GetAsync($"/api/best/tenants/{_operator}/queries/get-node?node=lab-busy"))).GetProperty("node");
+        var small = node.GetProperty("floors").EnumerateArray().Single(f => f.GetProperty("size").GetString() == "small");
+        Assert.That(small.GetProperty("met").GetBoolean(), Is.True, "the order runs, so its 2 GiB of room still hold small's 5 GiB, as get-nodes and market-pm say");
+    }
+
     [Test]
     public async Task An_image_no_node_takes_is_refused_at_once_naming_both_sizes_and_nothing_is_ordered()
     {

@@ -412,8 +412,9 @@ public static class AccountQueries
                 if (node is null) return QueryResult.Missing("NODE_NOT_FOUND", $"No node '{name}' on this account. get-nodes lists them.");
                 var (ordersRead, orders) = await market.TryGetOrdersOnNodeAsync(node.Id, 200);
                 var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
-                if (!ordersRead || !settingsRead) return Unreadable();
-                return QueryResult.Ok(new { node = Views.Node(node, menu.SetBy(set), [.. orders.Where(o => o.IsLive)]), workloads = orders.Select(o => Views.Workload(o, tenant)).ToArray() });
+                var (placedRead, placed) = await market.TryGetLivePlacedOrdersAsync();
+                if (!ordersRead || !settingsRead || !placedRead) return Unreadable();
+                return QueryResult.Ok(new { node = Views.Node(node, menu.SetBy(set), placed), workloads = orders.Select(o => Views.Workload(o, tenant)).ToArray() });
             }));
     }
 }

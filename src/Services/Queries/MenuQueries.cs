@@ -8,7 +8,7 @@ namespace Windlet.Services.Queries;
 /// <summary>The public reads: the menu, and what a person should hear before they approve an agent.</summary>
 public static class MenuQueries
 {
-    public const string SizeSchema = """
+    public const string SizeSchema = $$"""
         {
           "type": "object",
           "required": ["name", "memory_bytes", "compute", "share", "price_per_second", "offered", "available_now"],
@@ -21,8 +21,7 @@ public static class MenuQueries
             "share": { "type": "number", "description": "The part of a card's compute the size stands for: 1 for a whole card" },
             "price_per_second": { "type": "number", "description": "What a second costs, in the menu's currency, the fee included" },
             "disk_bytes": { "type": "integer", "description": "The disk the size includes for /input, /output and /work; run-job's DiskBytes asks for more" },
-            "image_room_floor_bytes": { "type": ["integer", "null"], "description": "The least image every node offered at the size pulls (spec#287): an image of this many bytes or fewer, as the registry holds its layers, is pulled wherever it is placed. Absent: no floor, so a node may pull less (image_most_bytes says what they pull now)." },
-            "download_floor_bytes_per_second": { "type": ["integer", "null"], "description": "The least speed, in bytes a second, every node offered at the size measured to the platform's registry (spec#287): an image of image_room_floor_bytes arrives in at most that over this, and inputs of up to this times input_seconds arrive before an order's window ends. Absent: no floor (download_bytes_per_second says what they measured)." },
+            {{NodeFloorProperties}},
             "offered": { "type": "boolean", "description": "Whether some device of the platform could hold it, on a node whose jobs share at least its host memory (a node that names none gives no size with a host memory floor), up or not, and whatever its build's contract: short_of says when such a node cannot take an order now" },
             "available_now": { "type": "boolean", "description": "Whether one has the room now: a free device, on a node whose running orders leave its host memory free, that neither drains to upgrade itself nor is held for its build's contract" },
             "free_share": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "How much of the size's room is free now, 0 to 1: of the devices that serve it (on the nodes that are up and sell it; a card serves every size whose floors it meets, so one booked for small leaves medium and large too), the share that could start it at once. 1 when all are free, 0 when an order would queue; null when it is not offered" },
@@ -41,6 +40,12 @@ public static class MenuQueries
         """;
 
     /// <summary>The room an offer or a filter has, told as a size's is.</summary>
+    /// <summary>A size's node floors as get-menu tells them (spec#287), on a size and on an offer or a filter, which take the floors of the size their device memory makes them.</summary>
+    private const string NodeFloorProperties = """
+        "image_room_floor_bytes": { "type": ["integer", "null"], "description": "The least image every node offered at it pulls (spec#287): an image of this many bytes or fewer, as the registry holds its layers, is pulled wherever it is placed. Absent: no floor, so a node may pull less (image_most_bytes says what they pull now)." },
+        "download_floor_bytes_per_second": { "type": ["integer", "null"], "description": "The least speed, in bytes a second, every node offered at it measured to the platform's registry (spec#287): an image of image_room_floor_bytes arrives in at most that over this, and inputs of up to this times input_seconds arrive before an order's window ends. Absent: no floor (download_bytes_per_second says what they measured)." }
+        """;
+
     private const string RoomProperties = """
             "offered": { "type": "boolean", "description": "Whether some card it accepts is on the market, on a node that gives its host memory, up or not: short_of says when none can take an order now" },
             "available_now": { "type": "boolean", "description": "Whether a card it accepts has the room now: free, on a node that is up, neither draining nor held for its build's contract, whose running orders leave its host memory and disk" },
@@ -71,6 +76,7 @@ public static class MenuQueries
             "disk_bytes": { "type": ["integer", "null"], "description": "The disk an order of it includes for /input, /output and /work" },
             "price_per_second": { "type": "number", "description": "What a second of it costs, in the menu's currency, the fee included" },
             "price_per_hour": { "type": "number", "description": "The same price for an hour, as the catalogue shows it; a job is billed by the second" },
+            {{NodeFloorProperties}},
             {{RoomProperties}}
           }
         }
@@ -90,6 +96,7 @@ public static class MenuQueries
             "offers": { "type": "array", "items": { "type": "string" }, "description": "The offers it accepts, every one meeting all its floors, cheapest first: an order of it is placed on the cheapest of their cards that is free, at that offer's price" },
             "price_per_second": { "type": ["object", "null"], "description": "The cheapest and the dearest of its offers' prices per second: what an order of it would pay depends on the card it runs on", "properties": { "low": { "type": "number" }, "high": { "type": "number" } } },
             "price_per_hour": { "type": ["object", "null"], "description": "The same range for an hour", "properties": { "low": { "type": "number" }, "high": { "type": "number" } } },
+            {{NodeFloorProperties}},
             {{RoomProperties}}
           }
         }

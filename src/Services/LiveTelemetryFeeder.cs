@@ -219,13 +219,19 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     /// holds after the disk the node's orders hold now (as the last read of the menu saw them; a fact that moves them is read
     /// anyway), and never more jobs than the node has devices, and by the steps <c>disk_most_bytes</c> is told in up to the most the
     /// menu sells, with what is held and without, and by whether it holds each size's disk with nothing held (<c>short_of</c>'s <c>disk</c>), so a disk that hovers
-    /// where no count moves reads nothing again. Its room for images counts by the steps <c>image_most_bytes</c> is told in, for the same reason.
+    /// where no count moves reads nothing again. Its room for images counts by the steps <c>image_most_bytes</c> is told in, for the same reason,
+    /// and with its link by whether it meets each node floor of what the menu sells (spec#287), an order running on it holding its image room.
     /// </summary>
     private bool Offers(NodeReadings r)
     {
         var devices = r.Devices.Select(d => d is null ? "" : string.Join(",",
             d["id"]?.ToJsonString(), d["name"]?.ToJsonString(), d["availability"]?.ToJsonString(), d["memory"]?["total_bytes"]?.ToJsonString(), d["compute"]?.ToJsonString(), d["slicing"]?.ToJsonString()));
         var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.JobNetwork.ToString(), r.JobPort.ToString(), r.JobLand.ToString(), (Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes) / MenuQueries.ImageMostStep)?.ToString(CultureInfo.InvariantCulture) ?? "", r.Draining.ToString(), r.Held.ToString(), .. devices]);
+        var most = Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes);
+        var running = _placed.Any(o => o.NodeId == r.NodeId);
+        var floors = string.Concat(_menu.AllFloors.Where(s => s.ImageRoomFloorBytes is > 0 || s.DownloadFloorBytesPerSecond is > 0)
+            .Select(s => Placement.HasImageRoom(most, running, s) && Placement.HasLink(r.DownloadBytesPerSecond, s) ? '+' : '-'));
+        offer = $"{offer}|{floors}";
         var held = _held.GetValueOrDefault(r.NodeId);
         string Jobs(long? freeDisk) => string.Join("|", _menu.AllFloors.Where(s => s.DiskBytes is > 0).Select(s => freeDisk is { } free
             ? $"{Math.Min(r.Devices.Count, Math.Max(0, free - held) / s.DiskBytes!.Value).ToString(CultureInfo.InvariantCulture)}{(free < s.DiskBytes ? "-" : "+")}" : "")

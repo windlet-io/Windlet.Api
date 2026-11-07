@@ -80,7 +80,7 @@ public static class Views
         holder = string.Equals(o.AccountId, viewerAccount, StringComparison.Ordinal) ? "self" : Opaque(o.AccountId)
     };
 
-    /// <summary>A node as its own account reads it; <paramref name="livePlaced"/> the orders placed on it, whose images hold its image room (spec#287).</summary>
+    /// <summary>A node as its own account reads it; <paramref name="livePlaced"/> the live placed orders, those on it holding its image room with their images (spec#287).</summary>
     public static object Node(NodeRecord n, Menu menu, IReadOnlyList<Order>? livePlaced = null) => new
     {
         name = n.Name,
