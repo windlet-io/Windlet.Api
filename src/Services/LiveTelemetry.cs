@@ -158,7 +158,9 @@ public sealed class LiveTelemetry
         node is JsonValue v && v.GetValueKind() == JsonValueKind.Number
         && double.TryParse(v.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : null;
 
-    private static long? Whole(JsonNode? node) => Number(node) is { } d && d >= 0 && d == Math.Floor(d) ? (long)d : null;
+    private static long? Whole(JsonNode? node) =>
+        node is JsonValue v && v.GetValueKind() == JsonValueKind.Number
+        && long.TryParse(v.ToJsonString(), NumberStyles.None, CultureInfo.InvariantCulture, out var l) ? l : null;
 
     /// <summary>Tells each order's inputs being fetched to its account's streams and the admin lane's. Never kept: a stream that opens later hears the next reading.</summary>
     public void TellFetching(NodeReadings r, DateTime now)

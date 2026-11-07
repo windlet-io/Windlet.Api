@@ -543,6 +543,17 @@ public class LiveStreamTests
 
         live.TellOrderReadings(new NodeReadings("host", "n-1", "lab-a", "580", Devices(95), at), [running], at + LiveTelemetry.ReadingsEvery);
         Assert.That(mine.Envelopes.TryRead(out var next) && next!["data"]!["utilisation_pct"]!.GetValue<double>() == 95, Is.True, "a second later the next reading is told");
+
+        var later = at;
+        foreach (var (total, told) in new[] { ("9223372036854775808", (long?)null), ("1e10", null), ("10000000000.0", null), ("-1", null), ("9007199254740993", 9007199254740993L) })
+        {
+            later += LiveTelemetry.ReadingsEvery * 10;
+            JsonArray odd = [JsonNode.Parse("{ \"id\": \"MIG-1\", \"memory\": { \"total_bytes\": " + total + ", \"free_bytes\": 0 }, \"utilisation_pct\": 1 }")!];
+            live.TellOrderReadings(new NodeReadings("host", "n-1", "lab-a", "580", odd, later), [running], later);
+            Assert.That(mine.Envelopes.TryRead(out var heardOdd), Is.True);
+            Assert.That(heardOdd!["data"]!["memory_total_bytes"]?.GetValue<long>(), Is.EqualTo(told),
+                $"total_bytes {total} is told as Windlet.Telemetry keeps it: an exact int64 or null, never clamped");
+        }
     }
 
     [Test]
