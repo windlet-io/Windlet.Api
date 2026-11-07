@@ -193,6 +193,8 @@ public class RegistryTests
 
         var catalogue = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries"));
         Assert.That(catalogue.ToString(), Does.Contain("get-registry"));
+        Assert.That(catalogue.ToString(), Does.Contain("more than an hour").And.Contain("Content-Range").And.Contain("closing PUT"),
+            "it says what bounds one upload and that a layer is pushed in parts, chunked PATCHes, when the link cannot send it in that (spec#286)");
         Assert.That((await _http.GetAsync("/api/best/public/queries/get-registry")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK), "an account's, not the public's");
     }
 
