@@ -112,7 +112,8 @@ public class KeyUsesTests
             Assert.That(told[0].EnumerateObject().Select(p => p.Name), Is.EquivalentTo(new[] { "key", "last_used_at" }), "the key's id and when, never its hash");
             Assert.That(told[0].GetProperty("last_used_at").ValueKind, Is.EqualTo(JsonValueKind.String));
         });
-        Assert.That((await theirs).Select(e => e.Type()), Has.None.EqualTo(LiveTelemetry.KeyUsedType), "another account hears none");
+        Assert.That((await theirs).Where(e => e.Type() == LiveTelemetry.KeyUsedType).Select(e => e.Data.GetProperty("data").GetProperty("key").GetString()),
+            Has.None.EqualTo(usedId), "another account hears none of this account's keys (its stream opening is a use of its own key, which it may hear)");
         Assert.That(BestEvents.Types, Does.Contain(LiveTelemetry.KeyUsedType));
         Assert.That(BestEvents.AdminTypes, Does.Not.Contain(LiveTelemetry.KeyUsedType));
         Assert.That(BestEvents.Described, Does.Contain(LiveTelemetry.KeyUsedDescribed));
