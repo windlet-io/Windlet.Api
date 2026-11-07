@@ -183,7 +183,8 @@ public static class FleetQueries
         contract = n.ObservedAt is null ? (int?)null : NodeContract.Of(n.Contract, n.Build),
         held = NodeContract.Why(n),
         failed_build = n.FailedBuild,
-        sizes = Views.Sizes(n, menu),
+        sizes = Views.Sizes(n, menu, [.. orders.Where(o => o.IsLive && o.NodeId == n.Id)]),
+        floors = Views.Floors(n, menu, [.. orders.Where(o => o.IsLive && o.NodeId == n.Id)]),
         orders = orders.OrderBy(o => o.QueuedAt).ThenBy(o => o.Id, StringComparer.Ordinal)
             .Select(o => new { order = o.Id, account = o.AccountId, size = Views.SizeOf(o), asked = o.Asked, phase = o.Phase, device = o.Device, started_at = o.StartedAt }).ToArray()
     };

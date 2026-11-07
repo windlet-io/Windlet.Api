@@ -13,16 +13,40 @@ public static class Placement
 {
     public static (bool Offered, bool AvailableNow) Room(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
     {
-        var offered = keyedNodes.Where(n => n.OnMarket && Gives(n, size)).Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
+        var offered = keyedNodes.Where(n => n.OnMarket && Takes(n, size, livePlaced)).Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
         return (offered, Count(size, menu, keyedNodes, livePlaced, pendingOutputs).Free > 0);
     }
 
     /// <summary>
-    /// Whether a node may ever be given an order of a size: on the market, holding a key, selling the size, giving its host memory, with a
+    /// Whether a node may ever be given an order of a size: on the market, holding a key, selling the size, giving its host memory and
+    /// meeting its node floors (<see cref="MeetsNodeFloors"/>, an order of <paramref name="livePlaced"/> on it holding its image room), with a
     /// device that meets its floors (up or not).
     /// </summary>
-    public static bool Serves(NodeRecord node, Size size, Menu menu) =>
-        node.OnMarket && node.KeyHash is not null && Gives(node, size) && node.Devices.OfType<JsonObject>().Any(d => Fits(d, size));
+    public static bool Serves(NodeRecord node, Size size, Menu menu, IReadOnlyList<Order>? livePlaced = null) =>
+        node.OnMarket && node.KeyHash is not null && Takes(node, size, livePlaced) && node.Devices.OfType<JsonObject>().Any(d => Fits(d, size));
+
+    /// <summary>Whether a node's own floors hold a size: its host memory (<see cref="Gives"/>) and its node floors (<see cref="MeetsNodeFloors"/>).</summary>
+    private static bool Takes(NodeRecord node, Size size, IReadOnlyList<Order>? livePlaced) => Gives(node, size) && MeetsNodeFloors(node, size, livePlaced);
+
+    /// <summary>
+    /// Whether a node meets a size's node floors (behavioralstate/spec#287): the image it can pull (<see cref="HasImageRoom"/>) and its
+    /// link (<see cref="HasLink"/>). The same as market-pm's Fit.
+    /// </summary>
+    public static bool MeetsNodeFloors(NodeRecord node, Size size, IReadOnlyList<Order>? livePlaced = null) => HasImageRoom(node, size, livePlaced) && HasLink(node, size);
+
+    /// <summary>
+    /// Whether a node pulls an image of a size's image room floor: always for a size with none; else when the lower of its bound and its
+    /// room (<see cref="ImageMost"/>) is the floor or more. A node that said neither meets it not. While an order of
+    /// <paramref name="livePlaced"/> runs on it, its image is not in the room the node says, so the floor holds as it was until its orders end.
+    /// </summary>
+    public static bool HasImageRoom(NodeRecord node, Size size, IReadOnlyList<Order>? livePlaced = null) =>
+        size.ImageRoomFloorBytes is not > 0
+        || livePlaced is not null && livePlaced.Any(o => o.NodeId == node.Id)
+        || ImageMost(node) is { } most && most >= size.ImageRoomFloorBytes;
+
+    /// <summary>Whether a node's link meets a size's link floor: always for a size with none; else when the speed its last test measured is the floor or more. A node that measured none meets it not.</summary>
+    public static bool HasLink(NodeRecord node, Size size) =>
+        size.DownloadFloorBytesPerSecond is not > 0 || node.DownloadBytesPerSecond is { } rate && rate >= size.DownloadFloorBytesPerSecond;
 
     /// <summary>
     /// Whether a node pulls an image of this size (spec#163): one that said no image bound pulls any; one that did, an image whose layers,
@@ -68,7 +92,7 @@ public static class Placement
     public static (int Devices, int Free) Count(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
     {
         var (devices, free) = (0, 0);
-        foreach (var node in keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up && Gives(n, size)))
+        foreach (var node in keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up && Takes(n, size, livePlaced)))
         {
             var serving = node.Devices.OfType<JsonObject>().Where(d => Fits(d, size) && BestEvents.Text(d, "id") is not null).ToList();
             devices += serving.Count;
@@ -97,13 +121,13 @@ public static class Placement
     /// only, never a node or a figure. <see cref="ShortBooked"/> and <see cref="ShortOwner"/> pass by themselves; <see cref="ShortDisk"/> is a
     /// node's free disk under the size's with nothing held, which waits on its host. Host memory is no reason of its own: a node whose pool
     /// is under the size's floor does not serve it (<see cref="Gives"/>), so only its running orders can hold it short, which is booked, as
-    /// disk they hold is.
+    /// disk they hold is; nor is a node floor, which a node meets or does not serve the size (<see cref="MeetsNodeFloors"/>).
     /// </summary>
     public static IReadOnlyList<string> ShortOf(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
     {
         if (!Room(size, menu, keyedNodes, livePlaced, pendingOutputs).Offered || Count(size, menu, keyedNodes, livePlaced, pendingOutputs).Free > 0) return [];
         var reasons = new HashSet<string>(StringComparer.Ordinal);
-        var up = keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up && Gives(n, size)).ToList();
+        var up = keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up && Takes(n, size, livePlaced)).ToList();
         foreach (var node in up)
         {
             var serving = node.Devices.OfType<JsonObject>().Where(d => Fits(d, size) && BestEvents.Text(d, "id") is not null).ToList();
@@ -126,6 +150,24 @@ public static class Placement
         if (reasons.Count == 0) reasons.Add(ShortDown);
         return [.. ShortOrder.Where(reasons.Contains)];
     }
+
+    /// <summary>The node floors a stop names (spec#287): its image room, in bytes, and its link, in bytes a second.</summary>
+    public const string StopImageRoom = "image_room";
+    public const string StopDownload = "download";
+
+    /// <summary>
+    /// What a node's owner reads of each size's node floors on the host space (spec#287): each size, whether the node takes it, and each floor
+    /// with what it needs and what the node has (host memory, image room, link), an order of <paramref name="livePlaced"/> on it holding its
+    /// image room. Floors of 0 are none and not listed.
+    /// </summary>
+    public static IReadOnlyList<SizeFloors> Floors(NodeRecord node, Menu menu, IReadOnlyList<Order>? livePlaced = null) => [.. menu.Sizes.OrderBy(s => s.MemoryBytes).Select(size =>
+    {
+        var floors = new List<NodeFloor>();
+        if (size.HostMemoryBytes is > 0 and var host) floors.Add(new NodeFloor("host_memory", host, node.HostMemoryBytes, Gives(node, size)));
+        if (size.ImageRoomFloorBytes is { } room) floors.Add(new NodeFloor(StopImageRoom, room, ImageMost(node), HasImageRoom(node, size, livePlaced)));
+        if (size.DownloadFloorBytesPerSecond is { } link) floors.Add(new NodeFloor(StopDownload, link, node.DownloadBytesPerSecond, HasLink(node, size)));
+        return new SizeFloors(size.Name, floors.All(f => f.Met), floors);
+    })];
 
     /// <summary>The order short_of tells its reasons in.</summary>
     public static readonly IReadOnlyList<string> ShortOrder = [ShortBooked, ShortOwner, ShortDisk, ShortDraining, ShortContract, ShortDown];
@@ -155,28 +197,29 @@ public static class Placement
     /// What a node's owner reads of each device on the host space, and the administrators on the fleet's: the sizes it is sold as now
     /// (every size whose floors it and its node meet, as get-menu offers them; the market places an order on the smallest device that
     /// holds it), and the next size up, with every floor that stops it and by how much, the node's latest free disk among them when it
-    /// is under the size's disk. A device with no size above the largest it meets has no next.
+    /// is under the size's disk, and its node floors (spec#287), an order of <paramref name="livePlaced"/> on it holding its image room. A
+    /// device with no size above the largest it meets has no next.
     /// </summary>
-    public static IReadOnlyList<DeviceSizes> Sizes(NodeRecord node, Menu menu)
+    public static IReadOnlyList<DeviceSizes> Sizes(NodeRecord node, Menu menu, IReadOnlyList<Order>? livePlaced = null)
     {
         var sizes = menu.Sizes.OrderBy(s => s.MemoryBytes).ToList();
         var result = new List<DeviceSizes>();
         foreach (var device in node.Devices.OfType<JsonObject>())
         {
             if (BestEvents.Text(device, "id") is not { } id) continue;
-            var meets = sizes.Where(s => Fits(device, s) && Gives(node, s)).ToList();
+            var meets = sizes.Where(s => Fits(device, s) && Takes(node, s, livePlaced)).ToList();
             var sold = meets.Select(s => s.Name).ToList();
             var largest = meets.Count > 0 ? meets[^1] : null;
             var next = sizes.FirstOrDefault(s => largest is null || s.MemoryBytes > largest.MemoryBytes);
             var name = BestEvents.Text(device, "name")?.Trim();
             var offer = menu.Offers.FirstOrDefault(o => Named(device, o.DeviceNames));
-            result.Add(new DeviceSizes(id, sold, next is null ? null : new NextSize(next.Name, Stops(device, node, next)), name is { Length: > 0 } ? name : null, offer?.Id));
+            result.Add(new DeviceSizes(id, sold, next is null ? null : new NextSize(next.Name, Stops(device, node, next, livePlaced)), name is { Length: > 0 } ? name : null, offer?.Id));
         }
         return result;
     }
 
     /// <summary>The floors of a size a device or its node does not meet, each with what it takes and what there is.</summary>
-    private static IReadOnlyList<Stop> Stops(JsonObject device, NodeRecord node, Size size)
+    private static IReadOnlyList<Stop> Stops(JsonObject device, NodeRecord node, Size size, IReadOnlyList<Order>? livePlaced)
     {
         var stops = new List<Stop>();
         var total = device["memory"] is JsonObject m && m["total_bytes"] is JsonValue t && t.TryGetValue<long>(out var bytes) ? bytes : 0;
@@ -192,6 +235,10 @@ public static class Placement
             stops.Add(new Stop("host_memory", NeedsBytes: size.HostMemoryBytes, HasBytes: node.HostMemoryBytes));
         if (!HasDisk(node, size, [], []))
             stops.Add(new Stop("disk", NeedsBytes: size.DiskBytes, HasBytes: node.FreeDiskBytes));
+        if (!HasImageRoom(node, size, livePlaced))
+            stops.Add(new Stop(StopImageRoom, NeedsBytes: size.ImageRoomFloorBytes, HasBytes: ImageMost(node)));
+        if (!HasLink(node, size))
+            stops.Add(new Stop(StopDownload, NeedsBytes: size.DownloadFloorBytesPerSecond, HasBytes: node.DownloadBytesPerSecond));
         return stops;
     }
 
@@ -269,12 +316,19 @@ public static class Placement
 /// <summary>A device's sizes, its reported name, and the offer that names it (spec#257): null when none does, so it sells as nothing.</summary>
 public sealed record DeviceSizes(string Device, IReadOnlyList<string> SellsAs, NextSize? Next, string? Name = null, string? Offer = null);
 
+/// <summary>One size's node floors on a node (spec#287): whether it meets every one, and each.</summary>
+public sealed record SizeFloors(string Size, bool Met, IReadOnlyList<NodeFloor> Floors);
+
+/// <summary>One node floor of a size: what it needs, what the node has (null when it said none) and whether that meets it.</summary>
+public sealed record NodeFloor(string Floor, long Needs, long? Has, bool Met);
+
 /// <summary>The next size up from what a device is sold as, and every floor that stops it.</summary>
 public sealed record NextSize(string Size, IReadOnlyList<Stop> StoppedBy);
 
 /// <summary>
 /// A floor a device or its node does not meet: device_memory, host_memory and disk with the bytes it takes (device memory less the
-/// tolerance) and the bytes there are (host memory null when the node did not say; disk the node's latest free disk), compute with
-/// the API and version it takes and the device's own (null when it offers no such API).
+/// tolerance) and the bytes there are (host memory null when the node did not say; disk the node's latest free disk), image_room with the
+/// image it must pull and the most it does (null when it said neither), download with the bytes a second its link must have and what it
+/// measured (null when it measured none), compute with the API and version it takes and the device's own (null when it offers no such API).
 /// </summary>
 public sealed record Stop(string Floor, long? NeedsBytes = null, long? HasBytes = null, string? NeedsCompute = null, string? HasCompute = null);

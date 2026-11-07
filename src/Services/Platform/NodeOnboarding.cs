@@ -39,6 +39,9 @@ public static class NodeOnboarding
     /// <summary>A node's owner settings its startup script writes, each in GiB; left out, the node's own default, and for job memory the machine's less <see cref="ReservedGiB"/>.</summary>
     public sealed record OwnerSettings(long? DiskFloorGiB, long? ImageBoundGiB, long? JobMemoryGiB);
 
+    /// <summary>The image bound a node pulls to when its env names none: Windlet.Node's WINDLET_IMAGE_BOUND default.</summary>
+    public const long DefaultImageBoundGiB = 25;
+
     /// <summary>The 201's answer: the startup script with the token in it, and when the token stops working. The token is in the script alone.</summary>
     public static JsonObject Answer(JsonObject pending, string origin)
     {

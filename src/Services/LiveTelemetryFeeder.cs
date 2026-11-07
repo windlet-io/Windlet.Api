@@ -45,6 +45,9 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     private readonly Dictionary<string, (string Offer, long? FreeDisk)> _offers = new(StringComparer.Ordinal);
     private volatile IReadOnlyDictionary<string, long> _held = new Dictionary<string, long>();
     private volatile IReadOnlyDictionary<string, IReadOnlyList<Order>> _running = new Dictionary<string, IReadOnlyList<Order>>();
+
+    /// <summary>The live orders placed on a node as the last menu read found them, whose images hold its image room (spec#287).</summary>
+    private volatile IReadOnlyList<Order> _placed = [];
     private readonly ConcurrentDictionary<string, NodeReadings> _nodes = new(StringComparer.Ordinal);
     private readonly Menu _shipped = menu;
 
@@ -76,6 +79,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                     {
                         _held = held;
                         _running = Running(placed);
+                        _placed = placed;
                         _menu = shown;
                         live.TellMenu(answer, open!, clock.GetUtcNow().UtcDateTime);
                         RetellNodes(shown, clock.GetUtcNow().UtcDateTime);
@@ -116,7 +120,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
             {
                 live.TellReadings(r, clock.GetUtcNow().UtcDateTime);
                 _nodes[r.NodeId] = r;
-                live.TellNodeReadings(r.TenantId, r.NodeId, Views.NodeReadingsView(r, _menu), r.ReceivedAt, clock.GetUtcNow().UtcDateTime);
+                live.TellNodeReadings(r.TenantId, r.NodeId, Views.NodeReadingsView(r, _menu, _placed), r.ReceivedAt, clock.GetUtcNow().UtcDateTime);
                 live.TellFetching(r, clock.GetUtcNow().UtcDateTime);
                 if (_running.TryGetValue(r.NodeId, out var running)) live.TellOrderReadings(r, running, clock.GetUtcNow().UtcDateTime);
                 if (!Offers(r)) continue;
@@ -188,7 +192,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 if (_nodes.TryRemove(new KeyValuePair<string, NodeReadings>(id, r))) live.ForgetNode(id);
                 continue;
             }
-            live.TellNodeReadings(r.TenantId, id, Views.NodeReadingsView(r, shown), r.ReceivedAt, now, menuMoved: true);
+            live.TellNodeReadings(r.TenantId, id, Views.NodeReadingsView(r, shown, _placed), r.ReceivedAt, now, menuMoved: true);
         }
     }
 

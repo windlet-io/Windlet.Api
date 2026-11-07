@@ -84,6 +84,9 @@ public sealed class Order
     public long? DiskBytes { get; init; }
     /// <summary>The image's layers as the platform's registry holds them, when the image is there (spec#163): what a node's image bound is held to.</summary>
     public long? ImageBytes { get; init; }
+    /// <summary>The floors a node must meet to be given the order (spec#287): the least image it pulls and the least speed its link measured; null when its size had none.</summary>
+    public long? ImageRoomFloorBytes { get; init; }
+    public long? DownloadFloorBytesPerSecond { get; init; }
     /// <summary>What the order asked to reach (spec#211): sites; null for no network at all.</summary>
     public string? Network { get; init; }
     /// <summary>Whether what the order's job moves into /land reaches the account's storage as it runs (spec#218), and how many files and bytes have.</summary>

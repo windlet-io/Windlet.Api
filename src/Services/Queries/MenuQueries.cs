@@ -21,6 +21,8 @@ public static class MenuQueries
             "share": { "type": "number", "description": "The part of a card's compute the size stands for: 1 for a whole card" },
             "price_per_second": { "type": "number", "description": "What a second costs, in the menu's currency, the fee included" },
             "disk_bytes": { "type": "integer", "description": "The disk the size includes for /input, /output and /work; run-job's DiskBytes asks for more" },
+            "image_room_floor_bytes": { "type": ["integer", "null"], "description": "The least image every node offered at the size pulls (spec#287): an image of this many bytes or fewer, as the registry holds its layers, is pulled wherever it is placed. Absent: no floor, so a node may pull less (image_most_bytes says what they pull now)." },
+            "download_floor_bytes_per_second": { "type": ["integer", "null"], "description": "The least speed, in bytes a second, every node offered at the size measured to the platform's registry (spec#287): an image of image_room_floor_bytes arrives in at most that over this, and inputs of up to this times input_seconds arrive before an order's window ends. Absent: no floor (download_bytes_per_second says what they measured)." },
             "offered": { "type": "boolean", "description": "Whether some device of the platform could hold it, on a node whose jobs share at least its host memory (a node that names none gives no size with a host memory floor), up or not, and whatever its build's contract: short_of says when such a node cannot take an order now" },
             "available_now": { "type": "boolean", "description": "Whether one has the room now: a free device, on a node whose running orders leave its host memory free, that neither drains to upgrade itself nor is held for its build's contract" },
             "free_share": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "How much of the size's room is free now, 0 to 1: of the devices that serve it (on the nodes that are up and sell it; a card serves every size whose floors it meets, so one booked for small leaves medium and large too), the share that could start it at once. 1 when all are free, 0 when an order would queue; null when it is not offered" },
@@ -119,13 +121,13 @@ public static class MenuQueries
             var (devices, free) = Placement.Count(size, shown, nodes, placed, outputs);
             return (offered, available, devices, free);
         }, told, pricesRead ? PlatformSettings.Sites(prices) : PlatformSettings.DefaultSites.Split(','),
-            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown) && Placement.GivesNetwork(n, MarketCommands.Sites))).Select(s => s.Name)] : [],
-            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown) && Placement.GivesPort(n, MarketCommands.AnyPort))).Select(s => s.Name)] : [],
+            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown, placed) && Placement.GivesNetwork(n, MarketCommands.Sites))).Select(s => s.Name)] : [],
+            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown, placed) && Placement.GivesPort(n, MarketCommands.AnyPort))).Select(s => s.Name)] : [],
             PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.JobsRelayGibPerOrder),
-            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown) && Placement.GivesLand(n, true))).Select(s => s.Name)] : [],
+            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown, placed) && Placement.GivesLand(n, true))).Select(s => s.Name)] : [],
             PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.StorageInputSeconds),
-            size => read ? DownloadOf(size, shown, nodes) : null,
-            size => read ? ImageMostOf(size, shown, nodes) : null,
+            size => read ? DownloadOf(size, shown, nodes, placed) : null,
+            size => read ? ImageMostOf(size, shown, nodes, placed) : null,
             size => read ? Placement.ShortOf(size, shown, nodes, placed, outputs) : [],
             size => read ? DiskMostOf(size, shown, nodes, placed, outputs) : null,
             ServedBy(n => Placement.GivesNetwork(n, MarketCommands.Sites)),
@@ -135,8 +137,8 @@ public static class MenuQueries
 
         // An offer by its own floors, a filter by what its orders are placed by (Menu.FloorsOf), as market-pm places each.
         Views.Served ServedBy(Func<NodeRecord, bool> gives) => !read ? Views.Served.None : new(
-            [.. shown.Offers.Where(o => nodes.Any(n => gives(n) && Placement.Serves(n, o.Floors, shown))).Select(o => o.Id)],
-            [.. shown.Filters.Where(f => nodes.Any(n => gives(n) && Placement.Serves(n, shown.FloorsOf(f), shown))).Select(f => f.Id)]);
+            [.. shown.Offers.Where(o => nodes.Any(n => gives(n) && Placement.Serves(n, o.Floors, shown, placed))).Select(o => o.Id)],
+            [.. shown.Filters.Where(f => nodes.Any(n => gives(n) && Placement.Serves(n, shown.FloorsOf(f), shown, placed))).Select(f => f.Id)]);
     }
 
     /// <summary>
@@ -148,7 +150,7 @@ public static class MenuQueries
     /// </summary>
     internal static long? DiskMostOf(Size size, Menu menu, IReadOnlyList<NodeRecord> nodes, IReadOnlyList<Order> placed, IReadOnlyList<Order> outputs)
     {
-        var can = nodes.Where(n => n.State == NodeStates.Up && !n.Draining && !NodeContract.Held(n) && Placement.Serves(n, size, menu)).ToList();
+        var can = nodes.Where(n => n.State == NodeStates.Up && !n.Draining && !NodeContract.Held(n) && Placement.Serves(n, size, menu, placed)).ToList();
         var now = can.Where(n => Placement.StartsNow(n, size, placed, outputs)).ToList();
         var said = now.Count > 0 ? now : can;
         if (said.Count == 0 || said.Any(n => n.FreeDiskBytes is null)) return null;
@@ -159,9 +161,9 @@ public static class MenuQueries
     }
 
     /// <summary>The range of the last speed tests of the nodes that are up and serve a size, and the oldest of them; null when none of them measured one. A range, since an order is for a size and never a node.</summary>
-    private static (long Low, long High, DateTime MeasuredSince)? DownloadOf(Size size, Menu menu, IReadOnlyList<NodeRecord> nodes)
+    private static (long Low, long High, DateTime MeasuredSince)? DownloadOf(Size size, Menu menu, IReadOnlyList<NodeRecord> nodes, IReadOnlyList<Order> placed)
     {
-        var measured = nodes.Where(n => n.State == NodeStates.Up && Placement.Serves(n, size, menu) && n.DownloadBytesPerSecond is not null && n.DownloadMeasuredAt is not null).ToList();
+        var measured = nodes.Where(n => n.State == NodeStates.Up && Placement.Serves(n, size, menu, placed) && n.DownloadBytesPerSecond is not null && n.DownloadMeasuredAt is not null).ToList();
         return measured.Count == 0
             ? null
             : (measured.Min(n => n.DownloadBytesPerSecond!.Value), measured.Max(n => n.DownloadBytesPerSecond!.Value), measured.Min(n => n.DownloadMeasuredAt!.Value));
@@ -171,9 +173,9 @@ public static class MenuQueries
     /// The largest image any node an order of a size can be placed on pulls now, in whole steps of <see cref="ImageMostStep"/>, so a renter
     /// reads no other account's image off a node's disk; null when none of them says, or one of them says no limit at all.
     /// </summary>
-    private static long? ImageMostOf(Size size, Menu menu, IReadOnlyList<NodeRecord> nodes)
+    private static long? ImageMostOf(Size size, Menu menu, IReadOnlyList<NodeRecord> nodes, IReadOnlyList<Order> placed)
     {
-        var said = nodes.Where(n => n.State == NodeStates.Up && !n.Draining && !NodeContract.Held(n) && Placement.Serves(n, size, menu)).Select(Placement.ImageMost).ToList();
+        var said = nodes.Where(n => n.State == NodeStates.Up && !n.Draining && !NodeContract.Held(n) && Placement.Serves(n, size, menu, placed)).Select(Placement.ImageMost).ToList();
         return said.Count == 0 || said.Any(most => most is null) ? null : said.Max() / ImageMostStep * ImageMostStep;
     }
 

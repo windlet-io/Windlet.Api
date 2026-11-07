@@ -80,7 +80,8 @@ public static class Views
         holder = string.Equals(o.AccountId, viewerAccount, StringComparison.Ordinal) ? "self" : Opaque(o.AccountId)
     };
 
-    public static object Node(NodeRecord n, Menu menu) => new
+    /// <summary>A node as its own account reads it; <paramref name="livePlaced"/> the orders placed on it, whose images hold its image room (spec#287).</summary>
+    public static object Node(NodeRecord n, Menu menu, IReadOnlyList<Order>? livePlaced = null) => new
     {
         name = n.Name,
         state = n.State,
@@ -98,11 +99,24 @@ public static class Views
         contract = n.ObservedAt is null ? (int?)null : NodeContract.Of(n.Contract, n.Build),
         held = NodeContract.Why(n),
         failed_build = n.FailedBuild,
-        sizes = Sizes(n, menu)
+        image_bound_bytes = n.ImageBoundBytes,
+        image_room_bytes = n.ImageRoomBytes,
+        download_bytes_per_second = n.DownloadBytesPerSecond,
+        download_measured_at = n.DownloadMeasuredAt,
+        sizes = Sizes(n, menu, livePlaced),
+        floors = Floors(n, menu, livePlaced)
     };
 
+    /// <summary>Each size's node floors against the node's own figures (<see cref="Placement.Floors"/>, spec#287), on the host space.</summary>
+    public static object[] Floors(NodeRecord n, Menu menu, IReadOnlyList<Order>? livePlaced = null) => Placement.Floors(n, menu, livePlaced).Select(f => (object)new
+    {
+        size = f.Size,
+        met = f.Met,
+        floors = f.Floors.Select(x => new { floor = x.Floor, needs = x.Needs, has = x.Has, met = x.Met }).ToArray()
+    }).ToArray();
+
     /// <summary>What each device of a node is sold as and what stops the next size (<see cref="Placement.Sizes"/>), on the host space and the fleet's.</summary>
-    public static object[] Sizes(NodeRecord n, Menu menu) => Placement.Sizes(n, menu).Select(d => (object)new
+    public static object[] Sizes(NodeRecord n, Menu menu, IReadOnlyList<Order>? livePlaced = null) => Placement.Sizes(n, menu, livePlaced).Select(d => (object)new
     {
         device = d.Device,
         device_name = d.Name,
@@ -119,7 +133,7 @@ public static class Views
     /// What a node's readings give of get-node's node, as <see cref="Node"/> shows them with those readings joined in, the sizes by
     /// <paramref name="menu"/>: told to the node's own account's streams (spec#280). Never its state or status, which facts move.
     /// </summary>
-    public static JsonObject NodeReadingsView(NodeReadings r, Menu menu)
+    public static JsonObject NodeReadingsView(NodeReadings r, Menu menu, IReadOnlyList<Order>? livePlaced = null)
     {
         var n = new NodeRecord
         {
@@ -134,6 +148,8 @@ public static class Views
             FreeDiskBytes = r.FreeDiskBytes,
             ImageBoundBytes = r.ImageBoundBytes,
             ImageRoomBytes = r.ImageRoomBytes,
+            DownloadBytesPerSecond = r.DownloadBytesPerSecond,
+            DownloadMeasuredAt = r.DownloadMeasuredAt,
             Draining = r.Draining,
             JobNetwork = r.JobNetwork,
             JobPort = r.JobPort,
@@ -156,7 +172,12 @@ public static class Views
             contract = NodeContract.Of(n.Contract, n.Build),
             held = NodeContract.Why(n),
             failed_build = n.FailedBuild,
-            sizes = Sizes(n, menu)
+            image_bound_bytes = n.ImageBoundBytes,
+            image_room_bytes = n.ImageRoomBytes,
+            download_bytes_per_second = n.DownloadBytesPerSecond,
+            download_measured_at = n.DownloadMeasuredAt,
+            sizes = Sizes(n, menu, livePlaced),
+            floors = Floors(n, menu, livePlaced)
         })!;
     }
 
@@ -372,6 +393,8 @@ public static class Views
                 ["compute"] = ComputeView(o.Compute),
                 ["host_memory_bytes"] = o.HostMemoryBytes,
                 ["disk_bytes"] = o.DiskBytes,
+                ["image_room_floor_bytes"] = o.ImageRoomFloorBytes,
+                ["download_floor_bytes_per_second"] = o.DownloadFloorBytesPerSecond,
                 ["price_per_second"] = o.PricePerSecond,
                 ["price_per_hour"] = PerHour(o.PricePerSecond)
             };
@@ -399,6 +422,8 @@ public static class Views
                 ["compute"] = ComputeView(f.Compute),
                 ["host_memory_bytes"] = f.HostMemoryBytes,
                 ["disk_bytes"] = f.DiskBytes,
+                ["image_room_floor_bytes"] = floors.ImageRoomFloorBytes,
+                ["download_floor_bytes_per_second"] = floors.DownloadFloorBytesPerSecond,
                 ["offers"] = new JsonArray([.. accepted.Select(o => (JsonNode?)o.Id)]),
                 ["price_per_second"] = accepted.Count == 0 ? null : new JsonObject { ["low"] = accepted.Min(o => o.PricePerSecond), ["high"] = accepted.Max(o => o.PricePerSecond) },
                 ["price_per_hour"] = accepted.Count == 0 ? null : new JsonObject { ["low"] = PerHour(accepted.Min(o => o.PricePerSecond)), ["high"] = PerHour(accepted.Max(o => o.PricePerSecond)) }

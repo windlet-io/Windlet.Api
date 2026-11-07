@@ -24,7 +24,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Asked", "Accepted", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Network", "Sites", "Port", "Endpoint", "Land", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
+        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Asked", "Accepted", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "ImageRoomFloorBytes", "DownloadFloorBytesPerSecond", "Network", "Sites", "Port", "Endpoint", "Land", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
         ["stop-job"] = ["CorrelationId", "TenantId"],
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
@@ -171,6 +171,11 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         payload["ComputeApi"] = size.Compute.Api;
         if (size.Compute.Version is { Length: > 0 } version) payload["ComputeVersion"] = version;
         if (size.HostMemoryBytes is { } hostMemory) payload["HostMemoryBytes"] = hostMemory;
+        // The node floors are the platform's (spec#287): what the caller sent is never one.
+        payload.Remove("ImageRoomFloorBytes");
+        payload.Remove("DownloadFloorBytesPerSecond");
+        if (size.ImageRoomFloorBytes is > 0 and var roomFloor) payload["ImageRoomFloorBytes"] = roomFloor;
+        if (size.DownloadFloorBytesPerSecond is > 0 and var linkFloor) payload["DownloadFloorBytesPerSecond"] = linkFloor;
         var sited = Text(payload, "Network") == Sites;
         if (!sited) payload.Remove("Network");
         if (sited && payload["DiskBytes"] is not JsonValue)
@@ -249,7 +254,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             var accepts = setMenu.Accepts(filter);
             if (accepts.Count == 0)
                 throw new InvalidPayloadException($"Filter: '{filterName}' accepts no offer on the menu now. {choices}", new { field = "Filter" });
-            return (new Size(filter.Id, filter.Description, filter.MemoryBytes, filter.Compute, filter.HostMemoryBytes, 1, accepts.Max(o => o.PricePerSecond), filter.DiskBytes),
+            var by = setMenu.SizeFor(filter.MemoryBytes);
+            return (new Size(filter.Id, filter.Description, filter.MemoryBytes, filter.Compute, filter.HostMemoryBytes, 1, accepts.Max(o => o.PricePerSecond), filter.DiskBytes,
+                    ImageRoomFloorBytes: by?.ImageRoomFloorBytes, DownloadFloorBytesPerSecond: by?.DownloadFloorBytesPerSecond),
                 $"filter {filter.Id}", accepts);
         }
         var size = setMenu.Find(sizeName)
@@ -484,6 +491,13 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new InvalidPayloadException($"Name: node {name} is {held.Status ?? "registered"} already; a node is onboarded once. Give the new machine another name, or read get-fleet-node.", new { field = "Name" });
         var said = request.Data as JsonObject ?? [];
         var jobMemory = Number(said, nameof(NodeOnboarding.OwnerSettings.JobMemoryGiB));
+        var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
+        if (!settingsRead) throw new PlatformUnavailableException("The sizes' floors could not be read; try again in a moment.");
+        // A node is offered at a size only while its image bound meets the size's image room floor (spec#287): one under the smallest's sells none.
+        var imageBound = Number(said, nameof(NodeOnboarding.OwnerSettings.ImageBoundGiB)) ?? NodeOnboarding.DefaultImageBoundGiB;
+        var smallestRoom = menu.SetBy(set).Sizes.Where(s => s.ImageRoomFloorBytes is not null).MinBy(s => s.ImageRoomFloorBytes);
+        if (imageBound * (1L << 30) < smallestRoom?.ImageRoomFloorBytes)
+            throw new InvalidPayloadException($"ImageBoundGiB: a node that pulls images of at most {imageBound} GiB{(said[nameof(NodeOnboarding.OwnerSettings.ImageBoundGiB)] is null ? " (the node's default)" : "")} sells no size, and the smallest, {smallestRoom!.Name}, needs a node that pulls {smallestRoom.ImageRoomFloorBytes / (1L << 30)} GiB. Give it that or more, on a disk with that much room past DiskFloorGiB.", new { field = "ImageBoundGiB" });
         var smallest = menu.Sizes.Where(s => s.HostMemoryBytes is not null).MinBy(s => s.HostMemoryBytes);
         if (jobMemory * (1L << 30) < smallest?.HostMemoryBytes)
             throw new InvalidPayloadException($"JobMemoryGiB: a node with {jobMemory} GiB for its jobs sells no size, and the smallest, {smallest!.Name}, needs {smallest.HostMemoryBytes / (1L << 30)} GiB. Give it that or more, or leave it out for the machine's memory less {NodeOnboarding.ReservedGiB}.", new { field = "JobMemoryGiB" });

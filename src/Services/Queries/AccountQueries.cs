@@ -82,9 +82,9 @@ public static class AccountQueries
                       "type": "object",
                       "required": ["floor"],
                       "properties": {
-                        "floor": { "type": "string", "enum": ["device_memory", "compute", "host_memory", "disk"] },
-                        "needs_bytes": { "type": ["integer", "null"], "description": "device_memory: what the device must report (the floor less 3%); host_memory and disk: the size's floor." },
-                        "has_bytes": { "type": ["integer", "null"], "description": "What the device reports, the host memory the node's jobs share (null when it did not say), or the node's latest free disk." },
+                        "floor": { "type": "string", "enum": ["device_memory", "compute", "host_memory", "disk", "image_room", "download"] },
+                        "needs_bytes": { "type": ["integer", "null"], "description": "device_memory: what the device must report (the floor less 3%); host_memory, disk and image_room: the size's floor; download: the size's floor in bytes a second." },
+                        "has_bytes": { "type": ["integer", "null"], "description": "What the device reports, the host memory the node's jobs share (null when it did not say), the node's latest free disk, the most image it pulls now (image_room: the lower of its image bound and its room, null when it said neither) or the speed its link measured (download, bytes a second, null when it measured none)." },
                         "needs_compute": { "type": ["string", "null"], "description": "compute: the API and version the size takes, such as cuda 12.8." },
                         "has_compute": { "type": ["string", "null"], "description": "compute: the device's own of that API, null when it offers none." }
                       }
@@ -118,7 +118,41 @@ public static class AccountQueries
             "contract": { "type": ["integer", "null"], "description": "The node's contract its latest readings spoke (spec#134): the platform serves the current one and the one before. Null before its first readings." },
             "held": { "type": ["string", "null"], "description": "Why no order is placed on the node, in words to act on: its build is older than the platform serves, and running the install command again on its host upgrades it. Null while it is served." },
             "failed_build": { "type": ["string", "null"], "description": "The last build the node's installer put back because it did not come up with its readings accepted (spec#134); the node never upgrades itself to it again, though the install command run by hand does not ask, and it stays named once the node has moved on to a later build. Null: none." },
-            "sizes": {{SizesSchema}}
+            "image_bound_bytes": { "type": ["integer", "null"], "description": "The largest image the node pulls, its WINDLET_IMAGE_BOUND, as its latest readings said; null: it said none" },
+            "image_room_bytes": { "type": ["integer", "null"], "description": "The room for images on the disk its container engine pulls to, past its WINDLET_DISK_FLOOR, as its latest readings said; null: the engine did not say. While an order runs on it, that order's image is not in it" },
+            "download_bytes_per_second": { "type": ["integer", "null"], "description": "The speed its link measured to the platform's registry when it started; null: it measured none" },
+            "download_measured_at": { "type": ["string", "null"], "format": "date-time" },
+            "sizes": {{SizesSchema}},
+            "floors": {{FloorsSchema}}
+          }
+        }
+        """;
+
+    /// <summary>The node floors get-node and get-nodes give each size (spec#287).</summary>
+    internal const string FloorsSchema = """
+        {
+          "type": "array",
+          "description": "Each size's node floors against this node's own figures (spec#287), smallest size first: the node is offered at a size only while it meets every one. host_memory is the host memory its jobs share (WINDLET_JOB_MEMORY); image_room the most image it pulls, the lower of image_bound_bytes (WINDLET_IMAGE_BOUND) and image_room_bytes (the engine disk's room past WINDLET_DISK_FLOOR: free disk where Docker keeps its images, or a lower WINDLET_DISK_FLOOR, raises it); download the speed its link measured, in bytes a second (a faster connection raises it; the node measures it when it starts). A floor the platform has not set is not listed. While an order runs on the node its image is not in the room it says, so image_room holds as it was until its orders end.",
+          "items": {
+            "type": "object",
+            "required": ["size", "met", "floors"],
+            "properties": {
+              "size": { "type": "string" },
+              "met": { "type": "boolean", "description": "Whether the node meets every floor of the size" },
+              "floors": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["floor", "needs", "met"],
+                  "properties": {
+                    "floor": { "type": "string", "enum": ["host_memory", "image_room", "download"] },
+                    "needs": { "type": "integer", "description": "The size's floor: bytes, or bytes a second for download" },
+                    "has": { "type": ["integer", "null"], "description": "The node's own figure; null when it said none, which meets no floor" },
+                    "met": { "type": "boolean" }
+                  }
+                }
+              }
+            }
           }
         }
         """;
@@ -348,9 +382,10 @@ public static class AccountQueries
             {
                 var (read, nodes) = await market.TryGetNodesAsync(tenant, withReadings: true);
                 var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
-                if (!read || !settingsRead) return Unreadable();
+                var (placedRead, placed) = await market.TryGetLivePlacedOrdersAsync();
+                if (!read || !settingsRead || !placedRead) return Unreadable();
                 var sized = menu.SetBy(set);
-                return QueryResult.Ok(new { nodes = nodes.Select(n => Views.Node(n, sized)).ToArray() });
+                return QueryResult.Ok(new { nodes = nodes.Select(n => Views.Node(n, sized, placed)).ToArray() });
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -378,7 +413,7 @@ public static class AccountQueries
                 var (ordersRead, orders) = await market.TryGetOrdersOnNodeAsync(node.Id, 200);
                 var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
                 if (!ordersRead || !settingsRead) return Unreadable();
-                return QueryResult.Ok(new { node = Views.Node(node, menu.SetBy(set)), workloads = orders.Select(o => Views.Workload(o, tenant)).ToArray() });
+                return QueryResult.Ok(new { node = Views.Node(node, menu.SetBy(set), [.. orders.Where(o => o.IsLive)]), workloads = orders.Select(o => Views.Workload(o, tenant)).ToArray() });
             }));
     }
 }

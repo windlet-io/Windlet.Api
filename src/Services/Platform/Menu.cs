@@ -10,7 +10,9 @@ public sealed record Compute(string Api, string? Version = null);
 /// <summary>
 /// One size on the menu (behavioralstate/spec#64): a name, its floors and a price. The fee is already in <c>price_per_second</c>: the
 /// menu shows one price. An offer's floors are a size too (<see cref="Offer.Floors"/>), with <paramref name="DeviceNames"/>: then only a
-/// device whose reported name is one of them serves it, whatever its memory (spec#249).
+/// device whose reported name is one of them serves it, whatever its memory (spec#249). <paramref name="ImageRoomFloorBytes"/> and
+/// <paramref name="DownloadFloorBytesPerSecond"/> are what its node must meet (spec#287): the least image it can pull and the least speed
+/// its link measured, the size's platform settings; null when none is set.
 /// </summary>
 public sealed record Size(
     string Name,
@@ -21,7 +23,9 @@ public sealed record Size(
     double Share,
     double PricePerSecond,
     long? DiskBytes,
-    IReadOnlyList<string>? DeviceNames = null);
+    IReadOnlyList<string>? DeviceNames = null,
+    long? ImageRoomFloorBytes = null,
+    long? DownloadFloorBytesPerSecond = null);
 
 /// <summary>
 /// One offer on the menu (behavioralstate/spec#249, #251): a GPU model pooled across every host's cards of it. <paramref name="Id"/> is the
@@ -43,9 +47,16 @@ public sealed record Offer(
     long? DiskBytes,
     double PricePerSecond)
 {
+    /// <summary>The floors a node must meet to be given an order of it (spec#287): those of the size its device memory makes it, laid on by <see cref="Menu.SetBy"/>.</summary>
+    [JsonIgnore]
+    public long? ImageRoomFloorBytes { get; init; }
+
+    [JsonIgnore]
+    public long? DownloadFloorBytesPerSecond { get; init; }
+
     /// <summary>The offer's floors as placement reads a size: a whole card, matched by its name.</summary>
     [JsonIgnore]
-    public Size Floors => new(Id, Description, MemoryBytes, Compute, HostMemoryBytes, 1, PricePerSecond, DiskBytes, DeviceNames);
+    public Size Floors => new(Id, Description, MemoryBytes, Compute, HostMemoryBytes, 1, PricePerSecond, DiskBytes, DeviceNames, ImageRoomFloorBytes, DownloadFloorBytesPerSecond);
 
     /// <summary>How the offer reads in a list: model, device memory in whole GB, the compute API and its least version (<c>RTX 5090 · 32 GB · CUDA 12.8</c>).</summary>
     [JsonIgnore]
@@ -103,9 +114,13 @@ public sealed class Menu
     public Size FloorsOf(Filter filter)
     {
         var accepted = Accepts(filter);
+        var by = SizeFor(filter.MemoryBytes);
         return new Size(filter.Id, filter.Description, filter.MemoryBytes, filter.Compute, filter.HostMemoryBytes, 1,
-            accepted.Count == 0 ? 0 : accepted.Max(o => o.PricePerSecond), filter.DiskBytes, [.. accepted.SelectMany(o => o.DeviceNames)]);
+            accepted.Count == 0 ? 0 : accepted.Max(o => o.PricePerSecond), filter.DiskBytes, [.. accepted.SelectMany(o => o.DeviceNames)], by?.ImageRoomFloorBytes, by?.DownloadFloorBytesPerSecond);
     }
+
+    /// <summary>The size a device memory makes a card (spec#287): the largest whose memory floor it meets, as a card sells (<see cref="Placement.MeetsMemory"/>); null under the smallest.</summary>
+    public Size? SizeFor(long memoryBytes) => Sizes.Where(s => Placement.MeetsMemory(memoryBytes, s.MemoryBytes)).MaxBy(s => s.MemoryBytes);
 
     /// <summary>Every set of floors a node's readings may move the room of: each size, each offer and what each filter's orders are placed by.</summary>
     public IEnumerable<Size> AllFloors => Sizes.Concat(Offers.Select(o => o.Floors)).Concat(Filters.Select(FloorsOf));
@@ -162,17 +177,24 @@ public sealed class Menu
     /// The menu as the platform's settings hold it: each size at the price its amounts make (behavioralstate/spec#201) and with the disk
     /// its setting holds (behavioralstate/spec#241), its floors as they are; the offers and the filters as an administrator last set them
     /// (set-offers, spec#257, the settings <see cref="PlatformSettings.MenuOffers"/> and <see cref="PlatformSettings.MenuFilters"/>), else
-    /// menu.json's. Every reader of a price, a disk, an offer or a filter reads this one.
+    /// menu.json's. Every reader of a price, a disk, an offer or a filter reads this one. Each offer takes the node floors of the size its
+    /// device memory makes it (spec#287), and each filter's orders do too (<see cref="FloorsOf"/>).
     /// </summary>
-    public Menu SetBy(IReadOnlyList<PlatformSetting> set) => new()
+    public Menu SetBy(IReadOnlyList<PlatformSetting> set)
     {
-        Currency = Currency,
-        MaxDiskBytes = MaxDiskBytes,
-        ExtraDiskPricePerGibSecond = ExtraDiskPricePerGibSecond,
-        Sizes = [.. Sizes.Select(s => PlatformSettings.Sized(set, PlatformSettings.Priced(set, s)))],
-        Offers = ListSet<Offer>(set, PlatformSettings.MenuOffers) ?? Offers,
-        Filters = ListSet<Filter>(set, PlatformSettings.MenuFilters) ?? Filters
-    };
+        var sized = new Menu { Sizes = [.. Sizes.Select(s => PlatformSettings.Sized(set, PlatformSettings.Priced(set, s)))] };
+        return new()
+        {
+            Currency = Currency,
+            MaxDiskBytes = MaxDiskBytes,
+            ExtraDiskPricePerGibSecond = ExtraDiskPricePerGibSecond,
+            Sizes = sized.Sizes,
+            Offers = [.. (ListSet<Offer>(set, PlatformSettings.MenuOffers) ?? Offers).Select(o => sized.SizeFor(o.MemoryBytes) is { } by
+                ? o with { ImageRoomFloorBytes = by.ImageRoomFloorBytes, DownloadFloorBytesPerSecond = by.DownloadFloorBytesPerSecond }
+                : o)],
+            Filters = ListSet<Filter>(set, PlatformSettings.MenuFilters) ?? Filters
+        };
+    }
 
     /// <summary>A list an administrator set, as its JSON; null when none is set or it does not read, so menu.json's holds.</summary>
     private static List<T>? ListSet<T>(IReadOnlyList<PlatformSetting> set, string name)

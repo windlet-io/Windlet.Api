@@ -136,6 +136,30 @@ public static partial class PlatformSettings
     /// <summary>Each size's disk in the shipped menu.json: what it includes until an administrator sets otherwise.</summary>
     private static readonly (string Size, long Bytes)[] MenuDisks = [("small", 20 * GiB), ("medium", 50 * GiB), ("large", 100 * GiB), ("xlarge", 150 * GiB)];
 
+    /// <summary>The sizes of the shipped menu.json, smallest first: each has the node floors of spec#287.</summary>
+    private static readonly string[] MenuSizes = ["small", "medium", "large", "xlarge"];
+
+    /// <summary>The most a node floor may ask: an image of 2 TiB, a link of 10 GB a second.</summary>
+    private const long MostImageRoomFloor = 2048 * GiB;
+    private const long MostDownloadFloor = 10_000_000_000;
+
+    public const string BytesPerSecond = "bytes per second";
+
+    /// <summary>
+    /// What a node must meet to be given an order of each size (behavioralstate/spec#287): the least image it can pull (the lower of its
+    /// image bound and the room on the disk its engine pulls to, past its disk floor, as get-fleet-node's image_room_bytes and
+    /// image_bound_bytes say) and the least speed its link measured to the platform's registry. 0 is none. A node that does not meet one is
+    /// not offered at the size, on get-menu and in placement, and an order of an offer or a filter is held to those of the size its device
+    /// memory makes it. Read on every reading, so a node that falls under one leaves the size until it meets it again.
+    /// </summary>
+    public static readonly IReadOnlyList<PlatformSettingDefinition> NodeFloors = [.. MenuSizes.SelectMany(size => new PlatformSettingDefinition[]
+    {
+        new(ImageRoomFloorName(size), $"{size}: image room a node needs", "bytes", 0, 0, MostImageRoomFloor,
+            $"The least image a node must be able to pull to be offered at {size}: the lower of its image bound (WINDLET_IMAGE_BOUND) and the room on the disk its container engine pulls to, past its disk floor (WINDLET_DISK_FLOOR). Set it to what an image of the size's own weights takes, so every {size} node pulls one. A node that said neither meets none. While an order runs on a node its image is not in the room the node says, so the floor holds as it was until its orders end. 0: no floor. Applies to get-menu, placement and every {size} order taken from then on, and to the offers and filters whose device memory makes them {size}."),
+        new(DownloadFloorName(size), $"{size}: link speed a node needs", BytesPerSecond, 0, 0, MostDownloadFloor,
+            $"The least speed, in bytes a second, a node's link must have measured to the platform's registry (its speed test when it starts) to be offered at {size}. With {StorageInputSeconds} it says what every {size} node brings in before an order's window ends: this times the window. Set it so the size's image room floor arrives within that window. A node that measured none meets none. 0: no floor. Applies to get-menu, placement and every {size} order taken from then on, and to the offers and filters whose device memory makes them {size}.")
+    })];
+
     /// <summary>The most disk an order may have, the shipped menu.json's max_disk_bytes: no size includes more than an order may ask for.</summary>
     private const long MostDisk = 500 * GiB;
 
@@ -178,7 +202,8 @@ public static partial class PlatformSettings
             "How much one order's port may carry through the gateway, both directions counted, read when the gateway routes a request: past it, its requests are refused in words, and one open is cut. The gateway counts afresh when it restarts, so this is a guard and not a meter. Not priced yet: the gateway's logs say what orders carry, so a price can be set from real figures.", null),
         new(FleetReturnMultiplier, "The fleet's return multiplier", Hundredths, 100, 0, MostMultiplier,
             "What the fleet's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Each size's datacenter price per second is its base plus its return times this, on get-menu and on every order by size placed from then on; an order placed already keeps the price on its receipt. An offer's price is its own, which set-offers changes."),
-        .. Disks
+        .. Disks,
+        .. NodeFloors
     ];
 
     /// <summary>What set-account-price may override for one account: every amount, and the account's own return multiplier.</summary>
@@ -231,11 +256,20 @@ public static partial class PlatformSettings
 
     public static string DiskName(string size) => $"size.{size}.disk_bytes";
 
-    /// <summary>The size with the disk its setting holds: a size whose disk is not set keeps the menu's own, as does one the catalogue does not hold.</summary>
+    public static string ImageRoomFloorName(string size) => $"size.{size}.image_room_bytes";
+
+    public static string DownloadFloorName(string size) => $"size.{size}.download_bytes_per_second";
+
+    /// <summary>
+    /// The size with the disk its setting holds and the node floors its settings hold (spec#287): a size whose disk is not set keeps the
+    /// menu's own, as does one the catalogue does not hold; a floor of 0 is none.
+    /// </summary>
     public static Size Sized(IReadOnlyList<PlatformSetting> set, Size size)
     {
         var name = DiskName(size.Name);
-        return Find(name) is null || !set.Any(s => s.Name == name) ? size : size with { DiskBytes = Value(set, name) };
+        var sized = Find(name) is null || !set.Any(s => s.Name == name) ? size : size with { DiskBytes = Value(set, name) };
+        long? Floor(string floor) => Find(floor) is null ? null : Value(set, floor) is > 0 and var v ? v : null;
+        return sized with { ImageRoomFloorBytes = Floor(ImageRoomFloorName(size.Name)), DownloadFloorBytesPerSecond = Floor(DownloadFloorName(size.Name)) };
     }
 
     private static IEnumerable<PlatformSettingDefinition> AmountsOf(string size, long perHour)
@@ -274,5 +308,7 @@ public static partial class PlatformSettings
     public static PlatformSettingDefinition? Find(string? name) => All.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));
 
     public static string Show(PlatformSettingDefinition definition, long value) =>
-        definition.Unit == "bytes" && value % GiB == 0 ? $"{value / GiB} GiB" : $"{value} {definition.Unit}";
+        definition.Unit == "bytes" && value % GiB == 0 ? $"{value / GiB} GiB"
+        : definition.Unit == BytesPerSecond && value % 1_000_000 == 0 ? $"{value / 1_000_000} MB/s"
+        : $"{value} {definition.Unit}";
 }

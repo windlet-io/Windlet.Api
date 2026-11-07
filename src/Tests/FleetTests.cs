@@ -223,7 +223,7 @@ public class FleetTests
     }
 
     [Test]
-    public async Task A_nodes_link_reaches_the_administrators_alone_through_the_exchange_as_the_node_said_it()
+    public async Task A_nodes_link_reaches_the_administrators_and_its_measured_speed_its_owner_through_the_exchange_as_the_node_said_it()
     {
         var account = Guid.NewGuid().ToString();
         var (key, name, _) = await Testbed.NodeKeyFor(_factory, account, "cam-01");
@@ -254,7 +254,8 @@ public class FleetTests
         foreach (var read in new[] { "get-nodes", $"get-node?node={name}" })
         {
             var answer = await person.GetStringAsync($"/api/best/tenants/{account}/queries/{read}");
-            Assert.That(answer, Does.Not.Contain("download_").And.Not.Contain("link_mbps"), $"{read}: the link is the administrators' to read");
+            Assert.That(answer, Does.Contain("\"download_bytes_per_second\":12500000").And.Not.Contain("link_mbps"),
+                $"{read}: its owner reads the speed its node measured, which a size's link floor holds it to (spec#287); the link's own speed is the administrators'");
         }
 
         foreach (var bad in new object[] { new { DownloadBytesPerSecond = -1 }, new { LinkMbps = 1e12 }, new { DownloadMeasuredAt = "yesterday" } })

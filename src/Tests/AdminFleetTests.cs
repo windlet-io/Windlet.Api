@@ -85,6 +85,21 @@ public class AdminFleetTests
         Assert.That(await sellsNothing.Content.ReadAsStringAsync(), Does.Contain("JobMemoryGiB").And.Contain("small").And.Contain("16 GiB"));
     }
 
+    [Test]
+    public async Task Onboard_node_refuses_an_image_bound_under_the_smallest_sizes_image_room_floor_the_nodes_default_among_them()
+    {
+        var unset = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-no-floor" }));
+        Assert.That(unset.StatusCode, Is.EqualTo(HttpStatusCode.Created), "no floor set: the node's default bound sells");
+
+        var set = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "size.small.image_room_bytes", Value = 30L << 30 }));
+        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
+        var byDefault = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-default-bound" }));
+        Assert.That(byDefault.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the node's 25 GiB default is under small's 30");
+        Assert.That(await byDefault.Content.ReadAsStringAsync(), Does.Contain("ImageBoundGiB").And.Contain("25 GiB (the node's default)").And.Contain("small").And.Contain("30 GiB"));
+        var meets = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-room", ImageBoundGiB = 30 }));
+        Assert.That(meets.StatusCode, Is.EqualTo(HttpStatusCode.Created), await meets.Content.ReadAsStringAsync());
+    }
+
     private string? _renterKey;
 
     private async Task<string> Order(string size = "small", string image = "ghcr.io/example/render:1")
