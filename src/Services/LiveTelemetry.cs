@@ -35,9 +35,13 @@ public sealed class LiveTelemetry
     public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time a size's, an offer's or a filter's offered, available_now, free_share, short_of, disk_most_bytes or image_most_bytes changes, or what job_network, job_port or job_land list (spec#251, #267); an account's stream is signed in, so it carries the counts, and the public surface's stream, with no credential, never does)";
     public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, download_bytes_per_second, download_measured_at, link_mbps, observed_at; at most once a second a node)";
     public const string OrderLogsType = "OrderLogs";
-    public const string OrderLogsDescribed = "OrderLogs (telemetry, no id: new lines an order of the account's job wrote, as its node sent them, told as they land: order, lines (each seq, stream, at, text, as get-job-logs reads them), dropped_bytes, the bytes of the run its node dropped so far, and last, true with the run's last line; a stream that was away reads what it missed with get-job-logs after the last seq it holds)";
+    public const string OrderLogsDescribed = "OrderLogs (telemetry, no id: new lines an order of the account's job wrote, as its node sent them, told as they land, each seq once: order, lines (each seq, stream, at, text, as get-job-logs reads them), dropped_bytes, the bytes of the run its node dropped so far, and last, true with the run's last line; a stream that was away, or fell behind and was told none, reads what it missed with get-job-logs after the last seq it holds)";
     public const string NodeReadingsDescribed = "NodeReadings (telemetry, no id, at most once a second a node: one of the account's own nodes' latest readings as get-node shows its node, node (its name), driver, build, observed_at, devices, host_memory_bytes, draining, job_network, job_port, job_land, contract, held, failed_build and sizes, told again when a menu moves its sizes; never its state or status, which facts move, nor another account's node)";
     private const int Held = 256;
+    /// <summary>The most envelopes a stream may have waiting for an order's lines still to be told to it: a stream further behind is told none, and reads them with get-job-logs.</summary>
+    public const int LogsBehind = 8;
+    /// <summary>The most seqs of one order remembered as told, the latest: a report sent again tells none of them twice.</summary>
+    public const int LogsRemembered = 4096;
 
     /// <summary>The least time between two of one node's readings on the streams: a node may report every second, a page needs no more.</summary>
     public static TimeSpan ReadingsEvery { get; set; } = TimeSpan.FromSeconds(1);
@@ -47,6 +51,7 @@ public sealed class LiveTelemetry
     private readonly Dictionary<string, DateTime> _toldAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> _orderToldAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTime At, string Text, string? Sizes, DateTime Observed)> _nodeTold = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (DateTime At, HashSet<long> Seqs)> _logsTold = new(StringComparer.Ordinal);
     private JsonObject? _menu;
     private string? _menuText;
     private JsonObject? _openMenu;
@@ -182,26 +187,38 @@ public sealed class LiveTelemetry
 
     /// <summary>
     /// Tells an order's new log lines to that order's account's streams alone (spec#281), as get-job-logs reads them, with what its node
-    /// dropped so far and whether the run's last line is among them; never the node. Never kept: a stream that was away reads what it
-    /// missed with get-job-logs.
+    /// dropped so far and whether the run's last line is among them; never the node. Each seq is told once, so a report its node sent
+    /// again tells nothing more; a stream with more than <see cref="LogsBehind"/> envelopes waiting is told none. Never kept: a stream
+    /// that was away or fell behind reads what it missed with get-job-logs.
     /// </summary>
     public void TellOrderLogs(JobLogs logs, DateTime now)
     {
         if (logs.Chunks.Count == 0) return;
-        var lines = new JsonArray();
-        foreach (var c in logs.Chunks.OrderBy(c => c.Seq))
-            lines.Add(new JsonObject { ["seq"] = c.Seq, ["stream"] = c.Stream, ["at"] = c.At.ToUniversalTime().ToString("O"), ["text"] = c.Text });
-        var envelope = Envelope(OrderLogsType, new JsonObject
-        {
-            ["order"] = logs.Order,
-            ["lines"] = lines,
-            ["dropped_bytes"] = logs.Chunks.Max(c => c.DroppedBytes),
-            ["last"] = logs.Chunks.Any(c => c.Last)
-        }, now);
         lock (_gate)
         {
-            foreach (var l in _listeners.Where(l => !l.Open && !l.Admin && string.Equals(l.Account, logs.TenantId, StringComparison.Ordinal)))
-                l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
+            foreach (var key in _logsTold.Where(e => now - e.Value.At > Forget).Select(e => e.Key).ToList()) _logsTold.Remove(key);
+            if (!_logsTold.TryGetValue(logs.Order, out var told)) _logsTold[logs.Order] = told = (now, []);
+            var fresh = logs.Chunks.Where(c => told.Seqs.Add(c.Seq)).OrderBy(c => c.Seq).ToList();
+            _logsTold[logs.Order] = (now, told.Seqs);
+            if (told.Seqs.Count > LogsRemembered)
+            {
+                var least = told.Seqs.Max() - LogsRemembered;
+                told.Seqs.RemoveWhere(s => s <= least);
+            }
+            if (fresh.Count == 0) return;
+            var hearing = _listeners.Where(l => !l.Open && !l.Admin && string.Equals(l.Account, logs.TenantId, StringComparison.Ordinal) && l.Channel.Reader.Count <= LogsBehind).ToList();
+            if (hearing.Count == 0) return;
+            var lines = new JsonArray();
+            foreach (var c in fresh)
+                lines.Add(new JsonObject { ["seq"] = c.Seq, ["stream"] = c.Stream, ["at"] = c.At.ToUniversalTime().ToString("O"), ["text"] = c.Text });
+            var envelope = Envelope(OrderLogsType, new JsonObject
+            {
+                ["order"] = logs.Order,
+                ["lines"] = lines,
+                ["dropped_bytes"] = logs.Chunks.Max(c => c.DroppedBytes),
+                ["last"] = logs.Chunks.Any(c => c.Last)
+            }, now);
+            foreach (var l in hearing) l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
         }
     }
 

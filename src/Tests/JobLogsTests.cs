@@ -124,6 +124,31 @@ public class JobLogsTests
     }
 
     [Test]
+    public void A_report_sent_again_tells_none_of_its_lines_twice_and_a_stream_far_behind_is_told_none_of_them()
+    {
+        var live = new LiveTelemetry();
+        using var mine = live.Listen(admin: false, account: "acct");
+        using var behind = live.Listen(admin: false, account: "acct");
+        var now = DateTime.UtcNow;
+        LogChunk C(long seq) => new(seq, "out", now, $"{seq}\n", 0, false);
+        List<long[]> Heard(ILiveListener l)
+        {
+            var heard = new List<long[]>();
+            while (l.Envelopes.TryRead(out var e))
+                if (e["type"]!.GetValue<string>() == LiveTelemetry.OrderLogsType) heard.Add(e["data"]!["lines"]!.AsArray().Select(x => x!["seq"]!.GetValue<long>()).ToArray());
+            return heard;
+        }
+
+        for (var i = 0; i < LiveTelemetry.LogsBehind + 1; i++) live.TellOrderLogs(new JobLogs("acct", $"filler-{i}", [C(0)]), now);
+        Heard(mine);
+        live.TellOrderLogs(new JobLogs("acct", "o-1", [C(1), C(0)]), now);
+        live.TellOrderLogs(new JobLogs("acct", "o-1", [C(1), C(0)]), now);
+        live.TellOrderLogs(new JobLogs("acct", "o-1", [C(1), C(2)]), now);
+        Assert.That(Heard(mine), Is.EqualTo(new[] { new long[] { 0, 1 }, new long[] { 2 } }), "each seq once, in order");
+        Assert.That(Heard(behind).Where(seqs => seqs.Length > 1 || seqs[0] != 0), Is.Empty, "a stream with more than LogsBehind waiting is told none of o-1's lines");
+    }
+
+    [Test]
     public void The_logs_exchange_read_back_gives_each_order_its_chunks_as_the_bus_wrote_them_and_leaves_out_what_does_not_read()
     {
         var at = new DateTime(2026, 11, 7, 12, 0, 0, 250, DateTimeKind.Utc);
