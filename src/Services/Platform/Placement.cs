@@ -182,7 +182,8 @@ public static class Placement
 
     /// <summary>
     /// What a queued order waits for (spec#272), in get-menu's words, from the floors it was queued with (its device memory, compute, host
-    /// memory, disk and node floors, and the device names of the offers it accepts) and what it asked: <see cref="WaitNotOffered"/> when no
+    /// memory, disk and node floors, and the device names of the offers it accepts) and what it asked, on the nodes it has not tried (a
+    /// node that failed an earlier attempt is never given it again, as market-pm's Tried): <see cref="WaitNotOffered"/> when no such
     /// node on the market serves those floors; else each of <see cref="WaitNetwork"/>, <see cref="WaitPort"/>, <see cref="WaitLand"/> and
     /// <see cref="WaitImage"/> that no node serving them gives; else <see cref="ShortDisk"/> when none of those has its disk free; else why
     /// they have no free device (<see cref="ShortOf"/>). Empty while one could take it now, which market-pm does within moments. Reasons
@@ -193,7 +194,8 @@ public static class Placement
         var names = order.Accepted.SelectMany(a => a.DeviceNames ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var floors = new Size(order.Asked ?? order.Size, null, order.MemoryBytes, new Compute(order.ComputeApi, order.ComputeVersion), order.HostMemoryBytes, 1, 0,
             order.DiskBytes, order.Accepted.Count > 0 ? names : null, order.ImageRoomFloorBytes, order.DownloadFloorBytesPerSecond);
-        var serving = keyedNodes.Where(n => Serves(n, floors, menu, livePlaced)).ToList();
+        var tried = order.Attempts.Select(a => a.NodeId).OfType<string>().ToHashSet();
+        var serving = keyedNodes.Where(n => !tried.Contains(n.Id) && Serves(n, floors, menu, livePlaced)).ToList();
         if (serving.Count == 0) return [WaitNotOffered];
         var missing = new List<string>();
         if (!serving.Any(n => GivesNetwork(n, order.Network))) missing.Add(WaitNetwork);

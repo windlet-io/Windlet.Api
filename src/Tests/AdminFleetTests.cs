@@ -92,7 +92,7 @@ public class AdminFleetTests
         var a100 = answer.GetProperty("needs").EnumerateArray().Single(n => n.GetProperty("offer").GetString() == "a100-80gb");
         Assert.Multiple(() =>
         {
-            Assert.That(a100.GetProperty("disk_gib").GetInt64(), Is.EqualTo(50 + 150 + 50 + 80), "the system's, the offer's 150 GiB disk, the 50 GiB pull floor and xlarge's 80 GiB image room share one disk (spec#272)");
+            Assert.That(a100.GetProperty("disk_gib").GetInt64(), Is.EqualTo(50 + 80 + 150), "the system's, xlarge's 80 GiB image room and the offer's 150 GiB disk, made after the pull that held the 50 GiB floor (spec#272)");
             Assert.That((a100.GetProperty("memory_gib").GetInt64(), a100.GetProperty("job_memory_gib").GetInt64()), Is.EqualTo((56L, 48L)));
             Assert.That(a100.GetProperty("image_bound_gib").GetInt64(), Is.EqualTo(80));
             Assert.That(a100.GetProperty("link_bytes_per_second").GetInt64(), Is.EqualTo(24_000_000));
@@ -102,12 +102,12 @@ public class AdminFleetTests
             Assert.That(answer.GetProperty("note").GetString(), Does.Not.Contain("200 GB"));
         });
 
-        var bound = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-needs-bound", ImageBoundGiB = 80, DiskFloorGiB = 20 }));
+        var bound = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-needs-bound", ImageBoundGiB = 80, DiskFloorGiB = 200 }));
         Assert.That(bound.StatusCode, Is.EqualTo(HttpStatusCode.Created), await bound.Content.ReadAsStringAsync());
         var bounded = (await Testbed.Json(bound)).GetProperty("answer");
         Assert.That(bounded.GetProperty("note").GetString(), Does.Not.Contain("sells none of"), "an 80 GiB bound pulls every offer's image");
         Assert.That(bounded.GetProperty("needs").EnumerateArray().Single(n => n.GetProperty("offer").GetString() == "a100-80gb").GetProperty("disk_gib").GetInt64(),
-            Is.EqualTo(50 + 150 + 20 + 80), "the disk floor named is the one counted");
+            Is.EqualTo(50 + 80 + 200), "a floor named over the offer's disk is the one counted, the larger of the two");
     }
 
     [Test]

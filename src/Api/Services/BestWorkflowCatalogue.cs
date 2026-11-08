@@ -10,7 +10,7 @@ namespace Windlet.Api.Services;
 public static class BestWorkflowCatalogue
 {
     /// <summary>What a run's get-order step says of an order that waits for a node (spec#272).</summary>
-    private const string WaitsFor = " While it waits for a node, waits_for says why, in get-menu's words: not_offered, nothing on the market serves it; port, network, land or image, no node that does gives what it asked or pulls its image; disk, booked, owner, draining, contract or down, short_of's reasons. Tell that to the person rather than waiting in silence: an order still waiting at its deadline ends unplaced at no charge.";
+    private const string WaitsFor = " While it waits for a node, waits_for says why, in get-menu's words: not_offered, nothing on the market it has not already tried serves it; port, network, land or image, no node that does gives what it asked or pulls its image; disk, booked, owner, draining, contract or down, short_of's reasons. Tell that to the person rather than waiting in silence: an order still waiting at its deadline ends unplaced at no charge.";
 
     private sealed record Step(string Kind, string Schema, string Guidance, bool Optional = false);
     private sealed record Recipe(string Id, string Name, string Description, Step[] Steps);

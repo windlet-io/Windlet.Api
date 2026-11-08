@@ -126,6 +126,12 @@ public class JobPortTests
         var one = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-order?order={order}"));
         Assert.That(one.GetProperty("order").GetProperty("waits_for").EnumerateArray().Select(r => r.GetString()), Is.EqualTo(new[] { Placement.ShortBooked, Placement.ShortDisk }));
         Assert.That(one.GetRawText(), Does.Not.Contain("roomy").And.Not.Contain("GPU-a100"), "reasons only, never a node or a device");
+
+        _factory.Market.End(other, "finished", "exited 0");
+        Assert.That(await WaitsFor(order), Is.Empty, "roomy's card is free again");
+        _factory.Market.Place(order, _operator, roomy, device: "GPU-a100");
+        _factory.Market.Requeue(order, "the node could not make the order's disk");
+        Assert.That(await WaitsFor(order), Is.EqualTo(new[] { Placement.ShortDisk }), "roomy failed it, and the market never gives it roomy again: thin is short of its disk");
     }
 
     [Test]

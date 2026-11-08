@@ -16,7 +16,7 @@ public static class NodeOnboarding
     public const string Installer = "https://erske.upcloudobjects.com/windlet-releases/windlet-node/install.sh";
 
     /// <summary>What a machine needs for the startup script to install the node and join.</summary>
-    public const string Needs = "Linux on x86_64 with systemd (glibc 2.35 and Linux 5.8 or later, as Ubuntu 22.04 has), an NVIDIA driver, Docker with the NVIDIA container runtime, and curl, openssl and mkfs.ext4 (e2fsprogs), at least 24 GiB of memory as /proc/meminfo's MemTotal counts it, which a machine sold as 24 GB does not reach (8 GiB stay with the host and the smallest size needs 16 GiB for its job), and the disk and memory answer.needs gives for the offers its cards sell as, which onboard-node's answer works out from the menu, so send it before the machine is chosen (the system, its images and its orders' disks share one disk, and 50 GiB of it stay free for pulls)";
+    public const string Needs = "Linux on x86_64 with systemd (glibc 2.35 and Linux 5.8 or later, as Ubuntu 22.04 has), an NVIDIA driver, Docker with the NVIDIA container runtime, and curl, openssl and mkfs.ext4 (e2fsprogs), at least 24 GiB of memory as /proc/meminfo's MemTotal counts it, which a machine sold as 24 GB does not reach (8 GiB stay with the host and the smallest size needs 16 GiB for its job), and the disk and memory answer.needs gives for the offers its cards sell as, which onboard-node's answer works out from the menu, so send it before the machine is chosen (the system, its images and its orders' disks share one disk, and 50 GiB of it stay free while an image is pulled, before the order's disk is made)";
     private const string TokenField = "onboarding_token";
     private const string NeedsField = "needs";
 
@@ -52,8 +52,8 @@ public static class NodeOnboarding
 
     /// <summary>
     /// What a machine needs for a node to take each offer's orders with no DiskBytes past the offer's own (spec#272), from the menu as the
-    /// settings hold it: its disk (<see cref="SystemGiB"/>, the offer's disk, the disk floor and the offer's image room floor, since the order's
-    /// disk and the image share it), its memory (the offer's host memory for the jobs and <see cref="ReservedGiB"/> for the host), the image
+    /// settings hold it: its disk (<see cref="SystemGiB"/>, the offer's image room floor, and the larger of the disk floor and the offer's disk:
+    /// Windlet.Node holds the floor only while it pulls, and makes the order's disk after the pull, beside the image), its memory (the offer's host memory for the jobs and <see cref="ReservedGiB"/> for the host), the image
     /// bound its node must pull to, and the link it must measure. In whole GiB, rounded up.
     /// </summary>
     public static JsonArray NeedsOf(Menu shown, OwnerSettings owner)
@@ -64,7 +64,7 @@ public static class NodeOnboarding
         {
             ["offer"] = o.Id,
             ["model"] = o.Model,
-            ["disk_gib"] = SystemGiB + Gib(o.DiskBytes) + floor + Gib(o.ImageRoomFloorBytes),
+            ["disk_gib"] = SystemGiB + Gib(o.ImageRoomFloorBytes) + Math.Max(floor, Gib(o.DiskBytes)),
             ["memory_gib"] = Gib(o.HostMemoryBytes) + ReservedGiB,
             ["job_memory_gib"] = Gib(o.HostMemoryBytes),
             ["image_bound_gib"] = Gib(o.ImageRoomFloorBytes),
@@ -99,7 +99,7 @@ public static class NodeOnboarding
             ["expires_at"] = expiresAt,
             ["needs"] = needs.DeepClone(),
             ["startup_script"] = Script(origin, account, node, (string)pending[TokenField]!, expiresAt, owner),
-            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} needs says, for each offer on the menu, the machine a node needs to take its orders with no DiskBytes past the offer's own: disk_gib (the system's {SystemGiB} GiB, the offer's disk, the disk floor and the offer's image room, which share one disk), memory_gib as MemTotal counts it (job_memory_gib for its jobs and {ReservedGiB} GiB for the host), image_bound_gib, the least image bound its node pulls to, and link_bytes_per_second, the least its link must measure to the registry; a card sells as its model's offer, so choose the machine by its card's.{Short(needs, owner)} It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node."
+            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} needs says, for each offer on the menu, the machine a node needs to take its orders with no DiskBytes past the offer's own: disk_gib (the system's {SystemGiB} GiB, the offer's image room, and the larger of the disk floor and the offer's disk, since the floor is held only while the image is pulled and the order's disk is made after it, all on one disk), memory_gib as MemTotal counts it (job_memory_gib for its jobs and {ReservedGiB} GiB for the host), image_bound_gib, the least image bound its node pulls to, and link_bytes_per_second, the least its link must measure to the registry; a card sells as its model's offer, so choose the machine by its card's.{Short(needs, owner)} It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node."
         };
     }
 
