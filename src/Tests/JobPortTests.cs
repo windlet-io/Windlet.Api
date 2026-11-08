@@ -93,6 +93,42 @@ public class JobPortTests
     }
 
     [Test]
+    public async Task A_queued_order_says_what_it_waits_for_in_the_menus_words_until_a_card_could_take_it()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        async Task<string[]?> WaitsFor(string id) =>
+            (await ReadOrder(id)).GetProperty("waits_for") is { ValueKind: JsonValueKind.Array } w ? [.. w.EnumerateArray().Select(r => r.GetString()!)] : null;
+        var order = Guid.NewGuid().ToString();
+        var sent = await RunJob(order, new { Port = 11434, DiskBytes = await DiskOfSmall() });
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        Assert.That(await WaitsFor(order), Is.EqualTo(new[] { Placement.WaitNotOffered }), "no node on the market (spec#272)");
+
+        var (_, noPorts) = await Node("no-ports", false, freeDiskBytes: 400 * GiB);
+        _factory.Market.Up(_operator, noPorts);
+        Assert.That(await WaitsFor(order), Is.EqualTo(new[] { Placement.WaitPort }), "a node serves small but gives no port");
+
+        var (_, thin) = await Node("thin", true, freeDiskBytes: 10 * GiB);
+        _factory.Market.Up(_operator, thin);
+        Assert.That(await WaitsFor(order), Is.EqualTo(new[] { Placement.ShortDisk }), "the node with ports has 10 GiB free of small's 20");
+
+        var (_, roomy) = await Node("roomy", true, freeDiskBytes: 400 * GiB);
+        _factory.Market.Up(_operator, roomy);
+        Assert.That(await WaitsFor(order), Is.Empty, "a card could take it now");
+
+        var other = Guid.NewGuid().ToString();
+        Assert.That((await RunJob(other, new { })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Place(other, _operator, roomy, device: "GPU-a100");
+        Assert.That(await WaitsFor(order), Is.EqualTo(new[] { Placement.ShortBooked, Placement.ShortDisk }), "the card with the room is booked and the other is short of disk, in short_of's order");
+        Assert.That(await WaitsFor(other), Is.Null, "placed: it waits for nothing");
+        var workloads = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-workloads"));
+        Assert.That(workloads.GetProperty("workloads").EnumerateArray().Single(w => w.GetProperty("order").GetString() == order).GetProperty("waits_for").EnumerateArray().Select(r => r.GetString()),
+            Is.EqualTo(new[] { Placement.ShortBooked, Placement.ShortDisk }));
+        var one = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-order?order={order}"));
+        Assert.That(one.GetProperty("order").GetProperty("waits_for").EnumerateArray().Select(r => r.GetString()), Is.EqualTo(new[] { Placement.ShortBooked, Placement.ShortDisk }));
+        Assert.That(one.GetRawText(), Does.Not.Contain("roomy").And.Not.Contain("GPU-a100"), "reasons only, never a node or a device");
+    }
+
+    [Test]
     public async Task An_order_that_names_its_own_address_is_refused_since_only_the_edge_writes_it()
     {
         var refused = await RunJob(Guid.NewGuid().ToString(), new { Port = 8080, DiskBytes = await DiskOfSmall(), Endpoint = "https://elsewhere.example" });

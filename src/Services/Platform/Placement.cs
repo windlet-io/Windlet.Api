@@ -180,6 +180,38 @@ public static class Placement
         return new SizeFloors(size.Name, floors.All(f => f.Met), floors);
     })];
 
+    /// <summary>
+    /// What a queued order waits for (spec#272), in get-menu's words, from the floors it was queued with (its device memory, compute, host
+    /// memory, disk and node floors, and the device names of the offers it accepts) and what it asked: <see cref="WaitNotOffered"/> when no
+    /// node on the market serves those floors; else each of <see cref="WaitNetwork"/>, <see cref="WaitPort"/>, <see cref="WaitLand"/> and
+    /// <see cref="WaitImage"/> that no node serving them gives; else <see cref="ShortDisk"/> when none of those has its disk free; else why
+    /// they have no free device (<see cref="ShortOf"/>). Empty while one could take it now, which market-pm does within moments. Reasons
+    /// only, never a node or a figure.
+    /// </summary>
+    public static IReadOnlyList<string> WaitsFor(Order order, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
+    {
+        var names = order.Accepted.SelectMany(a => a.DeviceNames ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var floors = new Size(order.Asked ?? order.Size, null, order.MemoryBytes, new Compute(order.ComputeApi, order.ComputeVersion), order.HostMemoryBytes, 1, 0,
+            order.DiskBytes, order.Accepted.Count > 0 ? names : null, order.ImageRoomFloorBytes, order.DownloadFloorBytesPerSecond);
+        var serving = keyedNodes.Where(n => Serves(n, floors, menu, livePlaced)).ToList();
+        if (serving.Count == 0) return [WaitNotOffered];
+        var missing = new List<string>();
+        if (!serving.Any(n => GivesNetwork(n, order.Network))) missing.Add(WaitNetwork);
+        if (!serving.Any(n => GivesPort(n, order.Port))) missing.Add(WaitPort);
+        if (!serving.Any(n => GivesLand(n, order.Land))) missing.Add(WaitLand);
+        if (!serving.Any(n => HoldsImage(n, order.ImageBytes))) missing.Add(WaitImage);
+        if (missing.Count > 0) return missing;
+        var giving = serving.Where(n => GivesNetwork(n, order.Network) && GivesPort(n, order.Port) && GivesLand(n, order.Land) && HoldsImage(n, order.ImageBytes)).ToList();
+        if (!giving.Any(n => HasDiskRoom(n, floors))) return [ShortDisk];
+        return ShortOf(floors, menu, giving, livePlaced, pendingOutputs);
+    }
+
+    public const string WaitNotOffered = "not_offered";
+    public const string WaitNetwork = "network";
+    public const string WaitPort = "port";
+    public const string WaitLand = "land";
+    public const string WaitImage = "image";
+
     /// <summary>The order short_of tells its reasons in.</summary>
     public static readonly IReadOnlyList<string> ShortOrder = [ShortBooked, ShortOwner, ShortDisk, ShortDraining, ShortContract, ShortDown];
 

@@ -2,8 +2,8 @@
 
 A throwaway account is onboarded and keyed through the bus, and a node of its own that offers no network is brought up, which this
 lane plays with its key. run-job refuses Network sites without a DiskBytes, a Network that is not one and a list of the account's
-own, each naming the field. An order for sites is left queued by market-pm on that node, and ends unplaced at its deadline with
-nothing billed. A second node comes up saying JobNetwork: get-menu names the size a node offering it serves, the next order for
+own, each naming the field. An order for sites is left queued by market-pm on that node, get-orders saying it waits for a network
+(waits_for, spec#272), and ends unplaced at its deadline with nothing billed. A second node comes up saying JobNetwork: get-menu names the size a node offering it serves, the next order for
 sites is placed on that node alone, and the JobPlaced its node hears carries the sites the platform listed when it was taken. An
 order that says nothing goes anywhere, reads back as network none and carries no sites. What a job can reach is the node's and the
 engine's, proven on a GPU host (Windlet.Node/acceptance/job-network.md). Free, about two minutes.
@@ -157,6 +157,8 @@ print("ok: a node up that offers no network")
 unplaced = str(uuid.uuid4())
 command(owner, "run-job", "RunJob", {"CorrelationId": unplaced, "TenantId": owner, "Size": "small", "Image": "ghcr.io/example/fetch:1", "DeadlineSeconds": EXPIRES_IN,
                                      "Network": "sites", "DiskBytes": small_disk}, owner_key)
+waiting = eventually("get-orders saying the queued order waits for a network", lambda: (o := order_read(owner, unplaced, owner_key)) and o.get("waits_for") == ["network"] and o)
+print(f"ok: while it is queued, get-orders says it waits for {waiting['waits_for']}, in get-menu's words (spec#272)")
 ended = eventually("the order nothing can take ending at its deadline", lambda: (o := order_read(owner, unplaced, owner_key)) and o["phase"] == "ended" and o, seconds=EXPIRES_IN + 60)
 s, usage = query(owner, "get-usage", owner_key)
 if ended["outcome"] != "failed" or ended.get("started_at") or s != 200 or unplaced in json.dumps(usage):

@@ -11,7 +11,10 @@ namespace Windlet.Services.Platform;
 /// </summary>
 public static class Views
 {
-    public static object Order(Order o) => new
+    public static object Order(Order o) => Order(o, null);
+
+    /// <summary>An order as get-orders shows it, with what it waits for while it is queued (spec#272); null once it is not, or where the caller did not work it out.</summary>
+    public static object Order(Order o, IReadOnlyList<string>? waitsFor) => new
     {
         job = o.Job ?? o.Id,
         order = o.Id,
@@ -26,6 +29,7 @@ public static class Views
         ended_at = o.EndedAt,
         outcome = o.Outcome,
         reason = ReasonOf(o),
+        waits_for = Waiting(o) ? waitsFor : null,
         deadline_seconds = o.DeadlineSeconds,
         network = o.Network ?? "none",
         port = o.Port,
@@ -38,6 +42,9 @@ public static class Views
         output_state = o.Output,
         receipt = Receipt(o)
     };
+
+    /// <summary>Whether an order waits for a node: queued and placed on none, since a placed order reads queued until its node pulls.</summary>
+    public static bool Waiting(Order o) => o.Phase == OrderPhases.Queued && o.NodeId is null;
 
     /// <summary>The size an order names: none on an order by an offer or a filter (spec#252), which names what it <c>asked</c> for instead.</summary>
     public static string? SizeOf(Order o) => o.Asked is null ? o.Size : null;
