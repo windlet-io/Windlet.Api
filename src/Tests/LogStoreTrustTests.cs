@@ -172,6 +172,11 @@ public class LogStoreTrustTests
                 {
                     return;
                 }
+                catch (ObjectDisposedException) when (_stop.IsCancellationRequested)
+                {
+                    // Stopped between two accepts: the listener is gone, and so is the test.
+                    return;
+                }
                 catch (Exception ex) when (ex is IOException or SocketException or System.Security.Authentication.AuthenticationException)
                 {
                     // The reader refused the handshake: what these tests are about.
