@@ -76,7 +76,7 @@ public class OwnCardTests
         var refused = await RunJob(Guid.NewGuid().ToString(), new { Model = H100 });
         var said = await refused.Content.ReadAsStringAsync();
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
-        Assert.That(said, Does.Contain("Model").And.Contain("connect-a-node"), "a stranger's H100 is no card of the account's");
+        Assert.That(said, Does.Contain("Model").And.Contain("register-node"), "a stranger's H100 is no card of the account's");
 
         await Node(_renter, "own-h100", Card(H100), up: false);
         var models = await OwnModels();

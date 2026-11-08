@@ -1,7 +1,7 @@
 """OWN CARDS (spec#291, the private fleet): through the API, Windlet.Accounting, Windlet.Market, Windlet.Synchroniser and market-pm.
 
 An administrator sets market.own_nodes_only to 0, so that the rule under test is the order's own and not the setting's. Two throwaway accounts are keyed through the bus.
-1. A stranger brings up a node with a free H100, a card no menu offer names. The first account, with no node, is refused an order by that model, pointed to the connect-a-node workflow.
+1. A stranger brings up a node with a free H100, a card no menu offer names. The first account, with no node, is refused an order by that model, told to register a machine with register-node.
 2. The account brings up its own node with the same card. Its get-menu lists it under own_models, up and free. The public surface lists none.
 3. Its order by the model, written in another case, goes to its own node. The receipt says own at price 0, and the model shows taken on its menu.
 4. A second order by the model waits while the stranger's card stays free. It is never placed there.
@@ -184,7 +184,7 @@ if named := [o["id"] for o in menu(renter, renter_key)["offers"] if "H100" in (o
 strangers, _, stranger_report = up_node(stranger, "strangers-h100", "GPU-stranger-0")
 print("ok: a stranger's node is up with a free H100, a card no offer names", flush=True)
 
-refused("an order by a model only a stranger's node has", run_job(renter, renter_key, {"Model": H100})[1], "Model", "connect-a-node")
+refused("an order by a model only a stranger's node has", run_job(renter, renter_key, {"Model": H100})[1], "Model", "register-node")
 if menu(renter, renter_key)["own_models"]:
     fail("an account with no node lists own models")
 print("ok: an account with no node of that card is refused, pointed to onboarding, and lists no own model", flush=True)
