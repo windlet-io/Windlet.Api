@@ -135,6 +135,17 @@ public class OwnCardTests
         Assert.That(await WaitsFor(small), Is.Empty, "the account's own machine is its own to size");
     }
 
+    [Test]
+    public async Task An_order_by_a_model_may_name_no_more_disk_than_the_menus_most()
+    {
+        await Node(_renter, "own-h100", Card(H100));
+        var menu = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
+        var most = menu.GetProperty("max_disk_bytes").GetInt64();
+        var refused = await RunJob(Guid.NewGuid().ToString(), new { Model = H100, DiskBytes = most + GiB });
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("DiskBytes").And.Contain("max_disk_bytes"), "a node's disk helper makes no larger disk than the menu sells");
+    }
+
     [TestCase("io.windlet.workflows.run-a-job")]
     [TestCase("io.windlet.workflows.push-and-run-an-image")]
     [TestCase("io.windlet.workflows.connect-a-node")]

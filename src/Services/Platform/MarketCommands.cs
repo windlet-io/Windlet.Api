@@ -348,14 +348,14 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>
     /// The order's disk: the size's own, or the DiskBytes it asks for, from the size's disk up to the menu's most
-    /// (behavioralstate/spec#190). Anything else is refused by name, never clamped. An order by an own card takes any disk it names: nothing
-    /// is sold, and the account's own machine holds it or the order waits, saying disk (spec#291).
+    /// (behavioralstate/spec#190). Anything else is refused by name, never clamped. An order by an own card may name less than the disk it would
+    /// take, since nothing is sold and the account's own machine holds it or the order waits, saying disk, and no more than the menu's most (spec#291).
     /// </summary>
     private long? OrderDisk(Size size, string label, JsonNode? asked, bool ownCard)
     {
         if (asked is not JsonValue value || !value.TryGetValue<double>(out var raw)) return size.DiskBytes;
         var bytes = (long)raw;
-        if (ownCard) return bytes;
+        if (ownCard && (menu.MaxDiskBytes is not { } ceiling || bytes <= ceiling)) return bytes;
         var own = size.DiskBytes ?? 0;
         if (bytes == own) return bytes;
         if (menu.MaxDiskBytes is not { } most || menu.ExtraDiskPricePerGibSecond is null)

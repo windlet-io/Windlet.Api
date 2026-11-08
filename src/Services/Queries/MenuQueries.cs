@@ -236,7 +236,7 @@ public static class MenuQueries
                             "compute": { "type": "object", "properties": { "api": { "type": "string" } } },
                             "disk_bytes": { "type": ["integer", "null"], "description": "The disk an order by this model takes unless run-job's DiskBytes names another; devices_free counts by it" },
                             "devices": { "type": "integer" },
-                            "devices_free": { "type": "integer", "description": "The cards up and free on a node with disk_bytes free. None free while devices is not 0 can be a node short of that disk: an order naming a smaller DiskBytes can still go there" }
+                            "devices_free": { "type": "integer", "description": "The cards that could start an order of disk_bytes now: a node's free disk, less what its orders hold, can count for fewer than its free cards. None free while devices is not 0 can be a node short of that disk: an order naming a smaller DiskBytes can still go there" }
                           }
                         }
                       },
