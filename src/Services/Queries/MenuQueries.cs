@@ -103,7 +103,7 @@ public static class MenuQueries
         """;
 
     /// <summary>get-menu's answer: what the streams push as the menu too (<see cref="LiveTelemetry"/>). With an account, while
-    /// market.own_nodes_only holds, of that account's own nodes alone (spec#290).</summary>
+    /// market.own_nodes_only holds, of that account's own nodes alone (spec#290), and with the cards on its own nodes (spec#291).</summary>
     public static async Task<object> ReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, bool counts, string? account = null) => (await TryReadAsync(menu, market, accounts, counts, account: account)).Answer;
 
     /// <summary>The menu, and whether the store answered. A store that cannot answer leaves the menu readable for a query (nothing
@@ -113,8 +113,9 @@ public static class MenuQueries
     /// settings hold it, whose sizes' disks it weighs by (spec#241). With open, also the same read as a caller with no credential gets
     /// it, never with the counts: what the public surface's stream tells (spec#278); null when not asked for. And the live orders placed
     /// on a node, which the feeder tells each started one's device readings to its account by (spec#279). While market.own_nodes_only
-    /// holds (spec#290), the answer for an account is of its own nodes alone, and Mine gives any account's, with the counts, from the
-    /// same read, which the feeder tells each account's stream; null while the setting is off, when every account reads the same.</summary>
+    /// holds (spec#290), the answer for an account is of its own nodes alone. An account's answer also lists the cards on its own nodes
+    /// (own_models, spec#291), whatever the setting. Mine gives any account's answer, with the counts, from the same read, which the feeder
+    /// tells each account's stream; null when the store could not be read.</summary>
     public static async Task<(bool Read, object Answer, object? Open, IReadOnlyDictionary<string, long> HeldDisk, Menu Shown, IReadOnlyList<Order> Placed, Func<string, object>? Mine)> TryReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, bool counts, bool open = false, string? account = null)
     {
         var (pricesRead, prices) = await accounts.TryGetPlatformSettingsAsync();
@@ -125,7 +126,7 @@ public static class MenuQueries
         var shown = pricesRead ? menu.SetBy(prices) : menu;
         var ownOnly = pricesRead && PlatformSettings.OwnNodesOnly(prices);
         var held = read ? nodes.ToDictionary(n => n.Id, n => Placement.HeldDisk(n.Id, placed, outputs), StringComparer.Ordinal) : new Dictionary<string, long>();
-        object ViewOf(IReadOnlyList<NodeRecord> ns, bool told) => Views.MenuView(shown, size =>
+        object ViewOf(IReadOnlyList<NodeRecord> ns, bool told, string? of = null) => Views.MenuView(shown, size =>
         {
             if (!read) return (false, false, 0, 0);
             var (offered, available) = Placement.Room(size, shown, ns, placed, outputs);
@@ -143,10 +144,23 @@ public static class MenuQueries
             size => read ? DiskMostOf(size, shown, ns, placed, outputs) : null,
             ServedBy(ns, n => Placement.GivesNetwork(n, MarketCommands.Sites)),
             ServedBy(ns, n => Placement.GivesPort(n, MarketCommands.AnyPort)),
-            ServedBy(ns, n => Placement.GivesLand(n, true)));
-        var answer = ownOnly && account is not null ? ViewOf(Placement.Own(nodes, account, true), counts) : ViewOf(nodes, counts);
-        Func<string, object>? mine = read && ownOnly ? a => ViewOf(Placement.Own(nodes, a, true), true) : null;
+            ServedBy(ns, n => Placement.GivesLand(n, true)),
+            of is null ? null : OwnModelsOf(of));
+        IReadOnlyList<NodeRecord> MarketOf(string a) => ownOnly ? Placement.Own(nodes, a, true) : nodes;
+        var answer = account is not null ? ViewOf(MarketOf(account), counts, account) : ViewOf(nodes, counts);
+        Func<string, object>? mine = read ? a => ViewOf(MarketOf(a), true, a) : null;
         return (read, answer, open ? ViewOf(nodes, false) : null, held, shown, read ? placed : [], mine);
+
+        // The cards on the account's own nodes (spec#291), whatever market.own_nodes_only says, each counted by the floors run-job's Model holds an order of it to.
+        IReadOnlyList<object> OwnModelsOf(string a)
+        {
+            var own = Placement.Own(nodes, a, true);
+            return [.. Placement.OwnModels(own).Select(m =>
+            {
+                var (devices, free) = read ? Placement.Count(Placement.OwnCard(m, null), shown, own, placed, outputs) : (0, 0);
+                return (object)new { model = m.Name, memory_bytes = m.MemoryBytes, compute = new { api = m.Api }, devices, devices_free = free };
+            })];
+        }
 
         // An offer by its own floors, a filter by what its orders are placed by (Menu.FloorsOf), as market-pm places each, on a node with its disk free (spec#272).
         Views.Served ServedBy(IReadOnlyList<NodeRecord> ns, Func<NodeRecord, bool> gives) => !read ? Views.Served.None : new(
@@ -199,7 +213,7 @@ public static class MenuQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-menu",
             Version: "1.0",
-            Description: "While the platform's market.own_nodes_only holds (the private fleet), an account's menu counts only the nodes registered on it, a person's or a workspace's, since only they take its orders; the public surface and the admin lane count every node. The menu: the sizes a job may be ordered by, each with its name, its floors (device memory, compute API and version, host memory, disk) and its price per second in one currency, the fee included, the most disk an order may ask for and what each GiB past a size's own costs a second, whether the platform offers it and has room for it now, free_share, how much of its room is free (1 all, 0 an order queues), and short_of, why it has none: a booking that ends, or a node short of disk that may outlast an order's deadline. Signed in, each size, offer and filter also counts its devices (devices, devices_free) and says the most disk and the largest image an order of it can get now (disk_most_bytes, image_most_bytes); without a credential it never does. Beside the sizes, the catalogue: offers, one per GPU model pooled across every host's cards of it, each with its model, floors and its own price per second and per hour (no speed: how fast a job runs depends on the host and the job, so a renter compares models), and filters, floors with no price that accept every offer meeting them and give their price range, each with the same offered, available_now, free_share and short_of (and, signed in, devices and devices_free). A renter may read the GPU model, never the host, the node or the device. An order (run-job) names an offer, a filter or a size, and its receipt names what it was placed as and its price. It is told again as it changes, as Menu telemetry: with no credential on the public surface's events stream, without the counts, and on an account's events stream with them; a page or an agent that watches it opens a stream rather than reading it again. Takes no parameters; needs no credential.",
+            Description: "On an account's route, own_models lists the cards on the account's own nodes, which run-job's Model orders by, placed only on them and at no price (the private fleet). While the platform's market.own_nodes_only holds, an account's menu counts only the nodes registered on it, a person's or a workspace's, since only they take its orders; the public surface and the admin lane count every node. The menu: the sizes a job may be ordered by, each with its name, its floors (device memory, compute API and version, host memory, disk) and its price per second in one currency, the fee included, the most disk an order may ask for and what each GiB past a size's own costs a second, whether the platform offers it and has room for it now, free_share, how much of its room is free (1 all, 0 an order queues), and short_of, why it has none: a booking that ends, or a node short of disk that may outlast an order's deadline. Signed in, each size, offer and filter also counts its devices (devices, devices_free) and says the most disk and the largest image an order of it can get now (disk_most_bytes, image_most_bytes); without a credential it never does. Beside the sizes, the catalogue: offers, one per GPU model pooled across every host's cards of it, each with its model, floors and its own price per second and per hour (no speed: how fast a job runs depends on the host and the job, so a renter compares models), and filters, floors with no price that accept every offer meeting them and give their price range, each with the same offered, available_now, free_share and short_of (and, signed in, devices and devices_free). A renter may read the GPU model, never the host, the node or the device. An order (run-job) names an offer, a filter or a size, and its receipt names what it was placed as and its price. It is told again as it changes, as Menu telemetry: with no credential on the public surface's events stream, without the counts, and on an account's events stream with them; a page or an agent that watches it opens a stream rather than reading it again. Takes no parameters; needs no credential.",
             ParametersSchema: $$"""
                 {
                   "description": "The menu: each size's floors and price, whether it is offered and has room now, why it has none (short_of), and the windows and bounds an order is sized against. Each field below says what it means. Takes no parameters.",
@@ -209,6 +223,21 @@ public static class MenuQueries
                     "required": ["cloud", "currency", "sizes", "offers", "filters"],
                     "properties": {
                       "cloud": { "type": "string" },
+                      "own_models": {
+                        "type": ["array", "null"],
+                        "description": "On an account's route only (null on the public surface and the admin lane): the cards on the nodes registered on the account, a person's or a workspace's, one per model as the nodes report it, up or not (spec#291, the private fleet). run-job's Model orders one by its model, placed only on those nodes and at no price. devices: how many of its cards are up on the account's nodes; devices_free: how many of them could start an order at once. Empty when the account has no node with a card.",
+                        "items": {
+                          "type": "object",
+                          "required": ["model", "memory_bytes", "compute", "devices", "devices_free"],
+                          "properties": {
+                            "model": { "type": "string", "description": "The card's name as its node reports it: what run-job's Model takes" },
+                            "memory_bytes": { "type": "integer", "description": "The least device memory its cards report" },
+                            "compute": { "type": "object", "properties": { "api": { "type": "string" } } },
+                            "devices": { "type": "integer" },
+                            "devices_free": { "type": "integer" }
+                          }
+                        }
+                      },
                       "currency": { "type": ["string", "null"], "description": "ISO 4217; null when nothing is published" },
                       "max_disk_bytes": { "type": ["integer", "null"], "description": "The most disk an order may ask for with run-job's DiskBytes; null when no disk is sold past a size's own" },
                       "extra_disk_price_per_gib_second": { "type": ["number", "null"], "description": "What each GiB of an order's disk past its size's disk_bytes, rounded up, adds to its price per second, the fee included" },

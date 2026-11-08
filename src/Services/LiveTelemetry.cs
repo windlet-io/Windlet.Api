@@ -66,7 +66,7 @@ public sealed class LiveTelemetry
     private JsonObject? _menu;
     private string? _menuText;
     private JsonObject? _openMenu;
-    /// <summary>While market.own_nodes_only holds (spec#290): each account's menu of its own nodes, from the latest read, and the last told to its streams.</summary>
+    /// <summary>Each account's own menu (spec#290, #291): the cards on its own nodes, and while market.own_nodes_only holds only its own nodes counted, from the latest read, and the last told to its streams.</summary>
     private Func<string, object>? _mine;
     private readonly Dictionary<string, (string Text, JsonObject Envelope)> _accountMenus = new(StringComparer.Ordinal);
     private string? _openMenuText;
@@ -91,7 +91,7 @@ public sealed class LiveTelemetry
     /// <summary>An account's own stream: signed in, on an account's route, not the admin lane's.</summary>
     private static bool OwnStream(Listener l) => !l.Open && !l.Admin && l.Account is not null;
 
-    /// <summary>The menu a stream is told as it opens: the public one, the account's own while market.own_nodes_only holds, else the signed-in one.</summary>
+    /// <summary>The menu a stream is told as it opens: the public one, the account's own (spec#290, #291) once a read gave one, else the signed-in one.</summary>
     private JsonObject? MenuFor(Listener listener, DateTime now)
     {
         if (listener.Open) return _openMenu;
@@ -106,8 +106,8 @@ public sealed class LiveTelemetry
     }
 
     /// <summary>Tells the menu to the signed-in streams, and the menu with no counts to the public ones, each when it differs from
-    /// the last told to them; whether either was. With mine, while market.own_nodes_only holds (spec#290), each account's own stream
-    /// is told its account's menu, of its own nodes alone, and the admin lane's the whole one.</summary>
+    /// the last told to them; whether either was. With mine, each account's own stream is told its account's menu, with the cards on its
+    /// own nodes (spec#291) and, while market.own_nodes_only holds, of its own nodes alone (spec#290), and the admin lane's the whole one.</summary>
     public bool TellMenu(object answer, object open, DateTime now, Func<string, object>? mine = null)
     {
         var data = JsonSerializer.SerializeToNode(answer) ?? new JsonObject();

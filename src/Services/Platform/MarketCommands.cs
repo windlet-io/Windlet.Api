@@ -161,7 +161,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
         if (!settingsRead) throw new PlatformUnavailableException("The menu's prices and disks could not be read; try again in a moment.");
         var setMenu = menu.SetBy(set);
-        var (size, label, accepting) = Asked(setMenu, payload, data);
+        var model = Text(data, "Model");
+        var (size, label, accepting) = model is null ? Asked(setMenu, payload, data) : await OwnCardAsync(setMenu, payload, data, model, tenantId);
+        var ownCard = model is not null;
         var (read, existing) = await market.TryGetOrderAsync(id);
         if (!read) throw new PlatformUnavailableException("The orders could not be read; try again in a moment.");
         if (existing is not null) throw new InvalidPayloadException("CorrelationId: an order with this id exists; mint a fresh one for a new order.", new { field = "CorrelationId" });
@@ -199,15 +201,25 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         else if (disk is null)
             throw new InvalidPayloadException($"Land: {label} sells no disk, and what a job lands waits on its disk. Order one with a disk_bytes.", new { field = "Land" });
         await ResolveStorageAsync(tenantId, label, disk, payload);
-        var priced = Priced(setMenu, size, accepting, disk, data["MaxPricePerSecond"], label);
+        // An own card has no price (spec#291): the account pays for its own machines by the month, never by the second.
+        IReadOnlyList<(Size Floors, double Price)> priced = ownCard ? [(size, 0d)] : Priced(setMenu, size, accepting, disk, data["MaxPricePerSecond"], label);
         if (own && await images.TryGetBytesAsync(image) is { } imageBytes)
         {
             // What market-pm places it by: the order's own floors, its card one the offers kept after the cap name (Menu.FloorsOf).
-            await HeldSomewhereAsync([accepting is null ? size : size with { DeviceNames = [.. priced.SelectMany(p => p.Floors.DeviceNames ?? [])] }], label, imageBytes, tenantId, PlatformSettings.OwnNodesOnly(set));
+            await HeldSomewhereAsync([accepting is null ? size : size with { DeviceNames = [.. priced.SelectMany(p => p.Floors.DeviceNames ?? [])] }], label, imageBytes, tenantId, ownCard || PlatformSettings.OwnNodesOnly(set));
             payload["ImageBytes"] = imageBytes;
         }
         payload["PricePerSecond"] = priced.Max(p => p.Price);
-        if (accepting is not null)
+        if (ownCard)
+        {
+            payload.Remove("Size");
+            payload["Asked"] = Placement.OwnOffer;
+            payload["Accepted"] = new JsonArray(new JsonObject
+            {
+                ["Offer"] = Placement.OwnOffer, ["PricePerSecond"] = 0d, ["Model"] = size.DeviceNames![0], ["DeviceNames"] = new JsonArray(size.DeviceNames[0])
+            });
+        }
+        else if (accepting is not null)
         {
             payload.Remove("Size");
             payload["Asked"] = size.Name;
@@ -240,7 +252,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (named > 1)
             throw new InvalidPayloadException($"Offer: an order names one of Offer, Filter or Size, never more: Offer for one GPU model, Filter for any model that meets its floors. {choices}", new { field = offerName is not null ? "Offer" : "Filter" });
         if (named == 0)
-            throw new InvalidPayloadException($"Offer: name what to run on, Offer for one GPU model or Filter for any model that meets its floors. {choices}", new { field = "Offer" });
+            throw new InvalidPayloadException($"Offer: name what to run on, Model for a card on the account's own nodes (get-menu's own_models), Offer for one GPU model or Filter for any model that meets its floors. {choices}", new { field = "Offer" });
         if (offerName is not null)
         {
             var offer = setMenu.Offers.FirstOrDefault(o => string.Equals(o.Id, offerName, StringComparison.Ordinal))
@@ -262,6 +274,27 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var size = setMenu.Find(sizeName)
             ?? throw new InvalidPayloadException($"Size: '{sizeName}' is not on the menu. The sizes are {string.Join(", ", setMenu.Sizes.Select(s => s.Name))}. {choices}", new { field = "Size" });
         return (size, $"size {size.Name}", null);
+    }
+
+    /// <summary>
+    /// An order by its account's own card (spec#291, the private fleet): Model, a device name a node of the account on the market reports, as
+    /// get-menu's own_models lists them, whitespace and case aside. Its floors are that card's (<see cref="Placement.OwnCard"/>), with the disk of
+    /// the size its device memory makes it, or the menu's smallest, unless DiskBytes asks for more. Placed only on the account's own nodes,
+    /// whatever market.own_nodes_only says, at no price. Refused, naming the account's own models, when none reports it.
+    /// </summary>
+    private async Task<(Size Floors, string Label, IReadOnlyList<Offer>? Accepting)> OwnCardAsync(Menu setMenu, JsonObject payload, JsonObject data, string model, string tenantId)
+    {
+        if (Text(payload, "Size") is not null || Text(data, "Offer") is not null || Text(data, "Filter") is not null)
+            throw new InvalidPayloadException("Model: an order names one of Model, Offer, Filter or Size, never more: Model for a card on the account's own nodes (get-menu's own_models), Offer or Filter for the platform's.", new { field = "Model" });
+        var (read, nodes) = await market.TryGetKeyedNodesAsync();
+        if (!read) throw new PlatformUnavailableException("The account's nodes could not be read; try again in a moment.");
+        var models = Placement.OwnModels(Placement.Own(nodes, tenantId, true));
+        var card = models.FirstOrDefault(m => string.Equals(m.Name, model.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidPayloadException(models.Count == 0
+                ? $"Model: no node of this account reports a card, so none is named '{model}'. Bring a machine on first (the onboard-a-node workflow), then read get-menu's own_models."
+                : $"Model: no node of this account reports a card named '{model}'. Its cards are {string.Join(", ", models.Select(m => m.Name))}: read get-menu's own_models and copy a model as it is.", new { field = "Model" });
+        var disk = setMenu.SizeFor(card.MemoryBytes)?.DiskBytes ?? setMenu.Sizes.Select(s => s.DiskBytes).Where(d => d is > 0).Min();
+        return (Placement.OwnCard(card, disk), $"model {card.Name}", null);
     }
 
     /// <summary>

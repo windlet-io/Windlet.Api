@@ -127,14 +127,15 @@ public sealed class Menu
 
     /// <summary>
     /// What is wrong with the menu's offers and filters, in words, none when nothing is: an id not of <see cref="NameShape"/> or used twice
-    /// across offers and filters, an offer with no device name, a device name two offers claim (a card sells as one offer), and a filter that
-    /// accepts no offer.
+    /// across offers and filters, or <see cref="Placement.OwnOffer"/>, an offer with no device name, a device name two offers claim (a card sells
+    /// as one offer), and a filter that accepts no offer.
     /// </summary>
     public IReadOnlyList<string> Problems()
     {
         var problems = new List<string>();
         var ids = Offers.Select(o => o.Id).Concat(Filters.Select(f => f.Id)).ToList();
         problems.AddRange(ids.Where(id => !NameShape.IsMatch(id)).Select(id => $"'{id}' is not a name of lowercase letters, digits and hyphens"));
+        problems.AddRange(ids.Where(id => id == Placement.OwnOffer).Select(id => $"'{id}' is the name an order by an account's own card is taken with (spec#291), never an offer's or a filter's"));
         problems.AddRange(ids.GroupBy(id => id, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => $"'{g.Key}' names more than one offer or filter"));
         problems.AddRange(Offers.Where(o => o.DeviceNames.Count == 0).Select(o => $"offer '{o.Id}' names no device"));
         problems.AddRange(Offers.SelectMany(o => o.DeviceNames.Select(n => (Name: n.Trim(), o.Id)))

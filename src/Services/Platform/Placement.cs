@@ -215,6 +215,45 @@ public static class Placement
     public static IReadOnlyList<NodeRecord> Own(IReadOnlyList<NodeRecord> nodes, string account, bool ownOnly) =>
         ownOnly ? [.. nodes.Where(n => string.Equals(n.AccountId, account, StringComparison.Ordinal))] : nodes;
 
+    /// <summary>
+    /// The accepted offer an order by its account's own card is written with (spec#291, the private fleet): run-job's Model, a card a node of the
+    /// account reports, at no price, since own cards are paid by the month. No menu offer or filter is ever named so (<see cref="Menu.Problems"/>),
+    /// and an order that accepts it is placed only on a node of its own account, whatever market.own_nodes_only says (<see cref="For"/>), as
+    /// market-pm places it.
+    /// </summary>
+    public const string OwnOffer = "own";
+
+    /// <summary>Whether an order was taken by its account's own card (<see cref="OwnOffer"/>).</summary>
+    public static bool ByOwnCard(Order order) => order.Accepted.Any(a => string.Equals(a.Offer, OwnOffer, StringComparison.Ordinal));
+
+    /// <summary>The nodes an order may go to: its account's own (<see cref="Own"/>) while market.own_nodes_only holds or it was taken by an own card, else every node.</summary>
+    public static IReadOnlyList<NodeRecord> For(Order order, IReadOnlyList<NodeRecord> nodes, bool ownOnly) => Own(nodes, order.AccountId, ownOnly || ByOwnCard(order));
+
+    /// <summary>
+    /// The card models on an account's own nodes (spec#291), what get-menu's own_models lists and run-job's Model takes: one per device name the
+    /// nodes on the market that hold a key report, whitespace at either end and case aside, with the least device memory and the compute API
+    /// those cards report, up or not. A device that reports no id, name or compute API is none.
+    /// </summary>
+    public static IReadOnlyList<OwnModel> OwnModels(IReadOnlyList<NodeRecord> own) =>
+    [
+        .. own.Where(n => n.OnMarket && n.KeyHash is not null)
+            .SelectMany(n => n.Devices.OfType<JsonObject>())
+            .Select(d => (Id: BestEvents.Text(d, "id"), Name: BestEvents.Text(d, "name")?.Trim(),
+                Memory: d["memory"] is JsonObject m && m["total_bytes"] is JsonValue t && t.TryGetValue<long>(out var bytes) ? bytes : 0,
+                Api: d["compute"] is JsonArray apis ? apis.OfType<JsonObject>().Select(c => BestEvents.Text(c, "api")).FirstOrDefault(a => a is { Length: > 0 }) : null))
+            .Where(d => d.Id is not null && d.Name is { Length: > 0 } && d.Api is not null)
+            .GroupBy(d => d.Name!, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new OwnModel(g.First().Name!, g.Min(d => d.Memory), g.First().Api!))
+            .OrderBy(m => m.Name, StringComparer.Ordinal)
+    ];
+
+    /// <summary>
+    /// The floors an order by an own card is held to (spec#291): the card by its name, its device memory and compute API as its readings say,
+    /// no host memory or node floor (the account's own machines are its own to size), the disk the order holds and no price.
+    /// </summary>
+    public static Size OwnCard(OwnModel model, long? diskBytes) =>
+        new(OwnOffer, null, model.MemoryBytes, new Compute(model.Api, null), null, 1, 0, diskBytes, [model.Name]);
+
     public const string WaitNotOffered = "not_offered";
     public const string WaitNetwork = "network";
     public const string WaitPort = "port";
@@ -370,6 +409,9 @@ public sealed record DeviceSizes(string Device, IReadOnlyList<string> SellsAs, N
 
 /// <summary>One size's node floors on a node (spec#287): whether it meets every one, and each.</summary>
 public sealed record SizeFloors(string Size, bool Met, IReadOnlyList<NodeFloor> Floors);
+
+/// <summary>A card model on an account's own nodes (spec#291): its name as they report it, the least device memory of its cards and their compute API.</summary>
+public sealed record OwnModel(string Name, long MemoryBytes, string Api);
 
 /// <summary>One node floor of a size: what it needs, what the node has (null when it said none) and whether that meets it.</summary>
 public sealed record NodeFloor(string Floor, long Needs, long? Has, bool Met);

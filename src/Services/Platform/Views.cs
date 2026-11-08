@@ -357,9 +357,10 @@ public static class Views
     /// devices serving it that are free (null when it is not offered). The counts themselves only when <paramref name="counts"/>: the
     /// public surface never tells how many devices the platform has (behavioralstate/spec#187).
     /// </summary>
-    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts, IReadOnlyList<string> sites, IReadOnlyList<string> sizesWithNetwork, IReadOnlyList<string> sizesWithPort, long relayGibPerOrder, IReadOnlyList<string> sizesThatLand, long? inputSeconds = null, Func<Size, (long Low, long High, DateTime MeasuredSince)?>? download = null, Func<Size, long?>? imageMost = null, Func<Size, IReadOnlyList<string>>? shortOf = null, Func<Size, long?>? diskMost = null, Served? network = null, Served? port = null, Served? land = null) => new
+    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts, IReadOnlyList<string> sites, IReadOnlyList<string> sizesWithNetwork, IReadOnlyList<string> sizesWithPort, long relayGibPerOrder, IReadOnlyList<string> sizesThatLand, long? inputSeconds = null, Func<Size, (long Low, long High, DateTime MeasuredSince)?>? download = null, Func<Size, long?>? imageMost = null, Func<Size, IReadOnlyList<string>>? shortOf = null, Func<Size, long?>? diskMost = null, Served? network = null, Served? port = null, Served? land = null, IReadOnlyList<object>? ownModels = null) => new
     {
         cloud = "windlet",
+        own_models = ownModels,
         currency = menu.Sizes.Count == 0 && menu.Offers.Count == 0 ? null : menu.Currency,
         max_disk_bytes = menu.MaxDiskBytes,
         extra_disk_price_per_gib_second = menu.ExtraDiskPricePerGibSecond,

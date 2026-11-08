@@ -205,7 +205,7 @@ public static class AccountQueries
         var (placedRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
         var (outputsRead, outputs) = placedRead ? await market.TryGetPendingOutputOrdersAsync() : (false, []);
         if (!outputsRead) return null;
-        return queued.ToDictionary(o => o.Id, o => Placement.WaitsFor(o, menu, Placement.Own(nodes, o.AccountId, ownOnly), placed, outputs), StringComparer.Ordinal);
+        return queued.ToDictionary(o => o.Id, o => Placement.WaitsFor(o, menu, Placement.For(o, nodes, ownOnly), placed, outputs), StringComparer.Ordinal);
     }
 
     public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader, ITelemetryReader telemetry, AppSettings settings)

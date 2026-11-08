@@ -1,0 +1,133 @@
+using System.Net;
+using System.Text.Json;
+using Windlet.Services.Platform;
+
+namespace Windlet.Tests;
+
+/// <summary>
+/// An account's own cards (spec#291, the private fleet): get-menu lists the cards on the account's own nodes by model, run-job's Model orders
+/// one with no platform offer naming it, at no price, and the order waits for and is placed on the account's own nodes alone, whatever
+/// market.own_nodes_only says.
+/// </summary>
+[TestFixture]
+public class OwnCardTests
+{
+    private const long GiB = 1024L * 1024 * 1024;
+    private const string H100 = "NVIDIA H100 80GB HBM3";
+    private WindletServerFactory _factory = null!;
+    private string _renter = null!;
+    private HttpClient _agent = null!;
+    private string _stranger = null!;
+
+    private static object Card(string name, long memory = 80 * GiB) => new
+    {
+        id = "GPU-own-0", vendor = "nvidia", name, memory = new { total_bytes = memory, free_bytes = memory },
+        compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
+    };
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _factory = new WindletServerFactory();
+        _renter = Guid.NewGuid().ToString();
+        _stranger = Guid.NewGuid().ToString();
+        _agent = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _agent.Dispose();
+        _factory.Dispose();
+    }
+
+    private async Task<string> Node(string account, string name, object card, bool up = true)
+    {
+        var (key, node, _) = await Testbed.NodeKeyFor(_factory, account, name);
+        using var client = _factory.WithKey(key);
+        var sent = await client.PostAsync($"/api/best/tenants/{account}/commands", Testbed.Envelope("report-readings", "ReportReadings",
+            new { TenantId = account, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { card }, HostMemoryBytes = 200 * GiB, FreeDiskBytes = 400 * GiB }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        if (up) _factory.Market.Up(account, node);
+        return node;
+    }
+
+    private Task<HttpResponseMessage> RunJob(string order, object what)
+    {
+        var body = new Dictionary<string, object?> { ["CorrelationId"] = order, ["TenantId"] = _renter, ["Image"] = "busybox:1.36", ["DeadlineSeconds"] = 600 };
+        foreach (var property in what.GetType().GetProperties()) body[property.Name] = property.GetValue(what);
+        return _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob", body));
+    }
+
+    private async Task<JsonElement> OwnModels() =>
+        (await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"))).GetProperty("own_models");
+
+    private async Task<string[]?> WaitsFor(string order) =>
+        (await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-orders"))).GetProperty("orders").EnumerateArray()
+            .Single(o => o.GetProperty("order").GetString() == order).GetProperty("waits_for") is { ValueKind: JsonValueKind.Array } w ? [.. w.EnumerateArray().Select(r => r.GetString()!)] : null;
+
+    [Test]
+    public async Task An_account_orders_a_card_no_offer_names_by_its_model_on_its_own_nodes_alone_at_no_price()
+    {
+        Assert.That((await OwnModels()).GetArrayLength(), Is.Zero, "no node of its own");
+        await Node(_stranger, "strangers-h100", Card(H100));
+
+        var refused = await RunJob(Guid.NewGuid().ToString(), new { Model = H100 });
+        var said = await refused.Content.ReadAsStringAsync();
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
+        Assert.That(said, Does.Contain("Model").And.Contain("onboard-a-node"), "a stranger's H100 is no card of the account's");
+
+        await Node(_renter, "own-h100", Card(H100), up: false);
+        var models = await OwnModels();
+        var h100 = models.EnumerateArray().Single();
+        Assert.That((h100.GetProperty("model").GetString(), h100.GetProperty("memory_bytes").GetInt64(), h100.GetProperty("devices").GetInt32()), Is.EqualTo((H100, 80 * GiB, 0)),
+            "listed while its node is not up, counted only once it is; the stranger's is not the account's");
+
+        var order = Guid.NewGuid().ToString();
+        var sent = await RunJob(order, new { Model = "nvidia h100 80gb hbm3 " });
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        Assert.That(await WaitsFor(order), Is.EqualTo(new[] { Placement.ShortDown }), "only its own card serves it, and its node is not up: the stranger's free H100 never takes it, with market.own_nodes_only off");
+
+        await Node(_renter, "own-h100-2", Card(H100));
+        h100 = (await OwnModels()).EnumerateArray().Single();
+        Assert.That((h100.GetProperty("devices").GetInt32(), h100.GetProperty("devices_free").GetInt32()), Is.EqualTo((1, 1)));
+        Assert.That(await WaitsFor(order), Is.Empty, "its own card could take it now");
+
+        var board = await Testbed.Json(await _factory.AsPlatform().GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
+        var queued = board.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order);
+        var accepted = queued.GetProperty("accepted").EnumerateArray().Single();
+        Assert.That((accepted.GetProperty("offer").GetString(), accepted.GetProperty("price_per_second").GetDouble(), accepted.GetProperty("device_names")[0].GetString()),
+            Is.EqualTo((Placement.OwnOffer, 0d, H100)), "market-pm places it by the card's name, on the account's own nodes, at no price");
+        Assert.That(queued.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(80 * GiB), "the card's own device memory");
+    }
+
+    [Test]
+    public async Task A_model_the_account_has_no_card_of_or_named_beside_a_size_is_refused_in_words()
+    {
+        await Node(_renter, "own-l40s", Card("NVIDIA L40S", 48 * GiB));
+        var refused = await RunJob(Guid.NewGuid().ToString(), new { Model = H100 });
+        var said = await refused.Content.ReadAsStringAsync();
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
+        Assert.That(said, Does.Contain("NVIDIA L40S").And.Contain("own_models"), "names the account's own cards");
+
+        var both = await RunJob(Guid.NewGuid().ToString(), new { Model = "NVIDIA L40S", Size = "small" });
+        Assert.That(both.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await both.Content.ReadAsStringAsync(), Does.Contain("one of Model, Offer, Filter or Size"));
+    }
+
+    [Test]
+    public async Task The_public_surface_and_the_admin_lane_list_no_own_models()
+    {
+        await Node(_renter, "own-h100", Card(H100));
+        using var anonymous = _factory.CreateClient();
+        var open = await Testbed.Json(await anonymous.GetAsync("/api/best/public/queries/get-menu"));
+        Assert.That(open.TryGetProperty("own_models", out var none) ? none.ValueKind : JsonValueKind.Null, Is.EqualTo(JsonValueKind.Null));
+    }
+
+    [Test]
+    public void No_menu_offer_or_filter_may_be_named_as_an_own_card_is_taken()
+    {
+        var menu = new Menu { Offers = [new Offer(Placement.OwnOffer, "Own", null, ["NVIDIA H100 80GB HBM3"], 80 * GiB, new Compute("cuda", "12"), null, null, 0.001)] };
+        Assert.That(menu.Problems(), Has.Some.Contains("'own' is the name an order by an account's own card is taken with"));
+    }
+}
