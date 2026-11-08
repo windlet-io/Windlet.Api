@@ -203,7 +203,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (own && await images.TryGetBytesAsync(image) is { } imageBytes)
         {
             // What market-pm places it by: the order's own floors, its card one the offers kept after the cap name (Menu.FloorsOf).
-            await HeldSomewhereAsync([accepting is null ? size : size with { DeviceNames = [.. priced.SelectMany(p => p.Floors.DeviceNames ?? [])] }], label, imageBytes);
+            await HeldSomewhereAsync([accepting is null ? size : size with { DeviceNames = [.. priced.SelectMany(p => p.Floors.DeviceNames ?? [])] }], label, imageBytes, tenantId, PlatformSettings.OwnNodesOnly(set));
             payload["ImageBytes"] = imageBytes;
         }
         payload["PricePerSecond"] = priced.Max(p => p.Price);
@@ -288,17 +288,19 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// An image no node that serves what the order accepts pulls is refused at once, naming it (spec#163): the nodes on the market that
     /// hold a key and serve any of its floors (<see cref="Placement.Serves"/>, an order running on one holding its image room floor as market-pm holds it) each said their image bound, and every one is under the
     /// image's layers. With no such node at all, or nodes that cannot be read, the order is taken and waits as any other; market-pm places
-    /// it only on a node that holds the image.
+    /// it only on a node that holds the image. While market.own_nodes_only holds, only the account's own nodes count (spec#290), as
+    /// market-pm places it.
     /// </summary>
-    private async Task HeldSomewhereAsync(IReadOnlyList<Size> floors, string label, long imageBytes)
+    private async Task HeldSomewhereAsync(IReadOnlyList<Size> floors, string label, long imageBytes, string tenantId, bool ownOnly)
     {
-        var (read, nodes) = await market.TryGetKeyedNodesAsync();
+        var (read, all) = await market.TryGetKeyedNodesAsync();
+        var nodes = Placement.Own(all, tenantId, ownOnly);
         var (placedRead, placed) = read ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
         if (!read || !placedRead) return;
         var serving = nodes.Where(n => floors.Any(f => Placement.Serves(n, f, menu, placed))).ToList();
         if (serving.Count == 0 || serving.Any(n => Placement.HoldsImage(n, imageBytes))) return;
         var largest = serving.Max(n => n.ImageBoundBytes!.Value);
-        throw new InvalidPayloadException($"Image: its layers are {Gigabytes(imageBytes)} as the registry holds them, and no node on the market that serves {label} pulls an image that large: the largest any takes is {Gigabytes(largest)}. Make the image smaller (build it on a runtime get-runtimes lists and keep only what the job needs), or order it again later.",
+        throw new InvalidPayloadException($"Image: its layers are {Gigabytes(imageBytes)} as the registry holds them, and no node on the market that serves {label}{(ownOnly ? " and takes this account's orders" : "")} pulls an image that large: the largest any takes is {Gigabytes(largest)}. Make the image smaller (build it on a runtime get-runtimes lists and keep only what the job needs), or order it again later.",
             new { field = "Image", image_bytes = imageBytes, largest_image_bytes = largest });
     }
 

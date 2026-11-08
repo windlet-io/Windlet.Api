@@ -49,6 +49,8 @@ public sealed partial record PlatformSettingDefinition(string Name, string Label
             JsonValue v when v.TryGetValue<string>(out var s) => s.Trim(),
             _ => null
         };
+        if (Unit == PlatformSettings.Flag)
+            return text is "0" or "1" ? (text, null) : (null, $"Value must be 1 (on) or 0 (off) for {Name}, as a digit or a JSON integer.");
         var bounds = $"between {Minimum} and {Maximum} {Unit} for {Name} ({PlatformSettings.Show(this, Minimum)} to {PlatformSettings.Show(this, Maximum)})";
         if (text is null || !WholeNumber().IsMatch(text))
             return (null, $"Value must be a whole number of {Unit}, as digits or a JSON integer, {bounds}.");
@@ -109,6 +111,8 @@ public static partial class PlatformSettings
     public const int MostSites = 64;
     private const int MostSitesLength = 4096;
 
+    /// <summary>The unit of a setting that is on (1) or off (0): its refusal and its value say so in words.</summary>
+    public const string Flag = "flag";
     private const string PerHour = "millionths per hour";
     private const string Hundredths = "hundredths";
     private const string Millionths = "millionths";
@@ -213,7 +217,7 @@ public static partial class PlatformSettings
             "How much one order's port may carry through the gateway, both directions counted, read when the gateway routes a request: past it, its requests are refused in words, and one open is cut. The gateway counts afresh when it restarts, so this is a guard and not a meter. Not priced yet: the gateway's logs say what orders carry, so a price can be set from real figures.", null),
         new(FleetReturnMultiplier, "The fleet's return multiplier", Hundredths, 100, 0, MostMultiplier,
             "What the fleet's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Each size's datacenter price per second is its base plus its return times this, on get-menu and on every order by size placed from then on; an order placed already keeps the price on its receipt. An offer's price is its own, which set-offers changes."),
-        new(MarketOwnNodesOnly, "Own nodes only", "0 or 1", 0, 0, 1,
+        new(MarketOwnNodesOnly, "Own nodes only", Flag, 0, 0, 1,
             "1: every node takes only orders of the account it is registered on, a person's or a workspace's, and an account's get-menu, short_of and waits_for count only its own nodes (behavioralstate/spec#290, the private fleet). 0: an order is placed on any account's node that fits, the marketplace. An order already placed stays where it is."),
         .. Disks,
         .. NodeFloors
@@ -326,5 +330,6 @@ public static partial class PlatformSettings
     public static string Show(PlatformSettingDefinition definition, long value) =>
         definition.Unit == "bytes" && value % GiB == 0 ? $"{value / GiB} GiB"
         : definition.Unit == BytesPerSecond && value % 1_000_000 == 0 ? $"{value / 1_000_000} MB/s"
+        : definition.Unit == Flag ? (value == 1 ? "on" : "off")
         : $"{value} {definition.Unit}";
 }

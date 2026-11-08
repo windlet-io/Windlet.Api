@@ -48,12 +48,13 @@ public class ImageBoundTests
         compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
     };
 
-    private async Task Node(string name, long? bound, long? room = null, bool draining = false, long hostMemoryBytes = 200L * 1024 * 1024 * 1024, object? device = null)
+    private async Task Node(string name, long? bound, long? room = null, bool draining = false, long hostMemoryBytes = 200L * 1024 * 1024 * 1024, object? device = null, string? owner = null)
     {
-        var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, name);
+        owner ??= _operator;
+        var (key, node, _) = await Testbed.NodeKeyFor(_factory, owner, name);
         using var client = _factory.WithKey(key);
-        var sent = await client.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-readings", "ReportReadings",
-            new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { device ?? A100 }, HostMemoryBytes = hostMemoryBytes, ImageBoundBytes = bound, ImageRoomBytes = room, Draining = draining }));
+        var sent = await client.PostAsync($"/api/best/tenants/{owner}/commands", Testbed.Envelope("report-readings", "ReportReadings",
+            new { TenantId = owner, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { device ?? A100 }, HostMemoryBytes = hostMemoryBytes, ImageBoundBytes = bound, ImageRoomBytes = room, Draining = draining }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
     }
 
@@ -100,6 +101,27 @@ public class ImageBoundTests
         using var door = _factory.CreateClient();
         var anonymous = await Testbed.Json(await door.GetAsync("/api/best/public/queries/get-menu"));
         Assert.That(anonymous.GetProperty("sizes")[0].TryGetProperty("image_most_bytes", out _), Is.False, "a caller no door authenticated reads no such figure");
+    }
+
+    [Test]
+    public async Task While_own_nodes_only_holds_an_image_is_held_to_the_accounts_own_nodes_and_the_refusal_names_no_strangers_bound()
+    {
+        await Node("lab-own", Small, owner: _renter);
+        await Node("lab-strangers", Large);
+        _factory.Images.Sizes[Image("qwen")] = 9_050_000_000L;
+        Assert.That((await RunJob(Image("qwen"), Guid.NewGuid().ToString())).StatusCode, Is.EqualTo(HttpStatusCode.Created), "the marketplace: the stranger's node pulls it");
+
+        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
+        var flag = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 2 }));
+        Assert.That(await flag.Content.ReadAsStringAsync(), Does.Contain("Value must be 1 (on) or 0 (off) for market.own_nodes_only"), "a flag's refusal says so in words");
+        var on = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 1 }));
+        Assert.That(on.StatusCode, Is.EqualTo(HttpStatusCode.Created), await on.Content.ReadAsStringAsync());
+
+        var refused = await RunJob(Image("qwen"), Guid.NewGuid().ToString());
+        var said = await refused.Content.ReadAsStringAsync();
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
+        Assert.That(said, Does.Contain("takes this account's orders").And.Contain("8.0 GB").And.Not.Contain("30.0 GB"),
+            "only the renter's own node counts (spec#290), and the stranger's bound is never told");
     }
 
     [Test]

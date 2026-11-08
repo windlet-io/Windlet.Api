@@ -6,11 +6,11 @@ An administrator sets market.own_nodes_only to 1. Two throwaway accounts are onb
 3. The order's waits_for reads ["not_offered"], and the account's get-menu counts no device of small.
 4. The account then brings up a node of its own. market-pm places the order there, never on the stranger's, and the account's menu counts that one card.
 
-The setting is put back to 0 at exit. Free, about a minute. Run it alone: while it holds, every other lane's orders wait for their own account's nodes.
+The setting is put back at exit to what the lane found. Free, about a minute. Run it alone: while it holds, every other lane's orders wait for their own account's nodes.
 
     python Windlet.Api/testbed/e2e-own-nodes.py
 
-THE RULE: the run cleans up after itself, whatever happens (atexit): the accounts, their nodes and their orders (`e2e_support.Cleanup`), and the setting.
+THE RULE: the run cleans up after itself, whatever happens (atexit): the accounts, their nodes and their orders (`e2e_support.Cleanup`), and the setting as it was found.
 """
 import atexit
 import hashlib
@@ -66,6 +66,19 @@ def setting(value):
     return http("POST", f"{API}/api/best/tenants/{PLATFORM}/commands", envelope, headers=AS_ADMIN)
 
 
+def found_setting():
+    s, r = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/get-platform-settings", headers=AS_ADMIN)
+    if s != 200:
+        fail(f"get-platform-settings answered {s}")
+    return next(x["value"] for x in r["settings"] if x["name"] == SETTING)
+
+
+def put_back(value):
+    s, r = setting(value)
+    if s != 201:
+        print(f"WARNING: {SETTING} could not be put back to {value}: {s} {str(r)[:200]}; set it by hand", flush=True)
+
+
 def keyed_account():
     tenant, email = new_account()
     atexit.register(Cleanup(tenant).run)
@@ -115,11 +128,12 @@ def order_of(tenant, key, order):
 
 
 require_consumer()
+found = found_setting()
+atexit.register(put_back, found)
 s, r = setting(1)
 if s != 201:
     fail(f"set-platform-setting {SETTING} answered {s}: {str(r)[:300]}")
-atexit.register(lambda: setting(0))
-print(f"ok: {SETTING} is 1", flush=True)
+print(f"ok: {SETTING} is 1 (it was {found}, and is put back at exit)", flush=True)
 
 renter, renter_key = keyed_account()
 stranger, _ = keyed_account()
