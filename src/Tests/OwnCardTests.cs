@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Windlet.Api.Services;
 using Windlet.Services.Platform;
 
 namespace Windlet.Tests;
@@ -41,12 +42,12 @@ public class OwnCardTests
         _factory.Dispose();
     }
 
-    private async Task<string> Node(string account, string name, object card, bool up = true)
+    private async Task<string> Node(string account, string name, object card, bool up = true, long freeDisk = 400 * GiB)
     {
         var (key, node, _) = await Testbed.NodeKeyFor(_factory, account, name);
         using var client = _factory.WithKey(key);
         var sent = await client.PostAsync($"/api/best/tenants/{account}/commands", Testbed.Envelope("report-readings", "ReportReadings",
-            new { TenantId = account, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { card }, HostMemoryBytes = 200 * GiB, FreeDiskBytes = 400 * GiB }));
+            new { TenantId = account, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { card }, HostMemoryBytes = 200 * GiB, FreeDiskBytes = freeDisk }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         if (up) _factory.Market.Up(account, node);
         return node;
@@ -75,7 +76,7 @@ public class OwnCardTests
         var refused = await RunJob(Guid.NewGuid().ToString(), new { Model = H100 });
         var said = await refused.Content.ReadAsStringAsync();
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
-        Assert.That(said, Does.Contain("Model").And.Contain("onboard-a-node"), "a stranger's H100 is no card of the account's");
+        Assert.That(said, Does.Contain("Model").And.Contain("connect-a-node"), "a stranger's H100 is no card of the account's");
 
         await Node(_renter, "own-h100", Card(H100), up: false);
         var models = await OwnModels();
@@ -113,6 +114,34 @@ public class OwnCardTests
         var both = await RunJob(Guid.NewGuid().ToString(), new { Model = "NVIDIA L40S", Size = "small" });
         Assert.That(both.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That(await both.Content.ReadAsStringAsync(), Does.Contain("one of Model, Offer, Filter or Size"));
+    }
+
+    [Test]
+    public async Task A_card_on_a_node_short_of_the_orders_disk_shows_none_free_and_its_order_may_ask_for_less()
+    {
+        await Node(_renter, "own-small-disk", Card(H100), freeDisk: 20 * GiB);
+        var h100 = (await OwnModels()).EnumerateArray().Single();
+        Assert.That(h100.GetProperty("disk_bytes").GetInt64(), Is.GreaterThan(20 * GiB), "the disk an order by this model takes unless it names another");
+        Assert.That(h100.GetProperty("devices_free").GetInt32(), Is.Zero, "own_models never differs from where the order can go");
+
+        var whole = Guid.NewGuid().ToString();
+        var sent = await RunJob(whole, new { Model = H100 });
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        Assert.That(await WaitsFor(whole), Is.EqualTo(new[] { Placement.ShortDisk }));
+
+        var small = Guid.NewGuid().ToString();
+        sent = await RunJob(small, new { Model = H100, DiskBytes = 10 * GiB });
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        Assert.That(await WaitsFor(small), Is.Empty, "the account's own machine is its own to size");
+    }
+
+    [TestCase("io.windlet.workflows.run-a-job")]
+    [TestCase("io.windlet.workflows.push-and-run-an-image")]
+    [TestCase("io.windlet.workflows.connect-a-node")]
+    public void The_recipes_an_account_follows_say_how_to_order_its_own_card(string id)
+    {
+        var recipe = JsonSerializer.Serialize(BestWorkflowCatalogue.BuildRecipe(id, "https://h"));
+        Assert.That(recipe, Does.Contain("own_models").And.Contain("Model"));
     }
 
     [Test]

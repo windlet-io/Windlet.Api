@@ -194,7 +194,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             payload["Port"] = answers;
             payload["Endpoint"] = settings.Gateway.Endpoint(id);
         }
-        var disk = OrderDisk(size, label, payload["DiskBytes"]);
+        var disk = OrderDisk(size, label, payload["DiskBytes"], ownCard);
         if (disk is { } bytes) payload["DiskBytes"] = bytes;
         else payload.Remove("DiskBytes");
         if (payload["Land"] is not JsonValue land || !land.TryGetValue<bool>(out var lands) || !lands) payload.Remove("Land");
@@ -278,8 +278,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>
     /// An order by its account's own card (spec#291, the private fleet): Model, a device name a node of the account on the market reports, as
-    /// get-menu's own_models lists them, whitespace and case aside. Its floors are that card's (<see cref="Placement.OwnCard"/>), with the disk of
-    /// the size its device memory makes it, or the menu's smallest, unless DiskBytes asks for more. Placed only on the account's own nodes,
+    /// get-menu's own_models lists them, whitespace and case aside. Its floors are that card's (<see cref="Placement.OwnCard"/>), with the disk
+    /// <see cref="Placement.OwnDisk"/> says unless DiskBytes names another. Placed only on the account's own nodes,
     /// whatever market.own_nodes_only says, at no price. Refused, naming the account's own models, when none reports it.
     /// </summary>
     private async Task<(Size Floors, string Label, IReadOnlyList<Offer>? Accepting)> OwnCardAsync(Menu setMenu, JsonObject payload, JsonObject data, string model, string tenantId)
@@ -291,10 +291,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var models = Placement.OwnModels(Placement.Own(nodes, tenantId, true));
         var card = models.FirstOrDefault(m => string.Equals(m.Name, model.Trim(), StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidPayloadException(models.Count == 0
-                ? $"Model: no node of this account reports a card, so none is named '{model}'. Bring a machine on first (the onboard-a-node workflow), then read get-menu's own_models."
+                ? $"Model: no node of this account reports a card, so none is named '{model}'. Bring a machine on first (the connect-a-node workflow), then read get-menu's own_models."
                 : $"Model: no node of this account reports a card named '{model}'. Its cards are {string.Join(", ", models.Select(m => m.Name))}: read get-menu's own_models and copy a model as it is.", new { field = "Model" });
-        var disk = setMenu.SizeFor(card.MemoryBytes)?.DiskBytes ?? setMenu.Sizes.Select(s => s.DiskBytes).Where(d => d is > 0).Min();
-        return (Placement.OwnCard(card, disk), $"model {card.Name}", null);
+        return (Placement.OwnCard(card, Placement.OwnDisk(setMenu, card)), $"model {card.Name}", null);
     }
 
     /// <summary>
@@ -349,12 +348,14 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>
     /// The order's disk: the size's own, or the DiskBytes it asks for, from the size's disk up to the menu's most
-    /// (behavioralstate/spec#190). Anything else is refused by name, never clamped.
+    /// (behavioralstate/spec#190). Anything else is refused by name, never clamped. An order by an own card takes any disk it names: nothing
+    /// is sold, and the account's own machine holds it or the order waits, saying disk (spec#291).
     /// </summary>
-    private long? OrderDisk(Size size, string label, JsonNode? asked)
+    private long? OrderDisk(Size size, string label, JsonNode? asked, bool ownCard)
     {
         if (asked is not JsonValue value || !value.TryGetValue<double>(out var raw)) return size.DiskBytes;
         var bytes = (long)raw;
+        if (ownCard) return bytes;
         var own = size.DiskBytes ?? 0;
         if (bytes == own) return bytes;
         if (menu.MaxDiskBytes is not { } most || menu.ExtraDiskPricePerGibSecond is null)

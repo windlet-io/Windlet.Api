@@ -157,8 +157,9 @@ public static class MenuQueries
             var own = Placement.Own(nodes, a, true);
             return [.. Placement.OwnModels(own).Select(m =>
             {
-                var (devices, free) = read ? Placement.Count(Placement.OwnCard(m, null), shown, own, placed, outputs) : (0, 0);
-                return (object)new { model = m.Name, memory_bytes = m.MemoryBytes, compute = new { api = m.Api }, devices, devices_free = free };
+                var disk = Placement.OwnDisk(shown, m);
+                var (devices, free) = read ? Placement.Count(Placement.OwnCard(m, disk), shown, own, placed, outputs) : (0, 0);
+                return (object)new { model = m.Name, memory_bytes = m.MemoryBytes, compute = new { api = m.Api }, disk_bytes = disk, devices, devices_free = free };
             })];
         }
 
@@ -228,13 +229,14 @@ public static class MenuQueries
                         "description": "On an account's route only (null on the public surface and the admin lane): the cards on the nodes registered on the account, a person's or a workspace's, one per model as the nodes report it, up or not (spec#291, the private fleet). run-job's Model orders one by its model, placed only on those nodes and at no price. devices: how many of its cards are up on the account's nodes; devices_free: how many of them could start an order at once. Empty when the account has no node with a card.",
                         "items": {
                           "type": "object",
-                          "required": ["model", "memory_bytes", "compute", "devices", "devices_free"],
+                          "required": ["model", "memory_bytes", "compute", "disk_bytes", "devices", "devices_free"],
                           "properties": {
                             "model": { "type": "string", "description": "The card's name as its node reports it: what run-job's Model takes" },
                             "memory_bytes": { "type": "integer", "description": "The least device memory its cards report" },
                             "compute": { "type": "object", "properties": { "api": { "type": "string" } } },
+                            "disk_bytes": { "type": ["integer", "null"], "description": "The disk an order by this model takes unless run-job's DiskBytes names another; devices_free counts by it" },
                             "devices": { "type": "integer" },
-                            "devices_free": { "type": "integer" }
+                            "devices_free": { "type": "integer", "description": "The cards up and free on a node with disk_bytes free. None free while devices is not 0 can be a node short of that disk: an order naming a smaller DiskBytes can still go there" }
                           }
                         }
                       },
