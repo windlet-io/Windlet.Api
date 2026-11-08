@@ -27,6 +27,6 @@
   "impact": {
     "categories": ["financial"],
     "confirmation": "recommended",
-    "warning": "The job is billed by the second at the price of what it runs on (the receipt's), with any disk past the size's, until it ends; tell the person the price before ordering."
+    "warning": "An order by Offer, Filter or Size is billed by the second at the price of what it runs on (the receipt's), with any disk past the size's, until it ends; tell the person the price before ordering. An order by Model runs on the account's own card at no price."
   }
 }
