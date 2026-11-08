@@ -291,7 +291,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var models = Placement.OwnModels(Placement.Own(nodes, tenantId, true));
         var card = models.FirstOrDefault(m => string.Equals(m.Name, model.Trim(), StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidPayloadException(models.Count == 0
-                ? $"Model: no node of this account reports a card, so none is named '{model}'. Bring a machine on first: the person signed in to this account registers it with register-node, and an agent's key cannot. Then read get-menu's own_models."
+                ? $"Model: no node of this account reports a card, so none is named '{model}'. A node shows its card once it reports its readings (get-nodes), so a node already registered need only come up, and registering its name again replaces its key. A new machine is registered with register-node by the signed-in person who owns the account or workspace, never with an agent's key. Then read get-menu's own_models."
                 : $"Model: no node of this account reports a card named '{model}'. Its cards are {string.Join(", ", models.Select(m => m.Name))}: read get-menu's own_models and copy a model as it is.", new { field = "Model" });
         return (Placement.OwnCard(card, Placement.OwnDisk(setMenu, card)), $"model {card.Name}", null);
     }
