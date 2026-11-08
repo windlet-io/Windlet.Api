@@ -16,14 +16,21 @@ public static class NodeOnboarding
     public const string Installer = "https://erske.upcloudobjects.com/windlet-releases/windlet-node/install.sh";
 
     /// <summary>What a machine needs for the startup script to install the node and join.</summary>
-    public const string Needs = "Linux on x86_64 with systemd (glibc 2.35 and Linux 5.8 or later, as Ubuntu 22.04 has), an NVIDIA driver, Docker with the NVIDIA container runtime, and curl, openssl and mkfs.ext4 (e2fsprogs), at least 24 GiB of memory as /proc/meminfo's MemTotal counts it, which a machine sold as 24 GB does not reach (8 GiB stay with the host and the smallest size needs 16 GiB for its job), and a disk of 200 GB or more (50 GiB stay free, and images and orders' disks share what is left: about 23 GiB on a 100 GB disk)";
+    public const string Needs = "Linux on x86_64 with systemd (glibc 2.35 and Linux 5.8 or later, as Ubuntu 22.04 has), an NVIDIA driver, Docker with the NVIDIA container runtime, and curl, openssl and mkfs.ext4 (e2fsprogs), at least 24 GiB of memory as /proc/meminfo's MemTotal counts it, which a machine sold as 24 GB does not reach (8 GiB stay with the host and the smallest size needs 16 GiB for its job), and the disk and memory answer.needs gives for the offers its cards sell as, which onboard-node's answer works out from the menu, so send it before the machine is chosen (the system, its images and its orders' disks share one disk, and 50 GiB of it stay free for pulls)";
     private const string TokenField = "onboarding_token";
+    private const string NeedsField = "needs";
+
+    /// <summary>What the system, Docker and the NVIDIA runtime take of a machine's disk, with room to spare: the node of spec#272 reported 144 GiB free on a 200 GB (186 GiB) disk.</summary>
+    public const long SystemGiB = 50;
+
+    /// <summary>What a node keeps free on its engine's disk while it pulls when its env names nothing: Windlet.Node's WINDLET_DISK_FLOOR default.</summary>
+    public const long DefaultDiskFloorGiB = 50;
 
     /// <summary>What a fleet machine keeps of its host memory for itself; its jobs share the rest, since it runs nothing but the node.</summary>
     public const int ReservedGiB = 8;
 
     /// <summary>What onboard-node answers, held until the door writes it into the 201 with where the node joins.</summary>
-    public static JsonObject Pending(string account, string node, string token, DateTime expiresAt, OwnerSettings? owner = null) => new()
+    public static JsonObject Pending(string account, string node, string token, DateTime expiresAt, OwnerSettings? owner = null, JsonArray? needs = null) => new()
     {
         ["node"] = node,
         ["account"] = account,
@@ -31,7 +38,8 @@ public static class NodeOnboarding
         [TokenField] = token,
         [nameof(OwnerSettings.DiskFloorGiB)] = owner?.DiskFloorGiB,
         [nameof(OwnerSettings.ImageBoundGiB)] = owner?.ImageBoundGiB,
-        [nameof(OwnerSettings.JobMemoryGiB)] = owner?.JobMemoryGiB
+        [nameof(OwnerSettings.JobMemoryGiB)] = owner?.JobMemoryGiB,
+        [NeedsField] = needs ?? []
     };
 
     public static bool IsPending(JsonObject answer) => answer[TokenField] is not null;
@@ -41,6 +49,38 @@ public static class NodeOnboarding
 
     /// <summary>The image bound a node pulls to when its env names none: Windlet.Node's WINDLET_IMAGE_BOUND default.</summary>
     public const long DefaultImageBoundGiB = 25;
+
+    /// <summary>
+    /// What a machine needs for a node to take each offer's orders with no DiskBytes past the offer's own (spec#272), from the menu as the
+    /// settings hold it: its disk (<see cref="SystemGiB"/>, the offer's disk, the disk floor and the offer's image room floor, since the order's
+    /// disk and the image share it), its memory (the offer's host memory for the jobs and <see cref="ReservedGiB"/> for the host), the image
+    /// bound its node must pull to, and the link it must measure. In whole GiB, rounded up.
+    /// </summary>
+    public static JsonArray NeedsOf(Menu shown, OwnerSettings owner)
+    {
+        static long Gib(long? bytes) => ((bytes ?? 0) + (1L << 30) - 1) >> 30;
+        var floor = owner.DiskFloorGiB ?? DefaultDiskFloorGiB;
+        return [.. shown.Offers.Select(o => (JsonNode)new JsonObject
+        {
+            ["offer"] = o.Id,
+            ["model"] = o.Model,
+            ["disk_gib"] = SystemGiB + Gib(o.DiskBytes) + floor + Gib(o.ImageRoomFloorBytes),
+            ["memory_gib"] = Gib(o.HostMemoryBytes) + ReservedGiB,
+            ["job_memory_gib"] = Gib(o.HostMemoryBytes),
+            ["image_bound_gib"] = Gib(o.ImageRoomFloorBytes),
+            ["link_bytes_per_second"] = o.DownloadFloorBytesPerSecond
+        })];
+    }
+
+    /// <summary>The offers whose needs what the script writes cannot meet, whatever the machine: an image bound or a job memory named under theirs.</summary>
+    private static string Short(JsonArray needs, OwnerSettings owner)
+    {
+        var bound = owner.ImageBoundGiB ?? DefaultImageBoundGiB;
+        var unbound = needs.OfType<JsonObject>().Where(n => (long)n["image_bound_gib"]! > bound).Select(n => $"{n["offer"]} ({n["image_bound_gib"]} GiB)").ToList();
+        var unmemoried = owner.JobMemoryGiB is { } job ? needs.OfType<JsonObject>().Where(n => (long)n["job_memory_gib"]! > job).Select(n => $"{n["offer"]} ({n["job_memory_gib"]} GiB)").ToList() : [];
+        return (unbound.Count == 0 ? "" : $" With the image bound this script sets, {bound} GiB{(owner.ImageBoundGiB is null ? " (the node's default)" : "")}, the node sells none of {string.Join(", ", unbound)}: send onboard-node again with ImageBoundGiB of at least the largest of those for them.")
+            + (unmemoried.Count == 0 ? "" : $" With JobMemoryGiB {owner.JobMemoryGiB}, it sells none of {string.Join(", ", unmemoried)}.");
+    }
 
     /// <summary>The 201's answer: the startup script with the token in it, and when the token stops working. The token is in the script alone.</summary>
     public static JsonObject Answer(JsonObject pending, string origin)
@@ -52,12 +92,14 @@ public static class NodeOnboarding
             (long?)pending[nameof(OwnerSettings.DiskFloorGiB)],
             (long?)pending[nameof(OwnerSettings.ImageBoundGiB)],
             (long?)pending[nameof(OwnerSettings.JobMemoryGiB)]);
+        var needs = pending[NeedsField] as JsonArray ?? [];
         return new JsonObject
         {
             ["node"] = node,
             ["expires_at"] = expiresAt,
+            ["needs"] = needs.DeepClone(),
             ["startup_script"] = Script(origin, account, node, (string)pending[TokenField]!, expiresAt, owner),
-            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node."
+            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} needs says, for each offer on the menu, the machine a node needs to take its orders with no DiskBytes past the offer's own: disk_gib (the system's {SystemGiB} GiB, the offer's disk, the disk floor and the offer's image room, which share one disk), memory_gib as MemTotal counts it (job_memory_gib for its jobs and {ReservedGiB} GiB for the host), image_bound_gib, the least image bound its node pulls to, and link_bytes_per_second, the least its link must measure to the registry; a card sells as its model's offer, so choose the machine by its card's.{Short(needs, owner)} It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node."
         };
     }
 

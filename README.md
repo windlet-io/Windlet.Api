@@ -226,7 +226,7 @@ declares and reads back through `IPlatformLogsFeed`. A stream with 8 of them wai
 | command | `approve-admin-registration`, `deny-admin-registration` (the approver is the credential, the code counted per administrator as a person's is) | the administrator's session only (`x-sender: person`) |
 | query | `get-fleet` (every node, the fleet's and those registered on an account: its `node_id`, `owner`, account, status on the market, state, key held, hardware as last reported, its free disk, the `sizes` each device is sold as and the floors that stop the next, and its `orders` not ended), `get-fleet-node` (`node=` its id or its name, `account=` with a name of a node registered on an account; with its readings, its orders and `jobs`, `jobs_truncated` and `key`) | the administrator's session, their agent's admin key |
 | events | `GET /events/stream` (SSE, `Last-Event-ID` resumes; `type`, `correlationId`, `source`), `GET /events` (the newest, filtered before the page is cut): the admin feed below | the administrator's session, their agent's admin key |
-| command | `onboard-node` (`Name`, and `DiskFloorGiB`, `ImageBoundGiB` and `JobMemoryGiB` for a machine the node's defaults do not fit; answers the machine's startup script once), `open-node`, `close-node`, `retire-node` (`Node`, `TenantId` only for a node registered on an account) | the administrator's session, their agent's admin key |
+| command | `onboard-node` (`Name`, and `DiskFloorGiB`, `ImageBoundGiB` and `JobMemoryGiB` for a machine the node's defaults do not fit; answers the machine's startup script once, and `needs`: for each offer on the menu, the machine's disk and memory, the image bound and the link a node needs to take its orders with no `DiskBytes` past the offer's own, spec#272), `open-node`, `close-node`, `retire-node` (`Node`, `TenantId` only for a node registered on an account) | the administrator's session, their agent's admin key |
 
 **The fleet** (spec#129): the platform's own nodes are onboarded on the reserved account `FleetTenantId` (`fleet-001`),
 held by no person: no session or agent key opens its route, only its nodes' keys, and Accounting holds no account for it.
@@ -275,7 +275,7 @@ the size, on get-menu, in the edge's placement and in market-pm's (the order car
 every reading; a node that said none meets none, and while an order runs on a node its image room holds as it was. An offer or a
 filter takes the floors of the size its device memory makes it (`Menu.SizeFor`). `get-menu` states each size's, offer's and filter's
 (`image_room_floor_bytes`, `download_floor_bytes_per_second`), a node page's `next` names the one it misses (`image_room`,
-`download`), and `onboard-node` refuses an `ImageBoundGiB` (25 GiB when left out) under the smallest size's image room floor.
+`download`), and `onboard-node` refuses an `ImageBoundGiB` (25 GiB when left out) under every size's image room floor, a size with none selling to any bound, and its answer names the offers the bound it writes sells none of.
 
 Every caller is held to a sliding window a minute long (`RateLimit`): an account's people and agents together
 (`GlobalPermitLimit` 120, its writes `WritePermitLimit` 120), the platform's credential apart. A node talks every few

@@ -79,6 +79,38 @@ public class AdminFleetTests
     }
 
     [Test]
+    public async Task Onboard_node_answers_from_the_menu_the_machine_each_offer_needs_and_names_the_offers_its_image_bound_sells_none_of()
+    {
+        foreach (var (name, value) in new[] { ("size.xlarge.image_room_bytes", 80L << 30), ("size.xlarge.download_bytes_per_second", 24_000_000L) })
+        {
+            var floor = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = name, Value = value }));
+            Assert.That(floor.StatusCode, Is.EqualTo(HttpStatusCode.Created), await floor.Content.ReadAsStringAsync());
+        }
+        var sent = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-needs" }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        var answer = (await Testbed.Json(sent)).GetProperty("answer");
+        var a100 = answer.GetProperty("needs").EnumerateArray().Single(n => n.GetProperty("offer").GetString() == "a100-80gb");
+        Assert.Multiple(() =>
+        {
+            Assert.That(a100.GetProperty("disk_gib").GetInt64(), Is.EqualTo(50 + 150 + 50 + 80), "the system's, the offer's 150 GiB disk, the 50 GiB pull floor and xlarge's 80 GiB image room share one disk (spec#272)");
+            Assert.That((a100.GetProperty("memory_gib").GetInt64(), a100.GetProperty("job_memory_gib").GetInt64()), Is.EqualTo((56L, 48L)));
+            Assert.That(a100.GetProperty("image_bound_gib").GetInt64(), Is.EqualTo(80));
+            Assert.That(a100.GetProperty("link_bytes_per_second").GetInt64(), Is.EqualTo(24_000_000));
+            Assert.That(answer.GetProperty("needs").GetArrayLength(), Is.EqualTo(4), "one per offer on the menu");
+            Assert.That(answer.GetProperty("note").GetString(), Does.Contain("25 GiB (the node's default), the node sells none of a100-80gb (80 GiB)"), "the other sizes have no floor here");
+            Assert.That(answer.GetProperty("needs").EnumerateArray().Single(n => n.GetProperty("offer").GetString() == "rtx-3090").GetProperty("link_bytes_per_second").ValueKind, Is.EqualTo(JsonValueKind.Null), "no floor, no link asked");
+            Assert.That(answer.GetProperty("note").GetString(), Does.Not.Contain("200 GB"));
+        });
+
+        var bound = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-needs-bound", ImageBoundGiB = 80, DiskFloorGiB = 20 }));
+        Assert.That(bound.StatusCode, Is.EqualTo(HttpStatusCode.Created), await bound.Content.ReadAsStringAsync());
+        var bounded = (await Testbed.Json(bound)).GetProperty("answer");
+        Assert.That(bounded.GetProperty("note").GetString(), Does.Not.Contain("sells none of"), "an 80 GiB bound pulls every offer's image");
+        Assert.That(bounded.GetProperty("needs").EnumerateArray().Single(n => n.GetProperty("offer").GetString() == "a100-80gb").GetProperty("disk_gib").GetInt64(),
+            Is.EqualTo(50 + 150 + 20 + 80), "the disk floor named is the one counted");
+    }
+
+    [Test]
     public async Task Onboard_node_writes_the_owner_settings_it_is_given_into_the_script()
     {
         var sent = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-small-disk", DiskFloorGiB = 20, ImageBoundGiB = 40, JobMemoryGiB = 17 }));
@@ -103,8 +135,16 @@ public class AdminFleetTests
         var unset = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-no-floor" }));
         Assert.That(unset.StatusCode, Is.EqualTo(HttpStatusCode.Created), "no floor set: the node's default bound sells");
 
-        var set = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "size.small.image_room_bytes", Value = 30L << 30 }));
-        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
+        var onlyXlarge = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "size.xlarge.image_room_bytes", Value = 80L << 30 }));
+        Assert.That(onlyXlarge.StatusCode, Is.EqualTo(HttpStatusCode.Created), await onlyXlarge.Content.ReadAsStringAsync());
+        Assert.That((await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-xlarge-floor" }))).StatusCode, Is.EqualTo(HttpStatusCode.Created),
+            "the sizes with no floor still sell to the node's default bound (spec#272)");
+
+        foreach (var (size, gib) in new[] { ("small", 30L), ("medium", 40L), ("large", 50L) })
+        {
+            var set = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = $"size.{size}.image_room_bytes", Value = gib << 30 }));
+            Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
+        }
         var byDefault = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-default-bound" }));
         Assert.That(byDefault.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the node's 25 GiB default is under small's 30");
         Assert.That(await byDefault.Content.ReadAsStringAsync(), Does.Contain("ImageBoundGiB").And.Contain("25 GiB (the node's default)").And.Contain("small").And.Contain("30 GiB"));

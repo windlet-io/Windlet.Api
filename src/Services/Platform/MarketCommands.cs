@@ -494,9 +494,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var jobMemory = Number(said, nameof(NodeOnboarding.OwnerSettings.JobMemoryGiB));
         var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
         if (!settingsRead) throw new PlatformUnavailableException("The sizes' floors could not be read; try again in a moment.");
-        // A node is offered at a size only while its image bound meets the size's image room floor (spec#287): one under the smallest's sells none.
+        // A node is offered at a size only while its image bound meets the size's image room floor (spec#287): one under every size's sells none, and a size with no floor sells to any.
         var imageBound = Number(said, nameof(NodeOnboarding.OwnerSettings.ImageBoundGiB)) ?? NodeOnboarding.DefaultImageBoundGiB;
-        var smallestRoom = menu.SetBy(set).Sizes.Where(s => s.ImageRoomFloorBytes is not null).MinBy(s => s.ImageRoomFloorBytes);
+        var sizes = menu.SetBy(set).Sizes;
+        var smallestRoom = sizes.Any(s => s.ImageRoomFloorBytes is null) ? null : sizes.MinBy(s => s.ImageRoomFloorBytes);
         if (imageBound * (1L << 30) < smallestRoom?.ImageRoomFloorBytes)
             throw new InvalidPayloadException($"ImageBoundGiB: a node that pulls images of at most {imageBound} GiB{(said[nameof(NodeOnboarding.OwnerSettings.ImageBoundGiB)] is null ? " (the node's default)" : "")} sells no size, and the smallest, {smallestRoom!.Name}, needs a node that pulls {smallestRoom.ImageRoomFloorBytes / (1L << 30)} GiB. Give it that or more, on a disk with that much room past DiskFloorGiB.", new { field = "ImageBoundGiB" });
         var smallest = menu.Sizes.Where(s => s.HostMemoryBytes is not null).MinBy(s => s.HostMemoryBytes);
@@ -513,8 +514,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!await Settle.UntilAsync(async () => (await market.TryGetNodeAsync(fleet, name)) is (true, { } node) && node.TokenHash == hash && (nodeId = node.Id) is not null, Within))
             throw new PlatformUnavailableException("The onboarding is not confirmed yet: read get-fleet-node in a moment, and send onboard-node again for a new startup script if it shows no onboarding.");
         if (request.Data is JsonObject data) data["CorrelationId"] = nodeId;
-        answers.Put(request.Id, NodeOnboarding.Pending(fleet, name, token, expiresAt,
-            new NodeOnboarding.OwnerSettings(Number(said, nameof(NodeOnboarding.OwnerSettings.DiskFloorGiB)), Number(said, nameof(NodeOnboarding.OwnerSettings.ImageBoundGiB)), jobMemory)));
+        var owner = new NodeOnboarding.OwnerSettings(Number(said, nameof(NodeOnboarding.OwnerSettings.DiskFloorGiB)), Number(said, nameof(NodeOnboarding.OwnerSettings.ImageBoundGiB)), jobMemory);
+        answers.Put(request.Id, NodeOnboarding.Pending(fleet, name, token, expiresAt, owner, NodeOnboarding.NeedsOf(menu.SetBy(set), owner)));
     }
 
     /// <summary>
