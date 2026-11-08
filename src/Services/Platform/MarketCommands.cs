@@ -355,8 +355,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     {
         if (asked is not JsonValue value || !value.TryGetValue<double>(out var raw)) return size.DiskBytes;
         var bytes = (long)raw;
-        if (ownCard && (menu.MaxDiskBytes is not { } ceiling || bytes <= ceiling)) return bytes;
         var own = size.DiskBytes ?? 0;
+        if (ownCard) return OwnCardDisk(bytes, own, menu.MaxDiskBytes, label);
         if (bytes == own) return bytes;
         if (menu.MaxDiskBytes is not { } most || menu.ExtraDiskPricePerGibSecond is null)
             throw new InvalidPayloadException($"DiskBytes: the menu sells no disk past what an order includes, so {label}'s disk is {own} bytes. Leave DiskBytes out.", new { field = "DiskBytes", disk_bytes = own });
@@ -364,6 +364,18 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new InvalidPayloadException($"DiskBytes: {label} includes a disk of {own} bytes, and an order's disk is at least that. Leave DiskBytes out for its own, or ask for more.", new { field = "DiskBytes", disk_bytes = own });
         if (bytes > most)
             throw new InvalidPayloadException($"DiskBytes: an order's disk is at most {most} bytes (get-menu's max_disk_bytes). Ask for less, or keep what the job does not need at once in the account's storage.", new { field = "DiskBytes", max_disk_bytes = most });
+        return bytes;
+    }
+
+    /// <summary>
+    /// The disk an order by an own card names (spec#291): any amount up to the menu's most, or up to the disk it would take when the menu names no
+    /// most, since a node's disk helper makes none larger than the menu sells. Less than it would take is its own to ask: nothing is sold.
+    /// </summary>
+    public static long OwnCardDisk(long bytes, long disk, long? most, string label)
+    {
+        var ceiling = most ?? disk;
+        if (bytes > ceiling)
+            throw new InvalidPayloadException($"DiskBytes: {label}'s disk is at most {ceiling} bytes ({(most is null ? "the menu names no max_disk_bytes, so this is the disk it takes" : "get-menu's max_disk_bytes")}). Ask for less, or keep what the job does not need at once in the account's storage.", new { field = "DiskBytes", max_disk_bytes = ceiling });
         return bytes;
     }
 

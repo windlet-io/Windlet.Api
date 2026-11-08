@@ -146,6 +146,15 @@ public class OwnCardTests
         Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("DiskBytes").And.Contain("max_disk_bytes"), "a node's disk helper makes no larger disk than the menu sells");
     }
 
+    [Test]
+    public void An_own_cards_disk_is_held_to_the_menus_most_or_to_its_own_when_the_menu_names_none()
+    {
+        Assert.That(MarketCommands.OwnCardDisk(10 * GiB, 150 * GiB, null, "model H100"), Is.EqualTo(10 * GiB), "less than it would take is its own to ask");
+        Assert.That(() => MarketCommands.OwnCardDisk(151 * GiB, 150 * GiB, null, "model H100"), Throws.Exception.With.Message.Contains("max_disk_bytes"), "no most named: no more than it would take");
+        Assert.That(MarketCommands.OwnCardDisk(400 * GiB, 150 * GiB, 500 * GiB, "model H100"), Is.EqualTo(400 * GiB));
+        Assert.That(() => MarketCommands.OwnCardDisk(501 * GiB, 150 * GiB, 500 * GiB, "model H100"), Throws.Exception.With.Message.Contains("max_disk_bytes").And.Message.Not.Contains("sells no disk"));
+    }
+
     [TestCase("io.windlet.workflows.run-a-job")]
     [TestCase("io.windlet.workflows.push-and-run-an-image")]
     [TestCase("io.windlet.workflows.connect-a-node")]
