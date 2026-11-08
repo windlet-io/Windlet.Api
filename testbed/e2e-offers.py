@@ -5,7 +5,10 @@ with its key: an A100 80GB, a model the menu offers, and a 96 GB card no offer n
 A100 under its own offer (a100-80gb) and under every filter that accepts that offer (cuda-24gb, cuda-32gb, cuda-80gb), never under
 another model's offer, and the unnamed card under no offer while it still serves the sizes its floors meet. Every filter lists the offers
 it accepts with their price range, every offer its model, title and price by the second and the hour, and no speed. Read anonymously,
-get-menu counts no cards, and neither answer names the node, its id or a device. Free, under a minute.
+get-menu counts no cards, and neither answer names the node, its id or a device. On the admin lane (the platform's dev credential on
+behalf of the testbed's administrator, as e2e-registry), get-offers counts the A100 among a100-80gb's cards and the unnamed card among
+the unsold names; once an administrator closes the node, neither counts it, since the market places nothing on it (spec#285). Free,
+under a minute.
 
     python Windlet.Api/testbed/e2e-offers.py           (KEEP=1 leaves the account standing)
 
@@ -18,12 +21,14 @@ import time
 import urllib.parse
 import uuid
 
-from e2e_support import API, ES, INDEX, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
+from e2e_support import API, ES, INDEX, MARKET_QUEUE, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
 
 last_ms = 0
 NODE = "e2e-offers"
 A100 = {"id": "GPU-e2e-0", "vendor": "nvidia", "name": "NVIDIA A100 80GB PCIe", "memory": {"total_bytes": 80 << 30, "free_bytes": 80 << 30},
         "compute": [{"api": "cuda", "version": "13.0"}], "slicing": "none", "isolation": "user-namespace", "availability": {"state": "free"}}
+LANE = f"{API}/api/best/tenants/{PLATFORM}"
+AS_ADMIN = {"X-Api-Key": PLATFORM_KEY, "X-On-Behalf-Of": "admin:e2e-admin-testbed", "Content-Type": "application/cloudevents+json"}
 UNNAMED = {"id": "GPU-e2e-1", "vendor": "nvidia", "name": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition", "memory": {"total_bytes": 96 << 30, "free_bytes": 96 << 30},
            "compute": [{"api": "cuda", "version": "13.0"}], "slicing": "none", "isolation": "user-namespace", "availability": {"state": "free"}}
 
@@ -97,6 +102,16 @@ def keyed_node(tenant, name):
     return node["id"], key
 
 
+def cards():
+    s, r = http("GET", f"{LANE}/queries/get-offers", headers=AS_ADMIN)
+    if s != 200 or "unsold" not in r:
+        fail(f"get-offers answered {s}: {str(r)[:400]}")
+    offer = next((o["cards"] for o in r["offers"] if o["id"] == "a100-80gb"), None)
+    if offer is None:
+        fail(f"get-offers has no a100-80gb: {[o['id'] for o in r['offers']]}")
+    return offer, sum(u["cards"] for u in r["unsold"] if u["device_name"] == UNNAMED["name"])
+
+
 def counts(answer):
     return {(kind, e.get("id") or e.get("name")): e.get("devices") for kind in ("offers", "filters", "sizes") for e in answer[kind]}
 
@@ -113,6 +128,7 @@ sweep()
 owner, owner_key = keyed_account()
 
 before = menu(owner, owner_key)
+cards_before = cards()
 for name in ("a100-80gb", "rtx-5090", "rtx-4090", "rtx-3090"):
     offer = entry(before, "offers", name)
     if not offer.get("model") or not offer.get("title") or offer.get("price_per_hour") != round(offer["price_per_second"] * 3600, 6) \
@@ -162,4 +178,16 @@ for answer, who in ((after, "the account's"), (public, "the anonymous")):
             fail(f"{who} get-menu names {secret}")
 print("ok: read anonymously get-menu counts no cards, and neither answer names the node, its id, a device or a driver's name for it")
 
-print("E2E GREEN: the menu as offers by model, a card under its own model's offer and the filters that accept it")
+eventually("get-offers counting the A100 among a100-80gb's cards and the unnamed card as unsold",
+           lambda: cards() == (cards_before[0] + 1, cards_before[1] + 1))
+print("ok: get-offers counts the A100 among a100-80gb's cards and the 96 GB card among the unsold names")
+envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-offers", "type": "CloseNode", "datacontenttype": "application/json",
+            "dataschema": "close-node/1.0", "data": {"TenantId": owner, "Node": NODE}}
+s, r = http("POST", f"{LANE}/commands", envelope, headers=AS_ADMIN)
+if s != 201:
+    fail(f"close-node answered {s}: {str(r)[:400]}")
+eventually(f"{NODE} closed", lambda: (d := search(owner, {"term": {"id.keyword": node_id}})) and d.get("status") == "closed")
+eventually("get-offers no longer counting the closed node's cards", lambda: cards() == cards_before)
+print("ok: closed by an administrator, the node's cards count neither among a100-80gb's nor among the unsold names (spec#285)")
+
+print("E2E GREEN: the menu as offers by model, a card under its own model's offer and the filters that accept it, and get-offers counting only the nodes the market can place on")
