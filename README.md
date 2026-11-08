@@ -263,7 +263,7 @@ of its room is free (`free_share`): of the devices serving it on the nodes that 
 once, a card counted in every size it meets and its node's host memory and disk held to one more job each, and why a size
 with none free has none (`short_of`, by `Placement.ShortOf`: reasons only, no node or figure). Signed in, it
 also counts them (`devices`, `devices_free`) and says the most disk an order of the size can get now, rounded down to 5 GiB and
-never past what the menu sells (`disk_most_bytes`), as each offer and filter does too, a filter by what its orders are placed by, its own floors on a card one of its offers names (`Menu.FloorsOf`); the public surface never does. `job_network`, `job_port` and `job_land` list the sizes, the offers and the filters a node giving each serves now (spec#267). `get-nodes` and
+never past what the menu sells (`disk_most_bytes`), as each offer and filter does too, a filter by what its orders are placed by, its own floors on a card one of its offers names (`Menu.FloorsOf`); the public surface never does. `job_network`, `job_port` and `job_land` list the sizes, the offers and the filters a node giving each serves now with their disk free, as `short_of` counts disk (spec#267, spec#272). `get-nodes` and
 `get-node` tell the node's owner, by device, the sizes it sells as and the next size up with every floor that stops it
 and by how much (`sizes`), what the host space shows, and each size's node floors against the node's own figures (`floors`, spec#287).
 

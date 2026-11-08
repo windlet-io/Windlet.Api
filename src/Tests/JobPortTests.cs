@@ -168,6 +168,28 @@ public class JobPortTests
     }
 
     [Test]
+    public async Task A_node_short_of_an_offers_disk_lists_it_under_no_port_network_or_landing_as_short_of_counts_it()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var (_, short_) = await Node("short-of-disk", true, freeDiskBytes: 144 * GiB, network: true, land: true);
+        _factory.Market.Up(_operator, short_);
+        var menu = await Menu();
+        foreach (var gives in new[] { "job_port", "job_network", "job_land" })
+        {
+            var given = menu.GetProperty(gives);
+            Assert.That(given.GetProperty("offers").GetArrayLength(), Is.Zero, $"{gives}: a100-80gb's orders need 150 GiB of disk and the only node has 144 free (spec#272)");
+            Assert.That(given.GetProperty("filters").EnumerateArray().Select(s => s.GetString()), Is.EqualTo(new[] { "cuda-24gb", "cuda-32gb" }), $"{gives}: cuda-80gb needs 150 GiB too");
+            Assert.That(given.GetProperty("sizes").EnumerateArray().Select(s => s.GetString()), Does.Contain("large").And.Not.Contain("xlarge"), gives);
+        }
+
+        var (_, roomy) = await Node("roomy", true, freeDiskBytes: 160 * GiB, network: true, land: true);
+        _factory.Market.Up(_operator, roomy);
+        menu = await Menu();
+        foreach (var gives in new[] { "job_port", "job_network", "job_land" })
+            Assert.That(menu.GetProperty(gives).GetProperty("offers").EnumerateArray().Select(s => s.GetString()), Is.EqualTo(new[] { "a100-80gb" }), $"{gives}: a node with the room serves it");
+    }
+
+    [Test]
     public async Task A_node_says_it_offers_ports_and_the_fleet_the_board_and_the_menu_read_it_back()
     {
         await Node("no-ports", false);

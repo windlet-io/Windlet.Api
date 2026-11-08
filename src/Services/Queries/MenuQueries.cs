@@ -128,10 +128,10 @@ public static class MenuQueries
             var (devices, free) = Placement.Count(size, shown, nodes, placed, outputs);
             return (offered, available, devices, free);
         }, told, pricesRead ? PlatformSettings.Sites(prices) : PlatformSettings.DefaultSites.Split(','),
-            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown, placed) && Placement.GivesNetwork(n, MarketCommands.Sites))).Select(s => s.Name)] : [],
-            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown, placed) && Placement.GivesPort(n, MarketCommands.AnyPort))).Select(s => s.Name)] : [],
+            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown, placed) && Placement.HasDiskRoom(n, s) && Placement.GivesNetwork(n, MarketCommands.Sites))).Select(s => s.Name)] : [],
+            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown, placed) && Placement.HasDiskRoom(n, s) && Placement.GivesPort(n, MarketCommands.AnyPort))).Select(s => s.Name)] : [],
             PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.JobsRelayGibPerOrder),
-            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown, placed) && Placement.GivesLand(n, true))).Select(s => s.Name)] : [],
+            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown, placed) && Placement.HasDiskRoom(n, s) && Placement.GivesLand(n, true))).Select(s => s.Name)] : [],
             PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.StorageInputSeconds),
             size => read ? DownloadOf(size, shown, nodes, placed) : null,
             size => read ? ImageMostOf(size, shown, nodes, placed) : null,
@@ -142,10 +142,10 @@ public static class MenuQueries
             ServedBy(n => Placement.GivesLand(n, true)));
         return (read, View(counts), open ? View(false) : null, held, shown, read ? placed : []);
 
-        // An offer by its own floors, a filter by what its orders are placed by (Menu.FloorsOf), as market-pm places each.
+        // An offer by its own floors, a filter by what its orders are placed by (Menu.FloorsOf), as market-pm places each, on a node with its disk free (spec#272).
         Views.Served ServedBy(Func<NodeRecord, bool> gives) => !read ? Views.Served.None : new(
-            [.. shown.Offers.Where(o => nodes.Any(n => gives(n) && Placement.Serves(n, o.Floors, shown, placed))).Select(o => o.Id)],
-            [.. shown.Filters.Where(f => nodes.Any(n => gives(n) && Placement.Serves(n, shown.FloorsOf(f), shown, placed))).Select(f => f.Id)]);
+            [.. shown.Offers.Where(o => nodes.Any(n => gives(n) && Placement.Serves(n, o.Floors, shown, placed) && Placement.HasDiskRoom(n, o.Floors))).Select(o => o.Id)],
+            [.. shown.Filters.Where(f => nodes.Any(n => gives(n) && Placement.Serves(n, shown.FloorsOf(f), shown, placed) && Placement.HasDiskRoom(n, shown.FloorsOf(f)))).Select(f => f.Id)]);
     }
 
     /// <summary>
@@ -209,17 +209,17 @@ public static class MenuQueries
                       "input_seconds": { "type": ["integer", "null"], "description": "storage.input_seconds: how long an order has from its placement to its start, for its node to pull the image and fetch its Inputs together. Nothing is billed in that time. Past it the order is placed on another node, and after its last attempt it ends at no charge. Fetching takes about the bytes over a size's download_bytes_per_second, so what cannot fit at its low cannot be relied on." },
                       "job_network": {
                         "type": "object",
-                        "description": "What run-job's Network sites gives: the sites such an order may download from over https, and the sizes, offers and filters a node on the market that offers it serves now; an order for one it does not list waits for one and ends unplaced at its deadline, at no charge",
+                        "description": "What run-job's Network sites gives: the sites such an order may download from over https, and the sizes, offers and filters a node on the market that offers it serves now with their disk free (a node short of it is short_of disk); an order for one it does not list waits for one and ends unplaced at its deadline, at no charge",
                         "properties": { "sites": { "type": "array", "items": { "type": "string" } }, "sizes": { "type": "array", "items": { "type": "string" } }, "offers": { "type": "array", "items": { "type": "string" } }, "filters": { "type": "array", "items": { "type": "string" } } }
                       },
                       "job_port": {
                         "type": "object",
-                        "description": "What run-job's Port gives: the sizes, offers and filters a node on the market that offers ports serves now, whose tunnel to the gateway is up; an order for one it does not list waits for one and ends unplaced at its deadline, at no charge. And how much one order's port may carry, both directions counted, in GiB",
+                        "description": "What run-job's Port gives: the sizes, offers and filters a node on the market that offers ports serves now with their disk free, whose tunnel to the gateway is up; an order for one it does not list waits for one and ends unplaced at its deadline, at no charge. And how much one order's port may carry, both directions counted, in GiB",
                         "properties": { "sizes": { "type": "array", "items": { "type": "string" } }, "offers": { "type": "array", "items": { "type": "string" } }, "filters": { "type": "array", "items": { "type": "string" } }, "relay_gib_per_order": { "type": "integer" } }
                       },
                       "job_land": {
                         "type": "object",
-                        "description": "What run-job's Land gives: the sizes, offers and filters a node on the market that offers it serves now; an order for another waits, or ends unplaced at no charge.",
+                        "description": "What run-job's Land gives: the sizes, offers and filters a node on the market that offers it serves now with their disk free; an order for another waits, or ends unplaced at no charge.",
                         "properties": { "sizes": { "type": "array", "items": { "type": "string" } }, "offers": { "type": "array", "items": { "type": "string" } }, "filters": { "type": "array", "items": { "type": "string" } } }
                       },
                       "sizes": { "type": "array", "items": {{SizeSchema}} },

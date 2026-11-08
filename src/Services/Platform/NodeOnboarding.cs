@@ -57,9 +57,12 @@ public static class NodeOnboarding
             ["node"] = node,
             ["expires_at"] = expiresAt,
             ["startup_script"] = Script(origin, account, node, (string)pending[TokenField]!, expiresAt, owner),
-            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node."
+            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node."
         };
     }
+
+    /// <summary>What the node the script makes offers orders (spec#272): it turns WINDLET_JOB_NETWORK on.</summary>
+    public const string Offers = "The script turns WINDLET_JOB_NETWORK on, so the node offers orders a network (on Docker 26 or later) and, while its tunnel to the gateway is up, a port, and lands results while it makes disks; get-fleet-node's job_network, job_port and job_land say what it offers.";
 
     public static string Script(string origin, string account, string node, string token, string expiresAt, OwnerSettings? owner = null) => $"""
         #!/bin/sh

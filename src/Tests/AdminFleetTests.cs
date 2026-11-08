@@ -67,6 +67,18 @@ public class AdminFleetTests
     }
 
     [Test]
+    public async Task Onboard_node_says_in_its_description_and_its_answer_that_the_node_offers_networks_ports_and_landing_as_its_script_turns_them_on()
+    {
+        var sent = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-offers" }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        var answer = (await Testbed.Json(sent)).GetProperty("answer");
+        Assert.That(answer.GetProperty("startup_script").GetString(), Does.Contain("WINDLET_JOB_NETWORK=on"));
+        Assert.That(answer.GetProperty("note").GetString(), Does.Contain(NodeOnboarding.Offers));
+        var schema = File.ReadAllText(Path.Combine(Testbed.SrcDir(), "Api", "Schemas", "onboard-node", "1.0", "schema.json"));
+        Assert.That(System.Text.Json.JsonDocument.Parse(schema).RootElement.GetProperty("description").GetString(), Does.Contain(NodeOnboarding.Offers), "an agent reads it before it sends the command (spec#272)");
+    }
+
+    [Test]
     public async Task Onboard_node_writes_the_owner_settings_it_is_given_into_the_script()
     {
         var sent = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-small-disk", DiskFloorGiB = 20, ImageBoundGiB = 40, JobMemoryGiB = 17 }));

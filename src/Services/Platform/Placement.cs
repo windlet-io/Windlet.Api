@@ -54,6 +54,12 @@ public static class Placement
         size.DownloadFloorBytesPerSecond is not > 0 || downloadBytesPerSecond is { } rate && rate >= size.DownloadFloorBytesPerSecond;
 
     /// <summary>
+    /// Whether a node has the disk a size includes free, with nothing held (spec#272): what <see cref="ShortOf"/> counts as <see cref="ShortDisk"/>,
+    /// and market-pm's Fit.HasDisk for an order of the size's own disk. A node that said no free disk is not held to it, as Fit does not hold it.
+    /// </summary>
+    public static bool HasDiskRoom(NodeRecord node, Size size) => size.DiskBytes is not > 0 || node.FreeDiskBytes is not { } free || free >= size.DiskBytes;
+
+    /// <summary>
     /// Whether a node pulls an image of this size (spec#163): one that said no image bound pulls any; one that did, an image whose layers,
     /// as the platform's registry holds them, are not larger. The same as market-pm's Fit.
     /// </summary>
