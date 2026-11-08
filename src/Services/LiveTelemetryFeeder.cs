@@ -74,14 +74,14 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 try
                 {
                     refreshed = refreshed || await market.RefreshAsync();
-                    var (read, answer, open, held, shown, placed) = await MenuQueries.TryReadAsync(_shipped, market, accounts, counts: true, open: true);
+                    var (read, answer, open, held, shown, placed, mine) = await MenuQueries.TryReadAsync(_shipped, market, accounts, counts: true, open: true);
                     if (read)
                     {
                         _held = held;
                         _running = Running(placed);
                         _placed = placed;
                         _menu = shown;
-                        live.TellMenu(answer, open!, clock.GetUtcNow().UtcDateTime);
+                        live.TellMenu(answer, open!, clock.GetUtcNow().UtcDateTime, mine);
                         RetellNodes(shown, clock.GetUtcNow().UtcDateTime);
                     }
                     else

@@ -25,6 +25,7 @@ public sealed partial record PlatformSettingDefinition(string Name, string Label
         "jobs" => "Jobs",
         "price" => "Prices",
         "size" => "Sizes",
+        "market" => "Market",
         _ => "General"
     };
 
@@ -87,6 +88,7 @@ public static partial class PlatformSettings
     public const string JobsAllowedSites = "jobs.allowed_sites";
     public const string JobsRelayGibPerOrder = "jobs.relay_gib_per_order";
     public const string JobsLandedPerOrder = "jobs.landed_per_order";
+    public const string MarketOwnNodesOnly = "market.own_nodes_only";
     public const string ConsoleModel = "console.model";
     public const string ConsoleTurnsPerDay = "console.turns_per_day";
     /// <summary>
@@ -211,6 +213,8 @@ public static partial class PlatformSettings
             "How much one order's port may carry through the gateway, both directions counted, read when the gateway routes a request: past it, its requests are refused in words, and one open is cut. The gateway counts afresh when it restarts, so this is a guard and not a meter. Not priced yet: the gateway's logs say what orders carry, so a price can be set from real figures.", null),
         new(FleetReturnMultiplier, "The fleet's return multiplier", Hundredths, 100, 0, MostMultiplier,
             "What the fleet's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Each size's datacenter price per second is its base plus its return times this, on get-menu and on every order by size placed from then on; an order placed already keeps the price on its receipt. An offer's price is its own, which set-offers changes."),
+        new(MarketOwnNodesOnly, "Own nodes only", "0 or 1", 0, 0, 1,
+            "1: every node takes only orders of the account it is registered on, a person's or a workspace's, and an account's get-menu, short_of and waits_for count only its own nodes (behavioralstate/spec#290, the private fleet). 0: an order is placed on any account's node that fits, the marketplace. An order already placed stays where it is."),
         .. Disks,
         .. NodeFloors
     ];
@@ -310,6 +314,9 @@ public static partial class PlatformSettings
 
     public static string Text(IReadOnlyList<PlatformSetting> set, string name) =>
         Find(name)!.TextOf(set.FirstOrDefault(s => s.Name == name));
+
+    /// <summary>Whether every node takes only its own account's orders (market.own_nodes_only, spec#290).</summary>
+    public static bool OwnNodesOnly(IReadOnlyList<PlatformSetting> set) => Value(set, MarketOwnNodesOnly) == 1;
 
     public static long Value(IReadOnlyList<PlatformSetting> set, string name) =>
         Find(name)!.ValueOf(set.FirstOrDefault(s => s.Name == name));

@@ -102,8 +102,9 @@ public static class MenuQueries
         }
         """;
 
-    /// <summary>get-menu's answer: what the streams push as the menu too (<see cref="LiveTelemetry"/>).</summary>
-    public static async Task<object> ReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, bool counts) => (await TryReadAsync(menu, market, accounts, counts)).Answer;
+    /// <summary>get-menu's answer: what the streams push as the menu too (<see cref="LiveTelemetry"/>). With an account, while
+    /// market.own_nodes_only holds, of that account's own nodes alone (spec#290).</summary>
+    public static async Task<object> ReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, bool counts, string? account = null) => (await TryReadAsync(menu, market, accounts, counts, account: account)).Answer;
 
     /// <summary>The menu, and whether the store answered. A store that cannot answer leaves the menu readable for a query (nothing
     /// is said to be offered or free that was not seen), but it is not the market's state, so the streams never tell it. The counts
@@ -111,8 +112,10 @@ public static class MenuQueries
     /// (<see cref="Placement.HeldDisk"/>), by node id, which the streams' feeder weighs a node's next free disk by, and the menu as the
     /// settings hold it, whose sizes' disks it weighs by (spec#241). With open, also the same read as a caller with no credential gets
     /// it, never with the counts: what the public surface's stream tells (spec#278); null when not asked for. And the live orders placed
-    /// on a node, which the feeder tells each started one's device readings to its account by (spec#279).</summary>
-    public static async Task<(bool Read, object Answer, object? Open, IReadOnlyDictionary<string, long> HeldDisk, Menu Shown, IReadOnlyList<Order> Placed)> TryReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, bool counts, bool open = false)
+    /// on a node, which the feeder tells each started one's device readings to its account by (spec#279). While market.own_nodes_only
+    /// holds (spec#290), the answer for an account is of its own nodes alone, and Mine gives any account's, with the counts, from the
+    /// same read, which the feeder tells each account's stream; null while the setting is off, when every account reads the same.</summary>
+    public static async Task<(bool Read, object Answer, object? Open, IReadOnlyDictionary<string, long> HeldDisk, Menu Shown, IReadOnlyList<Order> Placed, Func<string, object>? Mine)> TryReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, bool counts, bool open = false, string? account = null)
     {
         var (pricesRead, prices) = await accounts.TryGetPlatformSettingsAsync();
         var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
@@ -120,32 +123,35 @@ public static class MenuQueries
         var (outputsRead, outputs) = ordersRead ? await market.TryGetPendingOutputOrdersAsync() : (false, []);
         var read = pricesRead && nodesRead && ordersRead && outputsRead;
         var shown = pricesRead ? menu.SetBy(prices) : menu;
+        var ownOnly = pricesRead && PlatformSettings.OwnNodesOnly(prices);
         var held = read ? nodes.ToDictionary(n => n.Id, n => Placement.HeldDisk(n.Id, placed, outputs), StringComparer.Ordinal) : new Dictionary<string, long>();
-        object View(bool told) => Views.MenuView(shown, size =>
+        object ViewOf(IReadOnlyList<NodeRecord> ns, bool told) => Views.MenuView(shown, size =>
         {
             if (!read) return (false, false, 0, 0);
-            var (offered, available) = Placement.Room(size, shown, nodes, placed, outputs);
-            var (devices, free) = Placement.Count(size, shown, nodes, placed, outputs);
+            var (offered, available) = Placement.Room(size, shown, ns, placed, outputs);
+            var (devices, free) = Placement.Count(size, shown, ns, placed, outputs);
             return (offered, available, devices, free);
         }, told, pricesRead ? PlatformSettings.Sites(prices) : PlatformSettings.DefaultSites.Split(','),
-            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown, placed) && Placement.HasDiskRoom(n, s) && Placement.GivesNetwork(n, MarketCommands.Sites))).Select(s => s.Name)] : [],
-            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown, placed) && Placement.HasDiskRoom(n, s) && Placement.GivesPort(n, MarketCommands.AnyPort))).Select(s => s.Name)] : [],
+            read ? [.. shown.Sizes.Where(s => ns.Any(n => Placement.Serves(n, s, shown, placed) && Placement.HasDiskRoom(n, s) && Placement.GivesNetwork(n, MarketCommands.Sites))).Select(s => s.Name)] : [],
+            read ? [.. shown.Sizes.Where(s => ns.Any(n => Placement.Serves(n, s, shown, placed) && Placement.HasDiskRoom(n, s) && Placement.GivesPort(n, MarketCommands.AnyPort))).Select(s => s.Name)] : [],
             PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.JobsRelayGibPerOrder),
-            read ? [.. shown.Sizes.Where(s => nodes.Any(n => Placement.Serves(n, s, shown, placed) && Placement.HasDiskRoom(n, s) && Placement.GivesLand(n, true))).Select(s => s.Name)] : [],
+            read ? [.. shown.Sizes.Where(s => ns.Any(n => Placement.Serves(n, s, shown, placed) && Placement.HasDiskRoom(n, s) && Placement.GivesLand(n, true))).Select(s => s.Name)] : [],
             PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.StorageInputSeconds),
-            size => read ? DownloadOf(size, shown, nodes, placed) : null,
-            size => read ? ImageMostOf(size, shown, nodes, placed) : null,
-            size => read ? Placement.ShortOf(size, shown, nodes, placed, outputs) : [],
-            size => read ? DiskMostOf(size, shown, nodes, placed, outputs) : null,
-            ServedBy(n => Placement.GivesNetwork(n, MarketCommands.Sites)),
-            ServedBy(n => Placement.GivesPort(n, MarketCommands.AnyPort)),
-            ServedBy(n => Placement.GivesLand(n, true)));
-        return (read, View(counts), open ? View(false) : null, held, shown, read ? placed : []);
+            size => read ? DownloadOf(size, shown, ns, placed) : null,
+            size => read ? ImageMostOf(size, shown, ns, placed) : null,
+            size => read ? Placement.ShortOf(size, shown, ns, placed, outputs) : [],
+            size => read ? DiskMostOf(size, shown, ns, placed, outputs) : null,
+            ServedBy(ns, n => Placement.GivesNetwork(n, MarketCommands.Sites)),
+            ServedBy(ns, n => Placement.GivesPort(n, MarketCommands.AnyPort)),
+            ServedBy(ns, n => Placement.GivesLand(n, true)));
+        var answer = ownOnly && account is not null ? ViewOf(Placement.Own(nodes, account, true), counts) : ViewOf(nodes, counts);
+        Func<string, object>? mine = read && ownOnly ? a => ViewOf(Placement.Own(nodes, a, true), true) : null;
+        return (read, answer, open ? ViewOf(nodes, false) : null, held, shown, read ? placed : [], mine);
 
         // An offer by its own floors, a filter by what its orders are placed by (Menu.FloorsOf), as market-pm places each, on a node with its disk free (spec#272).
-        Views.Served ServedBy(Func<NodeRecord, bool> gives) => !read ? Views.Served.None : new(
-            [.. shown.Offers.Where(o => nodes.Any(n => gives(n) && Placement.Serves(n, o.Floors, shown, placed) && Placement.HasDiskRoom(n, o.Floors))).Select(o => o.Id)],
-            [.. shown.Filters.Where(f => nodes.Any(n => gives(n) && Placement.Serves(n, shown.FloorsOf(f), shown, placed) && Placement.HasDiskRoom(n, shown.FloorsOf(f)))).Select(f => f.Id)]);
+        Views.Served ServedBy(IReadOnlyList<NodeRecord> ns, Func<NodeRecord, bool> gives) => !read ? Views.Served.None : new(
+            [.. shown.Offers.Where(o => ns.Any(n => gives(n) && Placement.Serves(n, o.Floors, shown, placed) && Placement.HasDiskRoom(n, o.Floors))).Select(o => o.Id)],
+            [.. shown.Filters.Where(f => ns.Any(n => gives(n) && Placement.Serves(n, shown.FloorsOf(f), shown, placed) && Placement.HasDiskRoom(n, shown.FloorsOf(f)))).Select(f => f.Id)]);
     }
 
     /// <summary>
@@ -193,7 +199,7 @@ public static class MenuQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-menu",
             Version: "1.0",
-            Description: "The menu: the sizes a job may be ordered by, each with its name, its floors (device memory, compute API and version, host memory, disk) and its price per second in one currency, the fee included, the most disk an order may ask for and what each GiB past a size's own costs a second, whether the platform offers it and has room for it now, free_share, how much of its room is free (1 all, 0 an order queues), and short_of, why it has none: a booking that ends, or a node short of disk that may outlast an order's deadline. Signed in, each size, offer and filter also counts its devices (devices, devices_free) and says the most disk and the largest image an order of it can get now (disk_most_bytes, image_most_bytes); without a credential it never does. Beside the sizes, the catalogue: offers, one per GPU model pooled across every host's cards of it, each with its model, floors and its own price per second and per hour (no speed: how fast a job runs depends on the host and the job, so a renter compares models), and filters, floors with no price that accept every offer meeting them and give their price range, each with the same offered, available_now, free_share and short_of (and, signed in, devices and devices_free). A renter may read the GPU model, never the host, the node or the device. An order (run-job) names an offer, a filter or a size, and its receipt names what it was placed as and its price. It is told again as it changes, as Menu telemetry: with no credential on the public surface's events stream, without the counts, and on an account's events stream with them; a page or an agent that watches it opens a stream rather than reading it again. Takes no parameters; needs no credential.",
+            Description: "While the platform's market.own_nodes_only holds (the private fleet), an account's menu counts only the nodes registered on it, a person's or a workspace's, since only they take its orders; the public surface and the admin lane count every node. The menu: the sizes a job may be ordered by, each with its name, its floors (device memory, compute API and version, host memory, disk) and its price per second in one currency, the fee included, the most disk an order may ask for and what each GiB past a size's own costs a second, whether the platform offers it and has room for it now, free_share, how much of its room is free (1 all, 0 an order queues), and short_of, why it has none: a booking that ends, or a node short of disk that may outlast an order's deadline. Signed in, each size, offer and filter also counts its devices (devices, devices_free) and says the most disk and the largest image an order of it can get now (disk_most_bytes, image_most_bytes); without a credential it never does. Beside the sizes, the catalogue: offers, one per GPU model pooled across every host's cards of it, each with its model, floors and its own price per second and per hour (no speed: how fast a job runs depends on the host and the job, so a renter compares models), and filters, floors with no price that accept every offer meeting them and give their price range, each with the same offered, available_now, free_share and short_of (and, signed in, devices and devices_free). A renter may read the GPU model, never the host, the node or the device. An order (run-job) names an offer, a filter or a size, and its receipt names what it was placed as and its price. It is told again as it changes, as Menu telemetry: with no credential on the public surface's events stream, without the counts, and on an account's events stream with them; a page or an agent that watches it opens a stream rather than reading it again. Takes no parameters; needs no credential.",
             ParametersSchema: $$"""
                 {
                   "description": "The menu: each size's floors and price, whether it is offered and has room now, why it has none (short_of), and the windows and bounds an order is sized against. Each field below says what it means. Takes no parameters.",
@@ -229,7 +235,8 @@ public static class MenuQueries
                   }
                 }
                 """,
-            Execute: async (tenant, _) => QueryResult.Ok(await ReadAsync(menu, market, accounts, counts: tenant.Length > 0)),
+            Execute: async (tenant, _) => QueryResult.Ok(await ReadAsync(menu, market, accounts, counts: tenant.Length > 0,
+                account: tenant.Length > 0 && !string.Equals(tenant, settings.PlatformTenantId, StringComparison.Ordinal) ? tenant : null)),
             Scope: QueryLanes.Public));
 
         endpoint.Register(new QueryRegistration(

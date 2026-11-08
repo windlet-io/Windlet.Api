@@ -26,7 +26,7 @@ public static class AccountQueries
             "ended_at": { "type": ["string", "null"], "format": "date-time" },
             "outcome": { "type": ["string", "null"], "enum": ["finished", "failed", "stopped", "lost", null] },
             "reason": { "type": ["string", "null"] },
-            "waits_for": { "type": ["array", "null"], "items": { "type": "string", "enum": ["not_offered", "network", "port", "land", "image", "booked", "owner", "disk", "draining", "contract", "down"] }, "description": "While it waits for a node (queued and not placed), what it waits for, in get-menu's words, from the floors it was queued with, on the nodes it has not already tried: not_offered, no such node on the market serves them; network, port, land or image, no node that serves them gives the network, port or landing it asked for or pulls its image; disk, none of those has its disk free; else short_of's reasons why they have no free card (booked, owner, draining, contract, down). Empty when a card could take it now, which happens within moments. Null once it is placed or ended, and on get-job-stats, which does not tell it. It waits until its deadline and then ends unplaced at no charge" },
+            "waits_for": { "type": ["array", "null"], "items": { "type": "string", "enum": ["not_offered", "network", "port", "land", "image", "booked", "owner", "disk", "draining", "contract", "down"] }, "description": "While it waits for a node (queued and not placed), what it waits for, in get-menu's words, from the floors it was queued with, on the nodes it has not already tried (and, while market.own_nodes_only holds, only its own account's): not_offered, no such node on the market serves them; network, port, land or image, no node that serves them gives the network, port or landing it asked for or pulls its image; disk, none of those has its disk free; else short_of's reasons why they have no free card (booked, owner, draining, contract, down). Empty when a card could take it now, which happens within moments. Null once it is placed or ended, and on get-job-stats, which does not tell it. It waits until its deadline and then ends unplaced at no charge" },
             "deadline_seconds": { "type": ["integer", "null"] },
             "land": { "type": "boolean", "description": "Whether what the order's job moves into /land reaches the account's storage as it runs" },
             "exit_code": { "type": ["integer", "null"], "description": "What its job exited with, once it finished: 0 is the job's own success, and any other number is the job's own failure, though outcome still says finished and it is billed as run (get-job-logs says why). Null for an order that did not finish, whose reason says why" },
@@ -194,15 +194,18 @@ public static class AccountQueries
     /// What each queued order waits for (spec#272, <see cref="Placement.WaitsFor"/>), by its id; the market read only when one is queued.
     /// Null when the market could not be read.
     /// </summary>
-    private static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>?> WaitsAsync(IMarketStore market, Menu menu, IReadOnlyList<Order> orders)
+    private static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>?> WaitsAsync(IMarketStore market, IDataReader reader, Menu menu, IReadOnlyList<Order> orders)
     {
         var queued = orders.Where(Views.Waiting).ToList();
         if (queued.Count == 0) return new Dictionary<string, IReadOnlyList<string>>();
+        var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
+        if (!settingsRead) return null;
+        var ownOnly = PlatformSettings.OwnNodesOnly(set);
         var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
         var (placedRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
         var (outputsRead, outputs) = placedRead ? await market.TryGetPendingOutputOrdersAsync() : (false, []);
         if (!outputsRead) return null;
-        return queued.ToDictionary(o => o.Id, o => Placement.WaitsFor(o, menu, nodes, placed, outputs), StringComparer.Ordinal);
+        return queued.ToDictionary(o => o.Id, o => Placement.WaitsFor(o, menu, Placement.Own(nodes, o.AccountId, ownOnly), placed, outputs), StringComparer.Ordinal);
     }
 
     public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader, ITelemetryReader telemetry, AppSettings settings)
@@ -296,7 +299,7 @@ public static class AccountQueries
                 var limit = QueryParameters.GetInt(p, "limit", 100);
                 var (read, orders) = await market.TryGetOrdersAsync(tenant, phase, liveOnly: false, limit);
                 if (!read) return Unreadable();
-                var waits = await WaitsAsync(market, menu, orders);
+                var waits = await WaitsAsync(market, reader, menu, orders);
                 return waits is null ? Unreadable() : QueryResult.Ok(new { orders = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id))).ToArray() });
             }));
 
@@ -319,7 +322,7 @@ public static class AccountQueries
                 if (!read) return Unreadable();
                 if (order is null || !string.Equals(order.AccountId, tenant, StringComparison.Ordinal))
                     return QueryResult.Missing("ORDER_NOT_FOUND", $"order: no order {id} on this account. get-orders lists them.");
-                var waits = await WaitsAsync(market, menu, [order]);
+                var waits = await WaitsAsync(market, reader, menu, [order]);
                 return waits is null ? Unreadable() : QueryResult.Ok(new { order = Views.Order(order, waits.GetValueOrDefault(order.Id)) });
             }));
 
@@ -338,7 +341,7 @@ public static class AccountQueries
             {
                 var (read, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: true, 500);
                 if (!read) return Unreadable();
-                var waits = await WaitsAsync(market, menu, orders);
+                var waits = await WaitsAsync(market, reader, menu, orders);
                 return waits is null ? Unreadable() : QueryResult.Ok(new { workloads = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id))).ToArray() });
             }));
 

@@ -66,6 +66,9 @@ public sealed class LiveTelemetry
     private JsonObject? _menu;
     private string? _menuText;
     private JsonObject? _openMenu;
+    /// <summary>While market.own_nodes_only holds (spec#290): each account's menu of its own nodes, from the latest read, and the last told to its streams.</summary>
+    private Func<string, object>? _mine;
+    private readonly Dictionary<string, (string Text, JsonObject Envelope)> _accountMenus = new(StringComparer.Ordinal);
     private string? _openMenuText;
 
     /// <summary>A stream's share: the menu; on the admin lane every node's readings and every order's inputs being fetched; on an
@@ -79,15 +82,33 @@ public sealed class LiveTelemetry
     {
         lock (_gate)
         {
-            if ((listener.Open ? _openMenu : _menu) is { } menu) listener.Channel.Writer.TryWrite((JsonObject)menu.DeepClone());
+            if (MenuFor(listener, DateTime.UtcNow) is { } menu) listener.Channel.Writer.TryWrite((JsonObject)menu.DeepClone());
             _listeners.Add(listener);
         }
         return listener;
     }
 
+    /// <summary>An account's own stream: signed in, on an account's route, not the admin lane's.</summary>
+    private static bool OwnStream(Listener l) => !l.Open && !l.Admin && l.Account is not null;
+
+    /// <summary>The menu a stream is told as it opens: the public one, the account's own while market.own_nodes_only holds, else the signed-in one.</summary>
+    private JsonObject? MenuFor(Listener listener, DateTime now)
+    {
+        if (listener.Open) return _openMenu;
+        if (_mine is null || !OwnStream(listener)) return _menu;
+        if (!_accountMenus.TryGetValue(listener.Account!, out var told))
+        {
+            var data = JsonSerializer.SerializeToNode(_mine(listener.Account!)) ?? new JsonObject();
+            told = (data.ToJsonString(), Envelope(MenuType, data, now));
+            _accountMenus[listener.Account!] = told;
+        }
+        return told.Envelope;
+    }
+
     /// <summary>Tells the menu to the signed-in streams, and the menu with no counts to the public ones, each when it differs from
-    /// the last told to them; whether either was.</summary>
-    public bool TellMenu(object answer, object open, DateTime now)
+    /// the last told to them; whether either was. With mine, while market.own_nodes_only holds (spec#290), each account's own stream
+    /// is told its account's menu, of its own nodes alone, and the admin lane's the whole one.</summary>
+    public bool TellMenu(object answer, object open, DateTime now, Func<string, object>? mine = null)
     {
         var data = JsonSerializer.SerializeToNode(answer) ?? new JsonObject();
         var text = data.ToJsonString();
@@ -96,12 +117,31 @@ public sealed class LiveTelemetry
         lock (_gate)
         {
             var told = false;
-            if (text != _menuText)
+            var wasMine = _mine is not null;
+            _mine = mine;
+            if (mine is null) _accountMenus.Clear();
+            if (text != _menuText || wasMine != (mine is not null))
             {
                 _menuText = text;
                 _menu = Envelope(MenuType, data, now);
-                foreach (var l in _listeners.Where(l => !l.Open)) l.Channel.Writer.TryWrite((JsonObject)_menu.DeepClone());
+                foreach (var l in _listeners.Where(l => !l.Open && (mine is null || !OwnStream(l)))) l.Channel.Writer.TryWrite((JsonObject)_menu.DeepClone());
                 told = true;
+            }
+            if (mine is not null)
+            {
+                var listening = _listeners.Where(OwnStream).Select(l => l.Account!).ToHashSet(StringComparer.Ordinal);
+                // An account no stream listens for is read afresh when one opens, never from a menu an older read made.
+                foreach (var gone in _accountMenus.Keys.Where(a => !listening.Contains(a)).ToList()) _accountMenus.Remove(gone);
+                foreach (var account in listening)
+                {
+                    var own = JsonSerializer.SerializeToNode(mine(account)) ?? new JsonObject();
+                    var ownText = own.ToJsonString();
+                    if (_accountMenus.TryGetValue(account, out var was) && was.Text == ownText) continue;
+                    var envelope = Envelope(MenuType, own, now);
+                    _accountMenus[account] = (ownText, envelope);
+                    foreach (var l in _listeners.Where(l => OwnStream(l) && l.Account == account)) l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
+                    told = true;
+                }
             }
             if (openText != _openMenuText)
             {

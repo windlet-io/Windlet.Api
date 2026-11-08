@@ -208,6 +208,13 @@ public static class Placement
         return ShortOf(floors, menu, giving, livePlaced, pendingOutputs);
     }
 
+    /// <summary>
+    /// The nodes an account's orders may go to: every node, or, while market.own_nodes_only holds (spec#290), only those registered on
+    /// the account, a person's or a workspace's. market-pm places by the same rule.
+    /// </summary>
+    public static IReadOnlyList<NodeRecord> Own(IReadOnlyList<NodeRecord> nodes, string account, bool ownOnly) =>
+        ownOnly ? [.. nodes.Where(n => string.Equals(n.AccountId, account, StringComparison.Ordinal))] : nodes;
+
     public const string WaitNotOffered = "not_offered";
     public const string WaitNetwork = "network";
     public const string WaitPort = "port";

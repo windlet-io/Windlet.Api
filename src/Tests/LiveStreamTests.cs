@@ -691,6 +691,32 @@ public class LiveStreamTests
     }
 
     [Test]
+    public void While_own_nodes_only_holds_each_account_hears_the_menu_of_its_own_nodes_and_the_admin_lane_the_whole()
+    {
+        var live = new LiveTelemetry();
+        using var a = live.Listen(admin: false, account: "acct-a");
+        using var b = live.Listen(admin: false, account: "acct-b");
+        using var admin = live.Listen(admin: true, account: "platform-001");
+        var at = DateTime.UtcNow;
+        var whole = new { devices = 3 };
+        var free = new Dictionary<string, int> { ["acct-a"] = 2, ["acct-b"] = 0 };
+        object Mine(string account) => new { devices = free.GetValueOrDefault(account) };
+        static int? Devices(ILiveListener l) => l.Envelopes.TryRead(out var told) ? told!["data"]!["devices"]!.GetValue<int>() : null;
+        Assert.That(live.TellMenu(whole, whole, at, Mine), Is.True);
+        Assert.That((Devices(a), Devices(b), Devices(admin)), Is.EqualTo(((int?)2, (int?)0, (int?)3)), "each account its own nodes alone (spec#290), the admin lane every node");
+
+        free["acct-a"] = 1;
+        Assert.That(live.TellMenu(whole, whole, at.AddSeconds(1), Mine), Is.True);
+        Assert.That((Devices(a), Devices(b), Devices(admin)), Is.EqualTo(((int?)1, (int?)null, (int?)null)), "only the account whose menu moved is told");
+
+        using var late = live.Listen(admin: false, account: "acct-c");
+        Assert.That(Devices(late), Is.EqualTo(0), "a stream opened later is told its own account's menu at once, never the whole");
+
+        Assert.That(live.TellMenu(whole, whole, at.AddSeconds(2)), Is.True, "the setting off");
+        Assert.That((Devices(a), Devices(b), Devices(late)), Is.EqualTo(((int?)3, (int?)3, (int?)3)), "every signed-in stream hears the whole menu again");
+    }
+
+    [Test]
     public void The_public_menu_goes_to_the_open_streams_alone_without_counts_and_only_when_it_changes_and_nothing_else_does()
     {
         var live = new LiveTelemetry();
