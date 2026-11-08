@@ -277,7 +277,7 @@ public static class MenuQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-offers",
             Version: "1.0",
-            Description: "The menu's offers and filters as set-offers takes them, for an administrator (behavioralstate/spec#257): each offer with the device names its cards are matched by, its floors and price, each filter with its floors and the offers it accepts at their price range, who set the lists and when (null while menu.json's hold), and unsold: each device name the nodes on the market report that no offer names, with how many such cards there are, since such a card sells as nothing until its name is added to an offer's device_names. Change them with set-offers, sending each list whole. Takes no parameters.",
+            Description: "The menu's offers and filters as set-offers takes them, for an administrator (behavioralstate/spec#257): each offer with the device names its cards are matched by, its floors and price, each filter with its floors and the offers it accepts at their price range, who set the lists and when (null while menu.json's hold), and unsold: each device name the nodes the market can place on (open and up, never a closed or lost one) report that no offer names, with how many such cards there are, since such a card sells as nothing until its name is added to an offer's device_names. Change them with set-offers, sending each list whole. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The menu's offers and filters, with the device names. Takes no parameters.",
@@ -293,7 +293,7 @@ public static class MenuQueries
                         "memory_bytes": { "type": "integer" }, "compute": { "type": "object", "properties": { "api": { "type": "string" }, "version": { "type": ["string", "null"] } } },
                         "host_memory_bytes": { "type": ["integer", "null"] }, "disk_bytes": { "type": ["integer", "null"] },
                         "price_per_second": { "type": "number" }, "price_per_hour": { "type": "number" },
-                        "cards": { "type": "integer", "description": "How many cards of the nodes on the market report one of its device names" } } } },
+                        "cards": { "type": "integer", "description": "How many cards report one of its device names on the nodes the market can place on: open and up, never a closed or lost one" } } } },
                       "filters": { "type": "array", "items": { "type": "object", "required": ["id", "memory_bytes", "compute", "offers", "price_per_second"], "properties": {
                         "id": { "type": "string" }, "description": { "type": ["string", "null"] },
                         "memory_bytes": { "type": "integer" }, "compute": { "type": "object" }, "host_memory_bytes": { "type": ["integer", "null"] }, "disk_bytes": { "type": ["integer", "null"] },
@@ -302,7 +302,7 @@ public static class MenuQueries
                         "price_per_hour": { "type": "object", "properties": { "low": { "type": "number" }, "high": { "type": "number" } } } } } },
                       "offers_set": { "type": ["object", "null"], "description": "Who set the offers last and when; null while menu.json's hold", "properties": { "set_by": { "type": ["string", "null"] }, "set_at": { "type": "string", "format": "date-time" } } },
                       "filters_set": { "type": ["object", "null"], "description": "Who set the filters last and when; null while menu.json's hold", "properties": { "set_by": { "type": ["string", "null"] }, "set_at": { "type": "string", "format": "date-time" } } },
-                      "unsold": { "type": "array", "description": "Device names reported by nodes on the market that no offer names", "items": { "type": "object", "properties": { "device_name": { "type": "string" }, "cards": { "type": "integer" } } } }
+                      "unsold": { "type": "array", "description": "Device names reported by the nodes the market can place on (open and up) that no offer names, with how many such cards", "items": { "type": "object", "properties": { "device_name": { "type": "string" }, "cards": { "type": "integer" } } } }
                     }
                   }
                 }
@@ -313,7 +313,7 @@ public static class MenuQueries
                 var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
                 if (!settingsRead || !nodesRead) return QueryResult.Unavailable("UNAVAILABLE", "The menu or the nodes could not be read; try again in a moment.");
                 var shown = menu.SetBy(set);
-                var names = nodes.SelectMany(n => n.Devices.OfType<System.Text.Json.Nodes.JsonObject>())
+                var names = nodes.Where(n => n.OnMarket && n.State == NodeStates.Up).SelectMany(n => n.Devices.OfType<System.Text.Json.Nodes.JsonObject>())
                     .Select(d => BestEvents.Text(d, "name")?.Trim()).OfType<string>().Where(n => n.Length > 0).ToList();
                 int Cards(Offer o) => names.Count(n => o.DeviceNames.Any(d => string.Equals(d.Trim(), n, StringComparison.OrdinalIgnoreCase)));
                 object? SetOf(string name) => set.FirstOrDefault(s => s.Name == name) is { } held ? new { set_by = held.SenderId, set_at = held.SetAt } : null;

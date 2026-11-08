@@ -236,6 +236,7 @@ public class SetOffersTests
         var sent = await client.PostAsync($"/api/best/tenants/{host}/commands", Testbed.Envelope("report-readings", "ReportReadings",
             new { TenantId = host, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { card }, HostMemoryBytes = 200 * GiB, FreeDiskBytes = 500 * GiB }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        _factory.Market.Up(host, node);
 
         using var owner = _factory.WithKey(await Testbed.KeyFor(_factory, host));
         async Task<string?> SellsAs() => (await Read(owner, $"/api/best/tenants/{host}/queries/get-node?node={node}")).GetProperty("node").GetProperty("sizes").EnumerateArray().Single() is var d
@@ -251,5 +252,47 @@ public class SetOffersTests
 
         Assert.That(await SellsAs(), Is.EqualTo("a100-80gb"));
         Assert.That((await Read(_admin, $"{Lane}/queries/get-offers")).GetProperty("unsold").GetArrayLength(), Is.Zero);
+    }
+
+    [Test]
+    public async Task An_offers_cards_and_the_unsold_count_only_nodes_the_market_can_place_on_not_a_closed_or_a_lost_one()
+    {
+        var host = Guid.NewGuid().ToString();
+        var a100 = _menu.Offers.Single(o => o.Id == "a100-80gb");
+        object Card(string id, string name, long memory) => new
+        {
+            id, vendor = "nvidia", name, memory = new { total_bytes = memory, free_bytes = memory },
+            compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
+        };
+        async Task<string> Up(string label)
+        {
+            var (key, node, _) = await Testbed.NodeKeyFor(_factory, host, label);
+            using var client = _factory.WithKey(key);
+            var sent = await client.PostAsync($"/api/best/tenants/{host}/commands", Testbed.Envelope("report-readings", "ReportReadings", new
+            {
+                TenantId = host, Node = node, Driver = "580.95", Contract = 2,
+                Devices = new[] { Card($"GPU-{label}-a", a100.DeviceNames[0], 80 * GiB), Card($"GPU-{label}-b", Unnamed, 96 * GiB) },
+                HostMemoryBytes = 400 * GiB, FreeDiskBytes = 500 * GiB
+            }));
+            Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+            _factory.Market.Up(host, node);
+            return node;
+        }
+        async Task<(int Offer, int Unsold)> Counts()
+        {
+            var offers = await Read(_admin, $"{Lane}/queries/get-offers");
+            return (offers.GetProperty("offers").EnumerateArray().Single(o => o.GetProperty("id").GetString() == a100.Id).GetProperty("cards").GetInt32(),
+                offers.GetProperty("unsold").EnumerateArray().Where(u => u.GetProperty("device_name").GetString() == Unnamed).Sum(u => u.GetProperty("cards").GetInt32()));
+        }
+
+        await Up("lab-open");
+        var closing = await Up("lab-closed");
+        var losing = await Up("lab-lost");
+        Assert.That(await Counts(), Is.EqualTo((3, 3)), "three nodes open and up");
+
+        Assert.That((await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("close-node", "CloseNode", new { TenantId = host, Node = closing }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Lose(host, losing);
+
+        Assert.That(await Counts(), Is.EqualTo((1, 1)), "a closed node and a lost one hold no card the market can place on");
     }
 }
