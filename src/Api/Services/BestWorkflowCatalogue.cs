@@ -129,7 +129,7 @@ public static class BestWorkflowCatalogue
             "Register a machine of the person's as a node of their account, so the platform can place orders on it. The key the registration answers is the node's own, shown once: the person gives it to the machine's operator, never to you. Only the signed-in person may register a node.",
             [
                 new("command", "register-node", "The person sends it themselves, signed in: TenantId and Name (one word: lowercase letters, digits, hyphens). The 201 answers the node's key once, in answer.access_token; it is never shown again."),
-                new("query", "get-nodes", "The node appears as registered; once its readings arrive it is up, and get-node shows the workloads placed on it. Its cards then show in get-menu's own_models, and run-job's Model orders one, on this account's own machines only and at no price.")
+                new("query", "get-nodes", "The node appears as registered; once its readings arrive it is up, and get-node shows the workloads placed on it. Its cards then show in get-menu's own_models, and run-job's Model orders one, on this account's own machines only and at no price. The settings get-node-settings lists are then changed on the platform, with the workflow change-a-node-setting or on the node's page; the machine's env file keeps what is trust or bootstrap, such as its address, key and registries, and any setting its owner pinned there.")
             ]),
         new("io.windlet.workflows.change-a-node-setting",
             "Change a node's setting",
