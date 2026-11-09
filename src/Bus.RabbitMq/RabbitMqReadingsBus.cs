@@ -39,6 +39,7 @@ public sealed class RabbitMqReadingsBus(AppSettings settings, ILogger<RabbitMqRe
             ["freeDiskBytes"] = readings.FreeDiskBytes,
             ["imageBoundBytes"] = readings.ImageBoundBytes,
             ["imageRoomBytes"] = readings.ImageRoomBytes,
+            ["settings"] = readings.Settings?.DeepClone(),
             ["draining"] = readings.Draining,
             ["jobNetwork"] = readings.JobNetwork,
             ["jobPort"] = readings.JobPort,

@@ -80,6 +80,10 @@ public sealed class NodeRecord
     public string? KeyLabel { get; set; }
     /// <summary>registered (not brought up yet) | up (the market found it heard) | lost (the market found it silent past the bound).</summary>
     public string State { get; set; } = NodeStates.Registered;
+    /// <summary>What its account set of its settings, by name (spec#273). Null when that could not be read: the node is then told nothing.</summary>
+    public IReadOnlyDictionary<string, long>? Settings { get; set; } = new Dictionary<string, long>();
+    /// <summary>What it said of its settings in its latest readings (Windlet.Telemetry's). Null: nothing, its build takes none.</summary>
+    public System.Text.Json.Nodes.JsonObject? SettingsSaid { get; set; }
     /// <summary>The driver of its latest readings (Windlet.Telemetry's).</summary>
     public string? Driver { get; set; }
     /// <summary>When the edge took its latest readings: when the node was last heard. Null: never.</summary>

@@ -131,6 +131,15 @@ public static class BestWorkflowCatalogue
                 new("command", "register-node", "The person sends it themselves, signed in: TenantId and Name (one word: lowercase letters, digits, hyphens). The 201 answers the node's key once, in answer.access_token; it is never shown again."),
                 new("query", "get-nodes", "The node appears as registered; once its readings arrive it is up, and get-node shows the workloads placed on it. Its cards then show in get-menu's own_models, and run-job's Model orders one, on this account's own machines only and at no price.")
             ]),
+        new("io.windlet.workflows.change-a-node-setting",
+            "Change a node's setting",
+            "Use when the person who owns a node asks to change what it offers or how it behaves, such as the largest image it takes, the disk it keeps free, networks and ports for jobs, or the memory and cores for jobs. It needs no edit on the machine. Each node holds its own settings, and the account's person or their agent changes them.",
+            [
+                new("query", "get-nodes", "Find the node's name, when the person did not say it.", Optional: true),
+                new("query", "get-node-settings", "node = the node's name. Find the setting by its label and description: value is what the node runs on now. Tell the person that and what the change will do. takes_settings false: the node's build takes none, and its owner upgrades it by running the install command. pinned true: the machine's owner kept it off the platform, and it is theirs to release."),
+                new("command", "set-node-setting", "TenantId = this account, Node, Name, Value in the setting's unit within its minimum and maximum, or null to put it back to the machine's own. The node restarts to take it once it runs no order, so say so before sending it."),
+                new("query", "get-node-settings", "Read it again after a reading or two: value is the new one once taken. waiting true: it waits for the node's orders to end. refused says why the node would not take it and what to do: the node goes on with the value it had.")
+            ]),
         new("io.windlet.workflows.choose-how-your-nodes-upgrade",
             "Choose how your nodes upgrade",
             "Use when the person who hosts nodes asks how their nodes move to a newer build, or to let them upgrade themselves: the choice is one of the account's own settings, node.upgrades, and holds for every node the account hosts.",

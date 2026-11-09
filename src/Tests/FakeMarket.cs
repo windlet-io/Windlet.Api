@@ -101,6 +101,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 node.LinkMbps = readings.LinkMbps;
                 node.FreeDiskBytes = readings.FreeDiskBytes;
                 node.ImageBoundBytes = readings.ImageBoundBytes;
+                node.SettingsSaid = readings.Settings?.DeepClone() as JsonObject;
                 node.ImageRoomBytes = readings.ImageRoomBytes;
                 node.Draining = readings.Draining;
                 node.JobNetwork = readings.JobNetwork;
@@ -188,6 +189,15 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 else _nodes[id] = new NodeRecord { Id = id, Name = name, AccountId = tenant, KeyHash = Text(data, "KeyHash"), KeyLabel = name, KeyCreatedAt = now, RegisteredAt = now };
                 break;
             }
+            case "set-node-setting":
+                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var configured))
+                {
+                    var settings = new Dictionary<string, long>(configured.Settings ?? new Dictionary<string, long>());
+                    if (data["Value"] is JsonValue chosen && chosen.TryGetValue<long>(out var value)) settings[Text(data, "Name")!] = value;
+                    else settings.Remove(Text(data, "Name")!);
+                    configured.Settings = settings;
+                }
+                break;
             case "revoke-node-key":
                 if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var revoked)) { revoked.KeyHash = null; revoked.KeyRevokedAt = now; }
                 break;
@@ -545,7 +555,9 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         Driver = withReadings ? n.Driver : null, ObservedAt = withReadings ? n.ObservedAt : null, Devices = withReadings ? (JsonArray)n.Devices.DeepClone() : [],
         HostMemoryBytes = withReadings ? n.HostMemoryBytes : null, Build = withReadings ? n.Build : null,
         DownloadBytesPerSecond = withReadings ? n.DownloadBytesPerSecond : null, DownloadMeasuredAt = withReadings ? n.DownloadMeasuredAt : null, LinkMbps = withReadings ? n.LinkMbps : null, FreeDiskBytes = withReadings ? n.FreeDiskBytes : null, ImageBoundBytes = withReadings ? n.ImageBoundBytes : null, ImageRoomBytes = withReadings ? n.ImageRoomBytes : null, JobPort = withReadings && n.JobPort, JobNetwork = withReadings && n.JobNetwork, JobLand = withReadings && n.JobLand, Draining = withReadings && n.Draining, Contract = withReadings ? n.Contract : null, FailedBuild = withReadings ? n.FailedBuild : null, Status = n.Status, TokenHash = n.TokenHash, ExpiresAt = n.ExpiresAt, OnboardedAt = n.OnboardedAt,
-        RetiredAt = n.RetiredAt
+        RetiredAt = n.RetiredAt,
+        Settings = n.Settings,
+        SettingsSaid = withReadings ? n.SettingsSaid?.DeepClone() as JsonObject : null
     };
 
     private static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;

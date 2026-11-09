@@ -618,7 +618,7 @@ public class LiveStreamTests
         Assert.That(view["node"]!.GetValue<string>(), Is.EqualTo(node["name"]!.GetValue<string>()));
         foreach (var (key, value) in view.Where(p => p.Key != "node"))
             Assert.That(value?.ToJsonString(), Is.EqualTo(node[key]?.ToJsonString()), $"{key} as get-node shows it");
-        Assert.That(view.Select(p => p.Key), Is.EquivalentTo(new[] { "node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "image_bound_bytes", "image_room_bytes", "download_bytes_per_second", "download_measured_at", "sizes", "floors" }));
+        Assert.That(view.Select(p => p.Key), Is.EquivalentTo(new[] { "settings_said", "node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "image_bound_bytes", "image_room_bytes", "download_bytes_per_second", "download_measured_at", "sizes", "floors" }));
         Assert.That(view["sizes"]![0]!["sells_as"]!.ToJsonString(), Does.Contain("small").And.Not.Contain("xlarge"), "by the menu given: 64 GiB of host memory is short of xlarge's");
     }
 

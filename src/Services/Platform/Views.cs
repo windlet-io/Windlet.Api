@@ -110,6 +110,7 @@ public static class Views
         image_room_bytes = n.ImageRoomBytes,
         download_bytes_per_second = n.DownloadBytesPerSecond,
         download_measured_at = n.DownloadMeasuredAt,
+        settings_said = NodeSettings.Told(n),
         sizes = Sizes(n, menu, livePlaced),
         floors = Floors(n, menu, livePlaced)
     };
@@ -162,7 +163,8 @@ public static class Views
             JobPort = r.JobPort,
             JobLand = r.JobLand,
             Contract = r.Contract,
-            FailedBuild = r.FailedBuild
+            FailedBuild = r.FailedBuild,
+            SettingsSaid = r.Settings
         };
         return (JsonObject)JsonSerializer.SerializeToNode(new
         {
@@ -183,6 +185,7 @@ public static class Views
             image_room_bytes = n.ImageRoomBytes,
             download_bytes_per_second = n.DownloadBytesPerSecond,
             download_measured_at = n.DownloadMeasuredAt,
+            settings_said = NodeSettings.Told(n),
             sizes = Sizes(n, menu, livePlaced),
             floors = Floors(n, menu, livePlaced)
         })!;

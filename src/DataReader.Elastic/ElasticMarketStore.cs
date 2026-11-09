@@ -212,6 +212,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         node.Driver = readings.Driver;
         node.ObservedAt = readings.ReceivedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null;
         node.Devices = Devices(readings.DevicesJson);
+        node.SettingsSaid = SettingsSaid(readings.SettingsJson);
         node.HostMemoryBytes = readings.HostMemoryBytes;
         node.Build = readings.Build;
         node.DownloadBytesPerSecond = readings.DownloadBytesPerSecond;
@@ -345,6 +346,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         KeyCreatedAt = d.KeyCreatedAt,
         KeyRevokedAt = d.KeyRevokedAt,
         KeyLabel = d.KeyLabel,
+        Settings = NodeSettingsOf(d.NodeSettingsJson),
         RegisteredAt = d.RegisteredAt ?? d.CreatedAt ?? default,
         State = d.State ?? NodeStates.Registered,
         Status = d.Status is { Length: > 0 } ? d.Status : null,
@@ -353,6 +355,21 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         OnboardedAt = d.OnboardedAt,
         RetiredAt = d.RetiredAt
     };
+
+    /// <summary>What the node's account set; null when the document cannot be read, so the node is told nothing rather than that nothing is set.</summary>
+    private static IReadOnlyDictionary<string, long>? NodeSettingsOf(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new Dictionary<string, long>();
+        try { return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, long>>(json); }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
+    private static JsonObject? SettingsSaid(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return JsonNode.Parse(json) as JsonObject; }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
 
     private static JsonArray Devices(string? json)
     {

@@ -155,6 +155,7 @@ internal sealed class PlatformDocument
     public DateTime? OnboardedAt { get; set; }
     public DateTime? RetiredAt { get; set; }
     public DateTime? KeyRevokedAt { get; set; }
+    public string? NodeSettingsJson { get; set; }
 }
 
 /// <summary>
@@ -170,6 +171,7 @@ internal sealed class TelemetryDocument
     public string? Node { get; set; }
     public string? Driver { get; set; }
     public string? DevicesJson { get; set; }
+    public string? SettingsJson { get; set; }
     public DateTime? ReceivedAt { get; set; }
     public long? HostMemoryBytes { get; set; }
     public string? Build { get; set; }

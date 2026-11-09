@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetNodeSetting",
+  "description": "USE THIS WHEN THE PERSON WHO OWNS A NODE, OR THEIR AGENT, WANTS TO CHANGE WHAT THE NODE OFFERS, with no edit on the machine: its image limit, disk floor, networks and ports for jobs, memory and cores for jobs, how it shares the card, how it reports. Read get-node-settings first: it lists every setting with its meaning, unit and bounds, and what the node runs on now. Name is one setting, Value its new value in that setting's unit, or null to put it back to the machine's own. A value past the bounds, a setting the machine's owner pinned, or a node whose build takes no settings is refused here. The node then checks the value against what the machine can hold, and restarts itself to take it once it runs no order, so a change waits for running orders to end. Read get-node-settings again: value is the new one once taken, refused says why not, waiting says it waits for orders. Its account hears NodeChanged when the setting is recorded.",
+  "type": "object",
+  "properties": {
+    "TenantId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The node's account: this account."
+    },
+    "Node": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)",
+      "description": "The node's name, as get-nodes lists it."
+    },
+    "Name": {
+      "type": "string",
+      "enum": [
+        "job_network",
+        "speed_test",
+        "image_bound_bytes",
+        "disk_floor_bytes",
+        "pull_bound_seconds",
+        "pull_longest_seconds",
+        "images_kept_seconds",
+        "job_memory_bytes",
+        "cpus",
+        "job_pids",
+        "job_files",
+        "log_bound_bytes",
+        "busy",
+        "busy_memory_bytes",
+        "busy_utilisation_percent",
+        "busy_after_seconds",
+        "free_after_seconds",
+        "readings_seconds",
+        "update_check"
+      ],
+      "description": "The setting, as get-node-settings lists it."
+    },
+    "Value": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "The new value in the setting's unit, within its minimum and maximum (a flag: 1 on, 0 off); null puts it back to the machine's own."
+    }
+  },
+  "required": [
+    "TenantId",
+    "Node",
+    "Name",
+    "Value"
+  ],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant",
+  "x-workspace": "owner",
+  "impact": {
+    "categories": [
+      "operations"
+    ],
+    "confirmation": "recommended",
+    "warning": "The node restarts to take it, once it runs no order. job_network 1 lets jobs use the machine's connection, and what they download or serve counts against it."
+  }
+}

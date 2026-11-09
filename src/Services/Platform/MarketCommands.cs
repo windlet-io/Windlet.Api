@@ -40,6 +40,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["open-node"] = ["TenantId", "Node"],
         ["close-node"] = ["TenantId", "Node"],
         ["retire-node"] = ["TenantId", "Node"],
+        ["set-node-setting"] = ["TenantId", "Node", "Name", "Value"],
         ["store-job-output"] = ["CorrelationId", "TenantId", "Bytes", "Files", "FilesTruncated", "Seconds"],
         ["fail-job-output"] = ["CorrelationId", "TenantId", "Reason"],
         ["forget-job-output"] = ["CorrelationId", "TenantId"],
@@ -56,7 +57,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "Fetching", "HostMemoryBytes", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "ImageRoomBytes", "JobNetwork", "JobPort", "JobLand", "Draining", "Contract", "FailedBuild"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "Fetching", "HostMemoryBytes", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "ImageRoomBytes", "JobNetwork", "JobPort", "JobLand", "Draining", "Contract", "FailedBuild", "Settings"];
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";
@@ -124,6 +125,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             case "open-node": await NodeLifecycleAsync(request, "open-node", payload); break;
             case "close-node": await NodeLifecycleAsync(request, "close-node", payload); break;
             case "retire-node": await NodeLifecycleAsync(request, "retire-node", payload); break;
+            case "set-node-setting": await SetNodeSettingAsync(request, payload); break;
             default: await ForwardAsync(request, schema.ToLowerInvariant(), payload); break;
         }
     }
@@ -613,6 +615,31 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new PlatformUnavailableException($"The node is not {wanted} yet: read get-fleet-node in a moment.");
     }
 
+    /// <summary>
+    /// One of a node's settings, or back to the machine's own (spec#273). Refused here when past its bounds, pinned by the machine's owner, on a
+    /// retired node, or on a node whose build takes none; what the machine can hold is the node's to check, and it says so in its readings.
+    /// </summary>
+    private async Task SetNodeSettingAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        var name = Text(payload, "Node")!;
+        var setting = NodeSettings.Find(Text(payload, "Name"))
+            ?? throw new InvalidPayloadException("Name: no such setting. get-node-settings lists them.", new { field = "Name" });
+        var value = Number(payload, "Value");
+        if (value is { } v && setting.Refusal(v) is { } refusal) throw new InvalidPayloadException(refusal, new { field = "Value" });
+        var (read, node) = await market.TryGetNodeAsync(tenant, name, withReadings: true);
+        if (!read) throw new PlatformUnavailableException("The node could not be read; try again in a moment.");
+        if (node is null) throw new InvalidPayloadException("Node: no node of this account with this name. get-nodes lists them.", new { field = "Node" });
+        if (node.Status == NodeStatuses.Retired) throw new InvalidPayloadException($"Node: {name} is retired; it never comes back.", new { field = "Node" });
+        var said = NodeSettings.SaidBy(node);
+        if (node.ObservedAt is not null && said is null)
+            throw new InvalidPayloadException($"Node: {name}'s build takes no settings from the platform. Its owner upgrades it by running the install command again, then this can be sent.", new { field = "Node" });
+        if (said?.Pinned.Contains(setting.Env) == true)
+            throw new InvalidPayloadException($"Name: the machine's owner pinned {setting.Name} ({setting.Env} in WINDLET_PINNED, in the node's env file), so the platform may not change it. They take it out of WINDLET_PINNED and restart the node.", new { field = "Name" });
+        payload["Value"] = value;
+        await ForwardAsync(request, "set-node-setting", payload);
+    }
+
     private async Task RevokeNodeKeyAsync(CloudEventRequest request, JsonObject payload)
     {
         var tenant = Text(payload, "TenantId")!;
@@ -652,17 +679,19 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 contract, NodeContract.Held(contract), Text(payload, "FailedBuild"),
                 payload["JobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork,
                 payload["JobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort,
-                payload["JobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand, fetching, Number(payload, "ImageRoomBytes")));
+                payload["JobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand, fetching, Number(payload, "ImageRoomBytes"), payload["Settings"]?.DeepClone() as JsonObject));
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Node {Node}'s readings could not be published", node.Id);
             throw new PlatformUnavailableException("The platform could not take the readings; send the next ones as usual.");
         }
-        answers.PutPlain(request.Id, new JsonObject
+        var answer = new JsonObject
         {
             ["wanted_build"] = await releases.TryGetWantedBuildAsync(), ["upgrades"] = await upgrades.ModeAsync(node.AccountId), ["held"] = NodeContract.Why(contract), ["tunnel"] = settings.Gateway.Tunnel
-        });
+        };
+        if (NodeSettings.AnswerFor(node.Settings) is { } wanted) answer["settings"] = wanted;
+        answers.PutPlain(request.Id, answer);
     }
 
     /// <summary>
