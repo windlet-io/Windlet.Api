@@ -233,6 +233,13 @@ public sealed class FakeAccounting : IAccountStore
                     _accounts[workspace].OwnerId = next;
                     break;
                 }
+                case "set-member-role":
+                {
+                    var (workspace, member) = (Text(data, "CorrelationId")!, Text(data, "MemberId")!);
+                    var roleHolder = _members[(workspace, member)];
+                    AddMember(workspace, member, roleHolder.Email, Text(data, "RoleId")!, roleHolder.WorkspaceName, roleHolder.JoinedAt ?? now);
+                    break;
+                }
                 case "close-workspace":
                 {
                     var workspace = Text(data, "CorrelationId")!;

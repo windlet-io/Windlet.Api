@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// A node's onboarding as the administrator receives it once (spec#129): the machine's startup script, holding the one-time token
+/// A node's onboarding as whoever sent onboard-node receives it once (spec#129, spec#292): the machine's startup script, holding the one-time token
 /// and where the node joins. The edge keeps only the token's hash; the script is shown in the 201 of onboard-node and never again.
 /// The machine runs it as its user-data, makes its own key, and claims the onboarding with the token and the key's hash
 /// (<c>POST /api/best/auth/node-onboarding</c>): its key never leaves it.
@@ -19,6 +19,7 @@ public static class NodeOnboarding
     public const string Needs = "Linux on x86_64 with systemd (glibc 2.35 and Linux 5.8 or later, as Ubuntu 22.04 has), an NVIDIA driver, Docker with the NVIDIA container runtime, and curl, openssl and mkfs.ext4 (e2fsprogs), at least 24 GiB of memory as /proc/meminfo's MemTotal counts it, which a machine sold as 24 GB does not reach (8 GiB stay with the host and the smallest size needs 16 GiB for its job), and the disk and memory answer.needs gives for the offers its cards sell as, which onboard-node's answer works out from the menu, so send it before the machine is chosen (the system, its images and its orders' disks share one disk, and 50 GiB of it stay free while an image is pulled, before the order's disk is made)";
     private const string TokenField = "onboarding_token";
     private const string NeedsField = "needs";
+    private const string OpensField = "opens_on_claim";
 
     /// <summary>What the system, Docker and the NVIDIA runtime take of a machine's disk, with room to spare: the node of spec#272 reported 144 GiB free on a 200 GB (186 GiB) disk.</summary>
     public const long SystemGiB = 50;
@@ -30,7 +31,7 @@ public static class NodeOnboarding
     public const int ReservedGiB = 8;
 
     /// <summary>What onboard-node answers, held until the door writes it into the 201 with where the node joins.</summary>
-    public static JsonObject Pending(string account, string node, string token, DateTime expiresAt, OwnerSettings? owner = null, JsonArray? needs = null) => new()
+    public static JsonObject Pending(string account, string node, string token, DateTime expiresAt, OwnerSettings? owner = null, JsonArray? needs = null, bool opensOnClaim = false) => new()
     {
         ["node"] = node,
         ["account"] = account,
@@ -39,7 +40,8 @@ public static class NodeOnboarding
         [nameof(OwnerSettings.DiskFloorGiB)] = owner?.DiskFloorGiB,
         [nameof(OwnerSettings.ImageBoundGiB)] = owner?.ImageBoundGiB,
         [nameof(OwnerSettings.JobMemoryGiB)] = owner?.JobMemoryGiB,
-        [NeedsField] = needs ?? []
+        [NeedsField] = needs ?? [],
+        [OpensField] = opensOnClaim
     };
 
     public static bool IsPending(JsonObject answer) => answer[TokenField] is not null;
@@ -99,12 +101,12 @@ public static class NodeOnboarding
             ["expires_at"] = expiresAt,
             ["needs"] = needs.DeepClone(),
             ["startup_script"] = Script(origin, account, node, (string)pending[TokenField]!, expiresAt, owner),
-            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} needs says, for each offer on the menu, the machine a node needs to take its orders with no DiskBytes past the offer's own: disk_gib (the system's {SystemGiB} GiB, the offer's image room, and the larger of the disk floor and the offer's disk, since the floor is held only while the image is pulled and the order's disk is made after it, all on one disk), memory_gib as MemTotal counts it (job_memory_gib for its jobs and {ReservedGiB} GiB for the host), image_bound_gib, the least image bound its node pulls to, and link_bytes_per_second, the least its link must measure to the registry; a card sells as its model's offer, so choose the machine by its card's.{Short(needs, owner)} It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node."
+            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} needs says, for each offer on the menu, the machine a node needs to take its orders with no DiskBytes past the offer's own: disk_gib (the system's {SystemGiB} GiB, the offer's image room, and the larger of the disk floor and the offer's disk, since the floor is held only while the image is pulled and the order's disk is made after it, all on one disk), memory_gib as MemTotal counts it (job_memory_gib for its jobs and {ReservedGiB} GiB for the host), image_bound_gib, the least image bound its node pulls to, and link_bytes_per_second, the least its link must measure to the registry; a card sells as its model's offer, so choose the machine by its card's.{Short(needs, owner)} It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. {((bool)pending[OpensField]! ? "get-node shows it onboarding until the machine has claimed it, then open, and it takes this account's orders from then on: there is nothing more to send." : "get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node.")}"
         };
     }
 
     /// <summary>What the node the script makes offers orders (spec#272): it turns WINDLET_JOB_NETWORK on.</summary>
-    public const string Offers = "The script turns WINDLET_JOB_NETWORK on, so the node offers orders a network (on Docker 26 or later) and, while its tunnel to the gateway is up, a port, and lands results while it makes disks; get-fleet-node's job_network, job_port and job_land say what it offers.";
+    public const string Offers = "The script turns WINDLET_JOB_NETWORK on, so the node offers orders a network (on Docker 26 or later) and, while its tunnel to the gateway is up, a port, and lands results while it makes disks; the node's job_network, job_port and job_land in get-node, or get-fleet-node on the administrators' lane, say what it offers.";
 
     public static string Script(string origin, string account, string node, string token, string expiresAt, OwnerSettings? owner = null) => $"""
         #!/bin/sh

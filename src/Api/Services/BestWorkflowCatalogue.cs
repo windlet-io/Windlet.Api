@@ -49,8 +49,9 @@ public static class BestWorkflowCatalogue
             "Work in a workspace with other people",
             "On the workspace's route (/api/best/tenants/{workspace_id}; with best-cli, --tenant {workspace_id} on the person's own connection), with the person's own key or session: every order, image and object is the workspace's, and get-usage names who ordered what.",
             [
-                new("query", "get-account", "Which workspace this is, and the person's role in it (owner or member)."),
+                new("query", "get-account", "Which workspace this is, and the person's role in it (owner, admin or member)."),
                 new("query", "list-workspace-members", "Who is in it, and the invitations still waiting and whether their email went out (refused: the address could not be delivered to, so tell them another way)."),
+                new("query", "list-workspace-roles", "What each role may do. A command it lists that this person's catalogue leaves out, such as onboard-node to bring a machine on, is for the roles it names: list-workspace-members says who holds them, so ask one of them, or ask the owner for the role.", Optional: true),
                 new("command", "invite-member", "Email = the person's address, whether they are on Windlet yet or not. They get an email, and the account with that address answers with accept-invitation on its own route.", Optional: true),
                 new("command", "cancel-invitation", "InvitationId, as list-workspace-members names it, to withdraw one still waiting.", Optional: true),
                 new("command", "run-job", "As in run-a-job, with TenantId = the workspace: it runs on the workspace's bill. An image from the workspace's own namespace (get-registry; log in with the workspace's id and the person's own key) and inputs from its own storage (get-storage) are found as on an account.", Optional: true),
@@ -64,6 +65,8 @@ public static class BestWorkflowCatalogue
                 new("query", "list-workspace-members", "Each member_id these commands take."),
                 new("command", "remove-member", "MemberId: they lose the workspace at once, their next call is refused and their open stream ends; what they ordered stays on its bill.", Optional: true),
                 new("command", "hand-over-workspace", "NewOwnerId = one of its members. They own it from then on, and the owner stays on as a member.", Optional: true),
+                new("query", "list-workspace-roles", "What each role may do, before changing one.", Optional: true),
+                new("command", "set-member-role", "MemberId, RoleId = admin or member. It holds from their next request, and for their agents' keys.", Optional: true),
                 new("command", "set-setting", "As on an account: the workspace's own settings are its owner's.", Optional: true),
                 new("command", "close-workspace", "For good, for everyone in it. Refused while an order of its is running: stop-job and get-orders first. Ask the person first.", Optional: true)
             ]),
@@ -130,6 +133,16 @@ public static class BestWorkflowCatalogue
             [
                 new("command", "register-node", "The person sends it themselves, signed in: TenantId and Name (one word: lowercase letters, digits, hyphens). The 201 answers the node's key once, in answer.access_token; it is never shown again."),
                 new("query", "get-nodes", "The node appears as registered; once its readings arrive it is up, and get-node shows the workloads placed on it. Its cards then show in get-menu's own_models, and run-job's Model orders one, on this account's own machines only and at no price. The settings get-node-settings lists are then changed on the platform, with the workflow change-a-node-setting or on the node's page; the machine's env file keeps what is trust or bootstrap, such as its address, key and registries, and any setting its owner pinned there.")
+            ]),
+        new("io.windlet.workflows.onboard-a-machine",
+            "Bring a machine of the team's on with one paste",
+            "Use when a person wants a GPU machine of theirs or their team's to run the account's jobs. You name the node and get a startup script; the machine makes its own key and claims the node, and from then on it takes this account's orders and nobody else's. On a workspace its owner, an admin or their agent's key sends this.",
+            [
+                new("command", "onboard-node", "Name = the node's name, one word of lowercase letters, digits and hyphens. DiskFloorGiB, ImageBoundGiB and JobMemoryGiB only for a machine the node's defaults do not fit. The 201 answers startup_script once, holding a one-time token: save it to a file only the person can read, never in a message or any output. answer.needs says the machine each offer needs."),
+                new("query", "get-node", "node = the name. Read until status is open: the machine ran the script and claimed the node. Still onboarding past expires_at: send onboard-node again with the same name for a new script. Its cards then show in get-menu's own_models, and run-job's Model orders one."),
+                new("command", "close-node", "When the machine should stop taking orders: Node = the name. The ones running run to their end.", Optional: true),
+                new("command", "open-node", "Node = the name, to take orders again after close-node.", Optional: true),
+                new("command", "retire-node", "When the machine goes for good, once it is closed and get-node shows no workload: Node = the name. Its key stops working and the name stays taken.", Optional: true)
             ]),
         new("io.windlet.workflows.change-a-node-setting",
             "Change a node's setting",

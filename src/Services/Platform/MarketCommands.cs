@@ -36,7 +36,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["mark-node-up"] = ["TenantId", "Node"],
         ["mark-node-lost"] = ["TenantId", "Node"],
         ["onboard-node"] = ["TenantId", "Name", "TokenHash", "ExpiresAt"],
-        ["claim-onboarding"] = ["TenantId", "Node", "TokenHash", "KeyHash"],
+        ["claim-onboarding"] = ["TenantId", "Node", "TokenHash", "KeyHash", "Opens"],
         ["open-node"] = ["TenantId", "Node"],
         ["close-node"] = ["TenantId", "Node"],
         ["retire-node"] = ["TenantId", "Node"],
@@ -47,7 +47,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["land-job-result"] = ["CorrelationId", "TenantId", "Name", "Bytes", "Sha256"]
     };
 
-    /// <summary>The administrator's commands on a node (x-scope admin): a node of the fleet unless TenantId names another account's.</summary>
+    /// <summary>The commands on a node's life (x-scope tenant-or-admin): on the administrators' lane a node of the fleet unless TenantId names another account's, on an account's route that account's.</summary>
     public static readonly IReadOnlySet<string> AdminNodeCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         { "onboard-node", "open-node", "close-node", "retire-node" };
 
@@ -293,7 +293,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var models = Placement.OwnModels(Placement.Own(nodes, tenantId, true));
         var card = models.FirstOrDefault(m => string.Equals(m.Name, model.Trim(), StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidPayloadException(models.Count == 0
-                ? $"Model: no node of this account reports a card, so none is named '{model}'. A node shows its card once it reports its readings (get-nodes), so a node already registered need only come up, and registering its name again replaces its key. A new machine is registered with register-node by the signed-in person who owns the account or workspace, never with an agent's key. Then read get-menu's own_models."
+                ? $"Model: no node of this account reports a card, so none is named '{model}'. A node shows its card once it reports its readings (get-nodes), so a node already registered need only come up, and registering its name again replaces its key. A new machine comes on with onboard-node, which the account's owner, an admin or their agent sends, or with register-node, which its signed-in owner sends. Then read get-menu's own_models."
                 : $"Model: no node of this account reports a card named '{model}'. Its cards are {string.Join(", ", models.Select(m => m.Name))}: read get-menu's own_models and copy a model as it is.", new { field = "Model" });
         return (Placement.OwnCard(card, Placement.OwnDisk(setMenu, card)), $"model {card.Name}", null);
     }
@@ -500,9 +500,16 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var name = Text(payload, "Name")!;
         if (!Menu.NameShape.IsMatch(name))
             throw new InvalidPayloadException("Name: a node's name is one word of lowercase letters, digits and hyphens, such as lab-a.", new { field = "Name" });
-        // The market ignores a registration of a retired node: refused here in words, rather than a key never confirmed.
-        if (await market.TryGetNodeAsync(tenant, name) is (true, { Status: NodeStatuses.Retired }))
-            throw new InvalidPayloadException($"Name: node {name} is retired, and a retired node never comes back; register the machine under another name.", new { field = "Name" });
+        // The market ignores a registration of a retired or onboarded node: refused here in words, rather than a key never confirmed.
+        if (await market.TryGetNodeAsync(tenant, name) is (true, { } held))
+        {
+            if (held.Status == NodeStatuses.Retired)
+                throw new InvalidPayloadException($"Name: node {name} is retired, and a retired node never comes back; register the machine under another name.", new { field = "Name" });
+            if (held.Status == NodeStatuses.Onboarding)
+                throw new InvalidPayloadException($"Name: node {name} is onboarding with a startup script; onboard-node answers a new script, or register the machine under another name.", new { field = "Name" });
+            if (held.OnboardedAt is not null)
+                throw new InvalidPayloadException($"Name: node {name} was onboarded with a startup script, so its key is the one its machine made and a registration cannot replace it; register the machine under another name.", new { field = "Name" });
+        }
         var key = Keys.Mint();
         var hash = Keys.Sha256Hex(key);
         payload["KeyHash"] = hash;
@@ -526,20 +533,21 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     }
 
     /// <summary>
-    /// A node of the fleet starts onboarding: a one-time token minted here, its hash and expiry to the market, the token in the 201
-    /// once (the door wraps it in the machine's startup script) once the node's document holds its hash. A name the fleet has past
-    /// onboarding is refused in words; one still onboarding gets a new token, and the old one stops working.
+    /// A node starts onboarding, on the account of the route or, from the administrators' lane, on the fleet: a one-time token minted here, its hash and expiry
+    /// to the market, the token in the 201 once (the door wraps it in the machine's startup script) once the node's document holds its hash. A name the account
+    /// has past onboarding is refused in words; one still onboarding gets a new token, and the old one stops working.
     /// </summary>
     private async Task OnboardNodeAsync(CloudEventRequest request, JsonObject payload)
     {
-        var fleet = settings.FleetTenantId;
+        var account = Text(payload, "TenantId") ?? settings.FleetTenantId;
+        var opensOnClaim = account != settings.FleetTenantId;
         var name = Text(payload, "Name")!;
         if (!Menu.NameShape.IsMatch(name))
             throw new InvalidPayloadException("Name: a node's name is one word of lowercase letters, digits and hyphens, such as verda-a100-1.", new { field = "Name" });
-        var (read, held) = await market.TryGetNodeAsync(fleet, name);
-        if (!read) throw new PlatformUnavailableException("The fleet could not be read; try again in a moment.");
+        var (read, held) = await market.TryGetNodeAsync(account, name);
+        if (!read) throw new PlatformUnavailableException("The nodes could not be read; try again in a moment.");
         if (held is not null && held.Status != NodeStatuses.Onboarding)
-            throw new InvalidPayloadException($"Name: node {name} is {held.Status ?? "registered"} already; a node is onboarded once. Give the new machine another name, or read get-fleet-node.", new { field = "Name" });
+            throw new InvalidPayloadException($"Name: node {name} is {held.Status ?? "registered"} already; a node is onboarded once. Give the new machine another name, or read {ReadNode}.", new { field = "Name" });
         var said = request.Data as JsonObject ?? [];
         var jobMemory = Number(said, nameof(NodeOnboarding.OwnerSettings.JobMemoryGiB));
         var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
@@ -556,20 +564,23 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var token = Keys.Mint();
         var hash = Keys.Sha256Hex(token);
         var expiresAt = DateTime.UtcNow.AddMinutes(Math.Max(1, settings.NodeOnboardingMinutes));
-        payload["TenantId"] = fleet;
+        payload["TenantId"] = account;
         payload["TokenHash"] = hash;
         payload["ExpiresAt"] = expiresAt.ToString("O");
         await ForwardAsync(request, "onboard-node", payload);
         string? nodeId = null;
-        if (!await Settle.UntilAsync(async () => (await market.TryGetNodeAsync(fleet, name)) is (true, { } node) && node.TokenHash == hash && (nodeId = node.Id) is not null, Within))
-            throw new PlatformUnavailableException("The onboarding is not confirmed yet: read get-fleet-node in a moment, and send onboard-node again for a new startup script if it shows no onboarding.");
+        if (!await Settle.UntilAsync(async () => (await market.TryGetNodeAsync(account, name)) is (true, { } node) && node.TokenHash == hash && (nodeId = node.Id) is not null, Within))
+            throw new PlatformUnavailableException($"The onboarding is not confirmed yet: read {ReadNode} in a moment, and send onboard-node again for a new startup script if it shows no onboarding.");
         if (request.Data is JsonObject data) data["CorrelationId"] = nodeId;
         var owner = new NodeOnboarding.OwnerSettings(Number(said, nameof(NodeOnboarding.OwnerSettings.DiskFloorGiB)), Number(said, nameof(NodeOnboarding.OwnerSettings.ImageBoundGiB)), jobMemory);
-        answers.Put(request.Id, NodeOnboarding.Pending(fleet, name, token, expiresAt, owner, NodeOnboarding.NeedsOf(menu.SetBy(set), owner)));
+        answers.Put(request.Id, NodeOnboarding.Pending(account, name, token, expiresAt, owner, NodeOnboarding.NeedsOf(menu.SetBy(set), owner), opensOnClaim));
     }
 
+    /// <summary>How to read a node back, on either lane.</summary>
+    private const string ReadNode = "get-node on an account's route, get-fleet-node on the administrators' lane";
+
     /// <summary>
-    /// The administrator opens, closes or retires a node: the fleet's unless TenantId names the account a node was registered on.
+    /// A node is opened, closed or retired: on an account's route that account's, on the administrators' lane the fleet's unless TenantId names another account's.
     /// Refused in words where the market would refuse silently; answered once the node's status shows it.
     /// </summary>
     private async Task NodeLifecycleAsync(CloudEventRequest request, string schema, JsonObject payload)
@@ -579,7 +590,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         payload["TenantId"] = tenant;
         var (read, node) = await market.TryGetNodeAsync(tenant, name);
         if (!read) throw new PlatformUnavailableException("The nodes could not be read; try again in a moment.");
-        if (node is null) throw new InvalidPayloadException($"Node: no node {name} on account {tenant}. get-fleet lists every node and its account.", new { field = "Node" });
+        if (node is null) throw new InvalidPayloadException($"Node: no node {name} on account {tenant}. get-nodes lists an account's, and get-fleet every account's on the administrators' lane.", new { field = "Node" });
         string wanted;
         switch (schema)
         {
@@ -588,7 +599,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                     throw new InvalidPayloadException(node.Status switch
                     {
                         NodeStatuses.Open => $"Node: {name} is open already.",
-                        NodeStatuses.Onboarding => $"Node: {name} is still onboarding: its machine has not claimed the startup script yet (get-fleet-node shows when).",
+                        NodeStatuses.Onboarding => $"Node: {name} is still onboarding: its machine has not claimed the startup script yet ({ReadNode} shows when).",
                         NodeStatuses.Retired => $"Node: {name} is retired; it never comes back.",
                         _ => $"Node: {name} is on the market already: it was registered on its account, and is placed on until closed."
                     }, new { field = "Node" });
@@ -605,14 +616,14 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 var (ordersRead, orders) = await market.TryGetOrdersOnNodeAsync(node.Id, 200);
                 if (!ordersRead) throw new PlatformUnavailableException("The node's orders could not be read; try again in a moment.");
                 if (node.OnMarket) throw new InvalidPayloadException($"Node: {name} is on the market; close it first (close-node), so no order is placed on it.", new { field = "Node" });
-                if (orders.Any(o => o.IsLive)) throw new InvalidPayloadException($"Node: an order still runs on {name}; retire it once get-fleet-node shows none live.", new { field = "Node" });
+                if (orders.Any(o => o.IsLive)) throw new InvalidPayloadException($"Node: an order still runs on {name}; retire it once {ReadNode} shows none live.", new { field = "Node" });
                 wanted = NodeStatuses.Retired;
                 break;
         }
         await ForwardAsync(request, schema, payload);
         if (request.Data is JsonObject data) data["CorrelationId"] = node.Id;
         if (!await Settle.UntilAsync(async () => (await market.TryGetNodeAsync(tenant, name)) is (true, { } n) && n.Status == wanted, Within))
-            throw new PlatformUnavailableException($"The node is not {wanted} yet: read get-fleet-node in a moment.");
+            throw new PlatformUnavailableException($"The node is not {wanted} yet: read {ReadNode} in a moment.");
     }
 
     /// <summary>

@@ -1,19 +1,20 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "OpenNode",
-  "description": "Opens an onboarded or closed node to the market: from now orders are placed on it. Tell the administrator first that renters' orders will run on the machine, and send it once they confirm.",
+  "description": "Opens an onboarded or closed node to the market: from now orders are placed on it. On the administrators' lane tell the administrator first that renters' orders will run on the machine, and send it once they confirm. On an account's route its owner, an admin or their agent's key sends it, for a node they closed; a node onboarded there opens by itself.",
   "type": "object",
   "properties": {
-    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Only for a node registered on an account: that account. Left out, the node is the fleet's." },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "On an account's route: that account, which the platform writes when it is left out. On the administrators' lane, only for a node on an account: that account. Left out there, the node is the fleet's." },
     "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." }
   },
   "required": ["Node"],
   "additionalProperties": false,
   "x-source": "platform",
-  "x-scope": "admin",
+  "x-scope": "tenant-or-admin",
+  "x-permission": "NodesManage",
   "impact": {
     "categories": ["operations"],
     "confirmation": "required",
-    "warning": "Renters' orders are placed on the machine from now, and billed to them."
+    "warning": "Orders are placed on the machine from now."
   }
 }

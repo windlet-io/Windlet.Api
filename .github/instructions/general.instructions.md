@@ -8,7 +8,7 @@ holds every change to.
 ## Design rules
 
 - BEST is the surface, and the only surface: a capability exists only when it has a schema (`x-source`, `x-scope`,
-  `x-sender` where only the person sends it, `x-workspace` where it is not sent on every account a person works in), a catalogue entry, a recipe step where it belongs, and a description an
+  `x-sender` where only the person sends it, `x-workspace` where it is not sent on every account a person works in, `x-permission` for a key of `Services/WorkspacePermissions.cs` that opens it on a workspace, `x-scope: tenant-or-admin` for a command of both lanes), a catalogue entry, a recipe step where it belongs, and a description an
   LLM can act on. No resource-style route, ever: the UI reads the manifest and the catalogues, not paths. A refusal is
   a 400 in the BEST error shape that says what to do.
 - A command is a schema under `src/Api/Schemas/<name>/1.0/`, an entry in the host allow-list (`BestToolPolicy` in

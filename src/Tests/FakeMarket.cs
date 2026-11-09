@@ -286,6 +286,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 {
                     claimed.Status = NodeStatuses.Onboarded; claimed.TokenHash = null; claimed.ExpiresAt = null; claimed.OnboardedAt = now;
                     claimed.KeyHash = Text(data, "KeyHash"); claimed.KeyLabel = claimed.Name; claimed.KeyCreatedAt = now; claimed.KeyRevokedAt = null;
+                    if (data["Opens"] is JsonValue opens && opens.TryGetValue<bool>(out var open) && open) claimed.Status = NodeStatuses.Open;
                 }
                 break;
             case "open-node":

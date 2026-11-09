@@ -4,10 +4,11 @@
   "description": "The onboarding endpoint's claim of a node's onboarding, with the token's SHA-256 hash and the hash of the key the machine made itself (never either secret). Sent by the edge alone, from POST /api/best/auth/node-onboarding.",
   "type": "object",
   "properties": {
-    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The fleet's account." },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The node's account." },
     "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." },
     "TokenHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-    "KeyHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+    "KeyHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "Opens": { "type": "boolean", "description": "True for an account's node, which takes orders from the claim on." }
   },
   "required": ["TenantId", "Node", "TokenHash", "KeyHash"],
   "additionalProperties": false,

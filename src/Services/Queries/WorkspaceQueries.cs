@@ -10,9 +10,41 @@ namespace Windlet.Services.Queries;
 /// </summary>
 public static class WorkspaceQueries
 {
-    public static void RegisterWith(QueryEndpoint endpoint, IDataReader reader, Func<DateTime>? clock = null)
+    public static void RegisterWith(QueryEndpoint endpoint, IDataReader reader, Func<DateTime>? clock = null, Func<IEnumerable<SchemaInfo>>? schemas = null)
     {
         var now = clock ?? (() => DateTime.UtcNow);
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "list-workspace-roles",
+            Version: "1.0",
+            Description: "The roles of a workspace, each with the permissions it holds, the commands those open and the roles it may give with set-member-role. Generated from what the gates enforce. It says what a role may do, not who holds it: list-workspace-members says that. On a person's own account they hold every permission.",
+            ParametersSchema: """
+                {
+                  "description": "A workspace's roles and what each one opens. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": { "type": "object", "required": ["roles"], "properties": { "roles": { "type": "array", "items": { "type": "object", "properties": {
+                    "id": { "type": "string", "enum": ["owner", "admin", "member"] }, "name": { "type": "string" }, "description": { "type": "string" },
+                    "permissions": { "type": "array", "items": { "type": "object", "properties": { "key": { "type": "string" }, "description": { "type": "string" } } } },
+                    "commands": { "type": "array", "items": { "type": "string" }, "description": "The commands only a role holding one of these permissions sends." },
+                    "may_set": { "type": "array", "items": { "type": "string" }, "description": "The roles someone holding this role gives and takes back with set-member-role." } } } } } }
+                }
+                """,
+            Execute: (_, _) =>
+            {
+                var gated = (schemas?.Invoke() ?? []).Where(s => WorkspacePermissions.Exists(s.Permission)).ToList();
+                return Task.FromResult(QueryResult.Ok(new
+                {
+                    roles = WorkspaceSystemRoles.System.Select(r => new
+                    {
+                        id = r.Id,
+                        name = r.Name,
+                        description = r.Description,
+                        permissions = WorkspacePermissions.All.Where(p => r.Permissions.Contains(p.Key)).Select(p => new { key = p.Key, description = p.Description }).ToArray(),
+                        commands = gated.Where(s => r.Permissions.Contains(s.Permission!)).Select(s => s.Name).Order(StringComparer.Ordinal).ToArray(),
+                        may_set = WorkspaceSystemRoles.AssignableBy(r.Id)
+                    }).ToArray()
+                }));
+            }));
 
         endpoint.Register(new QueryRegistration(
             Schema: "list-unsent-invitations",
@@ -54,7 +86,7 @@ public static class WorkspaceQueries
                           "properties": {
                             "workspace_id": { "type": "string", "description": "The workspace's account id: the {tenantId} of its route." },
                             "name": { "type": ["string", "null"] },
-                            "role": { "type": "string", "enum": ["owner", "member"], "description": "owner = the person who created it or was handed it: only they change its settings, register its nodes, remove people, hand it over and close it. member = works in it and may invite." },
+                            "role": { "type": "string", "enum": ["owner", "admin", "member"], "description": "owner = the person who created it or was handed it: only they change its settings, register its nodes, remove people, set roles, hand it over and close it. admin = works in it, and brings its machines on and takes them off with their agents. member = works in it and may invite." },
                             "joined_at": { "type": ["string", "null"], "format": "date-time" }
                           }
                         }
@@ -99,7 +131,7 @@ public static class WorkspaceQueries
                           "properties": {
                             "member_id": { "type": "string", "description": "The person: their own account's id, what get-usage's ordered_by names." },
                             "email": { "type": ["string", "null"] },
-                            "role": { "type": "string", "enum": ["owner", "member"] },
+                            "role": { "type": "string", "enum": ["owner", "admin", "member"] },
                             "joined_at": { "type": ["string", "null"], "format": "date-time" }
                           }
                         }
@@ -137,7 +169,7 @@ public static class WorkspaceQueries
                 {
                     workspace_id = tenant,
                     name = account.Name,
-                    members = members.OrderBy(m => m.Role == WorkspaceRoles.Owner ? 0 : 1).ThenBy(m => m.JoinedAt)
+                    members = members.OrderBy(m => m.Role == WorkspaceRoles.Owner ? 0 : m.Role == WorkspaceRoles.Admin ? 1 : 2).ThenBy(m => m.JoinedAt)
                         .Select(m => new { member_id = m.MemberId, email = m.Email, role = m.Role, joined_at = m.JoinedAt }).ToArray(),
                     invitations = invitations.Where(i => i.IsWaiting(at)).OrderBy(i => i.CreatedAt)
                         .Select(i => new { invitation_id = i.Id, email = i.Email, invited_by_email = i.InvitedByEmail, invited_at = i.CreatedAt, expires_at = i.ExpiresAt, emailed = i.Emailed }).ToArray()

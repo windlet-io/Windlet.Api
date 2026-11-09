@@ -7,11 +7,12 @@ public static class AccountKinds
     public const string Workspace = "workspace";
 }
 
-/// <summary>How a caller stands to the account on the route: their own, or a workspace they own or are a member of.</summary>
+/// <summary>How a caller stands to the account on the route: their own, or a workspace they own, administer or are a member of.</summary>
 public static class WorkspaceRoles
 {
     public const string Own = "own";
     public const string Owner = "owner";
+    public const string Admin = "admin";
     public const string Member = "member";
 }
 

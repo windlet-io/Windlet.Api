@@ -57,7 +57,8 @@ public static class PageContextQueries
     /// <param name="workflows">The recipes the host publishes on this lane, id to name.</param>
     /// <param name="commandAllowed">The host's allow-list: an action whose command it does not expose is not offered.</param>
     /// <param name="workspaceRule">A command's <c>x-workspace</c>: an action the workspace door would refuse the caller is not offered.</param>
-    public static void RegisterWith(QueryEndpoint endpoint, IReadOnlyDictionary<string, string> workflows, Func<string, bool> commandAllowed, Func<string, string?> workspaceRule)
+    /// <param name="permissionOf">A command's <c>x-permission</c>: the same, for a workspace's role.</param>
+    public static void RegisterWith(QueryEndpoint endpoint, IReadOnlyDictionary<string, string> workflows, Func<string, bool> commandAllowed, Func<string, string?> workspaceRule, Func<string, string?>? permissionOf = null)
     {
         endpoint.Register(new QueryRegistration(
             Schema: Schema,
@@ -118,7 +119,7 @@ public static class PageContextQueries
                         return null;
                     }
                 }
-                return QueryResult.Ok(await BuildAsync(Read, caller, view, workflows, commandAllowed, workspaceRule));
+                return QueryResult.Ok(await BuildAsync(Read, caller, view, workflows, commandAllowed, workspaceRule, permissionOf));
             }));
     }
 
@@ -142,7 +143,7 @@ public static class PageContextQueries
 
     /// <summary>The page as get-page-context answers it, from <paramref name="read"/> (a query and its parameters, answered as the caller, null when it could not be read).</summary>
     public static async Task<JsonObject> BuildAsync(Func<string, (string Name, string Value)[], Task<JsonObject?>> read, string? person, PageView view,
-        IReadOnlyDictionary<string, string> workflows, Func<string, bool> commandAllowed, Func<string, string?> workspaceRule)
+        IReadOnlyDictionary<string, string> workflows, Func<string, bool> commandAllowed, Func<string, string?> workspaceRule, Func<string, string?>? permissionOf)
     {
         var profile = await read("get-account", []);
         var page = view.Name switch
@@ -158,7 +159,7 @@ public static class PageContextQueries
         };
         var standing = Standing(profile);
         var actions = page.Actions.Where(a => Text(a["command"]) is { } command && commandAllowed(command)
-            && (person is null || WorkspaceGate.Refusal(command, workspaceRule(command), standing, person) is null));
+            && (person is null || WorkspaceGate.Refusal(command, workspaceRule(command), standing, person, permissionOf?.Invoke(command)) is null));
         return new JsonObject
         {
             ["view"] = view.Name,

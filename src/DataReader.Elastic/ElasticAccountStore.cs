@@ -519,7 +519,7 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         WorkspaceId = d.WorkspaceId ?? string.Empty,
         MemberId = d.MemberId ?? string.Empty,
         Email = d.Email,
-        Role = d.Role == WorkspaceRoles.Owner ? WorkspaceRoles.Owner : WorkspaceRoles.Member,
+        Role = d.Role is WorkspaceRoles.Owner or WorkspaceRoles.Admin ? d.Role : WorkspaceRoles.Member,
         WorkspaceName = d.Name,
         JoinedAt = d.CreatedAt
     };

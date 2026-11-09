@@ -229,12 +229,12 @@ public static class AccountQueries
                       "kind": { "type": "string", "enum": ["individual", "workspace"], "description": "A person's own account, or a workspace several people work in." },
                       "name": { "type": ["string", "null"], "description": "A workspace's name." },
                       "owner_id": { "type": ["string", "null"], "description": "A workspace's owner." },
-                      "role": { "type": ["string", "null"], "enum": ["owner", "member", null], "description": "On a workspace, the caller's role in it." },
+                      "role": { "type": ["string", "null"], "enum": ["owner", "admin", "member", null], "description": "On a workspace, the caller's role in it." },
                       "billing_identity": { "type": ["object", "null"], "description": "The legal entity the account's invoices name, as set-billing-identity set it; null until it is.", "properties": {
                         "legal_name": { "type": "string" }, "registration_number": { "type": ["string", "null"] }, "address_lines": { "type": "array", "items": { "type": "string" } },
                         "country": { "type": "string" }, "postal_code": { "type": ["string", "null"] }, "state": { "type": ["string", "null"] }, "billing_email": { "type": "string" }, "set_at": { "type": ["string", "null"], "format": "date-time" } } },
                       "workspaces": { "type": "array", "description": "On a person's own account, the workspaces they are in: each one's route is /api/best/tenants/{workspace_id}, opened by this same key.", "items": { "type": "object", "properties": {
-                        "workspace_id": { "type": "string" }, "name": { "type": ["string", "null"] }, "role": { "type": "string", "enum": ["owner", "member"] } } } },
+                        "workspace_id": { "type": "string" }, "name": { "type": ["string", "null"] }, "role": { "type": "string", "enum": ["owner", "admin", "member"] } } } },
                       "last_use_known": { "type": "boolean" },
                       "keys": { "type": "array", "items": { "type": "object", "properties": {
                         "id": { "type": "string", "description": "An agent key's id, what revoke-api-key's KeyId names; a key from before an account could hold several is default." },
@@ -395,7 +395,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-nodes",
             Version: "1.0",
-            Description: "The account's nodes: the machines its operator registered (register-node), each with its state (registered: not brought up yet, its first readings take up to a few seconds to count; up: the market hears it; lost: silent past the bound, up again once heard), its status on the market (open, closed or retired), its driver, its build (the commit it was built from, null when it did not say), when it was registered and last heard, and its devices as it last reported them. Takes no parameters.",
+            Description: "The account's nodes: the machines its operator registered (register-node) or its owner, an admin or their agent's key brought on (onboard-node), each with its state (registered: not brought up yet, its first readings take up to a few seconds to count; up: the market hears it; lost: silent past the bound, up again once heard), its status on the market (onboarding, onboarded, open, closed or retired), its driver, its build (the commit it was built from, null when it did not say), when it was registered and last heard, and its devices as it last reported them. Takes no parameters.",
             ParametersSchema: $$"""
                 {
                   "description": "The account's nodes. Takes no parameters.",

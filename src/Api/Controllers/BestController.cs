@@ -61,7 +61,7 @@ public class BestController(
     private string RouteTenant => RouteData.Values["tenantId"] as string ?? string.Empty;
     /// <summary>Where this command may be sent, by how the caller stands to the route: its own account, or a workspace they own or are in. A node's and the platform's stand elsewhere.</summary>
     private string? WorkspaceRefusal(SchemaInfo schema) =>
-        IsPlatformCaller || IsAdminCaller || IsNodeCaller ? null : WorkspaceGate.Refusal(schema.Name, schema.Workspace, WorkspaceAccess.Standing(User, RouteTenant), CallerPerson);
+        IsPlatformCaller || IsAdminCaller || IsNodeCaller ? null : WorkspaceGate.Refusal(schema.Name, schema.Workspace, WorkspaceAccess.Standing(User, RouteTenant), CallerPerson, schema.Permission);
 
     private string QueryLane => IsPlatformCaller ? QueryLanes.Platform : IsAdminCaller ? QueryLanes.Admin : IsNodeCaller ? QueryLanes.Node : QueryLanes.Tenant;
     private string Origin => $"{Request.Scheme}://{Request.Host}";
@@ -332,6 +332,8 @@ public class BestController(
     private IActionResult? AdminEdge(string? schemaName, CloudEventRequest ce)
     {
         if (!IsAdminCaller || schemaName is null) return null;
+        if (string.Equals(schemaName, "onboard-node", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(CloudEventTenant.Extract((object?)ce.Data)))
+            return BadRequest(BestError.From("INVALID_PARAMETER", "TenantId: the administrators' lane onboards a node of the platform's fleet, so leave it out. A node of an account is onboarded on that account's route, by its owner, an admin or their agent."));
         // The market's admin commands and a platform setting name no administrator: the sender, stamped as for every command, says who.
         if (MarketCommands.AdminNodeCommands.Contains(schemaName) || string.Equals(schemaName, "set-platform-setting", StringComparison.OrdinalIgnoreCase) || string.Equals(schemaName, "set-offers", StringComparison.OrdinalIgnoreCase) || string.Equals(schemaName, "set-account-price", StringComparison.OrdinalIgnoreCase) || string.Equals(schemaName, "set-account-setting", StringComparison.OrdinalIgnoreCase) || string.Equals(schemaName, "grant-cash", StringComparison.OrdinalIgnoreCase) || string.Equals(schemaName, "refund-cash", StringComparison.OrdinalIgnoreCase) || string.Equals(schemaName, "submit-support-reply", StringComparison.OrdinalIgnoreCase)) return null;
         // forget-apikey names the administrator whose key ends, any of them: the payload's User, never the caller.

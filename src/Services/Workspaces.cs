@@ -16,7 +16,7 @@ namespace Windlet.Services;
 /// </summary>
 public static class WorkspaceAccess
 {
-    /// <summary>The workspace this request was granted on, and the member's role there (owner | member).</summary>
+    /// <summary>The workspace this request was granted on, and the member's role there (owner | admin | member).</summary>
     public const string WorkspaceIdClaim = "WorkspaceId";
     public const string WorkspaceRoleClaim = "WorkspaceRole";
 
@@ -37,7 +37,7 @@ public static class WorkspaceAccess
         var (workspaceRead, workspace) = await reader.TryGetAccountAsync(workspaceId);
         if (!workspaceRead) return (false, null);
         if (workspace?.ClosedAt is not null) return (true, null);
-        return (true, member.Role == WorkspaceRoles.Owner ? WorkspaceRoles.Owner : WorkspaceRoles.Member);
+        return (true, WorkspaceSystemRoles.IsSystem(member.Role) ? member.Role : WorkspaceRoles.Member);
     }
 
     /// <summary>
@@ -61,7 +61,7 @@ public static class WorkspaceAccess
     public static bool Granted(ClaimsPrincipal? user, string routeTenant) =>
         user?.FindFirst(WorkspaceIdClaim)?.Value is { } granted && string.Equals(granted, routeTenant, StringComparison.Ordinal);
 
-    /// <summary>own (the route is the caller's account), owner or member (a workspace the door let them into), or null.</summary>
+    /// <summary>own (the route is the caller's account), owner, admin or member (a workspace the door let them into), or null.</summary>
     public static string? Standing(ClaimsPrincipal? user, string routeTenant)
     {
         if (CommandSenders.AccountOf(user) is { } person && string.Equals(person, routeTenant, StringComparison.Ordinal)) return WorkspaceRoles.Own;
@@ -73,7 +73,8 @@ public static class WorkspaceAccess
 /// Where a command may be sent, declared on its schema as <c>x-workspace</c>. Absent: on the caller's own account and in any
 /// workspace they are in. <c>personal</c>: only on the caller's own account (their key, their agents, their invitations).
 /// <c>workspace</c>: only on a workspace's route, by anyone in it. <c>owner</c>: the account's nodes and settings, on the caller's own
-/// account or on a workspace by its owner. <c>workspace-owner</c>: only on a workspace's route, by its owner.
+/// account or on a workspace by its owner. <c>workspace-owner</c>: only on a workspace's route, by its owner. A command may also name a key as
+/// <c>x-permission</c>: the caller's own account holds every key, and on a workspace their role must (<see cref="WorkspaceSystemRoles"/>). Deny by default.
 /// </summary>
 public static class WorkspaceGate
 {
@@ -83,12 +84,12 @@ public static class WorkspaceGate
     public const string WorkspaceOwner = "workspace-owner";
 
     /// <summary>The refusal in words, or null when the caller may send it where they are.</summary>
-    public static string? Refusal(string schemaName, string? rule, string? standing, string? person)
+    public static string? Refusal(string schemaName, string? rule, string? standing, string? person, string? permission = null)
     {
         var own = standing == WorkspaceRoles.Own;
         var owner = standing == WorkspaceRoles.Owner;
-        var member = standing is WorkspaceRoles.Owner or WorkspaceRoles.Member;
-        return rule switch
+        var member = standing is WorkspaceRoles.Owner or WorkspaceRoles.Admin or WorkspaceRoles.Member;
+        var whereRefused = rule switch
         {
             Personal when !own => $"'{schemaName}' belongs to your own account, not to a workspace: send it on your own account's route (/api/best/tenants/{person}).",
             InWorkspace when !member => $"'{schemaName}' is sent on a workspace's route: list-workspaces names the workspaces you are in, and create-workspace opens one.",
@@ -98,6 +99,10 @@ public static class WorkspaceGate
                 : $"'{schemaName}' is sent on a workspace's route, by its owner: list-workspaces names the workspaces you are in.",
             _ => null
         };
+        if (whereRefused is not null || permission is null || own) return whereRefused;
+        return WorkspacePermissions.Exists(permission) && WorkspaceSystemRoles.PermissionsOf(standing).Contains(permission)
+            ? null
+            : $"Only the workspace's {WorkspaceSystemRoles.HoldersOf(permission)}, or their agent's key, sends '{schemaName}'. list-workspace-members names who holds which role, and the owner sets a member's role with set-member-role.";
     }
 }
 
@@ -121,7 +126,7 @@ public static class WorkspaceEdge
 
     private static readonly HashSet<string> Commands = new(StringComparer.OrdinalIgnoreCase)
     {
-        "create-workspace", "invite-member", "accept-invitation", "decline-invitation", "cancel-invitation", "remove-member", "leave-workspace", "close-workspace", "hand-over-workspace"
+        "create-workspace", "invite-member", "accept-invitation", "decline-invitation", "cancel-invitation", "remove-member", "leave-workspace", "close-workspace", "hand-over-workspace", "set-member-role"
     };
 
     public static bool Handles(string? schemaName) => schemaName is not null && Commands.Contains(schemaName);
@@ -263,6 +268,26 @@ public static class WorkspaceEdge
                 data["CorrelationId"] = route;
                 data["NewOwnerId"] = target;
                 data["HandedBy"] = me;
+                break;
+            }
+            case "set-member-role":
+            {
+                var target = Str(data, "MemberId")?.Trim().ToLowerInvariant();
+                if (string.IsNullOrEmpty(target)) return new("MemberId is required: the member whose role this sets, as list-workspace-members names them.");
+                if (target == me) return new("MemberId: nobody changes their own role. The owner's changes only by hand-over-workspace.");
+                var role = Str(data, "RoleId");
+                if (role == WorkspaceRoles.Owner) return new("RoleId: the owner's role is given only by hand-over-workspace.");
+                if (role is null || !WorkspaceSystemRoles.IsSystem(role)) return new("RoleId: no such role. list-workspace-roles names them.");
+                var (ok, member) = await reader.TryGetMemberAsync(route, target);
+                var (mineRead, mine) = await reader.TryGetMemberAsync(route, me);
+                if (!ok || !mineRead) return Unreadable("The workspace's people");
+                if (member is null) return new("MemberId: that person is not in this workspace: list-workspace-members names who is.");
+                if (member.Role == WorkspaceRoles.Owner) return new("MemberId: the owner's role changes only by hand-over-workspace.");
+                if (member.Role == role) return new($"RoleId: that member is {role} already.");
+                if (!WorkspaceSystemRoles.CanAssign(mine?.Role, member.Role, role)) return new($"RoleId: your role may not change {member.Role} to {role}. list-workspace-roles says who may.");
+                data["MemberId"] = target;
+                data["CorrelationId"] = route;
+                data["SetBy"] = me;
                 break;
             }
             case "close-workspace":

@@ -140,6 +140,13 @@ holds("joining makes a member, what the gates read", *member(MARIA), lambda d: r
 holds("and their list holds it", *membership(MARIA), role("member"))
 holds("the invitation reads accepted", PLATFORM, accepted, status("accepted"))
 
+people("SetMemberRole", "set-member-role", MemberId=MARIA, RoleId="admin", SetBy=OWNER)
+holds("a member made admin, what the gates read", *member(MARIA), role("admin"))
+holds("and their list holds it", *membership(MARIA), role("admin"))
+people("SetMemberRole", "set-member-role", MemberId=MARIA, RoleId="member", SetBy=OWNER)
+holds("and back", *member(MARIA), role("member"))
+holds("and their list holds that", *membership(MARIA), role("member"))
+
 people("HandOverWorkspace", "hand-over-workspace", NewOwnerId=MARIA, HandedBy=OWNER)
 holds("a hand-over: the account names its new owner", WORKSPACE, WORKSPACE, lambda d: d is not None and d.get("ownerId") == MARIA)
 for person, expected in ((MARIA, "owner"), (OWNER, "member")):

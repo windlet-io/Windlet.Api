@@ -15,7 +15,7 @@ namespace Windlet.Api.Controllers;
 /// <summary>
 /// Where a machine claims its onboarding (spec#129): it brings the one-time token of its startup script and the SHA-256 hash of a
 /// key it made itself, and the edge sends the claim to Windlet.Market (claim-onboarding) once the token is the node's, unspent and
-/// unexpired. Answered once the node opens with that key. The same token with the same hash again answers the same (the machine
+/// unexpired, on the fleet or on any account: the token is what proves it. Answered once the node opens with that key. The same token with the same hash again answers the same (the machine
 /// restarted before it heard); any other token, a spent one or one past its expiry is refused alike, naming nothing. The key never
 /// reaches the platform, nor is the token kept or logged.
 /// </summary>
@@ -42,13 +42,12 @@ public class NodeOnboardingController(
             return BadRequest(BestError.From("INVALID_REQUEST", "Send account, node, token and key_hash as the startup script set them: WINDLET_ACCOUNT, WINDLET_NODE, WINDLET_ONBOARDING_TOKEN, and the SHA-256 hex of the key the node made."));
         if (claim.KeyHash is not { Length: 64 } keyHash || !keyHash.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
             return BadRequest(BestError.From("INVALID_REQUEST", "key_hash: the SHA-256 of the node's own key, 64 lowercase hex characters; never the key."));
-        var fleet = settings.FleetTenantId;
-        if (!string.Equals(claim.Account, fleet, StringComparison.Ordinal)) return Refused();
+        if (claim.Account is not { Length: > 0 and <= 64 } account) return Refused();
 
-        var (read, node) = await market.TryGetNodeAsync(fleet, claim.Node);
+        var (read, node) = await market.TryGetNodeAsync(account, claim.Node);
         if (!read) return Unavailable();
         if (node is null) return Refused();
-        if (node.KeyHash == keyHash && node.Status is not NodeStatuses.Retired) return Ok(Joined(node.Name));
+        if (node.KeyHash == keyHash && node.Status is not NodeStatuses.Retired) return Ok(Joined(account, node.Name));
         if (node.Status != NodeStatuses.Onboarding || node.TokenHash != Keys.Sha256Hex(claim.Token) || node.ExpiresAt is not { } expires || expires <= DateTime.UtcNow)
             return Refused();
 
@@ -61,7 +60,7 @@ public class NodeOnboardingController(
                 Source = new Uri("platform", UriKind.Relative),
                 DataContentType = "application/json",
                 DataSchema = new Uri("claim-onboarding/1.0", UriKind.Relative),
-                Data = new JsonObject { ["TenantId"] = fleet, ["Node"] = node.Name, ["TokenHash"] = node.TokenHash, ["KeyHash"] = keyHash }
+                Data = new JsonObject { ["TenantId"] = account, ["Node"] = node.Name, ["TokenHash"] = node.TokenHash, ["KeyHash"] = keyHash, ["Opens"] = account != settings.FleetTenantId }
             });
         }
         catch (Exception ex)
@@ -74,19 +73,19 @@ public class NodeOnboardingController(
                 TimeSpan.FromSeconds(Math.Max(1, settings.SettleSeconds)), HttpContext.RequestAborted))
             return Unavailable();
         logger.LogInformation("Node {Node} claimed its onboarding", node.Id);
-        return Ok(Joined(node.Name));
+        return Ok(Joined(account, node.Name));
     }
 
-    private JsonObject Joined(string node) => new()
+    private JsonObject Joined(string account, string node) => new()
     {
         ["node"] = node,
-        ["account"] = settings.FleetTenantId,
-        ["endpoint"] = $"{Request.Scheme}://{Request.Host}/api/best/tenants/{settings.FleetTenantId}",
+        ["account"] = account,
+        ["endpoint"] = $"{Request.Scheme}://{Request.Host}/api/best/tenants/{account}",
         ["note"] = "Onboarded: the key whose hash you sent opens this node's surface (X-Api-Key). Keep it; the token is spent."
     };
 
     private ObjectResult Refused() => StatusCode(StatusCodes.Status401Unauthorized,
-        BestError.From("INVALID_TOKEN", "This onboarding token is not valid: it is spent, expired or not this node's. Ask the administrator for a new startup script (onboard-node)."));
+        BestError.From("INVALID_TOKEN", "This onboarding token is not valid: it is spent, expired or not this node's. Ask whoever sent onboard-node for a new startup script."));
 
     private ObjectResult Unavailable() => StatusCode(StatusCodes.Status503ServiceUnavailable,
         BestError.From("UNAVAILABLE", "The onboarding could not be confirmed; send the same claim again in a moment."));

@@ -1,14 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "CloseNode",
-  "description": "Closes a node to the market: no order is placed on it from now; the orders running on it run to their end (get-fleet-node shows them). A node registered on an account is closed the same way (TenantId = its account). open-node opens it again.",
+  "description": "Closes a node to the market: no order is placed on it from now; the orders running on it run to their end (get-node shows them, or get-fleet-node on the administrators' lane). Its account's owner, an admin or their agent's key sends it on the account's route. open-node opens it again.",
   "type": "object",
   "properties": {
-    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Only for a node registered on an account: that account. Left out, the node is the fleet's." },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "On an account's route: that account, which the platform writes when it is left out. On the administrators' lane, only for a node on an account: that account. Left out there, the node is the fleet's." },
     "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." }
   },
   "required": ["Node"],
   "additionalProperties": false,
   "x-source": "platform",
-  "x-scope": "admin"
+  "x-scope": "tenant-or-admin",
+  "x-permission": "NodesManage"
 }

@@ -278,12 +278,25 @@ public class FleetTests
     }
 
     [Test]
+    public async Task The_administrators_lane_onboards_only_the_fleet_and_a_claim_there_waits_for_open_node()
+    {
+        var account = Guid.NewGuid().ToString();
+        var named = await Admin("onboard-node", "OnboardNode", new { TenantId = account, Name = "lab-a" });
+        Assert.That(named.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "an account's people onboard its node, on its route");
+
+        var answer = await Onboard();
+        Assert.That(answer.GetProperty("note").GetString(), Does.Contain("open-node"));
+        await Claim(TokenIn(answer), "the-machines-own-key");
+
+        Assert.That((await FleetNode()).GetProperty("status").GetString(), Is.EqualTo("onboarded"));
+    }
+
+    [Test]
     public async Task An_account_never_sees_the_fleet_and_the_fleets_route_opens_to_no_person()
     {
         var account = Guid.NewGuid().ToString();
         using var person = _factory.WithSession(account);
         var commands = await person.GetStringAsync($"/api/best/tenants/{account}/commands");
-        Assert.That(commands, Does.Not.Contain("onboard-node").And.Not.Contain("open-node").And.Not.Contain("retire-node"));
         Assert.That((await person.GetAsync($"/api/best/tenants/{account}/queries/get-fleet")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK));
         Assert.That((await person.GetAsync($"/api/best/tenants/{Fleet}/queries/get-menu")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
         Assert.That((await _admin.GetAsync($"/api/best/tenants/{Fleet}/queries/get-menu")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));

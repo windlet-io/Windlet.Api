@@ -1,0 +1,270 @@
+"""A WORKSPACE'S ADMIN BRINGS ITS MACHINE ON, WITH best-cli (spec#292), as outsiders signed in with `best login`: a member is neither offered
+onboard-node nor let send it (best-cli stops at the catalogue; the API says who may to a client that sends it anyway); the owner reads what each role may do and makes them admin; their agent's key sends
+onboard-node on the workspace's route and has the startup script once; the lane plays the machine, which claims the node with the
+script's token and the hash of a key it made (another account's name refused); the node is open at once, listed in the workspace's
+get-nodes, up on its own key and placed the workspace's order by market-pm; the admin closes and retires it; and the role taken back holds
+on their next call. The script's token is never printed. Seconds, with market-pm running.
+
+THE RULE: the run cleans up after itself, whatever happens (atexit, `e2e_support.Cleanup`, the run's credential file); KEEP=1 leaves it standing.
+"""
+import atexit
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+
+from e2e_support import API, ES, INDEX, PLATFORM_KEY, Cleanup, delete_invitations, end_cleanup, fail, http, new_account, require_consumer, sweep
+
+BEST = os.environ.get("WINDLET_BEST", "best")
+CLAIM = f"{API}/api/best/auth/node-onboarding"
+NODE = "e2e-onboard-node"
+NODE_COMMANDS = {"onboard-node", "open-node", "close-node", "retire-node"}
+home = tempfile.mkdtemp(prefix="windlet-e2e-best-")
+credentials = os.path.join(home, "credentials.json")
+cleanups = {}
+workspace = None
+
+
+def clean_up():
+    if os.environ.get("KEEP") == "1":
+        print(f"KEEP=1: {list(cleanups)} left standing; the credential file is {credentials}")
+        return
+    problems = []
+    for cleanup in cleanups.values():
+        problems += cleanup.tidy()
+    if workspace:
+        try:
+            if delete_invitations(workspace) is None:
+                problems.append("the workspace's invitations could not be deleted")
+        except Exception as e:
+            problems.append(f"the workspace's invitations could not be deleted: {e}")
+    shutil.rmtree(home, ignore_errors=True)
+    if os.path.exists(home):
+        problems.append("the run's credential file still stands")
+    end_cleanup("an admin onboarding a machine", problems)
+
+
+atexit.register(clean_up)
+
+
+def eventually(what, probe, seconds=30):
+    deadline = time.time() + seconds
+    while True:
+        value = probe()
+        if value:
+            return value
+        if time.time() > deadline:
+            fail(f"{what} did not hold within {seconds}s")
+        time.sleep(0.5)
+
+
+def platform(tenant, schema, kind, data):
+    """What stands in for the person's browser, and for what opens an account."""
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-onboard-cli", "type": kind,
+                "datacontenttype": "application/json", "dataschema": f"{schema}/1.0", "data": data}
+    s, r = http("POST", f"{API}/api/best/tenants/{tenant}/commands", envelope, headers={"X-Api-Key": PLATFORM_KEY, "Content-Type": "application/cloudevents+json"})
+    if s != 201:
+        fail(f"{schema} answered {s}: {str(r)[:300]}")
+    return r
+
+
+def best(*args, tenant=None, stdin=None):
+    command = [BEST, "--json", *(["--tenant", tenant] if tenant else []), *args]
+    p = subprocess.run(command, input=stdin, capture_output=True, text=True, encoding="utf-8", timeout=120, env={**os.environ, "BEST_MCP_CREDENTIALS_FILE": credentials})
+    return p.returncode, p.stdout, p.stderr
+
+
+def holds(args, tenant=None):
+    code, out, err = best(*args, tenant=tenant)
+    if code != 0:
+        fail(f"best {args[0]} {args[2] if len(args) > 2 else ''} exited {code}: {err.strip()[:400]}")
+    return json.loads(out) if out.strip() else None
+
+
+def ask(person, query, tenant=None, **params):
+    return holds(["query", person, query, *[x for k, v in params.items() for x in ("--param", f"{k}={v}")]], tenant)
+
+
+def send(person, schema, data, tenant=None):
+    return holds(["send", person, schema, "--data", json.dumps(data), "--yes"], tenant)
+
+
+def refused(person, schema, data, tenant, words):
+    code, out, err = best("send", person, schema, "--data", json.dumps(data), "--yes", tenant=tenant)
+    if code == 0 or not all(w in out + err for w in words):
+        fail(f"{schema} by {person} should be refused saying {words}, and exited {code}: {(out + err).strip()[:400]}")
+
+
+def told_who_may(person, schema, kind, data, words):
+    """What the API says to a client that sends it anyway: best-cli stops at the catalogue, which leaves the command out, before the API is reached."""
+    p = subprocess.run([BEST, "credential", person], capture_output=True, text=True, timeout=30, env={**os.environ, "BEST_MCP_CREDENTIALS_FILE": credentials})
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-onboard-cli", "type": kind,
+                "datacontenttype": "application/json", "dataschema": f"{schema}/1.0", "data": data}
+    s, r = http("POST", f"{API}/api/best/tenants/{workspace}/commands", envelope, headers={"X-Api-Key": p.stdout.strip(), "Content-Type": "application/cloudevents+json"})
+    if s != 403 or not all(w in str(r) for w in words):
+        fail(f"{schema} by {person} should be a 403 saying {words}, and answered {s}: {str(r)[:400]}")
+
+
+def catalogue(person, tenant):
+    return {c["schema"] for c in holds(["commands", person], tenant)}
+
+
+def sign_in(connection, tenant, email):
+    cleanups[tenant] = Cleanup(tenant, walk=False)
+    platform(tenant, "onboard-individual", "OnboardIndividual", {"UserId": tenant, "Email": email})
+    eventually(f"{tenant} opened", lambda: http("GET", f"{API}/api/best/tenants/{tenant}/queries/get-account", headers={"X-Api-Key": PLATFORM_KEY})[0] == 200)
+    s, asked = http("POST", f"{API}/api/best/auth/device", form={"client_id": "best-cli", "connection": connection, "agent_label": f"{tenant} onboard lane"})
+    if s != 200:
+        fail(f"the device endpoint answered {s}: {str(asked)[:300]}")
+    registration = str(uuid.UUID(asked["device_code"].split(".", 1)[0]))
+    cleanups[tenant].registration(registration)
+    platform(tenant, "approve-registration", "ApproveRegistration", {"CorrelationId": registration, "TenantId": tenant, "UserCode": asked["user_code"]})
+    code, out, err = best("login", connection, "--manifest", API, "--device-code", "-", stdin=asked["device_code"])
+    if code != 0:
+        fail(f"best login {connection} exited {code}: {err.strip()[:400]}")
+
+
+def fact(kind, order, data=None):
+    return {"specversion": "1.0", "id": str(uuid.uuid4()), "source": f"best-peer/{NODE}", "type": kind,
+            "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "datacontenttype": "application/json",
+            "correlationid": order, "data": {"job": order, "order": order, **(data or {})}}
+
+
+s, _ = http("GET", f"{API}/healthz")
+if s != 200:
+    fail(f"the API does not answer on {API} (start the testbed first): {s}")
+require_consumer()
+sweep()
+
+OWNER, OWNER_EMAIL = new_account()
+MARIA, MARIA_EMAIL = new_account()
+sign_in("e2e-owner", OWNER, OWNER_EMAIL)
+sign_in("e2e-maria", MARIA, MARIA_EMAIL)
+workspace = send("e2e-owner", "create-workspace", {"TenantId": OWNER, "Name": "Acme Robotics"})["correlationId"]
+cleanups[workspace] = Cleanup(workspace, walk=False)
+cleanups[workspace].stream(f"WindletAccounting-Collaborating-{workspace}")
+send("e2e-owner", "invite-member", {"TenantId": workspace, "Email": MARIA_EMAIL}, tenant=workspace)
+invitation = ask("e2e-maria", "list-invitations")["invitations"][0]["invitation_id"]
+send("e2e-maria", "accept-invitation", {"TenantId": MARIA, "InvitationId": invitation})
+eventually("the member in", lambda: ask("e2e-maria", "get-account", tenant=workspace)["role"] == "member")
+
+# 1. A member is not offered it, and the refusal says who may.
+if catalogue("e2e-maria", workspace) & NODE_COMMANDS:
+    fail("a member is offered the node commands")
+refused("e2e-maria", "onboard-node", {"TenantId": workspace, "Name": NODE}, workspace, ["no command called"])
+told_who_may("e2e-maria", "onboard-node", "OnboardNode", {"TenantId": workspace, "Name": NODE}, ["owner or admin", "list-workspace-members"])
+told_who_may("e2e-maria", "set-member-role", "SetMemberRole", {"TenantId": workspace, "MemberId": MARIA, "RoleId": "admin"}, ["owner"])
+print("ok: a member is not offered onboard-node, and the API says who may to a client that sends it anyway")
+
+# 2. What each role may do, generated; the owner makes them admin and it holds on their next call.
+roles = {r["id"]: r for r in ask("e2e-maria", "list-workspace-roles", tenant=workspace)["roles"]}
+if set(roles["admin"]["commands"]) != NODE_COMMANDS or roles["member"]["commands"] or set(roles["owner"]["may_set"]) != {"admin", "member"}:
+    fail(f"list-workspace-roles reads {roles}")
+refused("e2e-owner", "set-member-role", {"TenantId": workspace, "MemberId": OWNER, "RoleId": "member"}, workspace, ["own role"])
+send("e2e-owner", "set-member-role", {"TenantId": workspace, "MemberId": MARIA, "RoleId": "admin"}, tenant=workspace)
+eventually("the member an admin", lambda: ask("e2e-maria", "get-account", tenant=workspace)["role"] == "admin")
+if not NODE_COMMANDS <= catalogue("e2e-maria", workspace) or "set-member-role" in catalogue("e2e-maria", workspace):
+    fail("an admin's catalogue is not an admin's")
+if {m["member_id"]: m["role"] for m in ask("e2e-owner", "list-workspace-members", tenant=workspace)["members"]} != {OWNER: "owner", MARIA: "admin"}:
+    fail("list-workspace-members does not name the admin")
+print("ok: list-workspace-roles says what each may do, and the owner's set-member-role holds on the member's next call")
+
+# 3. The admin's agent sends it on the workspace's route; the script comes once and names the workspace.
+answer = send("e2e-maria", "onboard-node", {"TenantId": workspace, "Name": NODE}, tenant=workspace)["answer"]
+script = answer["startup_script"]
+token = re.search(r"WINDLET_ONBOARDING_TOKEN=(\S+)", script).group(1)
+if f"WINDLET_ACCOUNT={workspace}" not in script or f"WINDLET_NODE={NODE}" not in script:
+    fail("the startup script does not name the workspace and the node")
+listed = eventually("the node onboarding", lambda: next((n for n in ask("e2e-owner", "get-nodes", tenant=workspace)["nodes"] if n["name"] == NODE), None))
+if listed["status"] != "onboarding" or token in json.dumps(listed):
+    fail(f"the node waiting reads {listed['status']}, or its token is on the read")
+print("ok: the admin's agent had the startup script once, naming the workspace, and the node waits on get-nodes")
+
+# 4. The machine, played here: its key is its own, and the token claims on this account alone.
+node_key = uuid.uuid4().hex + uuid.uuid4().hex
+key_hash = hashlib.sha256(node_key.encode()).hexdigest()
+s, _ = http("POST", CLAIM, {"account": OWNER, "node": NODE, "token": token, "key_hash": key_hash})
+if s != 401:
+    fail(f"the token on another account answered {s}")
+s, r = http("POST", CLAIM, {"account": workspace, "node": NODE, "token": token, "key_hash": key_hash})
+if s != 200:
+    fail(f"the claim answered {s}: {str(r)[:300]}")
+eventually("the node open with no further command", lambda: ask("e2e-maria", "get-node", tenant=workspace, node=NODE)["node"]["status"] == "open")
+print("ok: the machine claimed the node with its own key, and it is open with no further command")
+
+
+def node_doc():
+    http("POST", f"{ES}/{INDEX}/_refresh")
+    s, r = http("POST", f"{ES}/{INDEX}/_search?size=1", {"query": {"bool": {"filter": [
+        {"term": {"partition.keyword": workspace}}, {"term": {"docType.keyword": "Node"}}, {"term": {"name.keyword": NODE}}]}}})
+    hits = r["hits"]["hits"] if s == 200 else []
+    return hits[0]["_source"] if hits else None
+
+
+def by_node(schema, kind, payload):
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": f"best-peer/{NODE}", "type": kind,
+                "datacontenttype": "application/json", "dataschema": f"{schema}/1.0", "data": {"TenantId": workspace, "Node": NODE, **payload}}
+    s, r = http("POST", f"{API}/api/best/tenants/{workspace}/commands", envelope, headers={"X-Api-Key": node_key, "Content-Type": "application/cloudevents+json"})
+    if s != 201:
+        fail(f"{schema} by the node answered {s}: {str(r)[:300]}")
+
+
+device = {"id": "GPU-e2e-0", "vendor": "nvidia", "name": "NVIDIA A100 80GB PCIe", "memory": {"total_bytes": 80 << 30, "free_bytes": 80 << 30},
+          "compute": [{"api": "cuda", "version": "13.0"}], "slicing": "none", "isolation": "user-namespace", "availability": {"state": "free"}}
+readings = {"Driver": "580.95", "Contract": 2, "Devices": [device], "HostMemoryBytes": 200 << 30, "FreeDiskBytes": 500 << 30}
+
+
+def node_up():
+    by_node("report-readings", "ReportReadings", readings)
+    time.sleep(1)
+    return (d := node_doc()) and d.get("state") == "up"
+
+
+# 5. It takes the workspace's order.
+eventually("the node up on its own key (is market-pm running?)", node_up, seconds=45)
+stop_reporting = threading.Event()
+
+
+def keep_reporting():
+    while not stop_reporting.wait(5):
+        by_node("report-readings", "ReportReadings", readings)
+
+
+threading.Thread(target=keep_reporting, daemon=True).start()
+atexit.register(stop_reporting.set)
+order = str(uuid.uuid4())
+send("e2e-maria", "run-job", {"CorrelationId": order, "TenantId": workspace, "Size": "small", "Image": "busybox:1.36", "DeadlineSeconds": 600}, tenant=workspace)
+eventually("market-pm placing the order on the node", lambda: http("GET", f"{API}/api/best/tenants/{workspace}/queries/get-job-inputs?order={order}", headers={"X-Api-Key": node_key})[0] == 200, seconds=45)
+by_node("report-facts", "ReportFacts", {"Facts": [fact("JobStarted", order, {"peer": NODE, "device": "gpu-0"})]})
+
+
+def phase():
+    return next((o.get("phase") for o in ask("e2e-maria", "get-orders", tenant=workspace)["orders"] if o["order"] == order), None)
+
+
+eventually("the job running", lambda: phase() == "running")
+print("ok: market-pm placed the workspace's order on the node it onboarded")
+
+# 6. Off the market only once it is closed; then gone, and the role taken back holds.
+refused("e2e-maria", "retire-node", {"TenantId": workspace, "Node": NODE}, workspace, ["close-node"])
+time.sleep(1.2)
+by_node("report-facts", "ReportFacts", {"Facts": [fact("JobFinished", order, {"peer": NODE, "exit_code": 0})]})
+eventually("the job ended", lambda: phase() == "ended")
+send("e2e-maria", "close-node", {"TenantId": workspace, "Node": NODE}, tenant=workspace)
+eventually("the node closed", lambda: ask("e2e-maria", "get-node", tenant=workspace, node=NODE)["node"]["status"] == "closed")
+stop_reporting.set()
+eventually("retired", lambda: best("send", "e2e-maria", "retire-node", "--data", json.dumps({"TenantId": workspace, "Node": NODE}), "--yes", tenant=workspace)[0] == 0)
+eventually("the node retired", lambda: ask("e2e-owner", "get-node", tenant=workspace, node=NODE)["node"]["status"] == "retired")
+print("ok: the admin closed it and retired it")
+send("e2e-owner", "set-member-role", {"TenantId": workspace, "MemberId": MARIA, "RoleId": "member"}, tenant=workspace)
+eventually("the admin a member again", lambda: ask("e2e-maria", "get-account", tenant=workspace)["role"] == "member")
+told_who_may("e2e-maria", "onboard-node", "OnboardNode", {"TenantId": workspace, "Name": "e2e-onboard-other"}, ["owner or admin"])
+print("ok: the role taken back holds on their next call")
+print("E2E ONBOARD CLI GREEN")

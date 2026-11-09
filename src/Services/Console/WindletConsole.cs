@@ -53,6 +53,7 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
     /// <summary>The recipes that hand over a key, which the page does itself, are left off the list the Console reads.</summary>
     public static readonly IReadOnlySet<string> NotForThePage = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
+        "io.windlet.workflows.onboard-a-machine",
         "io.windlet.workflows.revoke-this-agent", "io.windlet.workflows.connect-a-node", "io.windlet.workflows.onboard-a-node", "io.windlet.workflows.use-your-own-model-key",
         "io.windlet.workflows.approve-an-admin-agent", "io.windlet.workflows.revoke-this-admin-agent"
     };

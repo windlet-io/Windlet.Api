@@ -67,6 +67,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["remove-member"] = ["CorrelationId", "TenantId", "MemberId", "RemovedBy"],
         ["leave-workspace"] = ["CorrelationId", "TenantId", "MemberId"],
         ["hand-over-workspace"] = ["CorrelationId", "TenantId", "NewOwnerId", "HandedBy"],
+        ["set-member-role"] = ["CorrelationId", "TenantId", "MemberId", "RoleId", "SetBy"],
         ["close-workspace"] = ["CorrelationId", "TenantId", "ClosedBy", "Reason"],
         ["send-invitation-email"] = ["CorrelationId", "TenantId", "InvitationId"],
         // The support thread (spec#230), on the person's own stream: their words, an administrator's answer, its email; who wrote is the sender.
@@ -125,6 +126,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             case "remove-member":
             case "leave-workspace":
             case "hand-over-workspace":
+            case "set-member-role":
             case "close-workspace": await WorkspaceCommandAsync(request, schema, payload); break;
             default: await ForwardAsync(request, schema, payload); break;
         }
@@ -575,6 +577,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             "decline-invitation" or "cancel-invitation" => Answered,
             "remove-member" or "leave-workspace" => () => Gone(member!),
             "hand-over-workspace" => async () => (await store.TryGetMemberAsync(workspace, Text(payload, "NewOwnerId")!)) is (true, { Role: Contracts.Model.Platform.WorkspaceRoles.Owner }),
+            "set-member-role" => async () => (await store.TryGetMemberAsync(workspace, Text(payload, "MemberId")!)) is (true, { } set) && set.Role == Text(payload, "RoleId"),
             "close-workspace" => async () => (await store.TryGetAccountAsync(workspace)) is (true, { ClosedAt: not null }),
             _ => null
         };

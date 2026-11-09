@@ -228,7 +228,7 @@ declares and reads back through `IPlatformLogsFeed`. A stream with 8 of them wai
 | command | `approve-admin-registration`, `deny-admin-registration` (the approver is the credential, the code counted per administrator as a person's is) | the administrator's session only (`x-sender: person`) |
 | query | `get-fleet` (every node, the fleet's and those registered on an account: its `node_id`, `owner`, account, status on the market, state, key held, hardware as last reported, its free disk, the `sizes` each device is sold as and the floors that stop the next, and its `orders` not ended), `get-fleet-node` (`node=` its id or its name, `account=` with a name of a node registered on an account; with its readings, its orders and `jobs`, `jobs_truncated` and `key`) | the administrator's session, their agent's admin key |
 | events | `GET /events/stream` (SSE, `Last-Event-ID` resumes; `type`, `correlationId`, `source`), `GET /events` (the newest, filtered before the page is cut): the admin feed below | the administrator's session, their agent's admin key |
-| command | `onboard-node` (`Name`, and `DiskFloorGiB`, `ImageBoundGiB` and `JobMemoryGiB` for a machine the node's defaults do not fit; answers the machine's startup script once, and `needs`: for each offer on the menu, the machine's disk and memory, the image bound and the link a node needs to take its orders with no `DiskBytes` past the offer's own, spec#272), `open-node`, `close-node`, `retire-node` (`Node`, `TenantId` only for a node registered on an account) | the administrator's session, their agent's admin key |
+| command | `onboard-node` (`Name`, and `DiskFloorGiB`, `ImageBoundGiB` and `JobMemoryGiB` for a machine the node's defaults do not fit; answers the machine's startup script once, and `needs`: for each offer on the menu, the machine's disk and memory, the image bound and the link a node needs to take its orders with no `DiskBytes` past the offer's own, spec#272), `open-node`, `close-node`, `retire-node` (`Node`, `TenantId` only for a node registered on an account) | the administrator's session, their agent's admin key; the same four on an account's route, spec#292 |
 
 **The fleet** (spec#129): the platform's own nodes are onboarded on the reserved account `FleetTenantId` (`fleet-001`),
 held by no person: no session or agent key opens its route, only its nodes' keys, and Accounting holds no account for it.
@@ -308,7 +308,12 @@ giving them tokens. A workspace whose account reads closed opens for nobody, fro
 Where a command may be sent is its schema's `x-workspace`, which the catalogue applies too, so nobody is offered what would be
 refused: absent, on an own account and in any workspace; `personal`, on an own account only (keys, approving an agent, answering an
 invitation); `workspace`, on a workspace by anyone in it (inviting, leaving); `owner`, on an own account or a workspace by its owner
-(settings, nodes); `workspace-owner`, by its owner only (removing, handing over, closing). The edge writes who acted and every id from
+(settings, nodes); `workspace-owner`, by its owner only (removing, handing over, closing). A schema's `x-permission` names the key that
+opens it on a workspace instead (spec#292, Remundo's pattern): the keys and the roles that hold them, `owner`, `admin` and `member`, are
+code (`Services/WorkspacePermissions.cs`), the owner sets a member's role with `set-member-role`, it holds from their next request and for
+their agents' keys, `list-workspace-roles` is generated from the schemas, a refusal names the roles that hold the key, and a person's own
+account holds every key. An admin's are `onboard-node`, `open-node`, `close-node` and `retire-node`: on an account's route the node is that
+account's, the claim opens it, and `register-node` refuses a name that was onboarded. The edge writes who acted and every id from
 the credential, whatever was sent, and refuses in words what Accounting would silently drop: at most 10 workspaces owned, 50 people,
 50 invitations waiting, 20 invitations a day per person and workspace; an invitation is answered only by the account holding the
 address it went to; a workspace does not close while an order of its is running. Each answers once what it changed reads so.
