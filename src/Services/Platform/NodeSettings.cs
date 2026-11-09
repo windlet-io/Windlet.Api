@@ -54,9 +54,9 @@ public static class NodeSettings
     public static readonly IReadOnlyList<NodeSettingDefinition> All =
     [
         new("job_network", "WINDLET_JOB_NETWORK", NetworkAndLink, "Networks and ports for jobs", Flag, 0, 1,
-            "1 offers orders a network to the sites their placement names, and a port reached through the platform's gateway; what they download and serve goes over this machine's connection. Needs Docker 26 or later: get-node's job_network and job_port say whether the node offers them.", NodeSettingForm.Flag),
+            "On (1) offers orders a network to the sites their placement names, and a port reached through the platform's gateway; what they download and serve goes over this machine's connection. Needs Docker 26 or later: get-node's job_network and job_port say whether the node offers them.", NodeSettingForm.Flag),
         new("speed_test", "WINDLET_SPEED_TEST", NetworkAndLink, "Measure the link at start", Flag, 0, 1,
-            "1 has the node measure its link when it starts, by downloading up to 256 MiB. 0 stops that, and a size with a link floor is then not offered on it.", NodeSettingForm.Flag),
+            "On (1) has the node measure its link when it starts, by downloading up to 256 MiB. Off (0) stops that, and a size with a link floor is then not offered on it.", NodeSettingForm.Flag),
         new("image_bound_bytes", "WINDLET_IMAGE_BOUND", Images, "Largest image", Bytes, 0, MostBytes,
             "The most an order's image may take on the engine's disk. An order whose image is larger is never placed on this node. 0 is no bound."),
         new("disk_floor_bytes", "WINDLET_DISK_FLOOR", Images, "Disk kept free", Bytes, 0, MostBytes,
@@ -78,7 +78,7 @@ public static class NodeSettings
         new("log_bound_bytes", "WINDLET_LOG_BOUND", JobResources, "Output sent per run", Bytes, 1, MostBytes,
             "The most of a run's standard output and error the node sends the platform; past it the rest is dropped and said so."),
         new("busy", "WINDLET_BUSY", SharingWithYourOwnUse, "Watch your own use of the card", Flag, 0, 1,
-            "1 watches for the machine's owner using the card and takes no order while they do. 0 stops watching, so the card is offered whatever else uses it.", NodeSettingForm.Flag),
+            "On (1) watches for the machine's owner using the card and takes no order while they do. Off (0) stops watching, so the card is offered whatever else uses it.", NodeSettingForm.Flag),
         new("busy_memory_bytes", "WINDLET_BUSY_MEMORY", SharingWithYourOwnUse, "Device memory that counts as busy", Bytes, 0, MostBytes,
             "More device memory than this in processes not the node's makes the card busy, once it lasts as long as busy_after_seconds."),
         new("busy_utilisation_percent", "WINDLET_BUSY_UTILISATION", SharingWithYourOwnUse, "Compute that counts as busy", "percent", 0, 100,
@@ -90,7 +90,7 @@ public static class NodeSettings
         new("readings_seconds", "WINDLET_READINGS_SECONDS", ReportingAndUpdates, "Readings every", Seconds, 1, 60,
             "How often the node sends its readings. The platform loses a node silent for 90 seconds."),
         new("update_check", "WINDLET_UPDATE_CHECK", ReportingAndUpdates, "Check for a newer build", Flag, 0, 1,
-            "1 has the node look for a newer build a minute after it starts and every 6 hours, and say so in its log.", NodeSettingForm.Flag),
+            "On (1) has the node look for a newer build a minute after it starts and every 6 hours, and say so in its log.", NodeSettingForm.Flag),
     ];
 
     public static NodeSettingDefinition? Find(string? name) => All.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));
