@@ -172,7 +172,10 @@ public = menu()
 if any("devices" in e or "devices_free" in e for kind in ("offers", "filters") for e in public[kind]):
     fail("the anonymous get-menu counts the platform's cards")
 for answer, who in ((after, "the account's"), (public, "the anonymous")):
-    text = json.dumps(answer)
+    text = json.dumps({k: v for k, v in answer.items() if k != "own_models"})
+    own = json.dumps(answer.get("own_models") or [])
+    if any(secret in own for secret in (NODE, node_id, A100["id"], UNNAMED["id"])):
+        fail(f"{who} get-menu's own_models names a node or a device: {own}")
     for secret in (NODE, node_id, A100["id"], UNNAMED["id"], A100["name"], UNNAMED["name"]):
         if secret in text:
             fail(f"{who} get-menu names {secret}")

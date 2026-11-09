@@ -105,7 +105,10 @@ public class NodeSettingsTests
         await Set("cpus", 8);
         await Answered(Said(new { WINDLET_IMAGE_BOUND = 8 * GiB, WINDLET_CPUS = 4L }, ["WINDLET_DISK_FLOOR"], [new { Name = "WINDLET_CPUS", Why = "this host has 4 cores" }], true));
         var published = _factory.Market.Published.Last();
-        Assert.That(JsonNode.Parse(RabbitMqReadingsBus.Message(published).Body)!["settings"]!["Waiting"]!.GetValue<bool>(), Is.True, "on the exchange, for the telemetry");
+        var message = RabbitMqReadingsBus.Message(published);
+        Assert.That(JsonNode.Parse(message.Body)!["settings"]!["Waiting"]!.GetValue<bool>(), Is.True, "on the exchange, for the telemetry");
+        var delivered = Windlet.Bus.RabbitMq.RabbitMqReadingsFeed.Read(new RabbitMQ.Client.Events.BasicDeliverEventArgs("c", 1, false, "", "windlet-readings", message.Properties, message.Body));
+        Assert.That(delivered!.Settings!["Waiting"]!.GetValue<bool>(), Is.True, "read back off the exchange, as the stream tells it");
 
         var answer = await Settings();
         Assert.That((answer.GetProperty("takes_settings").GetBoolean(), answer.GetProperty("waiting").GetBoolean()), Is.EqualTo((true, true)));

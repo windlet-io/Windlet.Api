@@ -380,7 +380,7 @@ print("ok: and its free disk and image bound, kept by the telemetry")
 # get-fleet-node, through the telemetry, until its readings say it takes orders again.
 if readings(key) != 201:
     fail("the node's readings were refused")
-if set(ANSWERED) != {"wanted_build", "upgrades", "held", "tunnel"} or ANSWERED["upgrades"] != "manual" or ANSWERED["held"] is not None \
+if set(ANSWERED) != {"wanted_build", "upgrades", "held", "tunnel", "settings"} or ANSWERED["upgrades"] != "manual" or ANSWERED["held"] is not None \
         or not (ANSWERED["wanted_build"] is None or re.fullmatch(r"[0-9a-f]{40}", ANSWERED["wanted_build"])):
     fail(f"the readings were not answered with the wanted build, the account's choice and no hold: {ANSWERED}")
 for drains in (True, False):
