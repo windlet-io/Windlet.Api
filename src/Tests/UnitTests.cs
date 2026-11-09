@@ -171,6 +171,18 @@ public class UnitTests
     }
 
     [Test]
+    public void The_recipes_that_follow_a_job_state_the_metrics_line_the_page_charts()
+    {
+        Assert.That(BestWorkflowCatalogue.MetricsPrefix, Is.EqualTo("windlet-metrics/1 "), "the page reads this prefix: a change is a new version of the line, never an edit of this one");
+        foreach (var id in new[] { "io.windlet.workflows.run-a-job", "io.windlet.workflows.push-and-run-an-image" })
+        {
+            var recipe = JsonSerializer.SerializeToElement(BestWorkflowCatalogue.BuildRecipe(id, "https://h")!, JsonSerializerOptions.Web);
+            var logs = recipe.GetProperty("steps").EnumerateArray().Single(s => s.GetProperty("dataschema").GetString()!.Contains("/get-job-logs/")).GetProperty("guidance").GetString()!;
+            Assert.That(logs, Does.Contain("exactly windlet-metrics/1 and one JSON object").And.Contain("windlet-metrics/1 {\"step\": 100").And.Contain("val_loss"), id);
+        }
+    }
+
+    [Test]
     public void A_change_stream_message_is_read_as_the_accounts_event_with_its_offset_as_its_id_and_anyone_elses_is_dropped()
     {
         static RabbitMQ.Client.Events.BasicDeliverEventArgs Delivery(string body, long? offset)
