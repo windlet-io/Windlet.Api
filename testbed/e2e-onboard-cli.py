@@ -96,10 +96,15 @@ def send(person, schema, data, tenant=None):
     return holds(["send", person, schema, "--data", json.dumps(data), "--yes"], tenant)
 
 
+def hidden(text):
+    """A wrongly answered onboard-node carries the script's token: never on a failure's line either."""
+    return re.sub(r"WINDLET_ONBOARDING_TOKEN=\S+", "WINDLET_ONBOARDING_TOKEN=<hidden>", text)
+
+
 def refused(person, schema, data, tenant, words):
     code, out, err = best("send", person, schema, "--data", json.dumps(data), "--yes", tenant=tenant)
     if code == 0 or not all(w in out + err for w in words):
-        fail(f"{schema} by {person} should be refused saying {words}, and exited {code}: {(out + err).strip()[:400]}")
+        fail(f"{schema} by {person} should be refused saying {words}, and exited {code}: {hidden(out + err).strip()[:400]}")
 
 
 def told_who_may(person, schema, kind, data, words):
@@ -109,7 +114,7 @@ def told_who_may(person, schema, kind, data, words):
                 "datacontenttype": "application/json", "dataschema": f"{schema}/1.0", "data": data}
     s, r = http("POST", f"{API}/api/best/tenants/{workspace}/commands", envelope, headers={"X-Api-Key": p.stdout.strip(), "Content-Type": "application/cloudevents+json"})
     if s != 403 or not all(w in str(r) for w in words):
-        fail(f"{schema} by {person} should be a 403 saying {words}, and answered {s}: {str(r)[:400]}")
+        fail(f"{schema} by {person} should be a 403 saying {words}, and answered {s}: {hidden(str(r))[:400]}")
 
 
 def catalogue(person, tenant):

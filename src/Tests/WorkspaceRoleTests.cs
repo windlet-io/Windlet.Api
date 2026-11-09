@@ -282,6 +282,16 @@ public class WorkspaceRoleTests
     }
 
     [Test]
+    public async Task A_closed_account_brings_no_machine_on_though_its_session_still_opens()
+    {
+        using var session = _factory.WithSession(_owner);
+        _factory.Accounting.Close(_owner);
+
+        Assert.That(await Refused(await Send(session, _owner, "onboard-node", "OnboardNode", new { TenantId = _owner, Name = "lab-a" }), HttpStatusCode.BadRequest), Does.Contain("closed"));
+        Assert.That(_factory.Market.SentOf("onboard-node"), Is.Empty);
+    }
+
+    [Test]
     public async Task A_nodes_route_is_its_own_account_and_another_accounts_id_is_refused()
     {
         await MakeAdminAsync();

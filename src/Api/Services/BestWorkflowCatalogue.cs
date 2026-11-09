@@ -136,7 +136,7 @@ public static class BestWorkflowCatalogue
             ]),
         new("io.windlet.workflows.onboard-a-machine",
             "Bring a machine of the team's on with one paste",
-            "Use when a person wants a GPU machine of theirs or their team's to run the account's jobs. You name the node and get a startup script; the machine makes its own key and claims the node, and from then on it takes this account's orders and nobody else's. On a workspace its owner, an admin or their agent's key sends this.",
+            "Use when a person wants a GPU machine of theirs or their team's to run the account's jobs. You name the node and get a startup script; the machine makes its own key and claims the node, and from then on it takes this account's orders, and only this account's while the platform's market.own_nodes_only holds. On a workspace its owner, an admin or their agent's key sends this.",
             [
                 new("command", "onboard-node", "Name = the node's name, one word of lowercase letters, digits and hyphens. DiskFloorGiB, ImageBoundGiB and JobMemoryGiB only for a machine the node's defaults do not fit. The 201 answers startup_script once, holding a one-time token: save it to a file only the person can read, never in a message or any output. answer.needs says the machine each offer needs."),
                 new("query", "get-node", "node = the name. Read until status is open: the machine ran the script and claimed the node. Still onboarding past expires_at: send onboard-node again with the same name for a new script. Its cards then show in get-menu's own_models, and run-job's Model orders one."),
