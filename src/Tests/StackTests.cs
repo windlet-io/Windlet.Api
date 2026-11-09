@@ -27,6 +27,7 @@ public class StackTests
     private static readonly string RuntimeImage = $"{WindletServerFactory.RegistryHost}/stacks/llama.cpp-server-cuda@{RuntimeDigest}";
     private WindletServerFactory _factory = null!;
     private HttpClient _http = null!;
+    private const string TemplateImage = "ghcr.io/example/train@sha256:1111111111111111111111111111111111111111111111111111111111111111";
     private string _stacksFile = null!;
 
     [SetUp]
@@ -51,6 +52,23 @@ public class StackTests
             runtimes = new[]
             {
                 new { name = "llama.cpp-server-cuda", description = "llama.cpp built with CUDA, for GGUF models.", from = RuntimeFrom, image = RuntimeImage }
+            },
+            templates = new[]
+            {
+                new
+                {
+                    name = "train",
+                    title = "Train from scratch",
+                    description = "Trains a small model on a text.",
+                    image = TemplateImage,
+                    args = new[] { "--data", "/input/examples/text.txt", "--output-dir", "/output", "--max-steps", "5000" },
+                    deadline_seconds = 3600,
+                    arguments = new object[]
+                    {
+                        new { flag = "--max-steps", title = "Training steps", description = "How long it trains.", type = "integer", min = 100, max = 20000 },
+                        new { flag = "--data", title = "Training text", description = "The text it learns from.", type = "input" }
+                    }
+                }
             }
         }));
         _factory = new WindletServerFactory();
@@ -119,7 +137,7 @@ public class StackTests
         var person = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
 
-        var template = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("templates").EnumerateArray().Single();
+        var template = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("templates").EnumerateArray().Single(t => t.GetProperty("image").GetString() == Image);
 
         Assert.That((template.GetProperty("title").GetString(), template.GetProperty("image").GetString(), template.GetProperty("size").GetString()),
             Is.EqualTo(("Qwen2.5-Coder-7B-Instruct", Image, "small")));
@@ -134,6 +152,62 @@ public class StackTests
 
         Assert.That(templates.Select(t => t.Name), Is.EqualTo(new[] { "hello", "device-check" }));
         Assert.That(templates.All(t => t.Title.Length > 0 && t.Description.Length > 0 && t.Image.Length > 0 && t.Args.Length > 0 && t.DeadlineSeconds is > 0 and <= 604800), Is.True);
+        Assert.That(templates.Select(t => t.Fault()).Where(f => f is not null), Is.Empty);
+    }
+
+    [Test]
+    public async Task A_templates_arguments_are_read_with_their_default_from_its_args_and_their_range()
+    {
+        var person = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+
+        var template = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("templates").EnumerateArray().Single(t => t.GetProperty("name").GetString() == "train");
+        var arguments = template.GetProperty("arguments").EnumerateArray().ToArray();
+
+        Assert.That(arguments.Select(a => (a.GetProperty("flag").GetString(), a.GetProperty("type").GetString(), a.GetProperty("default").GetString())),
+            Is.EqualTo(new[] { ("--max-steps", "integer", "5000"), ("--data", "input", "/input/examples/text.txt") }));
+        Assert.That((arguments[0].GetProperty("min").GetDouble(), arguments[0].GetProperty("max").GetDouble()), Is.EqualTo((100d, 20000d)));
+        Assert.That(arguments[1].GetProperty("min").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        var stack = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("templates").EnumerateArray().Single(t => t.GetProperty("image").GetString() == Image);
+        Assert.That(stack.GetProperty("arguments").GetArrayLength(), Is.Zero, "a stack's template has none to change");
+    }
+
+    private static OrderTemplate Train(params TemplateArgument[] arguments) =>
+        new("train", "Train", "Trains.", TemplateImage, ["--data", "/input/text.txt", "--max-steps", "5000", "--lr", "0.001", "--name", "run"], 3600, arguments);
+
+    [Test]
+    public void A_template_whose_arguments_match_its_args_is_sound()
+    {
+        Assert.That(Train(
+            new("--max-steps", "Steps", "How long.", "integer", 100, 20000),
+            new("--lr", "Learning rate", "How fast.", "number", 0.0001, 0.01),
+            new("--name", "Name", "What it is called.", "text"),
+            new("--data", "Text", "What it learns.", "input")).Fault(), Is.Null);
+        Assert.That(Train().Fault(), Is.Null, "a template need explain none");
+    }
+
+    [TestCase("--steps", "integer", 100d, 20000d, "not in args")]
+    [TestCase("max-steps", "integer", 100d, 20000d, "not a flag")]
+    [TestCase("--max-steps", "count", 100d, 20000d, "has type count")]
+    [TestCase("--max-steps", "integer", 6000d, 20000d, "outside")]
+    [TestCase("--max-steps", "integer", null, 20000d, "needs a min")]
+    [TestCase("--max-steps", "integer", 20000d, 100d, "needs a min")]
+    [TestCase("--max-steps", "integer", 0.5d, 20000d, "not whole")]
+    [TestCase("--lr", "integer", 0d, 1d, "not whole")]
+    [TestCase("--name", "number", 0d, 1d, "not a number")]
+    [TestCase("--name", "text", 0d, 1d, "takes no range")]
+    [TestCase("--name", "input", null, null, "not under /input/")]
+    public void A_template_whose_argument_does_not_match_its_args_names_the_fault(string flag, string type, double? min, double? max, string fault)
+    {
+        Assert.That(Train(new TemplateArgument(flag, "Title", "Explained.", type, min, max)).Fault(), Does.Contain(fault));
+    }
+
+    [Test]
+    public void A_flag_at_the_end_of_args_or_before_another_flag_has_no_value()
+    {
+        var template = new OrderTemplate("t", "T", "D.", TemplateImage, ["--verbose", "--steps"], 60, [new("--steps", "Steps", "How long.", "integer", 1, 10)]);
+        Assert.That(template.Fault(), Does.Contain("no value"));
+        Assert.That((template with { Args = ["--steps", "--verbose"] }).Fault(), Does.Contain("no value"));
     }
 
     [Test]

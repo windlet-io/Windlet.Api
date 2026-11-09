@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace Windlet.Services.Platform;
@@ -30,7 +31,42 @@ public sealed record Stack(
 public sealed record Runtime(string Name, string Description, string From, string Image);
 
 /// <summary>A proven starting point for an order: what it runs and how long it may take, on any size that is offered.</summary>
-public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds);
+public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds, TemplateArgument[]? Arguments = null)
+{
+    public static readonly string[] ArgumentTypes = ["integer", "number", "text", "input"];
+
+    public const string InputRoot = "/input/";
+
+    public string? DefaultOf(TemplateArgument argument)
+    {
+        var at = Array.IndexOf(Args, argument.Flag);
+        return at >= 0 && at + 1 < Args.Length ? Args[at + 1] : null;
+    }
+
+    public string? Fault()
+    {
+        foreach (var a in Arguments ?? [])
+        {
+            if (!a.Flag.StartsWith('-')) return $"{Name}: argument {a.Flag} is not a flag";
+            if (Args.Count(x => x == a.Flag) != 1) return $"{Name}: {a.Flag} is not in args exactly once";
+            if (a.Title.Length == 0 || a.Description.Length == 0) return $"{Name}: {a.Flag} has no title or description";
+            if (!ArgumentTypes.Contains(a.Type)) return $"{Name}: {a.Flag} has type {a.Type}, not one of {string.Join(", ", ArgumentTypes)}";
+            var value = DefaultOf(a);
+            if (value is null || value.StartsWith('-')) return $"{Name}: {a.Flag} has no value after it in args";
+            var numeric = a.Type is "integer" or "number";
+            if (!numeric && (a.Min is not null || a.Max is not null)) return $"{Name}: {a.Flag} is {a.Type} and takes no range";
+            if (a.Type == "input" && (!value.StartsWith(InputRoot, StringComparison.Ordinal) || value.Length == InputRoot.Length)) return $"{Name}: {a.Flag} is an input whose default is not under {InputRoot}";
+            if (!numeric) continue;
+            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) return $"{Name}: {a.Flag} has the default {value}, not a number";
+            if (a.Type == "integer" && (!long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _) || (a.Min is { } lo && lo != Math.Floor(lo)) || (a.Max is { } hi && hi != Math.Floor(hi)))) return $"{Name}: {a.Flag} is an integer with a default or range that is not whole";
+            if (a.Min is null || a.Max is null || a.Min > a.Max) return $"{Name}: {a.Flag} needs a min no larger than its max";
+            if (number < a.Min || number > a.Max) return $"{Name}: {a.Flag} has the default {value} outside {a.Min}..{a.Max}";
+        }
+        return null;
+    }
+}
+
+public sealed record TemplateArgument(string Flag, string Title, string Description, string Type, double? Min = null, double? Max = null);
 
 /// <summary>The platform's stacks and the runtimes the nodes keep, read from <c>stacks.json</c> beside the host.</summary>
 public sealed class StackCatalogue

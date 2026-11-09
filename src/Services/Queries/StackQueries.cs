@@ -20,12 +20,15 @@ public static class StackQueries
     /// <summary>How long a stack's template may take: its model loads once, and a first prompt is answered well within this.</summary>
     private const int StackDeadlineSeconds = 1800;
 
+    private static object[] ArgumentsOf(OrderTemplate template) =>
+        (template.Arguments ?? []).Select(a => (object)new { flag = a.Flag, title = a.Title, description = a.Description, type = a.Type, @default = template.DefaultOf(a), min = a.Min, max = a.Max }).ToArray();
+
     public static void RegisterWith(QueryEndpoint endpoint, StackCatalogue stacks, Menu menu, IAccountStore accounts, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-templates",
             Version: "1.0",
-            Description: "Proven starting points for an order: each names what to run and a deadline, to send with run-job on the size it names, or on a GPU model or filter whose floors meet it. Use one when the person wants to try the platform or has no image of their own; show its title and description and let them choose. Produces nothing and costs nothing to read.",
+            Description: "Proven starting points for an order: each names what to run and a deadline, to send with run-job on the size it names, or on a GPU model or filter whose floors meet it. Use one when the person wants to try the platform or has no image of their own; show its title and description and let them choose. A template's arguments are the args the person may change, each explained, with its default and, for a number, its range: to change one, replace the value after its flag in args and keep the rest. An argument of type input is a file the job reads: its value is /input/<key>, and <key>, a key of the account's storage, goes in run-job's Inputs. Produces nothing and costs nothing to read.",
             ParametersSchema: """
                 {
                   "description": "The order templates. Takes no parameters.",
@@ -46,7 +49,24 @@ public static class StackQueries
                             "image": { "type": "string", "description": "run-job's Image, exactly as given" },
                             "args": { "type": "array", "items": { "type": "string" }, "description": "run-job's Args" },
                             "deadline_seconds": { "type": "integer", "description": "run-job's DeadlineSeconds: enough for it, and what bounds its cost" },
-                            "size": { "type": "string", "description": "The smallest size it runs on, when it needs more than the smallest: a stack's" }
+                            "size": { "type": "string", "description": "The smallest size it runs on, when it needs more than the smallest: a stack's" },
+                            "arguments": {
+                              "type": "array",
+                              "description": "The args the person may change: each a flag of args and the value after it",
+                              "items": {
+                                "type": "object",
+                                "required": ["flag", "title", "description", "type", "default"],
+                                "properties": {
+                                  "flag": { "type": "string", "description": "The flag in args; its value is the string after it" },
+                                  "title": { "type": "string", "description": "What to show the person" },
+                                  "description": { "type": "string", "description": "What it changes in the run, and when to move it" },
+                                  "type": { "type": "string", "enum": ["integer", "number", "text", "input"], "description": "What the value is: input is a file at /input/<key>, its key in run-job's Inputs" },
+                                  "default": { "type": "string", "description": "The value in args, as run-job takes it" },
+                                  "min": { "type": ["number", "null"], "description": "The smallest value, for integer and number; null for text and input" },
+                                  "max": { "type": ["number", "null"], "description": "The largest value, for integer and number; null for text and input" }
+                                }
+                              }
+                            }
                           }
                         }
                       }
@@ -56,8 +76,8 @@ public static class StackQueries
                 """,
             Execute: (_, _) => Task.FromResult(QueryResult.Ok(new
             {
-                templates = stacks.Templates.Select(t => new { name = t.Name, title = t.Title, description = t.Description, image = t.Image, args = t.Args, deadline_seconds = t.DeadlineSeconds, size = (string?)null })
-                    .Concat(stacks.Stacks.Select(s => new { name = s.Name, title = s.Model.Name, description = s.Description, image = s.Image, args = s.Usage.ExampleArgs, deadline_seconds = StackDeadlineSeconds, size = (string?)s.Size }))
+                templates = stacks.Templates.Select(t => new { name = t.Name, title = t.Title, description = t.Description, image = t.Image, args = t.Args, deadline_seconds = t.DeadlineSeconds, size = (string?)null, arguments = ArgumentsOf(t) })
+                    .Concat(stacks.Stacks.Select(s => new { name = s.Name, title = s.Model.Name, description = s.Description, image = s.Image, args = s.Usage.ExampleArgs, deadline_seconds = StackDeadlineSeconds, size = (string?)s.Size, arguments = Array.Empty<object>() }))
                     .ToArray()
             })),
             Scope: QueryLanes.Tenant));
