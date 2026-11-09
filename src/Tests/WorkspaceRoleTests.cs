@@ -292,6 +292,19 @@ public class WorkspaceRoleTests
     }
 
     [Test]
+    public async Task A_closed_account_still_takes_its_machine_off_the_market_and_cannot_put_it_back()
+    {
+        using var session = _factory.WithSession(_owner);
+        await Claim(_owner, "lab-a", await ScriptOf(await Onboard(_ownerAgent, _owner)));
+        _factory.Accounting.Close(_owner);
+
+        await Created(await Send(session, _owner, "close-node", "CloseNode", new { TenantId = _owner, Node = "lab-a" }));
+
+        Assert.That(await Refused(await Send(session, _owner, "open-node", "OpenNode", new { TenantId = _owner, Node = "lab-a" }), HttpStatusCode.BadRequest), Does.Contain("close-node and retire-node"));
+        await Created(await Send(session, _owner, "retire-node", "RetireNode", new { TenantId = _owner, Node = "lab-a" }));
+    }
+
+    [Test]
     public async Task A_nodes_route_is_its_own_account_and_another_accounts_id_is_refused()
     {
         await MakeAdminAsync();

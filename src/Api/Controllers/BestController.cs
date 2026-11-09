@@ -187,12 +187,12 @@ public class BestController(
             return refusal.Unavailable
                 ? StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", refusal.Message))
                 : BadRequest(BestError.From("INVALID_PARAMETER", refusal.Message));
-        // A node command on an account's route is that account's, and a closed account brings no machine on; the administrators' lane goes whatever the account's state (PlatformRouter).
-        if (!IsAdminCaller && !IsPlatformCaller && normalized.SchemaName is { } nodeCommand && MarketCommands.AdminNodeCommands.Contains(nodeCommand))
+        // A closed account puts no machine on the market from its own route; it can still take one off, and the administrators' lane goes whatever the account's state (PlatformRouter).
+        if (!IsAdminCaller && !IsPlatformCaller && normalized.SchemaName?.ToLowerInvariant() is "onboard-node" or "open-node")
         {
             var (accountRead, account) = await dataReader.TryGetAccountAsync(tenantId);
             if (!accountRead) return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", "The account could not be read; try again in a moment."));
-            if (account?.ClosedAt is not null) return BadRequest(BestError.From("INVALID_PARAMETER", "This account is closed: it takes no order and registers no node."));
+            if (account?.ClosedAt is not null) return BadRequest(BestError.From("INVALID_PARAMETER", "This account is closed: it takes no order and puts no node on the market. close-node and retire-node still take its machines off."));
         }
         // The account a tenant command acts on is the route's: written here, so a payload that leaves it out is still partitioned.
         if (!IsPlatformCaller && !IsAdminCaller && ce.Data is JsonObject payload && payload["TenantId"] is null) payload["TenantId"] = tenantId;
