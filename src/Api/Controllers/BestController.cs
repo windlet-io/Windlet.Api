@@ -196,8 +196,12 @@ public class BestController(
         }
         // The account a tenant command acts on is the route's: written here, so a payload that leaves it out is still partitioned.
         // Whatever shape the payload came in (a JsonElement from a plain JSON body, a JsonObject once an edge above rewrote it), so a
-        // command that names no account never falls to a component's own default, such as onboard-node's platform fleet.
-        if (!IsPlatformCaller && !IsAdminCaller && CloudEventTenant.AsObject((object?)ce.Data) is { } payload
+        // command that names no account never falls to a component's own default, such as onboard-node's platform fleet. The platform
+        // credential gets the same for an account's own command (x-scope tenant) on an account's route, since none of those schemas
+        // requires TenantId (spec#309); a tenant-or-admin command it leaves TenantId out of stays the fleet's, as on the administrators' lane.
+        var writesRoute = !IsPlatformCaller && !IsAdminCaller
+            || IsPlatformCaller && !string.Equals(tenantId, settings.PlatformTenantId, StringComparison.Ordinal) && string.Equals(SchemaScope(normalized.SchemaName), CommandScopes.Tenant, StringComparison.OrdinalIgnoreCase);
+        if (writesRoute && CloudEventTenant.AsObject((object?)ce.Data) is { } payload
             && (!payload.ContainsKey("TenantId") || payload["TenantId"] is JsonValue givenTenant && givenTenant.TryGetValue<string>(out var givenText) && string.IsNullOrWhiteSpace(givenText)))
         {
             payload["TenantId"] = tenantId;
@@ -236,6 +240,9 @@ public class BestController(
     }
 
     /// <summary>Both command gates: the host allow-list and the per-credential scope. Null when the command may proceed.</summary>
+    private string? SchemaScope(string? schemaName) =>
+        schemaProvider.GetAvailableSchemas().FirstOrDefault(s => string.Equals(s.Name, schemaName, StringComparison.OrdinalIgnoreCase))?.Scope;
+
     private IActionResult? CheckGates(CloudEventRequest ce, string? schemaName)
     {
         if (schemaName is null)

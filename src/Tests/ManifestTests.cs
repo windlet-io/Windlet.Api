@@ -229,7 +229,7 @@ public class ManifestTests
             var steps = (await Testbed.Json(await client.GetAsync($"/api/best/tenants/acc-ordering/workflows/{w}"))).GetProperty("steps").EnumerateArray().ToList();
             var run = steps.Where(s => s.GetProperty("dataschema").GetString()!.Contains("/run-job/")).Select(s => s.GetProperty("guidance").GetString()!).ToList();
             if (run.Count == 0 || w == "io.windlet.workflows.run-a-model") continue;
-            Assert.That(run.Any(r => r.Contains("offer", StringComparison.OrdinalIgnoreCase) || r.StartsWith("As in run-a-job", StringComparison.Ordinal)), Is.True,
+            Assert.That(run.Any(r => r.Contains("offer", StringComparison.OrdinalIgnoreCase) || r.StartsWith("As in io.windlet.workflows.run-a-job", StringComparison.Ordinal)), Is.True,
                 $"{w}: a run-job step names an offer or orders as run-a-job does, since a stack alone orders by its size");
         }
         Assert.That(stacked.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("guidance").GetString()!.Contains("the stack's size")), Is.True);

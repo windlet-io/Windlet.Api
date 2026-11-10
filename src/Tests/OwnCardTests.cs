@@ -229,6 +229,18 @@ public class OwnCardTests
     }
 
     [Test]
+    public async Task The_platform_credential_on_an_accounts_route_gets_the_routes_account_for_an_account_command_that_leaves_TenantId_out()
+    {
+        await Node(_renter, "own-h100", Card(H100));
+        using var platform = _factory.AsPlatform();
+        var order = Guid.NewGuid().ToString();
+        var sent = await platform.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob",
+            new { CorrelationId = order, Image = "busybox:1.36", DeadlineSeconds = 600, Model = H100 }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        Assert.That(await WaitsFor(order), Is.Empty, "the order is the route's account's, never a null one");
+    }
+
+    [Test]
     public async Task Get_nodes_schema_lists_every_field_a_device_is_answered_with()
     {
         var card = new

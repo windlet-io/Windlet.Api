@@ -123,7 +123,8 @@ which, and `push-and-run-an-image` leads an account's agent to build on one.
 
 **The authenticated space** (`/api/best/tenants/{account}`; the account is the person's tenant, the Hanko user id). A command
 sent there may leave `TenantId` out, and none of its schemas requires it: the route writes its account (`BestController`, spec#306,
-spec#309), a blank one too, and one that is not text is refused:
+spec#309), a blank one too, and one that is not text is refused. The platform credential gets the same for an account's own
+command (`x-scope: tenant`); a `tenant-or-admin` one it leaves `TenantId` out of stays the fleet's:
 
 | Kind | Name | Who sends it |
 |---|---|---|
