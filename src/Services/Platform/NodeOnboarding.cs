@@ -90,14 +90,16 @@ public static class NodeOnboarding
         return ownCards ? [own, .. offers] : [.. offers];
     }
 
-    /// <summary>The offers whose needs what the script writes cannot meet, whatever the machine: an image bound or a job memory named under theirs.</summary>
+    /// <summary>The offers, the account's own cards among them, whose needs what the script writes cannot meet, whatever the machine: an image bound or a job memory named under theirs.</summary>
     private static string Short(JsonArray needs, OwnerSettings owner)
     {
         var bound = owner.ImageBoundGiB ?? DefaultImageBoundGiB;
         var unbound = needs.OfType<JsonObject>().Where(n => (string?)n["offer"] != Placement.OwnOffer && (long)n["image_bound_gib"]! > bound).Select(n => $"{n["offer"]} ({n["image_bound_gib"]} GiB)").ToList();
         var unmemoried = owner.JobMemoryGiB is { } job ? needs.OfType<JsonObject>().Where(n => (string?)n["offer"] != Placement.OwnOffer && (long)n["job_memory_gib"]! > job).Select(n => $"{n["offer"]} ({n["job_memory_gib"]} GiB)").ToList() : [];
+        var ownJob = needs.OfType<JsonObject>().FirstOrDefault(n => (string?)n["offer"] == Placement.OwnOffer)?["job_memory_gib"] is JsonValue v ? v.GetValue<long>() : 0;
         return (unbound.Count == 0 ? "" : $" With the image bound this script sets, {bound} GiB{(owner.ImageBoundGiB is null ? " (the node's default)" : "")}, the node sells none of {string.Join(", ", unbound)}: send onboard-node again with ImageBoundGiB of at least the largest of those for them.")
-            + (unmemoried.Count == 0 ? "" : $" With JobMemoryGiB {owner.JobMemoryGiB}, it sells none of {string.Join(", ", unmemoried)}.");
+            + (unmemoried.Count == 0 ? "" : $" With JobMemoryGiB {owner.JobMemoryGiB}, it sells none of {string.Join(", ", unmemoried)}.")
+            + (owner.JobMemoryGiB is { } pool && pool < ownJob ? $" With JobMemoryGiB {pool}, the account's own cards take no run-job Model order, each of whose jobs holds {ownJob} GiB (market.own_job_memory_bytes): send onboard-node again with JobMemoryGiB of at least {ownJob}." : "");
     }
 
     /// <summary>The 201's answer: the startup script with the token in it, and when the token stops working. The token is in the script alone.</summary>

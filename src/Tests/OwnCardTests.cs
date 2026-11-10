@@ -42,12 +42,12 @@ public class OwnCardTests
         _factory.Dispose();
     }
 
-    private async Task<string> Node(string account, string name, object card, bool up = true, long freeDisk = 400 * GiB)
+    private async Task<string> Node(string account, string name, object card, bool up = true, long freeDisk = 400 * GiB, long hostMemory = 200 * GiB)
     {
         var (key, node, _) = await Testbed.NodeKeyFor(_factory, account, name);
         using var client = _factory.WithKey(key);
         var sent = await client.PostAsync($"/api/best/tenants/{account}/commands", Testbed.Envelope("report-readings", "ReportReadings",
-            new { TenantId = account, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { card }, HostMemoryBytes = 200 * GiB, FreeDiskBytes = freeDisk }));
+            new { TenantId = account, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { card }, HostMemoryBytes = hostMemory, FreeDiskBytes = freeDisk }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         if (up) _factory.Market.Up(account, node);
         return node;
@@ -286,6 +286,23 @@ public class OwnCardTests
         _factory.Accounting.HoldPlatformSetting(PlatformSettings.MarketOwnJobMemoryBytes, (8 * GiB).ToString());
         h100 = (await OwnModels()).EnumerateArray().Single();
         Assert.That(h100.GetProperty("devices_free").GetInt32(), Is.EqualTo(1), "the setting is what is counted");
+    }
+
+    [Test]
+    public async Task A_model_no_node_whose_job_memory_holds_its_job_has_is_refused_naming_the_setting()
+    {
+        await Node(_renter, "own-small-memory", Card(H100, 80 * GiB), hostMemory: 2 * GiB);
+        var refused = await RunJob(Guid.NewGuid().ToString(), new { Model = H100 });
+        var said = await refused.Content.ReadAsStringAsync();
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
+        Assert.That(said, Does.Contain("market.own_job_memory_bytes").And.Contain("4 GiB").And.Contain("2 GiB").And.Contain("job_memory_bytes").And.Contain("set-node-setting"),
+            "it says what a job holds, what the node gives, and both fixes, never waiting until it fails (spec#312)");
+
+        _factory.Accounting.HoldPlatformSetting(PlatformSettings.MarketOwnJobMemoryBytes, (32 * GiB).ToString());
+        var onboarded = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "own-small-pool", JobMemoryGiB = 20 }));
+        Assert.That(onboarded.StatusCode, Is.EqualTo(HttpStatusCode.Created), await onboarded.Content.ReadAsStringAsync());
+        Assert.That((await Testbed.Json(onboarded)).GetProperty("answer").GetProperty("note").GetString(), Does.Contain("With JobMemoryGiB 20, the account's own cards take no run-job Model order, each of whose jobs holds 32 GiB"),
+            "onboarding says so before the machine is set up, when the setting is past the sizes' own floor that onboard-node already refuses under");
     }
 
     [Test]
