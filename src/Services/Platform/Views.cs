@@ -52,15 +52,15 @@ public static class Views
     /// <summary>
     /// An order's receipt: by size, the size, its price, the currency and the disk; by an offer or a filter (spec#252), what it asked for and
     /// the offers it accepts at the prices they had when it was queued, with the highest as its price, the one the cap holds, until its
-    /// placement sets one (spec#253, #254).
+    /// placement sets one (spec#253, #254). Placed on a node of its own account's, its price is 0 (spec#293).
     /// </summary>
     public static object Receipt(Order o) => o.Asked is { } asked
         ? new
         {
             asked, accepted = o.Accepted.Select(a => new { offer = a.Offer, model = a.Model, price_per_second = a.PricePerSecond }).ToArray(), offer = o.Offer, model = o.Model,
-            price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes
+            price_per_second = ChargedPerSecond(o), currency = o.Currency, disk_bytes = o.DiskBytes
         }
-        : new { size = o.Size, price_per_second = o.PricePerSecond, currency = o.Currency, disk_bytes = o.DiskBytes };
+        : new { size = o.Size, price_per_second = ChargedPerSecond(o), currency = o.Currency, disk_bytes = o.DiskBytes };
 
     /// <summary>The attempts its nodes failed before this one, without the nodes: another account's node is opaque to the orderer.</summary>
     public static object[] Attempts(Order o) => o.Attempts.Select(a => (object)new { attempt = a.Attempt, reason = a.Reason, ended_at = a.EndedAt }).ToArray();
@@ -257,7 +257,7 @@ public static class Views
         if (Metered(o) is { } metered) return metered;
         if (o.StartedAt is not { } started) return (0, 0);
         var seconds = Math.Max(0, ((o.EndedAt ?? now) - started).TotalSeconds);
-        return (seconds, Math.Round(seconds * o.PricePerSecond, 6));
+        return (seconds, Math.Round(seconds * ChargedPerSecond(o), 6));
     }
 
     /// <summary>What the account reads an ended order ended for: its reason, and when its node ended it after its start, in words that it was not the order's fault and was not billed (spec#201, decision 14).</summary>
@@ -266,6 +266,10 @@ public static class Views
     public static string? ReasonOf(Order o) => o.MeteredCause == "node" ? (o.Reason is { Length: > 0 } reason ? $"{reason}; {NotBilled}" : NotBilled) : o.Reason;
 
     /// <summary>The seconds billed and the cost of an order the market metered at its end; null for one it did not.</summary>
+    /// <summary>What a second of the order costs: nothing once it is placed on a node of its own account's, however it was ordered (spec#293), else its receipt's price.</summary>
+    public static double ChargedPerSecond(Order o) =>
+        o.NodeTenantId is { } nodeTenant && string.Equals(nodeTenant, o.AccountId, StringComparison.Ordinal) ? 0 : o.PricePerSecond;
+
     private static (double Seconds, double Cost)? Metered(Order o) =>
         o.BilledSeconds is { } seconds && o.BilledMillionths is { } millionths ? (seconds, millionths / 1_000_000d) : null;
 
@@ -293,15 +297,15 @@ public static class Views
             }
             var ended = o.EndedAt ?? now;
             var (wholeSeconds, wholeCost) = Billed(o, now);
-            spent += Metered(o) is null ? wholeSeconds * o.PricePerSecond : wholeCost;
-            var holds = o.IsLive && o.DeadlineSeconds is { } deadline ? Math.Max(0, deadline - wholeSeconds) * o.PricePerSecond : 0d;
+            spent += Metered(o) is null ? wholeSeconds * ChargedPerSecond(o) : wholeCost;
+            var holds = o.IsLive && o.DeadlineSeconds is { } deadline ? Math.Max(0, deadline - wholeSeconds) * ChargedPerSecond(o) : 0d;
             held += holds;
 
             var clipFrom = from is { } f && f > started ? f : started;
             var clipTo = ended < to ? ended : to;
             if (clipTo <= clipFrom) continue;
             var seconds = (clipTo - clipFrom).TotalSeconds;
-            var cost = Math.Round(seconds * o.PricePerSecond, 6);
+            var cost = Math.Round(seconds * ChargedPerSecond(o), 6);
             if (Metered(o) is var (meteredSeconds, meteredCost))
             {
                 var share = (ended - started).TotalSeconds is > 0 and var ran ? seconds / ran : 1;
@@ -332,7 +336,7 @@ public static class Views
                 factor = 1,
                 cost,
                 held = Math.Round(holds, 6),
-                intervals = new[] { new { from = clipFrom, to = clipTo, seconds, price_per_second = o.PricePerSecond, factor = 1, cost } }
+                intervals = new[] { new { from = clipFrom, to = clipTo, seconds, price_per_second = ChargedPerSecond(o), factor = 1, cost } }
             });
         }
         return new

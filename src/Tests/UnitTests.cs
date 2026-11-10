@@ -84,6 +84,20 @@ public class UnitTests
             Id = "o2", AccountId = "a", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = t0, StartedAt = t0.AddSeconds(10), EndedAt = t0.AddSeconds(60),
             Phase = OrderPhases.Ended, Outcome = OrderOutcomes.Lost, MeteredSeconds = 50, BilledSeconds = 0, BilledMillionths = 0, MeteredCause = "node"
         };
+        var own = new Order
+        {
+            Id = "o3", AccountId = "a", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = t0, StartedAt = t0.AddSeconds(100), NodeTenantId = "a",
+            Phase = OrderPhases.Running, DeadlineSeconds = 600
+        };
+        var ownUsage = JsonSerializer.SerializeToElement(Views.Usage([own], null, t0.AddSeconds(200), t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web);
+        Assert.Multiple(() =>
+        {
+            Assert.That((ownUsage.GetProperty("jobs")[0].GetProperty("seconds").GetDouble(), ownUsage.GetProperty("jobs")[0].GetProperty("cost").GetDouble()), Is.EqualTo((100d, 0d)),
+                "running on its own account's node: its seconds count and cost nothing (spec#293)");
+            Assert.That(ownUsage.GetProperty("cap").GetProperty("spent").GetDouble(), Is.Zero);
+            Assert.That(ownUsage.GetProperty("jobs")[0].GetProperty("held").GetDouble(), Is.Zero);
+            Assert.That(Views.Billed(own, t0.AddSeconds(200)), Is.EqualTo((100d, 0d)));
+        });
         var usage = JsonSerializer.SerializeToElement(Views.Usage([finished, lost], null, t0.AddSeconds(200), t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web);
         var jobs = usage.GetProperty("jobs").EnumerateArray().ToList();
         Assert.Multiple(() =>

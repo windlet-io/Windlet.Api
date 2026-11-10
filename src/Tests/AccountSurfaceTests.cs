@@ -236,10 +236,10 @@ public class AccountSurfaceTests
         var usage = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-usage"));
         var job = usage.GetProperty("jobs").EnumerateArray().Single(j => j.GetProperty("order").GetString() == id);
         Assert.That(job.GetProperty("seconds").GetDouble(), Is.GreaterThan(0.3));
-        Assert.That(job.GetProperty("cost").GetDouble(), Is.GreaterThan(0));
+        Assert.That(job.GetProperty("cost").GetDouble(), Is.Zero, "it ran on its own account's node: no price (spec#293)");
         Assert.That(job.GetProperty("factor").GetDouble(), Is.EqualTo(1));
         Assert.That(job.GetProperty("intervals").GetArrayLength(), Is.EqualTo(1));
-        Assert.That(usage.GetProperty("cap").GetProperty("spent").GetDouble(), Is.GreaterThan(0));
+        Assert.That(usage.GetProperty("cap").GetProperty("spent").GetDouble(), Is.Zero);
 
         var history = await Testbed.Json(await _agent.GetAsync($"{Surface}/events?correlationId={id}&limit=3"));
         Assert.That(history.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("type").GetString()), Is.EqualTo(new[] { "JobFinished", "JobStarted", "ImagePulled" }), "newest first");
