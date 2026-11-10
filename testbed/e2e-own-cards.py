@@ -256,6 +256,19 @@ job = eventually(f"get-usage metering {first}", lambda: usage_of(first))
 if job["cost"] != 0 or job["intervals"][0]["price_per_second"] != 0:
     fail(f"get-usage bills the order by its own card: {job}")
 print(f"ok: the order ran to JobFinished, and get-usage meters it at no cost for {job['seconds']} s", flush=True)
+s, account = http("GET", f"{API}/api/best/tenants/{renter}/queries/get-account", headers={"X-Api-Key": renter_key})
+if s != 200:
+    fail(f"get-account answered {s}")
+agent_keys = [k for k in account["keys"] if k.get("kind", "agent") == "agent"]
+if len(agent_keys) != 1:
+    fail(f"the renter holds {len(agent_keys)} agent keys, not the one the lane made")
+if (job.get("ordered_by_key"), job.get("ordered_by_key_label")) != (agent_keys[0]["id"], agent_keys[0]["label"]):
+    fail(f"get-usage does not name the key that sent {first}: {job.get('ordered_by_key')} {job.get('ordered_by_key_label')}, the account's is {agent_keys[0]['id']} {agent_keys[0]['label']}")
+s, usage = http("GET", f"{API}/api/best/tenants/{renter}/queries/get-usage", headers={"X-Api-Key": renter_key})
+row = next((m for m in usage["members"] if m["kind"] == "agent" and m.get("key") == agent_keys[0]["id"]), None)
+if row is None or row.get("key_label") != agent_keys[0]["label"]:
+    fail(f"get-usage's members do not name the agent key: {usage['members']}")
+print("ok: get-usage names the agent key that sent the order, by its id and label, on the job and in members (spec#311)", flush=True)
 
 doc = eventually(f"market-pm placing {second} once the card is free", lambda: (d := order_doc(renter, second)).get("nodeId") and d, seconds=60)
 if (doc["nodeId"], doc.get("device")) != (own, "GPU-own-0"):
