@@ -3,10 +3,10 @@
 An administrator sets market.own_nodes_only to 0, so that the rule under test is the order's own and not the setting's. Two throwaway accounts are keyed through the bus.
 1. A stranger brings up a node with a free H100, a card no menu offer names. The first account, with no node, is refused an order by that model, told to register a machine with register-node.
 2. The account brings up its own node with the same card. Its get-menu lists it under own_models, up and free. The public surface lists none.
-3. Its order by the model, written in another case, goes to its own node. The receipt says own at price 0, and the model shows taken on its menu.
+3. Its order by the model, written in another case, goes to its own node, holding market.own_job_memory_bytes of its job memory (spec#312). The receipt says own at price 0, and the model shows taken on its menu.
 4. A second order by the model waits while the stranger's card stays free. It is never placed there.
 5. A model the account has none of is refused, naming the account's own, and so is a Model beside a Size.
-6. The first order runs to JobFinished and costs nothing. The second is then placed on the account's own card.
+6. The first order runs to JobFinished and costs nothing, and get-usage names the agent key that sent it, by its id and label, on the job and in members (spec#311). The second is then placed on the account's own card.
 
 The setting is put back at exit to what the lane found. Free, about a minute. Run it alone: while it holds, the other lanes' orders see the setting this lane set.
 
