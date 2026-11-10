@@ -80,11 +80,15 @@ def found_setting():
     return next(x["value"] for x in r["settings"] if x["name"] == SETTING)
 
 
-def own_disk():
+def platform_bytes(name):
     s, r = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/get-platform-settings", headers=AS_ADMIN)
     if s != 200:
         fail(f"get-platform-settings answered {s}")
-    return next(int(x["value"]) for x in r["settings"] if x["name"] == "market.own_disk_bytes")
+    return next(int(x["value"]) for x in r["settings"] if x["name"] == name)
+
+
+def own_disk():
+    return platform_bytes("market.own_disk_bytes")
 
 
 def put_back(value):
@@ -215,12 +219,14 @@ if answer[0] != 201:
 doc = eventually(f"market-pm placing {first}", lambda: (d := order_doc(renter, first)).get("nodeId") and d, seconds=60)
 if (doc["nodeId"], doc.get("device")) != (own, "GPU-own-0"):
     fail(f"{first} went to {doc['nodeId']}'s {doc.get('device')}, not the account's own card")
+if doc.get("hostMemoryBytes") != platform_bytes("market.own_job_memory_bytes"):
+    fail(f"{first} holds {doc.get('hostMemoryBytes')} of its node's job memory, not market.own_job_memory_bytes (spec#312)")
 receipt = eventually(f"{first}'s receipt naming the card", lambda: (r := view(renter, renter_key, first)["receipt"]).get("offer") == "own" and r)
 if (receipt["asked"], receipt["model"], receipt["price_per_second"]) != ("own", H100, 0):
     fail(f"the receipt is not the card's at no price: {receipt}")
 fact(renter, "own-h100", node_key, "JobStarted", first)
 eventually("the card showing taken on the account's menu", lambda: (m := own_model(renter, renter_key)) and m["devices"] == 1 and m["devices_free"] == 0)
-print("ok: the order by the model went to the account's own card, at price 0, and the menu shows it taken", flush=True)
+print("ok: the order by the model went to the account's own card, holding market.own_job_memory_bytes of its job memory, at price 0, and the menu shows it taken", flush=True)
 
 second, answer = run_job(renter, renter_key, {"Model": H100})
 if answer[0] != 201:
