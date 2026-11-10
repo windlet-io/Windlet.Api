@@ -454,6 +454,52 @@ public class WorkspaceTests
     }
 
     [Test]
+    public async Task The_workspaces_usage_names_who_used_each_of_its_cards_and_how_busy_each_was_over_the_window()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        var workspace = await WithMemberAsync();
+        var (nodeKey, node, _) = await Testbed.NodeKeyFor(_factory, workspace, "lab-h100");
+        object Card(string id) => new
+        {
+            id, vendor = "nvidia", name = "NVIDIA H100 80GB HBM3", memory = new { total_bytes = 80 * GiB, free_bytes = 80 * GiB },
+            compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
+        };
+        using (var machine = _factory.WithKey(nodeKey))
+            await Created(await machine.PostAsync($"{Route(workspace)}/commands", Testbed.Envelope("report-readings", "ReportReadings",
+                new { TenantId = workspace, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { Card("gpu-0"), Card("gpu-1"), Card("gpu-2") }, HostMemoryBytes = 256 * GiB })));
+        _factory.Market.Up(workspace, node);
+
+        var members = (await Created(await _memberAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
+        var owners = (await Created(await _ownerAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
+        _factory.Market.Place(members, workspace, node, "gpu-0");
+        _factory.Market.Place(owners, workspace, node, "gpu-1");
+        _factory.Market.Start(members);
+        _factory.Market.Start(owners);
+
+        var from = DateTime.UtcNow.AddSeconds(-100).ToString("O");
+        var usage = await Read(_ownerAgent, workspace, $"get-usage?from={Uri.EscapeDataString(from)}");
+        var lab = usage.GetProperty("nodes").EnumerateArray().Single();
+        var cards = lab.GetProperty("gpus").EnumerateArray().ToDictionary(g => g.GetProperty("device").GetString()!);
+        var who = usage.GetProperty("members").EnumerateArray().ToDictionary(m => m.GetProperty("member_id").GetString()!);
+        Assert.Multiple(() =>
+        {
+            Assert.That(lab.GetProperty("node").GetString(), Is.EqualTo("lab-h100"));
+            Assert.That(usage.GetProperty("window_seconds").GetDouble(), Is.EqualTo(100).Within(2));
+            Assert.That(cards.Keys, Is.EquivalentTo(new[] { "gpu-0", "gpu-1", "gpu-2" }), "every card the node reports, the idle one too");
+            Assert.That(cards["gpu-0"].GetProperty("model").GetString(), Is.EqualTo("NVIDIA H100 80GB HBM3"));
+            Assert.That(cards["gpu-0"].GetProperty("seconds").GetDouble(), Is.EqualTo(5).Within(2), "the member's job has run some five seconds on it");
+            Assert.That(cards["gpu-0"].GetProperty("busy_share").GetDouble(), Is.EqualTo(0.05).Within(0.02), "of a hundred-second window");
+            Assert.That(cards["gpu-2"].GetProperty("seconds").GetDouble(), Is.Zero);
+            Assert.That(cards["gpu-2"].GetProperty("busy_share").GetDouble(), Is.Zero, "nothing ran on it");
+            Assert.That(lab.GetProperty("seconds").GetDouble(), Is.EqualTo(10).Within(3), "two cards' jobs");
+            Assert.That(who.Keys, Is.EquivalentTo(new[] { _member, _owner }));
+            Assert.That((who[_member].GetProperty("email").GetString(), who[_member].GetProperty("kind").GetString(), who[_member].GetProperty("jobs").GetInt32()), Is.EqualTo((MemberEmail, "agent", 1)), "as list-workspace-members names them");
+            Assert.That(who[_owner].GetProperty("email").GetString(), Is.EqualTo(OwnerEmail));
+            Assert.That(who[_member].GetProperty("cost").GetDouble(), Is.Zero, "on the workspace's own machine, nothing is charged");
+        });
+    }
+
+    [Test]
     public async Task A_member_logs_in_to_the_workspaces_namespace_with_their_own_key_as_long_as_they_are_in_it()
     {
         var workspace = await WithMemberAsync();

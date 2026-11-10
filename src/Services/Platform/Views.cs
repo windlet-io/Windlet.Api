@@ -279,12 +279,18 @@ public static class Views
     /// receipt's price (for an order by an offer or a filter, the price of the offer it was placed as, named with its model;
     /// spec#254), factor 1, or by its metering once ended (a window that cuts the run takes its share of it); its cause;
     /// totals by currency; the cap, whose held counts a queued order by an offer or a filter at its highest accepted price and a
-    /// placed one at its offer's.
+    /// placed one at its offer's. And the team view (spec#294): each of the account's own nodes with each card's GPU-seconds in the window and
+    /// the share of the window it was busy, from the orders that ran on it (the facts, never its readings), and each member, as the
+    /// workspace lists them, with their GPU-seconds and cost, a person on a page apart from their agent.
     /// </summary>
-    public static object Usage(IEnumerable<Order> orders, DateTime? from, DateTime to, DateTime now, double capAmount, string currency)
+    public static object Usage(IEnumerable<Order> orders, DateTime? from, DateTime to, DateTime now, double capAmount, string currency,
+        IReadOnlyList<NodeRecord>? own = null, IReadOnlyDictionary<string, string?>? emails = null)
     {
         if (to > now) to = now;
         var jobs = new List<object>();
+        var onNode = new Dictionary<string, (string Name, Dictionary<string, double> Cards)>(StringComparer.Ordinal);
+        var byMember = new Dictionary<(string Member, string Kind), (double Seconds, double Cost, int Jobs)>();
+        DateTime? earliest = null;
         var totalSeconds = 0d;
         var totalCost = 0d;
         var spent = 0d;
@@ -315,6 +321,16 @@ public static class Views
             }
             totalSeconds += seconds;
             totalCost += cost;
+            var busy = (clipTo - clipFrom).TotalSeconds;
+            if (earliest is null || clipFrom < earliest) earliest = clipFrom;
+            if (OnOwnNode(o) && o.NodeId is { } nodeId)
+            {
+                if (!onNode.TryGetValue(nodeId, out var node)) onNode[nodeId] = node = (o.Node ?? nodeId, new Dictionary<string, double>(StringComparer.Ordinal));
+                node.Cards[o.Device ?? ""] = node.Cards.GetValueOrDefault(o.Device ?? "") + busy;
+            }
+            var who = (o.OrderedBy ?? "", o.OrderedByKind ?? "");
+            var was = byMember.GetValueOrDefault(who);
+            byMember[who] = (was.Seconds + busy, was.Cost + cost, was.Jobs + 1);
             jobs.Add(new
             {
                 job = o.Job ?? o.Id,
@@ -340,13 +356,41 @@ public static class Views
                 intervals = new[] { new { from = clipFrom, to = clipTo, seconds, price_per_second = ChargedPerSecond(o), factor = 1, cost } }
             });
         }
+        var windowFrom = from ?? earliest ?? to;
+        var window = Math.Max(0, (to - windowFrom).TotalSeconds);
+        double Share(double busy) => window > 0 ? Math.Round(Math.Min(1, busy / window), 4) : 0;
+        var nodes = (own ?? []).Where(n => n.Status != NodeStatuses.Retired || onNode.ContainsKey(n.Id))
+            .Select(n => (n.Id, n.Name, Cards: n.Devices.OfType<System.Text.Json.Nodes.JsonObject>().Select(d => (Id: d["id"]?.GetValue<string>() ?? "", Model: d["name"]?.GetValue<string>())).ToList()))
+            .Concat(onNode.Where(p => own?.Any(n => n.Id == p.Key) != true).Select(p => (Id: p.Key, p.Value.Name, Cards: new List<(string Id, string? Model)>())))
+            .Select(n =>
+            {
+                var ran = onNode.TryGetValue(n.Id, out var held) ? held.Cards : [];
+                var cards = n.Cards.Concat(ran.Keys.Where(id => n.Cards.All(c => c.Id != id)).Select(id => (Id: id, Model: (string?)null)))
+                    .Select(c => new { device = c.Id is { Length: > 0 } ? c.Id : null, model = c.Model, seconds = Math.Round(ran.GetValueOrDefault(c.Id), 3), busy_share = Share(ran.GetValueOrDefault(c.Id)) }).ToArray();
+                return new { node = n.Name, seconds = Math.Round(ran.Values.Sum(), 3), gpus = cards };
+            })
+            .OrderBy(n => n.node, StringComparer.Ordinal).ToArray();
+        var members = byMember.OrderByDescending(m => m.Value.Seconds).ThenBy(m => m.Key.Member, StringComparer.Ordinal)
+            .Select(m => new
+            {
+                member_id = m.Key.Member is { Length: > 0 } id ? id : null,
+                email = m.Key.Member is { Length: > 0 } named ? emails?.GetValueOrDefault(named) : null,
+                kind = m.Key.Kind is { Length: > 0 } kind ? kind : null,
+                seconds = Math.Round(m.Value.Seconds, 3),
+                cost = Math.Round(m.Value.Cost, 6),
+                jobs = m.Value.Jobs
+            }).ToArray();
         return new
         {
             from,
             to,
             jobs,
             totals = new[] { new { currency, seconds = totalSeconds, cost = Math.Round(totalCost, 6) } },
-            cap = new { amount = capAmount, currency, spent = Math.Round(spent, 6), held = Math.Round(held, 6) }
+            cap = new { amount = capAmount, currency, spent = Math.Round(spent, 6), held = Math.Round(held, 6) },
+            window_from = windowFrom,
+            window_seconds = Math.Round(window, 3),
+            nodes,
+            members
         };
     }
 
