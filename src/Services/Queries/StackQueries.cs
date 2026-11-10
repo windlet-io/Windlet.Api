@@ -21,14 +21,14 @@ public static class StackQueries
     private const int StackDeadlineSeconds = 1800;
 
     private static object[] ArgumentsOf(OrderTemplate template) =>
-        (template.Arguments ?? []).Select(a => (object)new { flag = a.Flag, title = a.Title, description = a.Description, type = a.Type, @default = template.DefaultOf(a), min = a.Min, max = a.Max }).ToArray();
+        (template.Arguments ?? []).Select(a => (object)new { flag = a.Flag, title = a.Title, description = a.Description, type = a.Type, @default = template.DefaultOf(a), min = a.Min, max = a.Max, example = a.Example is { } e ? new { title = e.Title, url = e.Url, bytes = e.Bytes, sha256 = e.Sha256 } : null }).ToArray();
 
     public static void RegisterWith(QueryEndpoint endpoint, StackCatalogue stacks, Menu menu, IAccountStore accounts, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-templates",
             Version: "1.0",
-            Description: "Proven starting points for an order: each names what to run and a deadline, to send with run-job on the size it names, or on a GPU model or filter whose floors meet it. Use one when the person wants to try the platform or has no image of their own; show its title and description and let them choose. A template's arguments are the args the person may change, each explained, with its default and, for a number, its range: to change one, replace the value after its flag in args and keep the rest. An argument of type input is a file the job reads: its value is /input/<key>, and <key>, a key of the account's storage, goes in run-job's Inputs. Produces nothing and costs nothing to read.",
+            Description: "Proven starting points for an order: each names what to run and a deadline, to send with run-job on the size it names, or on a GPU model or filter whose floors meet it. Use one when the person wants to try the platform or has no image of their own; show its title and description and let them choose. A template's arguments are the args the person may change, each explained, with its default and, for a number, its range: to change one, replace the value after its flag in args and keep the rest. An argument of type input is a file the job reads: its value is /input/<key>, and <key>, a key of the account's storage, goes in run-job's Inputs. An input may name an example, a file anyone may download, to try it with before the person has data of their own: download it, check its size and SHA-256, put it in the account's storage under the default's key with request-upload (unless get-storage already lists that key with its size) and order the default. Produces nothing and costs nothing to read.",
             ParametersSchema: """
                 {
                   "description": "The order templates. Takes no parameters.",
@@ -63,7 +63,18 @@ public static class StackQueries
                                   "type": { "type": "string", "enum": ["integer", "number", "text", "input"], "description": "What the value is: input is a file at /input/<key>, its key in run-job's Inputs" },
                                   "default": { "type": "string", "description": "The value in args, as run-job takes it" },
                                   "min": { "type": ["number", "null"], "description": "The smallest value, for integer and number; null for text and input" },
-                                  "max": { "type": ["number", "null"], "description": "The largest value, for integer and number; null for text and input" }
+                                  "max": { "type": ["number", "null"], "description": "The largest value, for integer and number; null for text and input" },
+                                  "example": {
+                                    "type": ["object", "null"],
+                                    "description": "For an input, a file to try it with: download it from url, and upload it under the default's key; null when it names none",
+                                    "required": ["title", "url", "bytes", "sha256"],
+                                    "properties": {
+                                      "title": { "type": "string", "description": "What to show the person" },
+                                      "url": { "type": "string", "description": "An https address anyone may download it from, pinned to one version" },
+                                      "bytes": { "type": "integer", "description": "Its exact size" },
+                                      "sha256": { "type": "string", "description": "Its SHA-256, lowercase hex, to check what was downloaded" }
+                                    }
+                                  }
                                 }
                               }
                             }

@@ -66,7 +66,7 @@ public class StackTests
                     arguments = new object[]
                     {
                         new { flag = "--max-steps", title = "Training steps", description = "How long it trains.", type = "integer", min = 100, max = 20000 },
-                        new { flag = "--data", title = "Training text", description = "The text it learns from.", type = "input" }
+                        new { flag = "--data", title = "Training text", description = "The text it learns from.", type = "input", example = new { title = "A text", url = "https://example.org/v1/text.txt", bytes = 1024, sha256 = new string('a', 64) } }
                     }
                 }
             }
@@ -168,6 +168,10 @@ public class StackTests
             Is.EqualTo(new[] { ("--max-steps", "integer", "5000"), ("--data", "input", "/input/examples/text.txt") }));
         Assert.That((arguments[0].GetProperty("min").GetDouble(), arguments[0].GetProperty("max").GetDouble()), Is.EqualTo((100d, 20000d)));
         Assert.That(arguments[1].GetProperty("min").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        var example = arguments[1].GetProperty("example");
+        Assert.That((example.GetProperty("title").GetString(), example.GetProperty("url").GetString(), example.GetProperty("bytes").GetInt64(), example.GetProperty("sha256").GetString()),
+            Is.EqualTo(("A text", "https://example.org/v1/text.txt", 1024L, new string('a', 64))));
+        Assert.That(arguments[0].GetProperty("example").ValueKind, Is.EqualTo(JsonValueKind.Null), "an argument with no example says so");
         var stack = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("templates").EnumerateArray().Single(t => t.GetProperty("image").GetString() == Image);
         Assert.That(stack.GetProperty("arguments").GetArrayLength(), Is.Zero, "a stack's template has none to change");
     }
@@ -227,6 +231,51 @@ public class StackTests
     {
         var template = new OrderTemplate("t", "T", "D.", TemplateImage, ["--v", value], 60, [new("--v", "V", "What.", type, type == "input" ? null : 0, type == "input" ? null : 1)]);
         Assert.That(template.Fault(), Does.Contain(fault));
+    }
+
+    private static readonly TemplateExample Example = new("A text", "https://example.org/v1/text.txt", 1024, new string('a', 64));
+
+    [Test]
+    public void An_input_may_name_an_example_to_try_it_with()
+    {
+        Assert.That(Train(new TemplateArgument("--data", "Text", "What it learns.", "input", Example: Example)).Fault(), Is.Null);
+    }
+
+    [TestCase("--max-steps", "integer")]
+    [TestCase("--name", "text")]
+    public void An_example_on_an_argument_that_is_not_an_input_is_refused(string flag, string type)
+    {
+        var numeric = type == "integer";
+        Assert.That(Train(new TemplateArgument(flag, "Title", "Explained.", type, numeric ? 100 : null, numeric ? 20000 : null, Example)).Fault(), Does.Contain("only an input takes"));
+    }
+
+    [TestCase("", "https://example.org/a.txt", 1L, "has no title")]
+    [TestCase("A", "http://example.org/a.txt", 1L, "not an https address")]
+    [TestCase("A", "https://user:pass@example.org/a.txt", 1L, "not an https address")]
+    [TestCase("A", "/a.txt", 1L, "not an https address")]
+    [TestCase("A", "https://example.org/a.txt", 0L, "is not 1 B")]
+    [TestCase("A", "https://example.org/a.txt", (1L << 30) + 1, "is not 1 B")]
+    public void An_example_with_no_title_address_or_size_is_refused(string title, string url, long bytes, string fault)
+    {
+        Assert.That(Train(new TemplateArgument("--data", "Text", "What.", "input", Example: new(title, url, bytes, new string('a', 64)))).Fault(), Does.Contain(fault));
+    }
+
+    [TestCase(null)]
+    [TestCase("")]
+    [TestCase("ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789")]
+    [TestCase("abc")]
+    public void An_example_with_no_lowercase_sha256_is_refused(string? sha256)
+    {
+        Assert.That(Train(new TemplateArgument("--data", "Text", "What.", "input", Example: new("A", "https://example.org/a.txt", 1, sha256!))).Fault(), Does.Contain("SHA-256"));
+    }
+
+    [Test]
+    public void Couchs_text_names_its_example_by_a_pinned_address_its_size_and_hash()
+    {
+        var couch = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "couch");
+        var example = couch.Arguments!.Single(a => a.Type == "input").Example!;
+        Assert.That(example.Url, Does.StartWith("https://raw.githubusercontent.com/karpathy/char-rnn/6f9487a6fe5b420b7ca9afb0d7c078e37c1d1b4e/"));
+        Assert.That((example.Bytes, example.Sha256), Is.EqualTo((1115394L, "86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed")));
     }
 
     [Test]

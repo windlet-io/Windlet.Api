@@ -63,6 +63,7 @@ public sealed record OrderTemplate(string Name, string Title, string Description
             if (value is null || (value.StartsWith('-') && !(numeric && value.Length > 1 && char.IsAsciiDigit(value[1])))) return $"{Name}: {a.Flag} has no value after it in args";
             if (!numeric && (a.Min is not null || a.Max is not null)) return $"{Name}: {a.Flag} is {a.Type} and takes no range";
             if (a.Type == "input" && !IsInput(value)) return $"{Name}: {a.Flag} is an input whose default is not a key under {InputRoot}";
+            if (a.Example is { } example && (a.Type != "input" || ExampleFault(example) is not null)) return $"{Name}: {a.Flag} has an example that {(a.Type != "input" ? "only an input takes" : ExampleFault(example))}";
             if (!numeric) continue;
             if (!Number.IsMatch(value) || !double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number)) return $"{Name}: {a.Flag} has the default {value}, not a number";
             if (a.Type == "integer" && (!Integer.IsMatch(value) || (a.Min is { } lo && lo != Math.Floor(lo)) || (a.Max is { } hi && hi != Math.Floor(hi)))) return $"{Name}: {a.Flag} is an integer with a default or range that is not whole";
@@ -72,13 +73,28 @@ public sealed record OrderTemplate(string Name, string Title, string Description
         return null;
     }
 
+    public const long ExampleBytesMax = 1L << 30;
+
+    private static readonly Regex Sha256Hex = new("^[0-9a-f]{64}\\z", RegexOptions.CultureInvariant);
+
+    private static string? ExampleFault(TemplateExample example)
+    {
+        if (string.IsNullOrEmpty(example.Title)) return "has no title";
+        if (!Uri.TryCreate(example.Url, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(url.UserInfo)) return "is not an https address";
+        if (example.Bytes is < 1 or > ExampleBytesMax) return $"is not 1 B to {ExampleBytesMax} B";
+        if (example.Sha256 is null || !Sha256Hex.IsMatch(example.Sha256)) return "has no lowercase SHA-256";
+        return null;
+    }
+
     private static bool IsInput(string value) =>
         value.StartsWith(InputRoot, StringComparison.Ordinal)
         && value[InputRoot.Length..] is var key
         && Storage.ObjectKeys.Refusal(key, "Inputs") is null;
 }
 
-public sealed record TemplateArgument(string Flag, string Title, string Description, string Type, double? Min = null, double? Max = null);
+public sealed record TemplateArgument(string Flag, string Title, string Description, string Type, double? Min = null, double? Max = null, TemplateExample? Example = null);
+
+public sealed record TemplateExample(string Title, string Url, long Bytes, string Sha256);
 
 /// <summary>The platform's stacks and the runtimes the nodes keep, read from <c>stacks.json</c> beside the host.</summary>
 public sealed class StackCatalogue
