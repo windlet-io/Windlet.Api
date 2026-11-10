@@ -292,6 +292,19 @@ public class FleetTests
     }
 
     [Test]
+    public async Task A_person_who_leaves_TenantId_out_onboards_a_node_of_their_own_account_and_never_of_the_fleet()
+    {
+        var account = Guid.NewGuid().ToString();
+        using var person = _factory.WithSession(account);
+
+        var sent = await person.PostAsync($"/api/best/tenants/{account}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "lab-b" }));
+
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        var forwarded = _factory.Market.SentOf("onboard-node").Single();
+        Assert.That(forwarded["TenantId"]!.GetValue<string>(), Is.EqualTo(account), "the route's account, written at the edge whatever shape the payload came in");
+    }
+
+    [Test]
     public async Task An_account_never_sees_the_fleet_and_the_fleets_route_opens_to_no_person()
     {
         var account = Guid.NewGuid().ToString();

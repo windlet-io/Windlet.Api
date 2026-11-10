@@ -195,7 +195,13 @@ public class BestController(
             if (account?.ClosedAt is not null) return BadRequest(BestError.From("INVALID_PARAMETER", "This account is closed: it takes no order and puts no node on the market. close-node and retire-node still take its machines off."));
         }
         // The account a tenant command acts on is the route's: written here, so a payload that leaves it out is still partitioned.
-        if (!IsPlatformCaller && !IsAdminCaller && ce.Data is JsonObject payload && payload["TenantId"] is null) payload["TenantId"] = tenantId;
+        // Whatever shape the payload came in (a JsonElement from a plain JSON body, a JsonObject once an edge above rewrote it), so a
+        // command that names no account never falls to a component's own default, such as onboard-node's platform fleet.
+        if (!IsPlatformCaller && !IsAdminCaller && CloudEventTenant.AsObject((object?)ce.Data) is { } payload && payload["TenantId"] is null)
+        {
+            payload["TenantId"] = tenantId;
+            ce.Data = payload;
+        }
 
         // Exceptions from Process (validation, a refusal by the platform) are mapped to the BEST error envelope by BestExceptionFilter.
         var sender = CommandSenders.From(User, onBehalfOf);
