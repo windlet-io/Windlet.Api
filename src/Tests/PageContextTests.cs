@@ -146,7 +146,7 @@ public class PageContextTests
         Assert.Multiple(() =>
         {
             Assert.That(page["shows"]!.AsObject().ContainsKey("cash"), Is.False);
-            Assert.That(page.ToJsonString(), Does.Not.Contain("get-cash"));
+            Assert.That(page.ToJsonString(), Does.Not.Contain("get-cash").And.Not.Contain("millionths"));
             Assert.That(page["shows"]!["orders"]!.GetValue<int>(), Is.EqualTo(1), "the usage stands");
         });
     }

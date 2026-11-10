@@ -245,7 +245,7 @@ public static class PageContextQueries
             shows["cash"] = cash is null ? Unread("get-cash") : Picked(cash, "currency", "balance", "available");
         }
         return new Page(
-            "The person's bill: what they spent, the spending cap, and the usage of each order. Cash is in whole millionths of its currency (25000000 is 25.00).",
+            "The person's bill: what they spent, the spending cap, and the usage of each order." + (served ? " Cash is in whole millionths of its currency (25000000 is 25.00)." : " This host holds no cash: it charges nothing."),
             shows,
             [
                 Action("Cash", "start-top-up", "Add cash", [], "Opens a payment page for the person to pay on, and answers its link."),

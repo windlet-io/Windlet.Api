@@ -49,7 +49,7 @@ holds every change to.
 - While the platform setting `market.own_nodes_only` holds (spec#290, the private fleet), a node takes only orders of the
   account it is registered on, a person's or a workspace's: every reading of an account's own market goes through
   `Placement.Own` (its `get-menu`, its stream's `Menu`, `short_of`, `job_port`, `job_network`, `job_land`, `waits_for` and
-  `run-job`'s image check), the same rule market-pm places by. The admin lane and the public surface read every node.
+  `run-job`'s image check), the same rule market-pm places by. The admin lane reads every node; the public surface's menu, query and stream, lists nothing while it holds (spec#295).
 - An order by an account's own card (spec#291: `run-job`'s `Model`, a card name `get-menu`'s `own_models` lists) is written
   with the reserved accepted offer `own` (`Placement.OwnOffer`) at no price, and goes only to the account's own nodes whatever
   `market.own_nodes_only` says (`Placement.For`, market-pm's `BoardOrder.ByOwnCard`); no menu offer or filter may be named
