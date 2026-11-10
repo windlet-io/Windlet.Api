@@ -198,10 +198,33 @@ public class StackTests
     [TestCase("--lr", "integer", 0d, 1d, "not whole")]
     [TestCase("--name", "number", 0d, 1d, "not a number")]
     [TestCase("--name", "text", 0d, 1d, "takes no range")]
-    [TestCase("--name", "input", null, null, "not under /input/")]
+    [TestCase("--name", "input", null, null, "not a key under /input/")]
+    [TestCase("--lr", "number", 0d, double.PositiveInfinity, "needs a min")]
     public void A_template_whose_argument_does_not_match_its_args_names_the_fault(string flag, string type, double? min, double? max, string fault)
     {
         Assert.That(Train(new TemplateArgument(flag, "Title", "Explained.", type, min, max)).Fault(), Does.Contain(fault));
+    }
+
+    [TestCase("NaN", "number", "not a number")]
+    [TestCase(" 0.5", "number", "not a number")]
+    [TestCase("1e400", "number", "not a number")]
+    [TestCase("0x10", "number", "not a number")]
+    [TestCase(" 5", "integer", "not a number")]
+    [TestCase("/input/../etc/passwd", "input", "not a key")]
+    [TestCase("/input/a//b", "input", "not a key")]
+    [TestCase("/input/a/", "input", "not a key")]
+    public void A_default_that_is_not_plainly_its_type_is_refused(string value, string type, string fault)
+    {
+        var template = new OrderTemplate("t", "T", "D.", TemplateImage, ["--v", value], 60, [new("--v", "V", "What.", type, type == "input" ? null : 0, type == "input" ? null : 1)]);
+        Assert.That(template.Fault(), Does.Contain(fault));
+    }
+
+    [Test]
+    public void A_flag_explained_twice_or_an_argument_with_no_title_is_refused_by_name()
+    {
+        Assert.That(Train(new("--max-steps", "Steps", "How long.", "integer", 100, 20000), new("--max-steps", "Again", "Twice.", "integer", 100, 20000)).Fault(), Does.Contain("explained more than once"));
+        Assert.That(Train(new TemplateArgument("--max-steps", null!, "How long.", "integer", 100, 20000)).Fault(), Does.Contain("no title or description"));
+        Assert.That(Train(new TemplateArgument(null!, "Steps", "How long.", "integer", 100, 20000)).Fault(), Does.Contain("not a flag"));
     }
 
     [Test]

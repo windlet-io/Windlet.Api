@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Text.Json;
 
 namespace Windlet.Services.Platform;
@@ -43,27 +44,38 @@ public sealed record OrderTemplate(string Name, string Title, string Description
         return at >= 0 && at + 1 < Args.Length ? Args[at + 1] : null;
     }
 
+    private static readonly Regex Integer = new(@"^-?[0-9]+$", RegexOptions.CultureInvariant);
+
+    private static readonly Regex Number = new(@"^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$", RegexOptions.CultureInvariant);
+
     public string? Fault()
     {
-        foreach (var a in Arguments ?? [])
+        var arguments = Arguments ?? [];
+        foreach (var a in arguments)
         {
-            if (!a.Flag.StartsWith('-')) return $"{Name}: argument {a.Flag} is not a flag";
+            if (string.IsNullOrEmpty(a.Flag) || !a.Flag.StartsWith('-')) return $"{Name}: argument {a.Flag} is not a flag";
+            if (arguments.Count(x => x.Flag == a.Flag) != 1) return $"{Name}: {a.Flag} is explained more than once";
             if (Args.Count(x => x == a.Flag) != 1) return $"{Name}: {a.Flag} is not in args exactly once";
-            if (a.Title.Length == 0 || a.Description.Length == 0) return $"{Name}: {a.Flag} has no title or description";
+            if (string.IsNullOrEmpty(a.Title) || string.IsNullOrEmpty(a.Description)) return $"{Name}: {a.Flag} has no title or description";
             if (!ArgumentTypes.Contains(a.Type)) return $"{Name}: {a.Flag} has type {a.Type}, not one of {string.Join(", ", ArgumentTypes)}";
             var value = DefaultOf(a);
             var numeric = a.Type is "integer" or "number";
-            if (value is null || (value.StartsWith('-') && !(numeric && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _)))) return $"{Name}: {a.Flag} has no value after it in args";
+            if (value is null || (value.StartsWith('-') && !(numeric && Number.IsMatch(value)))) return $"{Name}: {a.Flag} has no value after it in args";
             if (!numeric && (a.Min is not null || a.Max is not null)) return $"{Name}: {a.Flag} is {a.Type} and takes no range";
-            if (a.Type == "input" && (!value.StartsWith(InputRoot, StringComparison.Ordinal) || value.Length == InputRoot.Length)) return $"{Name}: {a.Flag} is an input whose default is not under {InputRoot}";
+            if (a.Type == "input" && !IsInput(value)) return $"{Name}: {a.Flag} is an input whose default is not a key under {InputRoot}";
             if (!numeric) continue;
-            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) return $"{Name}: {a.Flag} has the default {value}, not a number";
-            if (a.Type == "integer" && (!long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _) || (a.Min is { } lo && lo != Math.Floor(lo)) || (a.Max is { } hi && hi != Math.Floor(hi)))) return $"{Name}: {a.Flag} is an integer with a default or range that is not whole";
-            if (a.Min is null || a.Max is null || a.Min > a.Max) return $"{Name}: {a.Flag} needs a min no larger than its max";
-            if (number < a.Min || number > a.Max) return $"{Name}: {a.Flag} has the default {value} outside {a.Min}..{a.Max}";
+            if (!Number.IsMatch(value) || !double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number)) return $"{Name}: {a.Flag} has the default {value}, not a number";
+            if (a.Type == "integer" && (!Integer.IsMatch(value) || (a.Min is { } lo && lo != Math.Floor(lo)) || (a.Max is { } hi && hi != Math.Floor(hi)))) return $"{Name}: {a.Flag} is an integer with a default or range that is not whole";
+            if (a.Min is not { } min || a.Max is not { } max || !double.IsFinite(min) || !double.IsFinite(max) || min > max) return $"{Name}: {a.Flag} needs a min no larger than its max";
+            if (number < min || number > max) return $"{Name}: {a.Flag} has the default {value} outside {min}..{max}";
         }
         return null;
     }
+
+    private static bool IsInput(string value) =>
+        value.StartsWith(InputRoot, StringComparison.Ordinal)
+        && value[InputRoot.Length..].Split('/') is var parts
+        && parts.All(p => p.Length > 0 && p != "." && p != "..");
 }
 
 public sealed record TemplateArgument(string Flag, string Title, string Description, string Type, double? Min = null, double? Max = null);
