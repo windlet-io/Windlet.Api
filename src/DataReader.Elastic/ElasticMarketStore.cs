@@ -54,6 +54,14 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         return (read, docs.Select(ToOrder).ToList());
     }
 
+    public async Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetOrdersRunOnNodeAsync(string nodeId, DateTime from, DateTime to, int limit)
+    {
+        var (read, docs) = await SearchAsync("node's orders in a window", limit, "startedAt",
+            [Term("docType.keyword", DocTypes.Order), Term("nodeId.keyword", nodeId), f => f.Range(r => r.Date(d => d.Field("startedAt").Lte(to)))],
+            f => f.Range(r => r.Date(d => d.Field("endedAt").Lt(from))));
+        return (read, docs.Select(ToOrder).ToList());
+    }
+
     public async Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLivePlacedOrdersAsync()
     {
         var (read, docs) = await SearchAsync("placed orders", Window, "queuedAt", [Term("docType.keyword", DocTypes.Order), f => f.Exists(e => e.Field("nodeId"))], Term("phase.keyword", "ended"));

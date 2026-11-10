@@ -209,6 +209,9 @@ public static class AccountQueries
         return queued.ToDictionary(o => o.Id, o => Placement.WaitsFor(o, menu, Placement.For(o, nodes, ownOnly), placed, outputs), StringComparer.Ordinal);
     }
 
+    /// <summary>The most jobs get-usage's team view reads of one node in its window; a node that ran as many reads null, so a shorter window is asked rather than a count cut short.</summary>
+    internal const int RunsPerNode = 10_000;
+
     public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader, ITelemetryReader telemetry, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
@@ -378,7 +381,7 @@ public static class AccountQueries
                       "totals": { "type": "array", "items": { "type": "object", "properties": { "currency": { "type": "string" }, "seconds": { "type": "number" }, "cost": { "type": "number" } } } },
                       "cap": { "type": "object", "properties": { "amount": { "type": "number" }, "currency": { "type": "string" }, "spent": { "type": "number" }, "held": { "type": "number" } } },
                       "window_seconds": { "type": ["number", "null"], "description": "The window's length, from to to, which each busy_share is a share of; null when from is not said, since a window with no start is no period to be busy in" },
-                      "nodes": { "type": ["array", "null"], "description": "The account's own nodes, retired ones only when a job ran on them in the window, each with its cards: how long jobs ran on each in the window, the account's own and any other's (never named), from the orders, never from readings. Null when the nodes or their orders could not be read; the rest of the answer stands.", "items": { "type": "object", "properties": {
+                      "nodes": { "type": ["array", "null"], "description": "The account's own nodes, retired ones only when a job ran on them in the window, each with its cards: how long jobs ran on each in the window, the account's own and any other's (never named), from the orders, never from readings. Given only with from. Null without it, when the nodes or their orders could not be read (the rest of the answer stands), or when one node ran 10000 jobs or more in the window: ask a shorter one.", "items": { "type": "object", "properties": {
                         "node": { "type": "string", "description": "The node's name, as get-nodes gives it" }, "seconds": { "type": "number", "description": "GPU-seconds jobs ran on it in the window, every card counted: run time, billed or not, so it can be more than the jobs' billed seconds" },
                         "gpus": { "type": "array", "items": { "type": "object", "properties": {
                           "device": { "type": ["string", "null"], "description": "The card's id as the node reports it in get-node's devices" }, "model": { "type": ["string", "null"], "description": "The card's model, as the node last reported it; null for a card it no longer reports, or when its readings could not be read, when only the cards that ran are listed" },
@@ -399,15 +402,17 @@ public static class AccountQueries
                 if (from is { } f && f > end) return QueryResult.Error("INVALID_PARAMETER", "from: after to; the window is empty.");
                 var (read, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: false, 10_000);
                 if (!read) return Unreadable();
-                // The team view never fails the bill: what it cannot read is null, its cards without readings the ones that ran.
-                var (nodesRead, nodes) = await market.TryGetNodesAsync(tenant, withReadings: true);
-                if (!nodesRead) (nodesRead, nodes) = await market.TryGetNodesAsync(tenant);
-                List<(NodeRecord, IReadOnlyList<Order>)>? own = nodesRead ? [] : null;
-                foreach (var n in nodesRead ? nodes : [])
+                // The team view never fails the bill: what it cannot read is null, its cards without readings the ones that ran. Read
+                // only for a window with a from, of the nodes not retired before it, each by the orders that ran on it in the window.
+                List<(NodeRecord, IReadOnlyList<Order>)>? own = null;
+                if (from is { } start)
                 {
-                    var (ranRead, ran) = await market.TryGetOrdersOnNodeAsync(n.Id, 10_000);
-                    if (!ranRead) { own = null; break; }
-                    own!.Add((n, ran));
+                    var (nodesRead, nodes) = await market.TryGetNodesAsync(tenant, withReadings: true);
+                    if (!nodesRead) (nodesRead, nodes) = await market.TryGetNodesAsync(tenant);
+                    var inWindow = nodesRead ? nodes.Where(n => n.RetiredAt is not { } retired || retired >= start).ToList() : [];
+                    var ran = await Task.WhenAll(inWindow.Select(n => market.TryGetOrdersRunOnNodeAsync(n.Id, start, end, RunsPerNode)));
+                    if (nodesRead && ran.All(r => r.Success && r.Orders.Count < RunsPerNode))
+                        own = [.. inWindow.Zip(ran, (n, r) => (n, r.Orders))];
                 }
                 var (accountRead, account) = await reader.TryGetAccountAsync(tenant);
                 var (membersRead, members) = account?.IsWorkspace == true ? await reader.TryGetMembersAsync(tenant) : (accountRead, []);

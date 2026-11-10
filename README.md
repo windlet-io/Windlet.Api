@@ -302,8 +302,8 @@ own route opens one, with a name alone, and they own it. Its route is `/api/best
 the workspace's: its orders are on its bill, its images in its namespace, its data in its storage. It holds no key of its own: each
 person opens it with their own session or their own agent's key, and what they do is recorded as theirs (`get-usage` names who
 ordered). `get-usage` is also the team view (spec#294), from the orders that ran, never readings: `nodes`, each of the account's own
-nodes with each card's run time in the window, whoever's job it was (another account's never named), and with a `from` its
-`busy_share` of `window_seconds`; and `members`, who ran the account's jobs, by `member_id` and the email `list-workspace-members`
+nodes with each card's run time in the window, whoever's job it was (another account's never named), and its `busy_share` of
+`window_seconds`, read only for a window with a `from`; and `members`, who ran the account's jobs, by `member_id` and the email `list-workspace-members`
 gives, a person on a page apart from their agent. What it cannot read is null, and the bill still answers. The doors read the person's Member document at every call, so someone removed is refused from their next call (401 for a
 key, 403 for a session, as on any other account's route), their open stream ends at its next keepalive and the registry stops
 giving them tokens. A workspace whose account reads closed opens for nobody, from when `close-workspace` is answered. With best-cli a person works there on their own connection: `best --tenant <workspaceId> query <connection> get-orders`.

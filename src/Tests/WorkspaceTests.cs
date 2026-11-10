@@ -503,11 +503,14 @@ public class WorkspaceTests
             Assert.That(who[_member].GetProperty("cost").GetDouble(), Is.Zero, "on the workspace's own machine, nothing is charged");
         });
 
-        var always = await Read(_ownerAgent, workspace, "get-usage");
-        var card = always.GetProperty("nodes")[0].GetProperty("gpus").EnumerateArray().First(g => g.GetProperty("device").GetString() == "gpu-0");
-        Assert.That((always.GetProperty("window_seconds").ValueKind, card.GetProperty("busy_share").ValueKind), Is.EqualTo((JsonValueKind.Null, JsonValueKind.Null)),
-            "with no from there is no period to be busy in, so no share is given");
-        Assert.That(card.GetProperty("seconds").GetDouble(), Is.EqualTo(5).Within(2), "the run time still is");
+        var bill = await Read(_ownerAgent, workspace, "get-usage");
+        Assert.That((bill.GetProperty("window_seconds").ValueKind, bill.GetProperty("nodes").ValueKind), Is.EqualTo((JsonValueKind.Null, JsonValueKind.Null)),
+            "with no from there is no period to be busy in, and the bill reads no node");
+        Assert.That(bill.GetProperty("members").GetArrayLength(), Is.EqualTo(2), "who ran the jobs still is");
+
+        var before = DateTime.UtcNow.AddSeconds(-300).ToString("O");
+        var earlier = await Read(_ownerAgent, workspace, $"get-usage?from={Uri.EscapeDataString(before)}&to={Uri.EscapeDataString(DateTime.UtcNow.AddSeconds(-60).ToString("O"))}");
+        Assert.That(earlier.GetProperty("nodes")[0].GetProperty("seconds").GetDouble(), Is.Zero, "a window that ended before the jobs started holds none of them");
     }
 
     [Test]

@@ -21,6 +21,9 @@ public interface IMarketStore
     /// <summary>The orders placed on a node, by the node's id, whoever holds them, newest first.</summary>
     Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetOrdersOnNodeAsync(string nodeId, int limit);
 
+    /// <summary>The orders whose job ran on a node at some time in a window, whoever holds them: started by <paramref name="to"/>, and not ended before <paramref name="from"/>, most recently started first.</summary>
+    Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetOrdersRunOnNodeAsync(string nodeId, DateTime from, DateTime to, int limit);
+
     /// <summary>The orders placed on a node and not ended, every node: what get-menu's available_now leaves free.</summary>
     Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetLivePlacedOrdersAsync();
 

@@ -481,6 +481,10 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.AccountId == tenantId && (phase is null || o.Phase == phase) && (!liveOnly || o.IsLive))
             .Reverse().Take(limit).Select(o => Copy(o)!).ToList(), []);
 
+    public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetOrdersRunOnNodeAsync(string nodeId, DateTime from, DateTime to, int limit) =>
+        Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.NodeId == nodeId && o.StartedAt is { } s && s <= to && !(o.EndedAt is { } e && e < from))
+            .OrderByDescending(o => o.StartedAt).Take(limit).Select(o => Copy(o)!).ToList(), []);
+
     public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetOrdersOnNodeAsync(string nodeId, int limit) =>
         Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.NodeId == nodeId).Reverse().Take(limit).Select(o => Copy(o)!).ToList(), []);
 
