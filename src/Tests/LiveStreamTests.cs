@@ -399,6 +399,37 @@ public class LiveStreamTests
         Assert.That(told.Last().Offered, Is.True, "a 20 MB/s link meets it, though no step of its room or disk moved");
     }
 
+    [Test]
+    public async Task At_a_menu_step_of_0_get_menu_and_the_stream_tell_a_nodes_disk_and_image_exactly()
+    {
+        const long GiB = 1024L * 1024 * 1024;
+        _factory.Accounting.HoldPlatformSetting(Windlet.Services.Platform.PlatformSettings.MarketMenuStepBytes, "0");
+        var account = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var host = Guid.NewGuid().ToString();
+        var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-x");
+        using var node = _factory.WithKey(key);
+        Task<HttpResponseMessage> Report(long bound) => node.PostAsync($"/api/best/tenants/{host}/commands",
+            Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = host, Node = "lab-x", Driver = "580.95", Contract = 2, Devices = new[] { Rtx }, HostMemoryBytes = 64 * GiB, FreeDiskBytes = 73 * GiB + GiB / 2, ImageBoundBytes = bound, ImageRoomBytes = 32 * GiB }));
+        Assert.That((await Report(8 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Up(host, "lab-x");
+        _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-x", ["state"] = "up" }, "lab-x");
+        await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
+
+        var menu = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{account}/queries/get-menu"));
+        var small = menu.GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small");
+        Assert.That(small.GetProperty("image_most_bytes").GetInt64(), Is.EqualTo(8 * GiB), "an 8 GiB bound reads 8 GiB, not a 5 GiB step");
+        Assert.That(small.GetProperty("disk_most_bytes").GetInt64(), Is.EqualTo(73 * GiB + GiB / 2), "the free disk as it is");
+
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(4), telemetry: true);
+        await Task.Delay(300);
+        Assert.That((await Report(9 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var told = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(SmallImageMost).ToList();
+        Assert.That(told.First(), Is.EqualTo(8 * GiB));
+        Assert.That(told.Last(), Is.EqualTo(9 * GiB), "a bound that moves within what was one step is told");
+    }
+
     private static long SmallImageMost(Testbed.SseEvent menu) =>
         menu.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small").GetProperty("image_most_bytes").GetInt64();
 

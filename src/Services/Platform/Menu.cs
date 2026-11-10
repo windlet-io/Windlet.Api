@@ -161,6 +161,19 @@ public sealed class Menu
                 .Select(id => (Offer: id, Filter: p.Filter.Id));
         })];
 
+    /// <summary>
+    /// What disk_most_bytes and image_most_bytes round down to (market.menu_step_bytes, spec#298): its default until the settings lay theirs
+    /// on (<see cref="SetBy"/>), never menu.json's. 0 is the exact figure.
+    /// </summary>
+    [JsonIgnore]
+    public long StepBytes { get; init; } = PlatformSettings.Find(PlatformSettings.MarketMenuStepBytes)!.Default;
+
+    /// <summary>A figure in whole steps of <see cref="StepBytes"/>, or as it is when the step is 0.</summary>
+    public long Stepped(long bytes) => StepBytes > 0 ? bytes / StepBytes * StepBytes : bytes;
+
+    /// <summary>How many steps a figure holds, or the figure itself when the step is 0: what the streams' feeder compares a node's readings by.</summary>
+    public long Steps(long bytes) => StepBytes > 0 ? bytes / StepBytes : bytes;
+
     /// <summary>The most disk an order may ask for (run-job's DiskBytes, behavioralstate/spec#190); none sells no disk past a size's own.</summary>
     public long? MaxDiskBytes { get; init; }
 
@@ -187,6 +200,7 @@ public sealed class Menu
         return new()
         {
             Currency = Currency,
+            StepBytes = PlatformSettings.Value(set, PlatformSettings.MarketMenuStepBytes),
             MaxDiskBytes = MaxDiskBytes,
             ExtraDiskPricePerGibSecond = ExtraDiskPricePerGibSecond,
             Sizes = sized.Sizes,

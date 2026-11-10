@@ -91,6 +91,7 @@ public static partial class PlatformSettings
     public const string JobsRelayGibPerOrder = "jobs.relay_gib_per_order";
     public const string JobsLandedPerOrder = "jobs.landed_per_order";
     public const string MarketOwnNodesOnly = "market.own_nodes_only";
+    public const string MarketMenuStepBytes = "market.menu_step_bytes";
     public const string ConsoleModel = "console.model";
     public const string ConsoleTurnsPerDay = "console.turns_per_day";
     /// <summary>
@@ -219,6 +220,8 @@ public static partial class PlatformSettings
             "What the fleet's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Each size's datacenter price per second is its base plus its return times this, on get-menu and on every order by size placed from then on; an order placed already keeps the price on its receipt. An offer's price is its own, which set-offers changes."),
         new(MarketOwnNodesOnly, "Own nodes only", Flag, 0, 0, 1,
             "1: every node takes only orders of the account it is registered on, a person's or a workspace's, and an account's get-menu, short_of and waits_for count only its own nodes (behavioralstate/spec#290, the private fleet). 0: an order is placed on any account's node that fits, the marketplace. An order already placed stays where it is."),
+        new(MarketMenuStepBytes, "Menu step", "bytes", 5 * GiB, 0, 100 * GiB,
+            "The step get-menu's disk_most_bytes and image_most_bytes round down to, and the stream's Menu moves by, so an account reads no other account's order or image off a node's disk while nodes take any account's orders. 0: the exact figures, for a private fleet where every node serves only its own account (market.own_nodes_only on). Applies to get-menu and the streams from the next read."),
         .. Disks,
         .. NodeFloors
     ];

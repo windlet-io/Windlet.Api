@@ -226,7 +226,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     {
         var devices = r.Devices.Select(d => d is null ? "" : string.Join(",",
             d["id"]?.ToJsonString(), d["name"]?.ToJsonString(), d["availability"]?.ToJsonString(), d["memory"]?["total_bytes"]?.ToJsonString(), d["compute"]?.ToJsonString(), d["slicing"]?.ToJsonString()));
-        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.JobNetwork.ToString(), r.JobPort.ToString(), r.JobLand.ToString(), (Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes) / MenuQueries.ImageMostStep)?.ToString(CultureInfo.InvariantCulture) ?? "", r.Draining.ToString(), r.Held.ToString(), .. devices]);
+        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.JobNetwork.ToString(), r.JobPort.ToString(), r.JobLand.ToString(), (Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes) is { } image ? _menu.Steps(image).ToString(CultureInfo.InvariantCulture) : null) ?? "", r.Draining.ToString(), r.Held.ToString(), .. devices]);
         var most = Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes);
         var running = _placed.Any(o => o.NodeId == r.NodeId);
         var floors = string.Concat(_menu.AllFloors.Where(s => s.ImageRoomFloorBytes is > 0 || s.DownloadFloorBytesPerSecond is > 0)
@@ -235,7 +235,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         var held = _held.GetValueOrDefault(r.NodeId);
         string Jobs(long? freeDisk) => string.Join("|", _menu.AllFloors.Where(s => s.DiskBytes is > 0).Select(s => freeDisk is { } free
             ? $"{Math.Min(r.Devices.Count, Math.Max(0, free - held) / s.DiskBytes!.Value).ToString(CultureInfo.InvariantCulture)}{(free < s.DiskBytes ? "-" : "+")}" : "")
-            .Prepend(freeDisk is { } left ? $"{Math.Min(Math.Max(0, left - held), _menu.MaxDiskBytes ?? long.MaxValue) / MenuQueries.ImageMostStep}/{Math.Min(left, _menu.MaxDiskBytes ?? long.MaxValue) / MenuQueries.ImageMostStep}" : ""));
+            .Prepend(freeDisk is { } left ? $"{_menu.Steps(Math.Min(Math.Max(0, left - held), _menu.MaxDiskBytes ?? long.MaxValue))}/{_menu.Steps(Math.Min(left, _menu.MaxDiskBytes ?? long.MaxValue))}" : ""));
         var same = _offers.TryGetValue(r.NodeId, out var was) && was.Offer == offer && Jobs(was.FreeDisk) == Jobs(r.FreeDiskBytes);
         _offers[r.NodeId] = (offer, r.FreeDiskBytes);
         return !same;
