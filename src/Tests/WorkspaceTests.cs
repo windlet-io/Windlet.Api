@@ -466,15 +466,18 @@ public class WorkspaceTests
         };
         using (var machine = _factory.WithKey(nodeKey))
             await Created(await machine.PostAsync($"{Route(workspace)}/commands", Testbed.Envelope("report-readings", "ReportReadings",
-                new { TenantId = workspace, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { Card("gpu-0"), Card("gpu-1"), Card("gpu-2") }, HostMemoryBytes = 256 * GiB })));
+                new { TenantId = workspace, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { Card("gpu-0"), Card("gpu-1"), Card("gpu-2"), Card("gpu-3") }, HostMemoryBytes = 256 * GiB })));
         _factory.Market.Up(workspace, node);
 
         var members = (await Created(await _memberAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
         var owners = (await Created(await _ownerAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
+        var strangers = (await Created(await _strangerAgent.PostAsync($"{Route(_stranger)}/commands", RunJob(_stranger)))).GetProperty("id").GetString()!;
         _factory.Market.Place(members, workspace, node, "gpu-0");
         _factory.Market.Place(owners, workspace, node, "gpu-1");
+        _factory.Market.Place(strangers, workspace, node, "gpu-2");
         _factory.Market.Start(members);
         _factory.Market.Start(owners);
+        _factory.Market.Start(strangers);
 
         var from = DateTime.UtcNow.AddSeconds(-100).ToString("O");
         var usage = await Read(_ownerAgent, workspace, $"get-usage?from={Uri.EscapeDataString(from)}");
@@ -485,18 +488,26 @@ public class WorkspaceTests
         {
             Assert.That(lab.GetProperty("node").GetString(), Is.EqualTo("lab-h100"));
             Assert.That(usage.GetProperty("window_seconds").GetDouble(), Is.EqualTo(100).Within(2));
-            Assert.That(cards.Keys, Is.EquivalentTo(new[] { "gpu-0", "gpu-1", "gpu-2" }), "every card the node reports, the idle one too");
+            Assert.That(cards.Keys, Is.EquivalentTo(new[] { "gpu-0", "gpu-1", "gpu-2", "gpu-3" }), "every card the node reports, the idle one too");
             Assert.That(cards["gpu-0"].GetProperty("model").GetString(), Is.EqualTo("NVIDIA H100 80GB HBM3"));
             Assert.That(cards["gpu-0"].GetProperty("seconds").GetDouble(), Is.EqualTo(5).Within(2), "the member's job has run some five seconds on it");
             Assert.That(cards["gpu-0"].GetProperty("busy_share").GetDouble(), Is.EqualTo(0.05).Within(0.02), "of a hundred-second window");
-            Assert.That(cards["gpu-2"].GetProperty("seconds").GetDouble(), Is.Zero);
-            Assert.That(cards["gpu-2"].GetProperty("busy_share").GetDouble(), Is.Zero, "nothing ran on it");
-            Assert.That(lab.GetProperty("seconds").GetDouble(), Is.EqualTo(10).Within(3), "two cards' jobs");
-            Assert.That(who.Keys, Is.EquivalentTo(new[] { _member, _owner }));
+            Assert.That(cards["gpu-2"].GetProperty("seconds").GetDouble(), Is.EqualTo(5).Within(2), "another account's job keeps a card busy too");
+            Assert.That(cards["gpu-3"].GetProperty("seconds").GetDouble(), Is.Zero);
+            Assert.That(cards["gpu-3"].GetProperty("busy_share").GetDouble(), Is.Zero, "nothing ran on it");
+            Assert.That(lab.GetProperty("seconds").GetDouble(), Is.EqualTo(15).Within(4), "three cards' jobs");
+            Assert.That(who.Keys, Is.EquivalentTo(new[] { _member, _owner }), "the members are who ran the workspace's own jobs");
+            Assert.That(usage.GetRawText(), Does.Not.Contain(_stranger).And.Not.Contain(strangers), "another account's job is counted on the card, never named");
             Assert.That((who[_member].GetProperty("email").GetString(), who[_member].GetProperty("kind").GetString(), who[_member].GetProperty("jobs").GetInt32()), Is.EqualTo((MemberEmail, "agent", 1)), "as list-workspace-members names them");
             Assert.That(who[_owner].GetProperty("email").GetString(), Is.EqualTo(OwnerEmail));
             Assert.That(who[_member].GetProperty("cost").GetDouble(), Is.Zero, "on the workspace's own machine, nothing is charged");
         });
+
+        var always = await Read(_ownerAgent, workspace, "get-usage");
+        var card = always.GetProperty("nodes")[0].GetProperty("gpus").EnumerateArray().First(g => g.GetProperty("device").GetString() == "gpu-0");
+        Assert.That((always.GetProperty("window_seconds").ValueKind, card.GetProperty("busy_share").ValueKind), Is.EqualTo((JsonValueKind.Null, JsonValueKind.Null)),
+            "with no from there is no period to be busy in, so no share is given");
+        Assert.That(card.GetProperty("seconds").GetDouble(), Is.EqualTo(5).Within(2), "the run time still is");
     }
 
     [Test]

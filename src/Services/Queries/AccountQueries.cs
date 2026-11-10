@@ -349,7 +349,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-usage",
             Version: "1.0",
-            Description: "What the account's orders (by size, by an offer or by a filter) used and what they cost, nothing for an order placed on a node of the account's own, however it was ordered (spec#293): each job from its start to its end (a running one up to now), the seconds and the cost at the receipt's price with factor 1 (a job has its device to itself; for an order by an offer or a filter, the price of the offer it ran as, named with its model as offer and model), and once it ended, the platform's metering of its end with its cause (a job its node ended after its start costs nothing), the totals by currency, and the spending cap: its amount, what was spent, what the open orders may still spend (a queued order by an offer or a filter at its highest accepted price, a placed one at its offer's). from and to bound the window (RFC 3339; to is now when not said) and each job is clipped to it; a from after to is refused. With them, the team view (spec#294), from the orders that ran (the facts, never readings): nodes, each of the account's own nodes with each card's GPU-seconds in the window and busy_share, the share of the window (window_from to to, window_seconds) it was busy; and members, who ran the jobs, by member_id and the email list-workspace-members lists them by, a person on a page apart from their agent. Asked who used the H100s this week, read it with from a week ago: the nodes' gpus whose model names an H100, and the members.",
+            Description: "What the account's orders (by size, by an offer or by a filter) used and what they cost, nothing for an order placed on a node of the account's own, however it was ordered (spec#293): each job from its start to its end (a running one up to now), the seconds and the cost at the receipt's price with factor 1 (a job has its device to itself; for an order by an offer or a filter, the price of the offer it ran as, named with its model as offer and model), and once it ended, the platform's metering of its end with its cause (a job its node ended after its start costs nothing), the totals by currency, and the spending cap: its amount, what was spent, what the open orders may still spend (a queued order by an offer or a filter at its highest accepted price, a placed one at its offer's). from and to bound the window (RFC 3339; to is now when not said) and each job is clipped to it; a from after to is refused. With them, the team view (spec#294), from the orders that ran (the facts, never readings): nodes, each of the account's own nodes with each card's GPU-seconds in the window and busy_share, the share of the window (from to to, window_seconds; only when from is said) it was busy; and members, who ran the jobs, by member_id and the email list-workspace-members lists them by, a person on a page apart from their agent. Asked who used the H100s this week, read it with from a week ago: the nodes' gpus whose model names an H100, and the members.",
             ParametersSchema: """
                 {
                   "description": "The account's usage over a window.",
@@ -377,16 +377,15 @@ public static class AccountQueries
                       } } },
                       "totals": { "type": "array", "items": { "type": "object", "properties": { "currency": { "type": "string" }, "seconds": { "type": "number" }, "cost": { "type": "number" } } } },
                       "cap": { "type": "object", "properties": { "amount": { "type": "number" }, "currency": { "type": "string" }, "spent": { "type": "number" }, "held": { "type": "number" } } },
-                      "window_from": { "type": "string", "description": "Where the window the busy shares are of starts: from, or when not said the first job's start in it" },
-                      "window_seconds": { "type": "number", "description": "The window's length, from window_from to to, which each busy_share is a share of" },
-                      "nodes": { "type": "array", "description": "The account's own nodes, retired ones only when a job ran on them in the window, each with its cards: what ran on them in the window, from the orders (the facts), never from readings.", "items": { "type": "object", "properties": {
-                        "node": { "type": "string", "description": "The node's name, as get-nodes gives it" }, "seconds": { "type": "number", "description": "GPU-seconds its jobs ran in the window, every card counted" },
+                      "window_seconds": { "type": ["number", "null"], "description": "The window's length, from to to, which each busy_share is a share of; null when from is not said, since a window with no start is no period to be busy in" },
+                      "nodes": { "type": ["array", "null"], "description": "The account's own nodes, retired ones only when a job ran on them in the window, each with its cards: how long jobs ran on each in the window, the account's own and any other's (never named), from the orders, never from readings. Null when the nodes or their orders could not be read; the rest of the answer stands.", "items": { "type": "object", "properties": {
+                        "node": { "type": "string", "description": "The node's name, as get-nodes gives it" }, "seconds": { "type": "number", "description": "GPU-seconds jobs ran on it in the window, every card counted: run time, billed or not, so it can be more than the jobs' billed seconds" },
                         "gpus": { "type": "array", "items": { "type": "object", "properties": {
-                          "device": { "type": ["string", "null"], "description": "The card's id as the node reports it in get-node's devices" }, "model": { "type": ["string", "null"], "description": "The card's model, as the node last reported it; null for a card it no longer reports" },
-                          "seconds": { "type": "number", "description": "GPU-seconds jobs ran on it in the window" }, "busy_share": { "type": "number", "description": "seconds over window_seconds: 0 idle, 1 busy all the window" } } } } } } },
-                      "members": { "type": "array", "description": "Who ran the jobs in the window, most GPU-seconds first: each person by their own account's id and the email the workspace lists them by (an account's own person on a person's account), on a page (kind person) apart from their agent (kind agent).", "items": { "type": "object", "properties": {
-                        "member_id": { "type": ["string", "null"] }, "email": { "type": ["string", "null"], "description": "As list-workspace-members gives it; null for someone no longer a member" }, "kind": { "type": ["string", "null"], "enum": ["person", "agent", null] },
-                        "seconds": { "type": "number", "description": "GPU-seconds their jobs ran in the window" }, "cost": { "type": "number" }, "jobs": { "type": "integer" } } } }
+                          "device": { "type": ["string", "null"], "description": "The card's id as the node reports it in get-node's devices" }, "model": { "type": ["string", "null"], "description": "The card's model, as the node last reported it; null for a card it no longer reports, or when its readings could not be read, when only the cards that ran are listed" },
+                          "seconds": { "type": "number", "description": "GPU-seconds jobs ran on it in the window" }, "busy_share": { "type": ["number", "null"], "description": "seconds over window_seconds: 0 idle, 1 busy all the window; null when from is not said" } } } } } } },
+                      "members": { "type": "array", "description": "Who ran the account's jobs in the window, most GPU-seconds first: each person by their own account's id and the email the workspace lists them by (an account's own person on a person's account), on a page (kind person) apart from their agent (kind agent).", "items": { "type": "object", "properties": {
+                        "member_id": { "type": ["string", "null"] }, "email": { "type": ["string", "null"], "description": "As list-workspace-members gives it; null for someone no longer a member, or when the members could not be read" }, "kind": { "type": ["string", "null"], "enum": ["person", "agent", null] },
+                        "seconds": { "type": "number", "description": "GPU-seconds their jobs ran in the window: run time, billed or not" }, "cost": { "type": "number" }, "jobs": { "type": "integer" } } } }
                     }
                   }
                 }
@@ -399,14 +398,23 @@ public static class AccountQueries
                 var end = to ?? now;
                 if (from is { } f && f > end) return QueryResult.Error("INVALID_PARAMETER", "from: after to; the window is empty.");
                 var (read, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: false, 10_000);
-                var (nodesRead, nodes) = read ? await market.TryGetNodesAsync(tenant, withReadings: true) : (false, []);
-                var (accountRead, account) = nodesRead ? await reader.TryGetAccountAsync(tenant) : (false, null);
+                if (!read) return Unreadable();
+                // The team view never fails the bill: what it cannot read is null, its cards without readings the ones that ran.
+                var (nodesRead, nodes) = await market.TryGetNodesAsync(tenant, withReadings: true);
+                if (!nodesRead) (nodesRead, nodes) = await market.TryGetNodesAsync(tenant);
+                List<(NodeRecord, IReadOnlyList<Order>)>? own = nodesRead ? [] : null;
+                foreach (var n in nodesRead ? nodes : [])
+                {
+                    var (ranRead, ran) = await market.TryGetOrdersOnNodeAsync(n.Id, 10_000);
+                    if (!ranRead) { own = null; break; }
+                    own!.Add((n, ran));
+                }
+                var (accountRead, account) = await reader.TryGetAccountAsync(tenant);
                 var (membersRead, members) = account?.IsWorkspace == true ? await reader.TryGetMembersAsync(tenant) : (accountRead, []);
-                if (!read || !nodesRead || !accountRead || !membersRead) return Unreadable();
-                var emails = account?.IsWorkspace == true
-                    ? members.ToDictionary(m => m.MemberId, m => m.Email, StringComparer.Ordinal)
+                var emails = !accountRead || !membersRead ? null
+                    : account?.IsWorkspace == true ? members.ToDictionary(m => m.MemberId, m => m.Email, StringComparer.Ordinal)
                     : new Dictionary<string, string?>(StringComparer.Ordinal) { [tenant] = account?.Email };
-                return QueryResult.Ok(Views.Usage(orders.Reverse(), from, end, now, settings.SpendingCapAmount, menu.Currency, nodes, emails));
+                return QueryResult.Ok(Views.Usage(orders.Reverse(), from, end, now, settings.SpendingCapAmount, menu.Currency, own, emails));
             }));
 
         endpoint.Register(new QueryRegistration(
