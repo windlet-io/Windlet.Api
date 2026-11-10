@@ -1,8 +1,8 @@
 # Windlet.Api
 
-The API of **Windlet**, the platform of Amarcode-Studios that sells GPU workloads by the second: a job is ordered by a
-GPU model, a filter of the models it takes or a size from the menu, runs on a machine the person is told nothing about, scales to zero and is billed for the seconds it
-ran. Agent-first, exposed through the [BEST protocol](https://behavioralstate.io/) in the shape of Sudio's and
+The API of **Windlet**, the platform of Amarcode-Studios for a group's own GPUs, shared with people they know and run by them and
+their agents: a machine joins an account or a workspace as a node, and a job ordered by its card runs only on those machines,
+at no price (spec#289). Agent-first, exposed through the [BEST protocol](https://behavioralstate.io/) in the shape of Sudio's and
 DotQuant's `Api.Baas` (behavioralstate/spec#55, decisions 7 and 8): one entry point for commands as CloudEvents, a JSON
 schema per command validated before ingestion, the host allow-list and the schema's `x-scope` as the two gates, the
 principal from an API key or a Hanko session. The surface is BEST's only: queries, commands, workflows and the event

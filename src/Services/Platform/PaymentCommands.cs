@@ -20,7 +20,7 @@ public sealed class PaymentCommands(IAccountStore store, Menu menu, CommandAnswe
     private static readonly HashSet<string> Commands = new(StringComparer.OrdinalIgnoreCase) { "start-top-up", "open-payment-portal" };
 
     /// <summary>Every command of the payment surface: a host without a provider's key serves none of them.</summary>
-    public static readonly IReadOnlySet<string> Surface = new HashSet<string>(Commands, StringComparer.OrdinalIgnoreCase) { "refund-cash", "record-cash-bought", "record-cash-taken-back", "record-cash-restored" };
+    public static readonly IReadOnlySet<string> Surface = new HashSet<string>(Commands, StringComparer.OrdinalIgnoreCase) { "refund-cash", "record-cash-bought", "record-cash-taken-back", "record-cash-restored", "set-billing-identity" };
 
     public static bool Takes(string? schema) => schema is not null && Commands.Contains(schema);
 

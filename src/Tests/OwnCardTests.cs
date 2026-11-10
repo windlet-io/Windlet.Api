@@ -174,6 +174,34 @@ public class OwnCardTests
     }
 
     [Test]
+    public async Task While_own_nodes_only_holds_the_public_surface_lists_nothing_and_an_account_still_reads_its_own()
+    {
+        await Node(_renter, "own-h100", Card(H100));
+        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
+        using var anonymous = _factory.CreateClient();
+        var set = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 1 }));
+        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
+        try
+        {
+            var open = await Testbed.Json(await anonymous.GetAsync("/api/best/public/queries/get-menu"));
+            Assert.Multiple(() =>
+            {
+                Assert.That(open.GetProperty("sizes").GetArrayLength(), Is.Zero);
+                Assert.That(open.GetProperty("offers").GetArrayLength(), Is.Zero);
+                Assert.That(open.GetProperty("filters").GetArrayLength(), Is.Zero);
+                Assert.That(open.GetProperty("currency").ValueKind, Is.EqualTo(JsonValueKind.Null), "no price, so no currency");
+            });
+            using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
+            var mine = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
+            Assert.That(mine.GetProperty("own_models").GetArrayLength(), Is.EqualTo(1), "an account's own menu stands");
+        }
+        finally
+        {
+            await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 0 }));
+        }
+    }
+
+    [Test]
     public void No_menu_offer_or_filter_may_be_named_as_an_own_card_is_taken()
     {
         var menu = new Menu { Offers = [new Offer(Placement.OwnOffer, "Own", null, ["NVIDIA H100 80GB HBM3"], 80 * GiB, new Compute("cuda", "12"), null, null, 0.001)] };

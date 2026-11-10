@@ -19,79 +19,7 @@ public static class CashQueries
     public static void RegisterWith(QueryEndpoint endpoint, IDataReader reader, IMarketStore market, Menu menu, AppSettings settings)
     {
         RegisterUndrawnRuns(endpoint, market);
-        endpoint.Register(new QueryRegistration(
-            Schema: "get-cash",
-            Version: "1.0",
-            Description: "What cash the account has, on the route of a person or a workspace alike: its currency, its balance and what is available, in whole millionths of that currency (25000000 is 25.00), 0 for an account that never held any, and when a fact last changed it. A refund or a lost dispute can leave it below zero. Bought cash counts what it cost before tax. An order that ended draws what its metering billed (CashDrawn), which can leave it below zero too; no order holds cash or is refused for lack of it yet, so available is the balance. get-cash-history lists the facts behind it, and the event stream tells each as it happens.",
-            ParametersSchema: """
-                {
-                  "description": "The account's cash. Takes no parameters.",
-                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
-                  "response": {
-                    "type": "object",
-                    "required": ["currency", "balance", "available", "changed_at"],
-                    "properties": {
-                      "currency": { "type": "string", "description": "The menu's currency" },
-                      "balance": { "type": "integer", "description": "What the account holds, in whole millionths of the currency" },
-                      "available": { "type": "integer", "description": "What it can spend, in whole millionths of the currency" },
-                      "changed_at": { "type": ["string", "null"], "format": "date-time", "description": "When a fact last changed it; null for an account that never held any" }
-                    }
-                  }
-                }
-                """,
-            Execute: async (tenant, _) =>
-            {
-                var (read, cash) = await reader.TryGetCashAsync(tenant);
-                if (!read) return QueryResult.Unavailable("UNAVAILABLE", "The account's cash could not be read; try again in a moment.");
-                var balance = cash?.Balance ?? 0;
-                return QueryResult.Ok(new { currency = menu.Currency, balance, available = balance, changed_at = cash?.ChangedAt });
-            }));
-
-        endpoint.Register(new QueryRegistration(
-            Schema: "get-cash-history",
-            Version: "1.0",
-            Description: "Every fact that changed the account's cash, newest first, what its balance on get-cash adds up from: each with its type (CashGranted, CashBought, CashTakenBack for a refund or a dispute, CashRestored for a dispute won or a refund that failed, CashDrawn for an order that ended, its ref the order), what it is for (ref: a grant's id, a payment's, a reversal's, an order's), its amount, below zero when it took cash, the balance it left, why, and when, in whole millionths of the currency, with the payment it belongs to and who started a purchase. Who sent it is not told here. from and to narrow it by time, both included; when next is not null there is more: send it as after.",
-            ParametersSchema: $$"""
-                {
-                  "description": "The account's cash facts, newest first.",
-                  "parameters": {
-                    "type": "object",
-                    "properties": {
-                      "from": { "type": "string", "maxLength": 64, "description": "The earliest fact, RFC 3339; since the first when not said" },
-                      "to": { "type": "string", "maxLength": 64, "description": "The latest fact, RFC 3339; up to now when not said" },
-                      "after": { "type": "string", "maxLength": 128, "description": "The next of the page before: the facts older than it" },
-                      "limit": { "type": "integer", "minimum": 1, "maximum": {{MaxPage}}, "description": "How many at most; {{DefaultPage}} when not said" }
-                    },
-                    "additionalProperties": false
-                  },
-                  "response": {
-                    "type": "object",
-                    "required": ["currency", "entries", "next"],
-                    "properties": {
-                      "currency": { "type": "string" },
-                      "entries": { "type": "array", "items": { "type": "object",
-                        "required": ["type", "ref", "amount", "balance", "at"],
-                        "properties": {
-                          "type": { "type": "string", "enum": ["{{CashFactTypes.Granted}}", "{{CashFactTypes.Bought}}", "{{CashFactTypes.TakenBack}}", "{{CashFactTypes.Restored}}", "{{CashFactTypes.Drawn}}"] },
-                          "ref": { "type": "string", "description": "What it is for: a grant's id, a payment's, or a reversal's, the same on what restored it" },
-                          "payment_ref": { "type": ["string", "null"], "description": "The payment it belongs to: start-top-up's payment_ref; null for a grant, and for a restoration, whose ref names the reversal" },
-                          "bought_by": { "type": ["string", "null"], "description": "Who started a purchase; null for any other fact" },
-                          "amount": { "type": "integer", "description": "What it changed the balance by, below zero when it took cash" },
-                          "balance": { "type": "integer", "description": "What it left the balance at" },
-                          "reason": { "type": ["string", "null"] },
-                          "at": { "type": "string", "format": "date-time" } } } },
-                      "next": { "type": ["string", "null"], "description": "Send it as after for the older facts; null when there are none" }
-                    }
-                  }
-                }
-                """,
-            Execute: async (tenant, p) =>
-            {
-                var (refused, page, next) = await HistoryAsync(reader, tenant, p);
-                if (refused is not null) return refused;
-                return QueryResult.Ok(new { currency = menu.Currency, entries = page.Select(Entry), next });
-            }));
-
+        RegisterOwnCash(endpoint, reader, menu, settings);
         endpoint.Register(new QueryRegistration(
             Schema: "get-account-cash",
             Version: "1.0",
@@ -191,6 +119,85 @@ public static class CashQueries
 
     /// <summary>What funding-pm aligns on: the most one read lists, and when it lists that many there may be more behind them.</summary>
     public const int UndrawnPage = 200;
+
+    /// <summary>What a person reads of an account's cash. A host without a payment provider charges nothing, so it offers neither.</summary>
+    private static void RegisterOwnCash(QueryEndpoint endpoint, IDataReader reader, Menu menu, AppSettings settings)
+    {
+        if (!settings.Payments.Enabled) return;
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-cash",
+            Version: "1.0",
+            Description: "What cash the account has, on the route of a person or a workspace alike: its currency, its balance and what is available, in whole millionths of that currency (25000000 is 25.00), 0 for an account that never held any, and when a fact last changed it. A refund or a lost dispute can leave it below zero. Bought cash counts what it cost before tax. An order that ended draws what its metering billed (CashDrawn), which can leave it below zero too; no order holds cash or is refused for lack of it yet, so available is the balance. get-cash-history lists the facts behind it, and the event stream tells each as it happens.",
+            ParametersSchema: """
+                {
+                  "description": "The account's cash. Takes no parameters.",
+                  "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["currency", "balance", "available", "changed_at"],
+                    "properties": {
+                      "currency": { "type": "string", "description": "The menu's currency" },
+                      "balance": { "type": "integer", "description": "What the account holds, in whole millionths of the currency" },
+                      "available": { "type": "integer", "description": "What it can spend, in whole millionths of the currency" },
+                      "changed_at": { "type": ["string", "null"], "format": "date-time", "description": "When a fact last changed it; null for an account that never held any" }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, _) =>
+            {
+                var (read, cash) = await reader.TryGetCashAsync(tenant);
+                if (!read) return QueryResult.Unavailable("UNAVAILABLE", "The account's cash could not be read; try again in a moment.");
+                var balance = cash?.Balance ?? 0;
+                return QueryResult.Ok(new { currency = menu.Currency, balance, available = balance, changed_at = cash?.ChangedAt });
+            }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-cash-history",
+            Version: "1.0",
+            Description: "Every fact that changed the account's cash, newest first, what its balance on get-cash adds up from: each with its type (CashGranted, CashBought, CashTakenBack for a refund or a dispute, CashRestored for a dispute won or a refund that failed, CashDrawn for an order that ended, its ref the order), what it is for (ref: a grant's id, a payment's, a reversal's, an order's), its amount, below zero when it took cash, the balance it left, why, and when, in whole millionths of the currency, with the payment it belongs to and who started a purchase. Who sent it is not told here. from and to narrow it by time, both included; when next is not null there is more: send it as after.",
+            ParametersSchema: $$"""
+                {
+                  "description": "The account's cash facts, newest first.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "from": { "type": "string", "maxLength": 64, "description": "The earliest fact, RFC 3339; since the first when not said" },
+                      "to": { "type": "string", "maxLength": 64, "description": "The latest fact, RFC 3339; up to now when not said" },
+                      "after": { "type": "string", "maxLength": 128, "description": "The next of the page before: the facts older than it" },
+                      "limit": { "type": "integer", "minimum": 1, "maximum": {{MaxPage}}, "description": "How many at most; {{DefaultPage}} when not said" }
+                    },
+                    "additionalProperties": false
+                  },
+                  "response": {
+                    "type": "object",
+                    "required": ["currency", "entries", "next"],
+                    "properties": {
+                      "currency": { "type": "string" },
+                      "entries": { "type": "array", "items": { "type": "object",
+                        "required": ["type", "ref", "amount", "balance", "at"],
+                        "properties": {
+                          "type": { "type": "string", "enum": ["{{CashFactTypes.Granted}}", "{{CashFactTypes.Bought}}", "{{CashFactTypes.TakenBack}}", "{{CashFactTypes.Restored}}", "{{CashFactTypes.Drawn}}"] },
+                          "ref": { "type": "string", "description": "What it is for: a grant's id, a payment's, or a reversal's, the same on what restored it" },
+                          "payment_ref": { "type": ["string", "null"], "description": "The payment it belongs to: start-top-up's payment_ref; null for a grant, and for a restoration, whose ref names the reversal" },
+                          "bought_by": { "type": ["string", "null"], "description": "Who started a purchase; null for any other fact" },
+                          "amount": { "type": "integer", "description": "What it changed the balance by, below zero when it took cash" },
+                          "balance": { "type": "integer", "description": "What it left the balance at" },
+                          "reason": { "type": ["string", "null"] },
+                          "at": { "type": "string", "format": "date-time" } } } },
+                      "next": { "type": ["string", "null"], "description": "Send it as after for the older facts; null when there are none" }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, p) =>
+            {
+                var (refused, page, next) = await HistoryAsync(reader, tenant, p);
+                if (refused is not null) return refused;
+                return QueryResult.Ok(new { currency = menu.Currency, entries = page.Select(Entry), next });
+            }));
+    }
 
     private static void RegisterUndrawnRuns(QueryEndpoint endpoint, IMarketStore market) =>
         endpoint.Register(new QueryRegistration(

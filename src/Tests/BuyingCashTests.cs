@@ -471,8 +471,12 @@ public class BuyingCashTests
         request.Headers.Add(dark.Payments.SignatureHeader, FakePayments.Signature);
         Assert.Multiple(async () =>
         {
-            Assert.That(await (await agent.GetAsync($"/api/best/tenants/{_person}/commands")).Content.ReadAsStringAsync(), Does.Not.Contain("\"schema\":\"start-top-up\"").And.Contain("\"schema\":\"set-billing-identity\""));
+            Assert.That(await (await agent.GetAsync($"/api/best/tenants/{_person}/commands")).Content.ReadAsStringAsync(), Does.Not.Contain("\"schema\":\"start-top-up\"").And.Not.Contain("\"schema\":\"set-billing-identity\""));
             Assert.That((await agent.GetAsync($"/api/best/tenants/{_person}/workflows/io.windlet.workflows.buy-cash")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+            var queries = await (await agent.GetAsync($"/api/best/tenants/{_person}/queries")).Content.ReadAsStringAsync();
+            Assert.That(queries, Does.Not.Contain("\"schema\":\"get-cash\"").And.Not.Contain("\"schema\":\"get-cash-history\""), "a host that charges nothing shows no cash");
+            foreach (var recipe in new[] { "see-your-cash", "see-your-invoices", "set-who-your-invoices-name" })
+                Assert.That((await agent.GetAsync($"/api/best/tenants/{_person}/workflows/io.windlet.workflows.{recipe}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), recipe);
             Assert.That((await agent.PostAsync($"/api/best/tenants/{_person}/commands", Testbed.Envelope("start-top-up", "StartTopUp", new { TenantId = _person, Amount = 50_000_000L }))).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
         });
     }

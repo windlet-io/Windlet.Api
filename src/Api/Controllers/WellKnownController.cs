@@ -21,18 +21,18 @@ public class WellKnownController(AppSettings settings) : ControllerBase
     public const string AdminServiceId = "io.windlet.admin";
     /// <summary>The admin manifest's path segment: <c>/.well-known/best/admin</c>.</summary>
     public const string AdminManifestId = "admin";
-    /// <summary>The public surface: the menu and the onboarding facts, no credential.</summary>
+    /// <summary>The public surface: the onboarding facts, and the menu where the platform keeps one open, no credential.</summary>
     public const string PublicServiceId = "io.windlet.public";
 
     // Manifest descriptions say what a thing IS (BEST Manifest Discipline): no URLs, no header names, no operation names, no
     // steps, 500 characters at most. Where it is, what opens it and what it offers are structure.
     private const string ServiceDescription =
-        "Windlet sells GPU workloads by the second: a job is ordered by a GPU model, by a filter of the models it takes, or by a size from the menu, runs on a machine the person is told nothing about, " +
-        "scales to zero and is billed for the seconds it ran. An account is the person's own: its orders, its usage and the nodes they connect. " +
+        "Windlet is your group's own GPUs, shared with people you know, run by you and your agents. A machine of the group's joins an account as a node, and a job ordered by its card runs only on those machines, at no price. " +
+        "An account is a person's own or a workspace several people work in: its orders, its nodes and who is in it. " +
         "The person's agent holds one of the account's keys; a node holds a key of its own and speaks the same protocol both ways.";
 
     private const string PublicDescription =
-        "What anyone may read before holding an account: the menu of GPU models, the filters that take several of them and the sizes, with their prices, and what a person should hear before they approve an agent. It needs no credential.";
+        "What anyone may read before holding an account: what a person should hear before they approve an agent, and the platform's menu, which lists nothing while every node takes only its own account's orders. It needs no credential.";
 
     private const string AdminDescription =
         "The administrators' lane of Windlet: the administrators' own agents and the admin keys they hold, read and acted on as the administrator whose key you hold, on the platform tenant's route. Not an account's surface: nothing of an account is ordered here. The key is an administrator's: they approve your registration on the admin site.";
@@ -103,7 +103,7 @@ public class WellKnownController(AppSettings settings) : ControllerBase
                 },
                 ["capabilities"] = new object[]
                 {
-                    CapabilityBlock("io.best.agents.queries", PublicServiceId, "The menu, and what a person should hear before they approve an agent.", QueryEndpoints),
+                    CapabilityBlock("io.best.agents.queries", PublicServiceId, "What a person should hear before they approve an agent, and the platform's menu.", QueryEndpoints),
                     CapabilityBlock("io.best.agents.events", PublicServiceId,
                         "The menu as it changes, with no credential: Menu telemetry as CloudEvents with no id, the menu as it stands on opening and again each time a size, offer or filter is offered, taken or freed, as the menu query answers it without a credential, never with its counts. No facts and nothing to resume from: a reconnect gets the menu again at once, and the log is always empty. A few streams at once from one address.",
                         [("GET", "/events"), ("GET", "/events/stream")], push: new { sse = true })
@@ -188,7 +188,7 @@ public class WellKnownController(AppSettings settings) : ControllerBase
                         "Synchronous reads of the account: itself and its keys, its orders and the live ones, its usage and cap, its nodes with their devices and workloads, the menu, and the registration a code names.",
                         QueryEndpoints),
                     CapabilityBlock("io.best.agents.workflows", ServiceId,
-                        "Published recipes: running a job from the menu to its receipt, connecting a machine as a node, ending this agent's access. Strictly descriptive: the caller drives every step.",
+                        "Published recipes: bringing a machine on, running a job on it and following it to its end, working in a workspace, ending this agent's access. Strictly descriptive: the caller drives every step.",
                         [("GET", "/workflows"), ("GET", "/workflows/{id}")]),
                     CapabilityBlock("io.best.agents.events", ServiceId,
                         "The account's CloudEvents: orders, cash, support, nodes; NodeChanged (get-node), OrderChanged (get-order), StorageChanged (get-storage), WorkspaceChanged (list-workspace-members on a workspace, list-workspaces or list-invitations on yours), RegistrationChanged and AccountChanged (get-account; TenantSettingSet: get-settings, get-registry; ModelProviderKey*: get-model-keys). Send an id back to resume. The menu: no id, on opening and each change. A node reads its own. The log answers newest first.",

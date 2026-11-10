@@ -53,8 +53,8 @@ public class ManifestTests
             Assert.That(c.GetProperty("description").GetString()!.Length, Is.LessThanOrEqualTo(500));
         foreach (var service in services.EnumerateObject())
             Assert.That(service.Value.GetProperty("description").GetString()!.Length, Is.LessThanOrEqualTo(500));
-        Assert.That(services.GetProperty("io.windlet.platform").GetProperty("description").GetString(), Does.Contain("by a GPU model, by a filter").And.Contain("or by a size"),
-            "a job is ordered as run-job takes it (spec#267)");
+        Assert.That(services.GetProperty("io.windlet.platform").GetProperty("description").GetString(), Does.Contain("your group's own GPUs").And.Contain("by its card"),
+            "it says what Windlet is now (spec#295)");
         Assert.That(services.GetProperty("io.windlet.public").GetProperty("description").GetString(), Does.Contain("GPU models").And.Not.Contain("menu of sizes"));
     }
 

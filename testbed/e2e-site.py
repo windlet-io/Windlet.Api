@@ -1,6 +1,6 @@
 """THE SITE AND ITS API AS A VISITOR AND AN AGENT MEET THEM: read-only, no account, free, seconds.
 
-The page answers its probe, serves the menu the API serves (every GPU model and every filter by its id, spec#256), gives the two lines that connect an agent
+The page answers its probe, says what Windlet is and shows no menu or price (spec#295), gives the two lines that connect an agent
 (best-cli's installer, and `best login` naming the API's manifest), and serves the page an agent's device flow sends a person to; the API answers its manifest. Against windlet.io
 it also checks that www and http land on https://windlet.io with the path kept.
 
@@ -50,12 +50,15 @@ check(s == 200 and manifest.get("best", {}).get("version"), f"the API's manifest
 s, _, body = get(f"{API}/api/best/public/queries/get-menu")
 menu = json.loads(body) if s == 200 else {}
 listed = [o["id"] for o in menu.get("offers", [])] + [f["id"] for f in menu.get("filters", [])]
-check(s == 200 and listed, f"the menu: {', '.join(listed) or s}")
+check(s == 200, f"the public menu answers ({s})")
+if PROD:
+    check(not listed, f"the public menu lists nothing while market.own_nodes_only holds ({', '.join(listed) or 'empty'})")
 
 s, _, page = get(f"{SITE}/")
 check(s == 200, f"the home page answers 200 ({s})")
-missing = [n for n in listed if f">{n}<" not in page]
-check(not missing, "the page shows every GPU model and filter the API serves" + (f" (missing {', '.join(missing)})" if missing else ""))
+check("shared with people you know" in page, "the page says what Windlet is")
+shown = [n for n in listed if f">{n}<" in page]
+check(not shown and 'id="menu"' not in page, "the page shows no menu" + (f" (shows {', '.join(shown)})" if shown else ""))
 check("raw.githubusercontent.com/behavioralstate/best-cli/main/install.sh | sh" in page, "the page gives best-cli's installer")
 manifest = API.split("://", 1)[1] if API.startswith("https://") else f"{API}/.well-known/best"
 check(f"best login windlet --manifest {manifest}" in page, f"the sign-up line names {manifest}")
