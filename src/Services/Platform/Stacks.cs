@@ -44,9 +44,9 @@ public sealed record OrderTemplate(string Name, string Title, string Description
         return at >= 0 && at + 1 < Args.Length ? Args[at + 1] : null;
     }
 
-    private static readonly Regex Integer = new(@"^-?[0-9]+$", RegexOptions.CultureInvariant);
+    private static readonly Regex Integer = new(@"^-?[0-9]+\z", RegexOptions.CultureInvariant);
 
-    private static readonly Regex Number = new(@"^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$", RegexOptions.CultureInvariant);
+    private static readonly Regex Number = new(@"^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?\z", RegexOptions.CultureInvariant);
 
     public string? Fault()
     {

@@ -210,6 +210,8 @@ public class StackTests
     [TestCase("1e400", "number", "not a number")]
     [TestCase("0x10", "number", "not a number")]
     [TestCase(" 5", "integer", "not a number")]
+    [TestCase("0.5\n", "number", "not a number")]
+    [TestCase("5\n", "integer", "not a number")]
     [TestCase("/input/../etc/passwd", "input", "not a key")]
     [TestCase("/input/a//b", "input", "not a key")]
     [TestCase("/input/a/", "input", "not a key")]
