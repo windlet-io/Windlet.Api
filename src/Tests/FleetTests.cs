@@ -306,6 +306,9 @@ public class FleetTests
         var blank = await person.PostAsync($"/api/best/tenants/{account}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "lab-c", TenantId = "   " }));
         Assert.That(blank.StatusCode, Is.EqualTo(HttpStatusCode.Created), await blank.Content.ReadAsStringAsync());
         Assert.That(_factory.Market.SentOf("onboard-node").Last()["TenantId"]!.GetValue<string>(), Is.EqualTo(account), "a blank TenantId names no account either");
+
+        var number = await person.PostAsync($"/api/best/tenants/{account}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "lab-d", TenantId = 5 }));
+        Assert.That(number.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a TenantId that is no text is refused by the schema, never replaced");
     }
 
     [Test]
