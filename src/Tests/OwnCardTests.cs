@@ -202,6 +202,22 @@ public class OwnCardTests
     }
 
     [Test]
+    public async Task The_public_menu_fails_closed_when_the_platform_settings_cannot_be_read()
+    {
+        using var anonymous = _factory.CreateClient();
+        _factory.Accounting.Readable = false;
+        try
+        {
+            var open = await Testbed.Json(await anonymous.GetAsync("/api/best/public/queries/get-menu"));
+            Assert.That(open.GetProperty("offers").GetArrayLength() + open.GetProperty("sizes").GetArrayLength(), Is.Zero, "settings that may hold market.own_nodes_only were not read");
+        }
+        finally
+        {
+            _factory.Accounting.Readable = true;
+        }
+    }
+
+    [Test]
     public void No_menu_offer_or_filter_may_be_named_as_an_own_card_is_taken()
     {
         var menu = new Menu { Offers = [new Offer(Placement.OwnOffer, "Own", null, ["NVIDIA H100 80GB HBM3"], 80 * GiB, new Compute("cuda", "12"), null, null, 0.001)] };

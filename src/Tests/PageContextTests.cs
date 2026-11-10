@@ -149,6 +149,8 @@ public class PageContextTests
             Assert.That(page.ToJsonString(), Does.Not.Contain("get-cash").And.Not.Contain("millionths"));
             Assert.That(page["shows"]!["orders"]!.GetValue<int>(), Is.EqualTo(1), "the usage stands");
         });
+        var account = await Page(new() { ["view"] = "account" }, cash: false);
+        Assert.That(account["shows"]!["billingIdentitySet"], Is.Null, "no billing identity to set on a host that bills nothing");
     }
 
     [Test]

@@ -150,7 +150,7 @@ public static class PageContextQueries
         {
             Order => await OrderPage(view, read),
             Bill => await BillPage(read, cash),
-            Account => await AccountPage(profile, read),
+            Account => await AccountPage(profile, read, cash),
             Nodes => await NodesPage(read),
             Node => await NodePage(view, read),
             NodeKeys => NodeKeysPage(profile),
@@ -259,14 +259,14 @@ public static class PageContextQueries
             ]);
     }
 
-    private static async Task<Page> AccountPage(JsonObject? profile, Func<string, (string, string)[], Task<JsonObject?>> read)
+    private static async Task<Page> AccountPage(JsonObject? profile, Func<string, (string, string)[], Task<JsonObject?>> read, bool billing)
     {
         var settings = await read("get-settings", []);
         var modelKeys = await read("get-model-keys", []);
         var shows = new JsonObject
         {
             ["since"] = profile?["created_at"]?.DeepClone(),
-            ["billingIdentitySet"] = profile is null ? null : profile["billing_identity"] is JsonObject,
+            ["billingIdentitySet"] = !billing || profile is null ? null : profile["billing_identity"] is JsonObject,
             ["agentKeys"] = profile is null ? Unread("get-account") : Picked(List(profile["keys"]).Where(k => Text(k["kind"]) == "agent"), "id", "label", "created_at", "last_used_at"),
             ["agentKeysLastUseKnown"] = profile?["last_use_known"]?.DeepClone(),
             ["ownModelKey"] = modelKeys is null ? null : List(modelKeys["keys"]).Any(k => k["configured"] is JsonValue v && v.TryGetValue<bool>(out var on) && on),
