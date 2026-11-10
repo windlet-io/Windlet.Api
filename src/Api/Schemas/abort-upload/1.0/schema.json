@@ -8,18 +8,14 @@
       "type": "string",
       "pattern": "\\S",
       "minLength": 1,
-      "maxLength": 64
-    },
+      "maxLength": 64, "description": "The account: the route this is sent on, which the platform writes when it is left out." },
     "Upload": {
       "type": "string",
       "pattern": "^[0-9a-f]{32}$(?!\\n)",
       "description": "The upload request-upload answered."
     }
   },
-  "required": [
-    "TenantId",
-    "Upload"
-  ],
+  "required": ["Upload"],
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "tenant"

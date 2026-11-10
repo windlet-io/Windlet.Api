@@ -4,10 +4,10 @@
   "description": "Mints an agent key on the account page, beside those the account holds: sent by the person themselves, signed in, never by an agent. The 201 answers the key once (answer.access_token) with its id (answer.key_id); only its hash is kept, and the keys the account holds keep working. An account holds 10 at most: past that this is refused, and the person revokes one first with revoke-api-key. An agent that needs a key registers and is approved instead.",
   "type": "object",
   "properties": {
-    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The account: the route this is sent on, which the platform writes when it is left out." },
     "Label": { "type": "string", "minLength": 1, "maxLength": 80, "description": "The key's name: what the account's keys show next to it, such as the machine or service that holds it." }
   },
-  "required": ["TenantId"],
+  "required": [],
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "tenant",

@@ -4,11 +4,11 @@
   "description": "USE THIS WHEN THE ACCOUNT'S PERSON SAYS change how their account behaves, such as letting the nodes they host upgrade themselves: sets one of the account's own settings, from the moment it is set. Name is a setting get-settings lists; Value is one of the values get-settings lists for it (node.upgrades: manual, the default, where a node stays on its build until its owner runs the installer again; or automatic, where a node upgrades itself while it runs no order), else a 400 names Value and the values it takes. Answered once get-settings reads the new value. Setting the value it already holds changes nothing. Who set it is the credential, recorded as the command's sender.",
   "type": "object",
   "properties": {
-    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account's id." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account's id. On the account's route the platform writes the route's account when it is left out." },
     "Name": { "type": "string", "enum": ["node.upgrades"], "description": "The setting, as get-settings lists it." },
     "Value": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 256, "description": "One of the values get-settings lists for the setting." }
   },
-  "required": ["TenantId", "Name", "Value"],
+  "required": ["Name", "Value"],
   "additionalProperties": false,
   "x-source": "accounting",
   "x-scope": "tenant",

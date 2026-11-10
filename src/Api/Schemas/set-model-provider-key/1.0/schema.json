@@ -4,11 +4,11 @@
   "description": "USE THIS WHEN THE ACCOUNT'S PERSON SAYS they want the Console to run on their own model provider key: the Console then runs on it in place of the platform's, and it is the person who pays that provider. The key is secret, so ask the person to save it as ONE line in a file you can read, read it and send it as ProviderKey; never ask them to paste it into chat, never repeat it back and never write it to a log. It is stored encrypted and only its last four characters are ever served, by get-model-keys. A key that is not one line with no spaces is a 400 naming ProviderKey. Answered once get-model-keys shows it. A later key for the provider supersedes it; clear-model-provider-key drops it. It is the person's own account alone: a workspace holds no key.",
   "type": "object",
   "properties": {
-    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account's id." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account's id. On the account's route the platform writes the route's account when it is left out." },
     "Provider": { "type": "string", "enum": ["openai"], "description": "The model provider the key is for." },
     "ProviderKey": { "type": "string", "pattern": "\\S", "minLength": 20, "maxLength": 512, "writeOnly": true, "description": "The key as the provider gave it: one line, no spaces." }
   },
-  "required": ["TenantId", "Provider", "ProviderKey"],
+  "required": ["Provider", "ProviderKey"],
   "additionalProperties": false,
   "x-source": "accounting",
   "x-scope": "tenant",

@@ -8,7 +8,8 @@
       "type": "string",
       "pattern": "\\S",
       "minLength": 1,
-      "maxLength": 64
+      "maxLength": 64,
+      "description": "The account: the route this is sent on, which the platform writes when it is left out."
     },
     "Key": {
       "type": "string",
@@ -30,11 +31,7 @@
       "description": "Ask for one PUT up to 5 GiB; left out, one PUT up to 1 GiB and a multipart plan above."
     }
   },
-  "required": [
-    "TenantId",
-    "Key",
-    "Bytes"
-  ],
+  "required": ["Key", "Bytes"],
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "tenant"

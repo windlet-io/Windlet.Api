@@ -17,7 +17,7 @@
       "pattern": "\\S",
       "minLength": 1,
       "maxLength": 64,
-      "description": "The person's OWN account id. The route binds it."
+      "description": "The person's OWN account id. The route binds it. On the account's route the platform writes the route's account when it is left out."
     },
     "InvitationId": {
       "type": "string",
@@ -33,10 +33,7 @@
       "description": "Written by the platform at the edge from the credential. Anything sent here is replaced."
     }
   },
-  "required": [
-    "TenantId",
-    "InvitationId"
-  ],
+  "required": ["InvitationId"],
   "additionalProperties": false,
   "x-source": "accounting",
   "x-scope": "tenant",

@@ -5,9 +5,9 @@
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, the CorrelationId of its run-job." },
-    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 }
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The account: the route this is sent on, which the platform writes when it is left out." }
   },
-  "required": ["CorrelationId", "TenantId"],
+  "required": ["CorrelationId"],
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "tenant"

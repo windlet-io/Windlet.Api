@@ -9,12 +9,10 @@
       "pattern": "\\S",
       "minLength": 1,
       "maxLength": 64,
-      "description": "The account: the route's."
+      "description": "The account: the route's. On the account's route the platform writes the route's account when it is left out."
     }
   },
-  "required": [
-    "TenantId"
-  ],
+  "required": [],
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "tenant",

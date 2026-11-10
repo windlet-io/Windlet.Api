@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "A fresh UUID: the order's id, the correlation of every fact about it." },
-    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The ordering account: the route binds it to the caller." },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The ordering account: the route binds it to the caller, and writes it when it is left out." },
     "Size": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "A size's name from the menu. Name one of Model, Offer, Filter or Size." },
     "Offer": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "An offer's id from get-menu's offers: one GPU model, such as rtx-5090, at its price, or nothing once placed on a node of the account's own (spec#293). Name one of Model, Offer, Filter or Size." },
     "Filter": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "A filter's id from get-menu's filters, such as cuda-24gb: any GPU model whose offer meets its floors, each at its own price (the filter's price range), or nothing once placed on a node of the account's own (spec#293). Name one of Model, Offer, Filter or Size." },
@@ -20,7 +20,7 @@
     "DiskBytes": { "type": "integer", "minimum": 1, "maximum": 10995116277760, "description": "The order's disk in bytes, for /input, /output and /work, when the job needs more than its size includes: at least the size's disk_bytes and at most get-menu's max_disk_bytes. An order by Model pays nothing for its disk and may name less than own_models' disk_bytes, held against its node's free disk, and no more than max_disk_bytes, or own_models' disk_bytes when the menu names none. Each GiB past the size's, rounded up, adds get-menu's extra_disk_price_per_gib_second to the order's price per second, for every second it is billed; the receipt carries the sum and the disk. Leave it out for the size's own disk. A node is chosen only with this much disk free, so a large disk can wait longer for one: get-menu's disk_most_bytes says the most a size can get now. Refused naming DiskBytes outside those bounds, or, except for an order by Model, when the menu sells no extra disk (no max_disk_bytes)." },
     "DeadlineSeconds": { "type": "integer", "minimum": 1, "maximum": 604800, "description": "How long the job may run before the platform stops it; what the cap holds for it. Set it: it bounds what the order can cost, the price per second times it, should the job hang; nothing on a node of the account's own." }
   },
-  "required": ["CorrelationId", "TenantId", "Image"],
+  "required": ["CorrelationId", "Image"],
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "tenant",

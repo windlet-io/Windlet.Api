@@ -9,7 +9,7 @@
       "pattern": "\\S",
       "minLength": 1,
       "maxLength": 64,
-      "description": "The account that buys the cash: the route's."
+      "description": "The account that buys the cash: the route's. On the account's route the platform writes the route's account when it is left out."
     },
     "Amount": {
       "type": "integer",
@@ -18,10 +18,7 @@
       "description": "The cash to buy, before tax, in whole millionths of get-cash's currency: a multiple of 10000, a whole cent (50000000 is 50.00)."
     }
   },
-  "required": [
-    "TenantId",
-    "Amount"
-  ],
+  "required": ["Amount"],
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "tenant",

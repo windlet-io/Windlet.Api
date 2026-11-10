@@ -4,10 +4,10 @@
   "description": "USE THIS WHEN THE PERSON SAYS disconnect this agent (the revoke-this-agent workflow walks it): what ends is the AGENT's key, not the person's session on the website. Drops one of the account's agent keys: it stops opening the account at once, an event stream open under it ends, and the other keys and their streams stand. The person names the key by KeyId, from get-account's keys. An agent leaves KeyId out to end its own key, and may end no other, nor mint one. Refused naming KeyId when the account holds no such key, as when it was revoked already.",
   "type": "object",
   "properties": {
-    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The account: the route binds it to the caller." },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The account: the route binds it to the caller, and writes it when it is left out." },
     "KeyId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Which key: its id in get-account's keys. An agent leaves it out to end its own, and may name no other." }
   },
-  "required": ["TenantId"],
+  "required": [],
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "tenant",

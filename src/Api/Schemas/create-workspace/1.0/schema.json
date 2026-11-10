@@ -17,7 +17,7 @@
       "pattern": "\\S",
       "minLength": 1,
       "maxLength": 64,
-      "description": "The creator's OWN account id: the workspace's first owner. The route binds it."
+      "description": "The creator's OWN account id: the workspace's first owner. The route binds it. On the account's route the platform writes the route's account when it is left out."
     },
     "Name": {
       "type": "string",
@@ -35,10 +35,7 @@
       "description": "Written by the platform at the edge from the credential. Anything sent here is replaced."
     }
   },
-  "required": [
-    "TenantId",
-    "Name"
-  ],
+  "required": ["Name"],
   "additionalProperties": false,
   "x-source": "accounting",
   "x-scope": "tenant",

@@ -9,7 +9,7 @@
       "pattern": "\\S",
       "minLength": 1,
       "maxLength": 64,
-      "description": "The node's account: this account."
+      "description": "The node's account: this account. On the account's route the platform writes the route's account when it is left out."
     },
     "Node": {
       "type": "string",
@@ -50,12 +50,7 @@
       "description": "The new value in the setting's unit, within its minimum and maximum (a flag: 1 on, 0 off); null puts it back to the machine's own."
     }
   },
-  "required": [
-    "TenantId",
-    "Node",
-    "Name",
-    "Value"
-  ],
+  "required": ["Node", "Name", "Value"],
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "tenant",

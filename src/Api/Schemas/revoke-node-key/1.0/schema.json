@@ -4,10 +4,10 @@
   "description": "Ends a node's key: sent by the person themselves, signed in. The node's key stops opening anything at once; the node stays listed (get-nodes) and may be given a new key by registering its name again.",
   "type": "object",
   "properties": {
-    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The account: the route this is sent on, which the platform writes when it is left out." },
     "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$", "description": "The node's name." }
   },
-  "required": ["TenantId", "Node"],
+  "required": ["Node"],
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "tenant",

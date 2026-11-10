@@ -17,7 +17,7 @@
       "pattern": "\\S",
       "minLength": 1,
       "maxLength": 64,
-      "description": "The workspace's id: the route this is sent on."
+      "description": "The workspace's id: the route this is sent on. On the account's route the platform writes the route's account when it is left out."
     },
     "ClosedBy": {
       "type": [
@@ -36,9 +36,7 @@
       "description": "For the record: why it was closed."
     }
   },
-  "required": [
-    "TenantId"
-  ],
+  "required": [],
   "additionalProperties": false,
   "x-source": "accounting",
   "x-scope": "tenant",

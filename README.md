@@ -121,7 +121,9 @@ public image the stacks are built on, by the same digest (an administrator copie
 only a stack's own layers, and so does an account's image built `FROM` that public reference. `get-runtimes` tells anyone
 which, and `push-and-run-an-image` leads an account's agent to build on one.
 
-**The authenticated space** (`/api/best/tenants/{account}`; the account is the person's tenant, the Hanko user id):
+**The authenticated space** (`/api/best/tenants/{account}`; the account is the person's tenant, the Hanko user id). A command
+sent there may leave `TenantId` out, and none of its schemas requires it: the route writes its account (`BestController`, spec#306,
+spec#309), a blank one too, and one that is not text is refused:
 
 | Kind | Name | Who sends it |
 |---|---|---|

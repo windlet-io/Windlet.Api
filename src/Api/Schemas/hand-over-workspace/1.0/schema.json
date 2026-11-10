@@ -17,7 +17,7 @@
       "pattern": "\\S",
       "minLength": 1,
       "maxLength": 64,
-      "description": "The workspace's id: the route this is sent on."
+      "description": "The workspace's id: the route this is sent on. On the account's route the platform writes the route's account when it is left out."
     },
     "NewOwnerId": {
       "type": "string",
@@ -35,10 +35,7 @@
       "description": "Written by the platform at the edge from the credential. Anything sent here is replaced."
     }
   },
-  "required": [
-    "TenantId",
-    "NewOwnerId"
-  ],
+  "required": ["NewOwnerId"],
   "additionalProperties": false,
   "x-source": "accounting",
   "x-scope": "tenant",

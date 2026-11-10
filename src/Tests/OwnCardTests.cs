@@ -198,6 +198,55 @@ public class OwnCardTests
         Assert.That(named.StatusCode, Is.EqualTo(HttpStatusCode.Created), await named.Content.ReadAsStringAsync());
     }
 
+    [Test]
+    public void Every_command_sent_on_an_accounts_route_leaves_TenantId_out_of_required_and_says_the_route_writes_it()
+    {
+        var schemas = Directory.GetFiles(Path.Combine(Testbed.SrcDir(), "Api", "Schemas"), "schema.json", SearchOption.AllDirectories);
+        var checkedAny = false;
+        foreach (var file in schemas)
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("x-scope", out var scope) || scope.GetString() is not ("tenant" or "tenant-or-admin")) continue;
+            if (!root.GetProperty("properties").TryGetProperty("TenantId", out var tenant)) continue;
+            checkedAny = true;
+            var required = root.TryGetProperty("required", out var r) ? r.EnumerateArray().Select(x => x.GetString()).ToArray() : [];
+            Assert.That(required, Does.Not.Contain("TenantId"), $"{file}: the account's route writes TenantId when it is left out (spec#306, spec#309)");
+            Assert.That(tenant.TryGetProperty("description", out var said) ? said.GetString() : null, Does.Contain("left out"), $"{file}: says so");
+        }
+        Assert.That(checkedAny, Is.True);
+    }
+
+    [Test]
+    public async Task An_order_by_a_model_that_leaves_TenantId_out_is_the_routes_accounts_and_goes_to_its_own_card()
+    {
+        await Node(_renter, "own-h100", Card(H100));
+        var order = Guid.NewGuid().ToString();
+        var sent = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob",
+            new { CorrelationId = order, Image = "busybox:1.36", DeadlineSeconds = 600, Model = H100 }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        Assert.That(await WaitsFor(order), Is.Empty, "the order is the route's account's, so its own card takes it");
+    }
+
+    [Test]
+    public async Task Get_nodes_schema_lists_every_field_a_device_is_answered_with()
+    {
+        var card = new
+        {
+            id = "GPU-own-0", vendor = "nvidia", name = H100, memory = new { total_bytes = 80 * GiB, free_bytes = 80 * GiB },
+            compute = new[] { new { api = "cuda", version = "13.0" } }, temperature_c = 33.0, power_w = 36.0, utilisation_pct = 0.0, energy_j = 104889.0,
+            availability = new { state = "free" }
+        };
+        await Node(_renter, "own-h100", card);
+        var answer = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-node?node=own-h100"));
+        var device = answer.GetProperty("node").GetProperty("devices")[0];
+        var schema = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-node/1.0"));
+        var listed = schema.GetProperty("response").GetProperty("properties").GetProperty("node").GetProperty("properties").GetProperty("devices")
+            .GetProperty("items").GetProperty("properties").EnumerateObject().Select(p => p.Name).ToHashSet();
+        Assert.That(device.EnumerateObject().Select(p => p.Name).Where(n => !listed.Contains(n)), Is.Empty, "a field get-node answers is in its schema");
+        Assert.That(device.GetProperty("energy_j").GetDouble(), Is.EqualTo(104889.0));
+    }
+
     [TestCase("io.windlet.workflows.run-a-job")]
     [TestCase("io.windlet.workflows.push-and-run-an-image")]
     [TestCase("io.windlet.workflows.connect-a-node")]

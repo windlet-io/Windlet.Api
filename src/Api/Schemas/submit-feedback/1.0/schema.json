@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "FeedbackId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "A UUID you mint for this message; re-sending the same id records nothing twice." },
-    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The person's own account." },
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The person's own account. On the account's route the platform writes the route's account when it is left out." },
     "Message": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 4000, "description": "What they want to say, in prose. Newlines are kept." },
     "Page": { "type": ["string", "null"], "maxLength": 300, "pattern": "^/[^?#]*$", "description": "The route it is about. A path only, never a query string, which can carry a signed URL." },
     "Context": {
@@ -21,7 +21,7 @@
       "maxItems": 20
     }
   },
-  "required": ["FeedbackId", "TenantId", "Message"],
+  "required": ["FeedbackId", "Message"],
   "additionalProperties": false,
   "x-source": "accounting",
   "x-scope": "tenant",

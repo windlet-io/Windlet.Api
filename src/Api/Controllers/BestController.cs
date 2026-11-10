@@ -93,7 +93,7 @@ public class BestController(
             events = $"{Origin}/api/best/tenants/{tenantId}/events/stream"
         },
         start = $"{Origin}/api/best/tenants/{tenantId}/workflows/io.windlet.workflows.run-a-job",
-        note = "New here: get-account says who this is, get-menu's own_models the cards on the account's own machines, onboard-a-machine how to bring one on, run-a-job how to run on it. Every command is asynchronous: a 201 acknowledges, and the outcome is read through the queries and the events."
+        note = "New here: get-account says who this is, get-menu's own_models the cards on the account's own machines, the workflow io.windlet.workflows.onboard-a-machine how to bring one on, io.windlet.workflows.run-a-job how to run on it. Every command is asynchronous: a 201 acknowledges, and the outcome is read through the queries and the events."
     });
 
     /// <summary>The admin lane's entry: the same paths, and what an administrator's credential reads first.</summary>
