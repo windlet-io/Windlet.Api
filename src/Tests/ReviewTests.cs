@@ -308,6 +308,22 @@ public class ReviewTests
     }
 
     [Test]
+    public void A_logged_body_is_cut_at_LoggedBodyLength_after_its_secrets_are_redacted_and_says_how_much_was_left_out()
+    {
+        // best-validate's 1 MB probe logged whole held CI's runner for half an hour on one line, and any caller could put such a line in the logs.
+        var cut = RequestLoggingMiddleware.LoggedBodyLength;
+        var big = "{\"data\":\"" + new string('x', 1_048_576) + "\"}";
+        var secretAtTheCut = "{\"data\":\"" + new string('x', cut - 30) + "\",\"ProviderKey\":\"sk-a-model-key-of-forty-characters-long\"}";
+        Assert.Multiple(() =>
+        {
+            Assert.That(RequestLoggingMiddleware.LoggedBody("{\"a\":1}"), Is.EqualTo("{\"a\":1}"));
+            Assert.That(RequestLoggingMiddleware.LoggedBody(big), Is.EqualTo(big[..cut] + $"… ({big.Length - cut} more characters not logged)"));
+            Assert.That(RequestLoggingMiddleware.LoggedBody(secretAtTheCut), Does.Not.Contain("sk-"));
+            Assert.That(char.IsHighSurrogate(RequestLoggingMiddleware.LoggedBody(new string('x', cut - 1) + "😀")[cut - 1]), Is.False, "a surrogate pair is never split");
+        });
+    }
+
+    [Test]
     public async Task The_events_source_filter_applies_and_a_deadline_written_as_a_whole_number_holds()
     {
         var (a, agent, node, orderId) = await PlacedOnOwnNode("lab-a");

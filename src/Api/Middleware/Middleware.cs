@@ -53,7 +53,8 @@ public class AuthFailThrottleMiddleware(RequestDelegate next, ILogger<AuthFailTh
 }
 
 /// <summary>
-/// Logs every request line (GET: line only; POST/PUT: with body) and every non-success response WITH its body. Credential
+/// Logs every request line (GET: line only; POST/PUT: with body) and every non-success response WITH its body, each body cut at
+/// <see cref="LoggedBodyLength"/>. Credential
 /// hygiene: <c>access_token=</c> is redacted from logged query strings; the token and device POST bodies (a secret, a label a
 /// person reads) are never logged; a code a person typed is redacted; the key a 201 answers once is redacted. The event stream
 /// bypasses the capture: a buffered stream emits nothing until it closes.
@@ -64,6 +65,18 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
     private static readonly Regex SecretsInBody = new("(\"(?:UserCode|access_token|ProviderKey)\"\\s*:\\s*\")[^\"]*\"", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     /// <summary>A request record without its secrets: a key answered once, the code a person typed, a person's own model key.</summary>
     public static string SafeBody(string body) => SecretsInBody.Replace(body, "$1[REDACTED]\"");
+
+    /// <summary>How much of a body a request or response record keeps: a command's envelope fits; a megabyte a caller sends never becomes one log line.</summary>
+    public const int LoggedBodyLength = 4096;
+
+    /// <summary>A body as it is logged: its secrets redacted over the whole of it first, then cut at <see cref="LoggedBodyLength"/>, saying how much was left out.</summary>
+    public static string LoggedBody(string body)
+    {
+        var safe = SafeBody(body);
+        if (safe.Length <= LoggedBodyLength) return safe;
+        var kept = char.IsHighSurrogate(safe[LoggedBodyLength - 1]) ? LoggedBodyLength - 1 : LoggedBodyLength;
+        return $"{safe[..kept]}… ({safe.Length - kept} more characters not logged)";
+    }
     public static string SafeQuery(string? queryString) => Secrets.Replace(queryString ?? string.Empty, "$1[REDACTED]");
     private static string SafeQuery(HttpContext context) => SafeQuery(context.Request.QueryString.Value);
 
@@ -141,7 +154,7 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
             context.Request.EnableBuffering();
             var body = await new StreamReader(context.Request.Body, Encoding.UTF8, leaveOpen: true).ReadToEndAsync();
             context.Request.Body.Position = 0;
-            logger.LogInformation("{Method} Request: {Path}{QueryString} from {RemoteIp} Body: {Body}", context.Request.Method, context.Request.Path, SafeQuery(context), context.Connection.RemoteIpAddress, SafeBody(body));
+            logger.LogInformation("{Method} Request: {Path}{QueryString} from {RemoteIp} Body: {Body}", context.Request.Method, context.Request.Path, SafeQuery(context), context.Connection.RemoteIpAddress, LoggedBody(body));
         }
 
         var originalBody = context.Response.Body;
@@ -158,9 +171,9 @@ public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggi
                 var responseText = await new StreamReader(context.Response.Body).ReadToEndAsync();
                 context.Response.Body.Seek(0, SeekOrigin.Begin);
                 if (context.Response.StatusCode >= 500)
-                    logger.LogError("Response {Status} for {Method} {Path}{QueryString}: {Response}", context.Response.StatusCode, context.Request.Method, context.Request.Path, SafeQuery(context), SafeBody(responseText));
+                    logger.LogError("Response {Status} for {Method} {Path}{QueryString}: {Response}", context.Response.StatusCode, context.Request.Method, context.Request.Path, SafeQuery(context), LoggedBody(responseText));
                 else
-                    logger.LogInformation("Response {Status} for {Method} {Path}{QueryString}: {Response}", context.Response.StatusCode, context.Request.Method, context.Request.Path, SafeQuery(context), SafeBody(responseText));
+                    logger.LogInformation("Response {Status} for {Method} {Path}{QueryString}: {Response}", context.Response.StatusCode, context.Request.Method, context.Request.Path, SafeQuery(context), LoggedBody(responseText));
             }
 
             context.Response.Body.Seek(0, SeekOrigin.Begin);
