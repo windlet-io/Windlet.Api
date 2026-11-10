@@ -293,7 +293,7 @@ public static class Views
         {
             if (o.StartedAt is not { } started)
             {
-                if (o.IsLive && o.DeadlineSeconds is { } d) held += d * o.PricePerSecond;
+                if (o.IsLive && o.DeadlineSeconds is { } d) held += d * ChargedPerSecond(o);
                 continue;
             }
             var ended = o.EndedAt ?? now;

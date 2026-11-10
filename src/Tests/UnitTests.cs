@@ -98,6 +98,12 @@ public class UnitTests
             Assert.That(ownUsage.GetProperty("jobs")[0].GetProperty("held").GetDouble(), Is.Zero);
             Assert.That(Views.Billed(own, t0.AddSeconds(200)), Is.EqualTo((100d, 0d)));
         });
+        var pulling = new Order
+        {
+            Id = "o5", AccountId = "a", Size = "small", Image = "x", PricePerSecond = 0.001, QueuedAt = t0, NodeTenantId = "a", Phase = OrderPhases.Pulling, DeadlineSeconds = 600
+        };
+        var pullingUsage = JsonSerializer.SerializeToElement(Views.Usage([pulling], null, t0.AddSeconds(200), t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web);
+        Assert.That(pullingUsage.GetProperty("cap").GetProperty("held").GetDouble(), Is.Zero, "placed on its own node and not started: it holds nothing of the cap");
         var byFilter = new Order
         {
             Id = "o4", AccountId = "a", Size = "cuda-24gb", Asked = "cuda-24gb", Offer = "rtx-4090", Image = "x", PricePerSecond = 0.0004, QueuedAt = t0, NodeTenantId = "a",
