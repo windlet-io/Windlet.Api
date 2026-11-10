@@ -2,7 +2,7 @@
 onboard-node nor let send it (best-cli stops at the catalogue; the API says who may to a client that sends it anyway); the owner reads what each role may do and makes them admin; their agent's key sends
 onboard-node on the workspace's route and has the startup script once; the lane plays the machine, which claims the node with the
 script's token and the hash of a key it made (another account's name refused); the node is open at once, listed in the workspace's
-get-nodes, up on its own key and placed the workspace's order by market-pm; the admin closes and retires it; and the role taken back holds
+get-nodes, up on its own key and placed the workspace's order by market-pm, whose run the owner's get-usage counts on the node and names the member for (spec#294); the admin closes and retires it; and the role taken back holds
 on their next call. The script's token is never printed. Seconds, with market-pm running.
 
 THE RULE: the run cleans up after itself, whatever happens (atexit, `e2e_support.Cleanup`, the run's credential file); KEEP=1 leaves it standing.
@@ -148,6 +148,7 @@ if s != 200:
 require_consumer()
 sweep()
 
+started = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 OWNER, OWNER_EMAIL = new_account()
 MARIA, MARIA_EMAIL = new_account()
 sign_in("e2e-owner", OWNER, OWNER_EMAIL)
@@ -262,6 +263,14 @@ refused("e2e-maria", "retire-node", {"TenantId": workspace, "Node": NODE}, works
 time.sleep(1.2)
 by_node("report-facts", "ReportFacts", {"Facts": [fact("JobFinished", order, {"peer": NODE, "exit_code": 0})]})
 eventually("the job ended", lambda: phase() == "ended")
+usage = ask("e2e-owner", "get-usage", tenant=workspace, **{"from": started})
+lab = next((n for n in usage.get("nodes") or [] if n["node"] == NODE), None)
+maria = next((m for m in usage.get("members") or [] if m["member_id"] == MARIA), None)
+if lab is None or lab["seconds"] <= 0 or not any(g["seconds"] > 0 and g["busy_share"] is not None and 0 < g["busy_share"] <= 1 for g in lab["gpus"]):
+    fail(f"get-usage's team view does not count the job on {NODE}: {json.dumps(usage.get('nodes'))[:400]}")
+if maria is None or (maria["email"], maria["kind"], maria["jobs"]) != (MARIA_EMAIL, "agent", 1):
+    fail(f"get-usage's members do not name the member who ran it: {json.dumps(usage.get('members'))[:400]}")
+print("ok: the owner's get-usage names the node, its card's run time and busy share, and the member who ran the job (spec#294)")
 send("e2e-maria", "close-node", {"TenantId": workspace, "Node": NODE}, tenant=workspace)
 eventually("the node closed", lambda: ask("e2e-maria", "get-node", tenant=workspace, node=NODE)["node"]["status"] == "closed")
 stop_reporting.set()
