@@ -75,10 +75,7 @@ public sealed record OrderTemplate(string Name, string Title, string Description
     private static bool IsInput(string value) =>
         value.StartsWith(InputRoot, StringComparison.Ordinal)
         && value[InputRoot.Length..] is var key
-        && Storage.ObjectKeys.Refusal(key, "Inputs") is null
-        && key.Split('/').All(p => KeyPart.IsMatch(p) && p != "." && p != "..");
-
-    private static readonly Regex KeyPart = new(@"^[A-Za-z0-9._-]+\z", RegexOptions.CultureInvariant);
+        && Storage.ObjectKeys.Refusal(key, "Inputs") is null;
 }
 
 public sealed record TemplateArgument(string Flag, string Title, string Description, string Type, double? Min = null, double? Max = null);
