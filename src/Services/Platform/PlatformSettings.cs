@@ -92,6 +92,7 @@ public static partial class PlatformSettings
     public const string JobsLandedPerOrder = "jobs.landed_per_order";
     public const string MarketOwnNodesOnly = "market.own_nodes_only";
     public const string MarketMenuStepBytes = "market.menu_step_bytes";
+    public const string MarketOwnDiskBytes = "market.own_disk_bytes";
     public const string ConsoleModel = "console.model";
     public const string ConsoleTurnsPerDay = "console.turns_per_day";
     /// <summary>
@@ -222,6 +223,8 @@ public static partial class PlatformSettings
             "1: every node takes only orders of the account it is registered on, a person's or a workspace's, and an account's get-menu, short_of and waits_for count only its own nodes (behavioralstate/spec#290, the private fleet). 0: an order is placed on any account's node that fits, the marketplace. An order already placed stays where it is."),
         new(MarketMenuStepBytes, "Menu step", "bytes", 5 * GiB, 0, 100 * GiB,
             "The step get-menu's disk_most_bytes and image_most_bytes round down to, and the stream's Menu moves by, so an account reads no other account's order or image off a node's disk while nodes take any account's orders. 0: the exact figures, for a private fleet where every node serves only its own account (market.own_nodes_only on). Applies to get-menu and the streams from the next read."),
+        new(MarketOwnDiskBytes, "Own card disk", "bytes", 50 * GiB, GiB, 10240 * GiB,
+            "The disk an order by one of the account's own cards (run-job's Model, behavioralstate/spec#291) takes when it names no DiskBytes, and the disk get-menu's own_models states and counts its free cards by (behavioralstate/spec#308). A freshly onboarded machine should hold it, since a size's disk is what the marketplace sells and not what a team's own machine has free. An order names less, or more up to get-menu's max_disk_bytes, with DiskBytes. Applies to get-menu and to orders taken from the next read; an order taken keeps its disk."),
         .. Disks,
         .. NodeFloors
     ];

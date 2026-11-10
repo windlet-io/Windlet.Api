@@ -254,8 +254,11 @@ public static class Placement
     public static Size OwnCard(OwnModel model, long? diskBytes) =>
         new(OwnOffer, null, model.MemoryBytes, new Compute(model.Api, null), null, 1, 0, diskBytes, [model.Name]);
 
-    /// <summary>The disk an order by an own card takes unless its DiskBytes names another (spec#291): that of the size its device memory makes it, else the menu's smallest. get-menu's own_models states it and counts by it.</summary>
-    public static long? OwnDisk(Menu menu, OwnModel model) => menu.SizeFor(model.MemoryBytes)?.DiskBytes ?? menu.Sizes.Select(s => s.DiskBytes).Where(d => d is > 0).Min();
+    /// <summary>
+    /// The disk an order by an own card takes unless its DiskBytes names another (spec#291): market.own_disk_bytes (spec#308), never a size's,
+    /// which is what the marketplace sells and can be more than a team's freshly onboarded machine has free. get-menu's own_models states it and counts by it.
+    /// </summary>
+    public static long OwnDisk(Menu menu) => menu.OwnDiskBytes;
 
     public const string WaitNotOffered = "not_offered";
     public const string WaitNetwork = "network";

@@ -174,6 +174,13 @@ public sealed class Menu
     /// <summary>How many steps a figure holds, or the figure itself when the step is 0: what the streams' feeder compares a node's readings by.</summary>
     public long Steps(long bytes) => StepBytes > 0 ? bytes / StepBytes : bytes;
 
+    /// <summary>
+    /// The disk an order by an own card takes unless its DiskBytes names another (market.own_disk_bytes, spec#308): its default until the
+    /// settings lay theirs on (<see cref="SetBy"/>).
+    /// </summary>
+    [JsonIgnore]
+    public long OwnDiskBytes { get; init; } = PlatformSettings.Find(PlatformSettings.MarketOwnDiskBytes)!.Default;
+
     /// <summary>The most disk an order may ask for (run-job's DiskBytes, behavioralstate/spec#190); none sells no disk past a size's own.</summary>
     public long? MaxDiskBytes { get; init; }
 
@@ -201,6 +208,7 @@ public sealed class Menu
         {
             Currency = Currency,
             StepBytes = PlatformSettings.Value(set, PlatformSettings.MarketMenuStepBytes),
+            OwnDiskBytes = PlatformSettings.Value(set, PlatformSettings.MarketOwnDiskBytes),
             MaxDiskBytes = MaxDiskBytes,
             ExtraDiskPricePerGibSecond = ExtraDiskPricePerGibSecond,
             Sizes = sized.Sizes,

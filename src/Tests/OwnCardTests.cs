@@ -136,6 +136,26 @@ public class OwnCardTests
     }
 
     [Test]
+    public async Task A_card_on_a_fresh_machine_reads_free_and_its_order_without_DiskBytes_takes_the_own_card_disk_setting()
+    {
+        await Node(_renter, "own-fresh", Card(H100), freeDisk: 148 * GiB);
+        _factory.Accounting.HoldPlatformSetting(PlatformSettings.MarketOwnDiskBytes, (160 * GiB).ToString());
+        var h100 = (await OwnModels()).EnumerateArray().Single();
+        Assert.That((h100.GetProperty("disk_bytes").GetInt64(), h100.GetProperty("devices_free").GetInt32()), Is.EqualTo((160 * GiB, 0)),
+            "own_models counts by the setting: a disk past the node's free one leaves no card free");
+
+        _factory.Accounting.HoldPlatformSetting(PlatformSettings.MarketOwnDiskBytes, PlatformSettings.Find(PlatformSettings.MarketOwnDiskBytes)!.Default.ToString());
+        h100 = (await OwnModels()).EnumerateArray().Single();
+        Assert.That((h100.GetProperty("disk_bytes").GetInt64(), h100.GetProperty("devices_free").GetInt32()), Is.EqualTo((50 * GiB, 1)),
+            "by default an H100 on a fresh machine with 148 GiB free reads free, though its size's disk is 150 GiB");
+
+        var order = Guid.NewGuid().ToString();
+        var sent = await RunJob(order, new { Model = H100 });
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        Assert.That(await WaitsFor(order), Is.Empty, "an order that names no DiskBytes waits on nothing");
+    }
+
+    [Test]
     public async Task An_order_by_a_model_may_name_no_more_disk_than_the_menus_most()
     {
         await Node(_renter, "own-h100", Card(H100));

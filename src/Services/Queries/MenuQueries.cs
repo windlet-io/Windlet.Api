@@ -159,7 +159,7 @@ public static class MenuQueries
             var own = Placement.Own(nodes, a, true);
             return [.. Placement.OwnModels(own).Select(m =>
             {
-                var disk = Placement.OwnDisk(shown, m);
+                var disk = Placement.OwnDisk(shown);
                 var (devices, free) = read ? Placement.Count(Placement.OwnCard(m, disk), shown, own, placed, outputs) : (0, 0);
                 return (object)new { model = m.Name, memory_bytes = m.MemoryBytes, compute = new { api = m.Api }, disk_bytes = disk, devices, devices_free = free };
             })];
@@ -234,7 +234,7 @@ public static class MenuQueries
                             "model": { "type": "string", "description": "The card's name as its node reports it: what run-job's Model takes" },
                             "memory_bytes": { "type": "integer", "description": "The least device memory its cards report" },
                             "compute": { "type": "object", "properties": { "api": { "type": "string" } } },
-                            "disk_bytes": { "type": ["integer", "null"], "description": "The disk an order by this model takes unless run-job's DiskBytes names another; devices_free counts by it" },
+                            "disk_bytes": { "type": ["integer", "null"], "description": "The disk an order by this model takes unless run-job's DiskBytes names another, the platform's market.own_disk_bytes; devices_free counts by it" },
                             "devices": { "type": "integer" },
                             "devices_free": { "type": "integer", "description": "The cards that could start an order of disk_bytes now: a node's free disk, less what its orders hold, can count for fewer than its free cards. None free while devices is not 0 can be a node short of that disk: an order naming a smaller DiskBytes can still go there" }
                           }
