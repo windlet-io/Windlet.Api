@@ -123,6 +123,7 @@ public static class AccountQueries
             "settings_said": { "type": ["object", "null"], "description": "What the node runs on of the settings set-node-setting changes, by name, told live with its readings: values, pinned, refused and waiting, as get-node-settings reads them with their meaning. Null: its build takes none." },
             "image_bound_bytes": { "type": ["integer", "null"], "description": "The largest image the node pulls, its WINDLET_IMAGE_BOUND, as its latest readings said; null: it said none" },
             "image_room_bytes": { "type": ["integer", "null"], "description": "The room for images on the disk its container engine pulls to, past its WINDLET_DISK_FLOOR, as its latest readings said; null: the engine did not say. While an order runs on it, that order's image is not in it" },
+            "free_disk_bytes": { "type": ["integer", "null"], "description": "The free disk its orders' disks are made on, as its latest readings said, before what the orders placed on it hold; null: the node did not say. An order's disk (run-job's DiskBytes, or own_models' disk_bytes) waits, saying disk, while no node has it free" },
             "download_bytes_per_second": { "type": ["integer", "null"], "description": "The speed its link measured to the platform's registry when it started; null: it measured none" },
             "download_measured_at": { "type": ["string", "null"], "format": "date-time" },
             "sizes": {{SizesSchema}},

@@ -96,7 +96,7 @@ public class AdminFleetTests
             Assert.That((a100.GetProperty("memory_gib").GetInt64(), a100.GetProperty("job_memory_gib").GetInt64()), Is.EqualTo((56L, 48L)));
             Assert.That(a100.GetProperty("image_bound_gib").GetInt64(), Is.EqualTo(80));
             Assert.That(a100.GetProperty("link_bytes_per_second").GetInt64(), Is.EqualTo(24_000_000));
-            Assert.That(answer.GetProperty("needs").GetArrayLength(), Is.EqualTo(4), "one per offer on the menu");
+            Assert.That(answer.GetProperty("needs").GetArrayLength(), Is.EqualTo(4), "one per offer on the menu, and no own-card entry: the fleet's node takes no order by Model");
             Assert.That(answer.GetProperty("note").GetString(), Does.Contain("25 GiB (the node's default), the node sells none of a100-80gb (80 GiB)"), "the other sizes have no floor here");
             Assert.That(answer.GetProperty("needs").EnumerateArray().Single(n => n.GetProperty("offer").GetString() == "rtx-3090").GetProperty("link_bytes_per_second").ValueKind, Is.EqualTo(JsonValueKind.Null), "no floor, no link asked");
             Assert.That(answer.GetProperty("note").GetString(), Does.Not.Contain("200 GB"));

@@ -585,7 +585,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new PlatformUnavailableException($"The onboarding is not confirmed yet: read {ReadNode} in a moment, and send onboard-node again for a new startup script if it shows no onboarding.");
         if (request.Data is JsonObject data) data["CorrelationId"] = nodeId;
         var owner = new NodeOnboarding.OwnerSettings(Number(said, nameof(NodeOnboarding.OwnerSettings.DiskFloorGiB)), Number(said, nameof(NodeOnboarding.OwnerSettings.ImageBoundGiB)), jobMemory);
-        answers.Put(request.Id, NodeOnboarding.Pending(account, name, token, expiresAt, owner, NodeOnboarding.NeedsOf(menu.SetBy(set), owner), opensOnClaim));
+        answers.Put(request.Id, NodeOnboarding.Pending(account, name, token, expiresAt, owner, NodeOnboarding.NeedsOf(menu.SetBy(set), owner, opensOnClaim), opensOnClaim));
     }
 
     /// <summary>How to read a node back, on either lane.</summary>

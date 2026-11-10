@@ -241,6 +241,31 @@ public class OwnCardTests
     }
 
     [Test]
+    public async Task Onboarding_a_machine_on_an_account_says_first_what_any_of_its_own_cards_needs_whatever_the_model()
+    {
+        var sent = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "own-needs" }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        var answer = (await Testbed.Json(sent)).GetProperty("answer");
+        var own = answer.GetProperty("needs")[0];
+        Assert.Multiple(() =>
+        {
+            Assert.That((own.GetProperty("offer").GetString(), own.GetProperty("model").ValueKind), Is.EqualTo(("own", JsonValueKind.Null)));
+            Assert.That(own.GetProperty("disk_gib").GetInt64(), Is.EqualTo(50 + 25 + 50), "the system's, the 25 GiB image bound's images and the larger of the 50 GiB floor and market.own_disk_bytes");
+            Assert.That((own.GetProperty("memory_gib").GetInt64(), own.GetProperty("job_memory_gib").GetInt64(), own.GetProperty("image_bound_gib").GetInt64()), Is.EqualTo((8L, 0L, 25L)));
+            Assert.That(own.GetProperty("link_bytes_per_second").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(answer.GetProperty("note").GetString(), Does.Contain("offer own with no model").And.Contain("image_bound_bytes").And.Contain("is no floor"));
+        });
+    }
+
+    [Test]
+    public async Task Get_node_tells_the_nodes_free_disk()
+    {
+        await Node(_renter, "own-h100", Card(H100), freeDisk: 148 * GiB);
+        var answer = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-node?node=own-h100"));
+        Assert.That(answer.GetProperty("node").GetProperty("free_disk_bytes").GetInt64(), Is.EqualTo(148 * GiB));
+    }
+
+    [Test]
     public async Task Get_nodes_schema_lists_every_field_a_device_is_answered_with()
     {
         var card = new

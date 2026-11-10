@@ -56,13 +56,27 @@ public static class NodeOnboarding
     /// What a machine needs for a node to take each offer's orders with no DiskBytes past the offer's own (spec#272), from the menu as the
     /// settings hold it: its disk (<see cref="SystemGiB"/>, the offer's image room floor, and the larger of the disk floor and the offer's disk:
     /// Windlet.Node holds the floor only while it pulls, and makes the order's disk after the pull, beside the image), its memory (the offer's host memory for the jobs and <see cref="ReservedGiB"/> for the host), the image
-    /// bound its node must pull to, and the link it must measure. In whole GiB, rounded up.
+    /// bound its node must pull to, and the link it must measure. In whole GiB, rounded up. For a node on an account (<paramref name="ownCards"/>),
+    /// first what the account's own cards need, whatever the card (spec#310): an order by Model holds no host memory, image room or link floor
+    /// (0 or null, none), so its disk is the system's, the images it holds up to the image bound the script writes, and the larger of the disk
+    /// floor and market.own_disk_bytes, and its memory the host's alone. The fleet's node takes no order by Model, so it has no such entry.
     /// </summary>
-    public static JsonArray NeedsOf(Menu shown, OwnerSettings owner)
+    public static JsonArray NeedsOf(Menu shown, OwnerSettings owner, bool ownCards = false)
     {
         static long Gib(long? bytes) => ((bytes ?? 0) + (1L << 30) - 1) >> 30;
         var floor = owner.DiskFloorGiB ?? DefaultDiskFloorGiB;
-        return [.. shown.Offers.Select(o => (JsonNode)new JsonObject
+        var bound = owner.ImageBoundGiB ?? DefaultImageBoundGiB;
+        JsonNode own = new JsonObject
+        {
+            ["offer"] = Placement.OwnOffer,
+            ["model"] = null,
+            ["disk_gib"] = SystemGiB + bound + Math.Max(floor, Gib(shown.OwnDiskBytes)),
+            ["memory_gib"] = ReservedGiB,
+            ["job_memory_gib"] = 0,
+            ["image_bound_gib"] = bound,
+            ["link_bytes_per_second"] = null
+        };
+        var offers = shown.Offers.Select(o => (JsonNode)new JsonObject
         {
             ["offer"] = o.Id,
             ["model"] = o.Model,
@@ -71,15 +85,16 @@ public static class NodeOnboarding
             ["job_memory_gib"] = Gib(o.HostMemoryBytes),
             ["image_bound_gib"] = Gib(o.ImageRoomFloorBytes),
             ["link_bytes_per_second"] = o.DownloadFloorBytesPerSecond
-        })];
+        });
+        return ownCards ? [own, .. offers] : [.. offers];
     }
 
     /// <summary>The offers whose needs what the script writes cannot meet, whatever the machine: an image bound or a job memory named under theirs.</summary>
     private static string Short(JsonArray needs, OwnerSettings owner)
     {
         var bound = owner.ImageBoundGiB ?? DefaultImageBoundGiB;
-        var unbound = needs.OfType<JsonObject>().Where(n => (long)n["image_bound_gib"]! > bound).Select(n => $"{n["offer"]} ({n["image_bound_gib"]} GiB)").ToList();
-        var unmemoried = owner.JobMemoryGiB is { } job ? needs.OfType<JsonObject>().Where(n => (long)n["job_memory_gib"]! > job).Select(n => $"{n["offer"]} ({n["job_memory_gib"]} GiB)").ToList() : [];
+        var unbound = needs.OfType<JsonObject>().Where(n => (string?)n["offer"] != Placement.OwnOffer && (long)n["image_bound_gib"]! > bound).Select(n => $"{n["offer"]} ({n["image_bound_gib"]} GiB)").ToList();
+        var unmemoried = owner.JobMemoryGiB is { } job ? needs.OfType<JsonObject>().Where(n => (string?)n["offer"] != Placement.OwnOffer && (long)n["job_memory_gib"]! > job).Select(n => $"{n["offer"]} ({n["job_memory_gib"]} GiB)").ToList() : [];
         return (unbound.Count == 0 ? "" : $" With the image bound this script sets, {bound} GiB{(owner.ImageBoundGiB is null ? " (the node's default)" : "")}, the node sells none of {string.Join(", ", unbound)}: send onboard-node again with ImageBoundGiB of at least the largest of those for them.")
             + (unmemoried.Count == 0 ? "" : $" With JobMemoryGiB {owner.JobMemoryGiB}, it sells none of {string.Join(", ", unmemoried)}.");
     }
@@ -95,13 +110,14 @@ public static class NodeOnboarding
             (long?)pending[nameof(OwnerSettings.ImageBoundGiB)],
             (long?)pending[nameof(OwnerSettings.JobMemoryGiB)]);
         var needs = pending[NeedsField] as JsonArray ?? [];
+        var ownCards = needs.OfType<JsonObject>().Any(n => (string?)n["offer"] == Placement.OwnOffer);
         return new JsonObject
         {
             ["node"] = node,
             ["expires_at"] = expiresAt,
             ["needs"] = needs.DeepClone(),
             ["startup_script"] = Script(origin, account, node, (string)pending[TokenField]!, expiresAt, owner),
-            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} needs says, for each offer on the menu, the machine a node needs to take its orders with no DiskBytes past the offer's own: disk_gib (the system's {SystemGiB} GiB, the offer's image room, and the larger of the disk floor and the offer's disk, since the floor is held only while the image is pulled and the order's disk is made after it, all on one disk), memory_gib as MemTotal counts it (job_memory_gib for its jobs and {ReservedGiB} GiB for the host), image_bound_gib, the least image bound its node pulls to, and link_bytes_per_second, the least its link must measure to the registry; a card sells as its model's offer, so choose the machine by its card's.{Short(needs, owner)} It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. {((bool)pending[OpensField]! ? "get-node shows it onboarding until the machine has claimed it, then open, and it takes this account's orders from then on: there is nothing more to send." : "get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node.")}"
+            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} needs says, for each offer on the menu, the machine a node needs to take its orders with no DiskBytes past the offer's own: disk_gib (the system's {SystemGiB} GiB, the offer's image room, and the larger of the disk floor and the offer's disk, since the floor is held only while the image is pulled and the order's disk is made after it, all on one disk), memory_gib as MemTotal counts it (job_memory_gib for its jobs and {ReservedGiB} GiB for the host), image_bound_gib, the least image bound its node pulls to, and link_bytes_per_second, the least its link must measure to the registry; an image_bound_gib or job_memory_gib of 0, or a null link_bytes_per_second, is no floor, so any machine meets it; a card sells as its model's offer, so choose the machine by its card's.{(ownCards ? $" The first entry, offer own with no model, is what any card of the account's own needs for run-job's Model orders, whatever its model, the catalogue's or not: the images it holds up to the image bound this script writes ({owner.ImageBoundGiB ?? DefaultImageBoundGiB} GiB: an own order's image larger than it waits, saying image, until set-node-setting raises image_bound_bytes, as io.windlet.workflows.change-a-node-setting leads), the disk such an order takes (market.own_disk_bytes, unless its DiskBytes names another) and no memory floor past the host's." : "")}{Short(needs, owner)} It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. {((bool)pending[OpensField]! ? "get-node shows it onboarding until the machine has claimed it, then open, and it takes this account's orders from then on: there is nothing more to send." : "get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node.")}"
         };
     }
 
