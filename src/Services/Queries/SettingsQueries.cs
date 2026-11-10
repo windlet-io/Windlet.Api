@@ -33,7 +33,7 @@ public static class SettingsQueries
                           "required": ["name", "category", "label", "description", "type", "unit", "value", "default", "minimum", "maximum", "is_default", "set_by", "set_by_self", "set_at"],
                           "properties": {
                             "name": { "type": "string", "description": "The setting, as set-platform-setting's Name takes it" },
-                            "category": { "type": "string", "enum": ["Storage", "Funding", "Console", "Jobs", "Prices", "General"], "description": "The group the setting is read in, in the catalogue's order: the admin page shows one tab for each" },
+                            "category": { "type": "string", "enum": ["Storage", "Funding", "Prices", "Console", "Jobs", "Market", "Sizes", "General"], "description": "The group the setting is read in, in the catalogue's order: the admin page shows one tab for each" },
                             "label": { "type": "string", "description": "The setting in a few words, for a person" },
                             "description": { "type": "string", "description": "What the setting governs and where an account meets it" },
                             "type": { "type": "string", "enum": ["integer", "sites", "text"] },

@@ -46,6 +46,16 @@ public class PlatformSettingsTests
     }
 
     [Test]
+    public void The_answers_schema_names_every_category_a_setting_is_read_in()
+    {
+        var endpoint = new Windlet.Services.QueryEndpoint();
+        Windlet.Services.Queries.SettingsQueries.RegisterWith(endpoint, null!, new Windlet.Contracts.Model.AppSettings());
+        var schema = JsonNode.Parse(endpoint.GetSchema("get-platform-settings", "1.0", Windlet.Contracts.QueryLanes.Admin)!)!;
+        var named = schema["response"]!["properties"]!["settings"]!["items"]!["properties"]!["category"]!["enum"]!.AsArray().Select(c => c!.GetValue<string>());
+        Assert.That(named, Is.SupersetOf(Windlet.Services.Platform.PlatformSettings.All.Select(d => d.Category).Distinct()), "a client that checks the answer against its schema takes every category the catalogue gives");
+    }
+
+    [Test]
     public async Task A_setting_never_set_holds_its_default_and_says_its_bounds()
     {
         using var session = _factory.WithAdminSession(_admin);
