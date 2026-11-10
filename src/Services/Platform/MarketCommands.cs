@@ -355,7 +355,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// </summary>
     private long? OrderDisk(Size size, string label, JsonNode? asked, bool ownCard)
     {
-        if (asked is not JsonValue value || !value.TryGetValue<double>(out var raw)) return size.DiskBytes;
+        if (asked is not JsonValue value || !value.TryGetValue<double>(out var raw))
+            return ownCard ? OwnCardDefaultDisk(size.DiskBytes ?? 0, menu.MaxDiskBytes, label) : size.DiskBytes;
         var bytes = (long)raw;
         var own = size.DiskBytes ?? 0;
         if (ownCard) return OwnCardDisk(bytes, own, menu.MaxDiskBytes, label);
@@ -367,6 +368,17 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (bytes > most)
             throw new InvalidPayloadException($"DiskBytes: an order's disk is at most {most} bytes (get-menu's max_disk_bytes). Ask for less, or keep what the job does not need at once in the account's storage.", new { field = "DiskBytes", max_disk_bytes = most });
         return bytes;
+    }
+
+    /// <summary>
+    /// The disk an order by an own card takes when it names none (market.own_disk_bytes, spec#308), refused by name, never clamped, when the
+    /// setting is more than the menu's most, since a node's disk helper makes none larger.
+    /// </summary>
+    public static long OwnCardDefaultDisk(long disk, long? most, string label)
+    {
+        if (most is { } ceiling && disk > ceiling)
+            throw new InvalidPayloadException($"DiskBytes: with DiskBytes left out, {label} takes the platform's market.own_disk_bytes, {disk} bytes, more than get-menu's max_disk_bytes, {ceiling}, which a node's disk helper makes no larger than. Name DiskBytes up to {ceiling}; an administrator lowers market.own_disk_bytes.", new { field = "DiskBytes", max_disk_bytes = ceiling });
+        return disk;
     }
 
     /// <summary>

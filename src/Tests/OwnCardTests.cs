@@ -175,6 +175,29 @@ public class OwnCardTests
         Assert.That(() => MarketCommands.OwnCardDisk(501 * GiB, 150 * GiB, 500 * GiB, "model H100"), Throws.Exception.With.Message.Contains("max_disk_bytes").And.Message.Not.Contains("sells no disk"));
     }
 
+    [Test]
+    public void An_own_cards_default_disk_past_the_menus_most_is_refused_naming_the_setting_never_clamped()
+    {
+        Assert.That(MarketCommands.OwnCardDefaultDisk(50 * GiB, 500 * GiB, "model H100"), Is.EqualTo(50 * GiB));
+        Assert.That(MarketCommands.OwnCardDefaultDisk(600 * GiB, null, "model H100"), Is.EqualTo(600 * GiB), "no most named: nothing to hold it to");
+        Assert.That(() => MarketCommands.OwnCardDefaultDisk(600 * GiB, 500 * GiB, "model H100"),
+            Throws.Exception.With.Message.Contains("market.own_disk_bytes").And.Message.Contains("max_disk_bytes").And.Message.Contains("DiskBytes"));
+    }
+
+    [Test]
+    public async Task An_order_by_a_model_with_no_DiskBytes_is_refused_when_the_own_card_disk_is_past_the_menus_most()
+    {
+        await Node(_renter, "own-h100", Card(H100));
+        var menu = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
+        var most = menu.GetProperty("max_disk_bytes").GetInt64();
+        _factory.Accounting.HoldPlatformSetting(PlatformSettings.MarketOwnDiskBytes, (most + GiB).ToString());
+        var refused = await RunJob(Guid.NewGuid().ToString(), new { Model = H100 });
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("market.own_disk_bytes"));
+        var named = await RunJob(Guid.NewGuid().ToString(), new { Model = H100, DiskBytes = most });
+        Assert.That(named.StatusCode, Is.EqualTo(HttpStatusCode.Created), await named.Content.ReadAsStringAsync());
+    }
+
     [TestCase("io.windlet.workflows.run-a-job")]
     [TestCase("io.windlet.workflows.push-and-run-an-image")]
     [TestCase("io.windlet.workflows.connect-a-node")]
