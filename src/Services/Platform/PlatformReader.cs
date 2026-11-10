@@ -29,11 +29,13 @@ public sealed class PlatformReader(IAccountStore store, IMarketStore market, App
     }
 
     /// <summary>Whether the account opens with the key; a store that cannot answer throws, so a door answers 503, never "invalid key".</summary>
-    public async Task<bool> TryValidateApiKeyAsync(string tenantId, string apiKeyHash)
+    public async Task<bool> TryValidateApiKeyAsync(string tenantId, string apiKeyHash) => await TryGetAgentKeyAsync(tenantId, apiKeyHash) is not null;
+
+    public async Task<AgentKey?> TryGetAgentKeyAsync(string tenantId, string apiKeyHash)
     {
         var (read, account) = await store.TryGetAccountAsync(tenantId);
         if (!read) throw new PlatformUnavailableException("The account store could not be read, so the key could not be checked: retry in a few seconds.");
-        return account is not null && account.OpensWith(apiKeyHash);
+        return account?.AgentKeyOf(apiKeyHash);
     }
 
     public async Task<(bool Success, NodeRecord? Node)> TryFindNodeByKeyHashAsync(string tenantId, string apiKeyHash)

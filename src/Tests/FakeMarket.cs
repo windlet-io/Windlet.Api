@@ -131,7 +131,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
             Assert.That(request.Time, Is.Not.EqualTo(default(DateTime)));
         });
         var data = (JsonObject)request.Data!;
-        Assert.That(data.Select(p => p.Key), Is.SubsetOf(MarketCommands.Fields[schema!].Append(CommandSender.IdField).Append(CommandSender.KindField)), $"{schema} carries only what its schema declares, and its sender");
+        Assert.That(data.Select(p => p.Key), Is.SubsetOf(MarketCommands.Fields[schema!].Append(CommandSender.IdField).Append(CommandSender.KindField).Append(CommandSender.KeyField).Append(CommandSender.KeyLabelField)), $"{schema} carries only what its schema declares, and its sender");
         lock (_gate)
         {
             _sent.Add(request);
@@ -157,6 +157,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                         (a["DeviceNames"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList())).ToList(), Image = Text(data, "Image")!, DeadlineSeconds = data["DeadlineSeconds"]?.GetValue<int>(),
                     PricePerSecond = data["PricePerSecond"]!.GetValue<double>(), Currency = Text(data, "Currency")!, QueuedAt = now,
                     OrderedBy = Text(data, CommandSender.IdField), OrderedByKind = Text(data, CommandSender.KindField),
+                    OrderedByKey = Text(data, CommandSender.KeyField), OrderedByKeyLabel = Text(data, CommandSender.KeyLabelField),
                     MemoryBytes = data["MemoryBytes"]!.GetValue<long>(), ComputeApi = Text(data, "ComputeApi")!, ComputeVersion = Text(data, "ComputeVersion"),
                     HostMemoryBytes = data["HostMemoryBytes"]?.GetValue<long>(), DiskBytes = data["DiskBytes"]?.GetValue<long>(), ImageBytes = data["ImageBytes"]?.GetValue<long>(),
                     Network = Text(data, "Network"), Land = data["Land"] is JsonValue land && land.GetValue<bool>(), Sites = (data["Sites"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList(),
@@ -549,7 +550,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion, HostMemoryBytes = o.HostMemoryBytes,
         DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Network = o.Network, Land = o.Land, LandedCount = o.LandedCount, ExitCode = o.ExitCode, LandedBytes = o.LandedBytes, Sites = o.Sites, Port = o.Port, Endpoint = o.Endpoint, ListeningAt = o.ListeningAt, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount,
         OutputFiles = o.OutputFiles, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason,
-        OrderedBy = o.OrderedBy, OrderedByKind = o.OrderedByKind, Phase = o.Phase, Attempt = o.Attempt, Attempts = o.Attempts, RequeuedAt = o.RequeuedAt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, MeteredSeconds = o.MeteredSeconds, BilledSeconds = o.BilledSeconds, BilledMillionths = o.BilledMillionths, MeteredCause = o.MeteredCause, DrawnMillionths = o.DrawnMillionths, Outcome = o.Outcome,
+        OrderedBy = o.OrderedBy, OrderedByKind = o.OrderedByKind, OrderedByKey = o.OrderedByKey, OrderedByKeyLabel = o.OrderedByKeyLabel, Phase = o.Phase, Attempt = o.Attempt, Attempts = o.Attempts, RequeuedAt = o.RequeuedAt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, MeteredSeconds = o.MeteredSeconds, BilledSeconds = o.BilledSeconds, BilledMillionths = o.BilledMillionths, MeteredCause = o.MeteredCause, DrawnMillionths = o.DrawnMillionths, Outcome = o.Outcome,
         Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince
     };
 

@@ -49,6 +49,13 @@ public class CloudEventsHandler(
         var who = sender ?? CommandSender.OfSystem("api");
         jsonObject[CommandSender.IdField] = who.Id;
         jsonObject[CommandSender.KindField] = who.Kind;
+        jsonObject.Remove(CommandSender.KeyField);
+        jsonObject.Remove(CommandSender.KeyLabelField);
+        if (who is { Kind: CommandSender.Agent, Key: { } key, KeyLabel: { } label })
+        {
+            jsonObject[CommandSender.KeyField] = key;
+            jsonObject[CommandSender.KeyLabelField] = label;
+        }
         request.Data = jsonObject;
 
         var result = EnsureCorrelationId(request, jsonObject, request.Id);

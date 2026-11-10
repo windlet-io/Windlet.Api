@@ -14,6 +14,9 @@ public interface IDataReader
     /// <summary>Whether the key opens the account as its agent (its current key, the account open).</summary>
     Task<bool> TryValidateApiKeyAsync(string tenantId, string apiKeyHash);
 
+    /// <summary>The agent key of the account the hash is, while the account holds it and is open; null when none. A store that cannot answer throws.</summary>
+    Task<AgentKey?> TryGetAgentKeyAsync(string tenantId, string apiKeyHash);
+
     /// <summary>The node of the account the key opens, or null.</summary>
     Task<(bool Success, NodeRecord? Node)> TryFindNodeByKeyHashAsync(string tenantId, string apiKeyHash);
 

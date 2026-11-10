@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.Extensions.Options;
 using Windlet.Contracts;
 using Windlet.Contracts.Model;
+using Windlet.Contracts.Model.Platform;
 using Windlet.Services;
 using Windlet.Services.Platform;
 
@@ -50,17 +51,19 @@ public class ApiKeyAuthenticationHandler(
             return AuthenticateResult.NoResult();
 
         var hash = AuthConstants.Sha256Hex(extractedApiKey.ToString());
-        bool valid;
-        try { valid = await dataReader.TryValidateApiKeyAsync(tenantId, hash); }
+        AgentKey? key;
+        try { key = await dataReader.TryGetAgentKeyAsync(tenantId, hash); }
         catch (PlatformUnavailableException) { return Unavailable(); }
-        if (valid)
+        if (key is not null)
             _ = keyUses.Note(tenantId, hash);
-        if (valid)
+        if (key is not null)
             return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.Name, tenantId),
                 new Claim("AuthType", AuthTypes.ApiKey),
-                new Claim("TenantId", tenantId)
+                new Claim("TenantId", tenantId),
+                new Claim(CommandSenders.KeyIdClaim, key.Id),
+                new Claim(CommandSenders.KeyLabelClaim, key.Label)
             ], Scheme.Name)), Scheme.Name));
 
         var (read, node) = await dataReader.TryFindNodeByKeyHashAsync(tenantId, hash);
@@ -83,14 +86,20 @@ public class ApiKeyAuthenticationHandler(
         if (inWorkspace is { Person: { } holder, Role: not null })
             _ = keyUses.Note(holder, hash);
         if (inWorkspace is { Person: { } person, Role: { } role })
+        {
+            AgentKey? held;
+            try { held = await dataReader.TryGetAgentKeyAsync(person, hash); }
+            catch (PlatformUnavailableException) { return Unavailable(); }
             return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.Name, person),
                 new Claim("AuthType", AuthTypes.ApiKey),
                 new Claim("TenantId", person),
                 new Claim(WorkspaceAccess.WorkspaceIdClaim, tenantId),
-                new Claim(WorkspaceAccess.WorkspaceRoleClaim, role)
+                new Claim(WorkspaceAccess.WorkspaceRoleClaim, role),
+                .. held is null ? Array.Empty<Claim>() : [new Claim(CommandSenders.KeyIdClaim, held.Id), new Claim(CommandSenders.KeyLabelClaim, held.Label)]
             ], Scheme.Name)), Scheme.Name));
+        }
         if (inWorkspace.Person is not null) Context.Items[AnotherAccountsKey] = true;
 
         return AuthenticateResult.Fail("Invalid API key");

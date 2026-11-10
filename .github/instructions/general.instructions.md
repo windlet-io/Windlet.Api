@@ -18,7 +18,8 @@ holds every change to.
   knows (the menu's floors and price, a node key's hash). Every command either component is sent also carries its sender,
   `SenderId` and `SenderKind` from the credential (`CommandSender.Carry`), which no schema declares: the component lifts
   them into its facts' metadata as `sender-id` and `sender-kind` (behavioralstate/spec#149), the one record of who did
-  it, never an event's field. A query
+  it, never an event's field; an agent's also carries the key it was sent with, `SenderKey` and `SenderKeyLabel` (its id and
+  label, from the key door's claims, spec#311), recorded as `sender-key` and `sender-key-label`, never the key or its hash. A query
   is one registration in `Services/Queries` and one line in `Program.cs`. A recipe step references a live operation by
   its dataschema.
 - Two deny-by-default gates in front of every command: the host allow-list and the schema's scope against the

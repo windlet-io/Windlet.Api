@@ -72,6 +72,9 @@ public sealed class Order
     /// <summary>Who sent the order: the person (their own account's id) and how (person, agent), what a workspace's usage names.</summary>
     public string? OrderedBy { get; init; }
     public string? OrderedByKind { get; init; }
+    /// <summary>The agent key an agent's order was sent with, its id on the person's account and its label then (spec#311); null for a person's, or one taken before.</summary>
+    public string? OrderedByKey { get; init; }
+    public string? OrderedByKeyLabel { get; init; }
     public string Currency { get; init; } = "EUR";
     /// <summary>
     /// The floors the size set when the order was taken: a device's memory, the compute API at a version or newer, and the host memory

@@ -51,6 +51,9 @@ internal sealed class PlatformDocument
     /// <summary>Who sent the command a document's fact came from (spec#149), where the Synchroniser keeps it.</summary>
     public string? SenderId { get; set; }
     public string? SenderKind { get; set; }
+    /// <summary>An order's agent key, its id and label (spec#311); null for a person's, or one taken before.</summary>
+    public string? SenderKey { get; set; }
+    public string? SenderKeyLabel { get; set; }
 
     // An order (the ordering account's partition) and a node (its operator's), as the Synchroniser folds Windlet.Market's facts.
     public string? Cloud { get; set; }

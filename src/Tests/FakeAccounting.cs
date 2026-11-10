@@ -164,7 +164,7 @@ public sealed class FakeAccounting : IAccountStore
             Assert.That(request.DataContentType, Is.EqualTo("application/json"));
         });
         var data = (JsonObject)request.Data!;
-        Assert.That(data.Select(p => p.Key), Is.SubsetOf(AccountingCommands.Fields[schema!].Append(CommandSender.IdField).Append(CommandSender.KindField)), $"{schema} carries only what its schema declares, and its sender");
+        Assert.That(data.Select(p => p.Key), Is.SubsetOf(AccountingCommands.Fields[schema!].Append(CommandSender.IdField).Append(CommandSender.KindField).Append(CommandSender.KeyField).Append(CommandSender.KeyLabelField)), $"{schema} carries only what its schema declares, and its sender");
         lock (_gate)
         {
             _sent.Add(request);

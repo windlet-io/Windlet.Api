@@ -292,7 +292,7 @@ public static class Views
     {
         if (to > now) to = now;
         var jobs = new List<object>();
-        var byMember = new Dictionary<(string Member, string Kind), (double Seconds, double Cost, int Jobs)>();
+        var byMember = new Dictionary<(string Member, string Kind, string Key), (double Seconds, double Cost, int Jobs, string? Label)>();
         var totalSeconds = 0d;
         var totalCost = 0d;
         var spent = 0d;
@@ -324,15 +324,17 @@ public static class Views
             totalSeconds += seconds;
             totalCost += cost;
             var busy = (clipTo - clipFrom).TotalSeconds;
-            var who = (o.OrderedBy ?? "", o.OrderedByKind ?? "");
+            var who = (o.OrderedBy ?? "", o.OrderedByKind ?? "", o.OrderedByKind == CommandSender.Agent ? o.OrderedByKey ?? "" : "");
             var was = byMember.GetValueOrDefault(who);
-            byMember[who] = (was.Seconds + busy, was.Cost + cost, was.Jobs + 1);
+            byMember[who] = (was.Seconds + busy, was.Cost + cost, was.Jobs + 1, was.Label ?? (who.Item3.Length > 0 ? o.OrderedByKeyLabel : null));
             jobs.Add(new
             {
                 job = o.Job ?? o.Id,
                 order = o.Id,
                 ordered_by = o.OrderedBy,
                 ordered_by_kind = o.OrderedByKind,
+                ordered_by_key = o.OrderedByKind == CommandSender.Agent ? o.OrderedByKey : null,
+                ordered_by_key_label = o.OrderedByKind == CommandSender.Agent && o.OrderedByKey is not null ? o.OrderedByKeyLabel ?? "" : null,
                 cloud = o.Cloud,
                 peer = (string?)null,
                 size = SizeOf(o),
@@ -370,12 +372,14 @@ public static class Views
                 return (Retired: n.Node.Status == NodeStatuses.Retired, Ran: ran.Count > 0, View: new { node = n.Node.Name, seconds = Math.Round(ran.Values.Sum(), 3), gpus = cards });
             })
             .Where(n => !n.Retired || n.Ran).Select(n => n.View).OrderBy(n => n.node, StringComparer.Ordinal).ToArray();
-        var members = byMember.OrderByDescending(m => m.Value.Seconds).ThenBy(m => m.Key.Member, StringComparer.Ordinal)
+        var members = byMember.OrderByDescending(m => m.Value.Seconds).ThenBy(m => m.Key.Member, StringComparer.Ordinal).ThenBy(m => m.Key.Key, StringComparer.Ordinal)
             .Select(m => new
             {
                 member_id = m.Key.Member is { Length: > 0 } id ? id : null,
                 email = m.Key.Member is { Length: > 0 } named ? emails?.GetValueOrDefault(named) : null,
                 kind = m.Key.Kind is { Length: > 0 } kind ? kind : null,
+                key = m.Key.Key is { Length: > 0 } key ? key : null,
+                key_label = m.Key.Key is { Length: > 0 } ? m.Value.Label ?? "" : null,
                 seconds = Math.Round(m.Value.Seconds, 3),
                 cost = Math.Round(m.Value.Cost, 6),
                 jobs = m.Value.Jobs

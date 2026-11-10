@@ -307,7 +307,7 @@ person opens it with their own session or their own agent's key, and what they d
 ordered). `get-usage` is also the team view (spec#294), from the orders that ran, never readings: `nodes`, each of the account's own
 nodes with each card's run time in the window, whoever's job it was (another account's never named), and its `busy_share` of
 `window_seconds`, read only for a window with a `from`; and `members`, who ran the account's jobs, by `member_id` and the email `list-workspace-members`
-gives, a person on a page apart from their agent. What it cannot read is null, and the bill still answers. The doors read the person's Member document at every call, so someone removed is refused from their next call (401 for a
+gives, a person on a page apart from their agent, and each agent key apart by its `key` and `key_label` (spec#311: the key door's claims name the key, the components record its id and label in the order's metadata, so a revoked key still reads by its label; an order taken before reads as an agent row with no key). What it cannot read is null, and the bill still answers. The doors read the person's Member document at every call, so someone removed is refused from their next call (401 for a
 key, 403 for a session, as on any other account's route), their open stream ends at its next keepalive and the registry stops
 giving them tokens. A workspace whose account reads closed opens for nobody, from when `close-workspace` is answered. With best-cli a person works there on their own connection: `best --tenant <workspaceId> query <connection> get-orders`.
 

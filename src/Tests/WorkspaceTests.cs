@@ -454,6 +454,48 @@ public class WorkspaceTests
     }
 
     [Test]
+    public async Task The_workspaces_usage_names_each_of_a_members_agent_keys_apart_by_its_label_and_a_revoked_one_still_by_its_label()
+    {
+        var workspace = await WithMemberAsync();
+        var (nodeKey, node, _) = await Testbed.NodeKeyFor(_factory, workspace, "lab-keys");
+        _factory.Market.Up(workspace, node);
+        using var session = _factory.WithSession(_member);
+        var minted = (await Created(await Send(session, _member, "generate-api-key", "GenerateApiKey", new { TenantId = _member, Label = "ci runner" }))).GetProperty("answer");
+        var (ciKey, ciId) = (minted.GetProperty("access_token").GetString()!, minted.GetProperty("key_id").GetString()!);
+        var firstKey = _factory.Accounting.Account(_member)!.AgentKeys.First();
+        using var ci = _factory.WithKey(ciKey);
+
+        var byFirst = (await Created(await _memberAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
+        var byCi = (await Created(await ci.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
+        var byCiAgain = (await Created(await ci.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
+        foreach (var (order, device) in new[] { (byFirst, "gpu-0"), (byCi, "gpu-1"), (byCiAgain, "gpu-2") })
+        {
+            _factory.Market.Place(order, workspace, node, device);
+            _factory.Market.Start(order);
+        }
+        await Created(await Send(session, _member, "revoke-api-key", "RevokeApiKey", new { TenantId = _member, KeyId = ciId }));
+
+        var usage = await Read(_ownerAgent, workspace, "get-usage");
+        var rows = usage.GetProperty("members").EnumerateArray().Where(m => m.GetProperty("member_id").GetString() == _member).ToDictionary(m => m.GetProperty("key").GetString()!);
+        var jobs = usage.GetProperty("jobs").EnumerateArray().ToDictionary(j => j.GetProperty("order").GetString()!);
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows.Keys, Is.EquivalentTo(new[] { firstKey.Id, ciId }), "one row for each of the member's agent keys");
+            Assert.That((rows[ciId].GetProperty("key_label").GetString(), rows[ciId].GetProperty("kind").GetString(), rows[ciId].GetProperty("jobs").GetInt32()), Is.EqualTo(("ci runner", "agent", 2)),
+                "the revoked key's jobs still read by its label (spec#311)");
+            Assert.That((rows[firstKey.Id].GetProperty("key_label").GetString(), rows[firstKey.Id].GetProperty("jobs").GetInt32()), Is.EqualTo((firstKey.Label, 1)));
+            Assert.That((jobs[byCi].GetProperty("ordered_by_key").GetString(), jobs[byCi].GetProperty("ordered_by_key_label").GetString()), Is.EqualTo((ciId, "ci runner")));
+            Assert.That(usage.GetRawText(), Does.Not.Contain(ciKey), "the key itself is never read back");
+        });
+
+        var page = (await Created(await Send(session, workspace, "run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Size = "small", Image = "busybox:1.36" }))).GetProperty("id").GetString()!;
+        _factory.Market.Place(page, workspace, node, "gpu-3");
+        _factory.Market.Start(page);
+        var person = (await Read(_ownerAgent, workspace, "get-usage")).GetProperty("jobs").EnumerateArray().Single(j => j.GetProperty("order").GetString() == page);
+        Assert.That((person.GetProperty("ordered_by_kind").GetString(), person.GetProperty("ordered_by_key").ValueKind), Is.EqualTo(("person", JsonValueKind.Null)), "a person on a page names no key");
+    }
+
+    [Test]
     public async Task The_workspaces_usage_names_who_used_each_of_its_cards_and_how_busy_each_was_over_the_window()
     {
         const long GiB = 1024L * 1024 * 1024;

@@ -24,6 +24,10 @@ public static class AuthTypes
 /// </summary>
 public static class CommandSenders
 {
+    /// <summary>The claims an account key's door adds: which of the account's agent keys it is, by its id and its label (spec#311).</summary>
+    public const string KeyIdClaim = "KeyId";
+    public const string KeyLabelClaim = "KeyLabel";
+
     public static CommandSender? From(ClaimsPrincipal? user, string? onBehalfOf = null)
     {
         if (user?.Identity?.IsAuthenticated != true) return null;
@@ -32,7 +36,9 @@ public static class CommandSenders
         {
             AuthTypes.PlatformApiKey => CommandSender.Parse(onBehalfOf) ?? CommandSender.OfSystem("platform"),
             AuthTypes.NodeKey => user.FindFirst("Node")?.Value is { Length: > 0 } node ? new CommandSender($"{tenant}/{node}", CommandSender.Node) : null,
-            AuthTypes.ApiKey or AuthTypes.BestToken => tenant is { Length: > 0 } ? new CommandSender(tenant, CommandSender.Agent) : null,
+            AuthTypes.ApiKey or AuthTypes.BestToken => tenant is { Length: > 0 }
+                ? new CommandSender(tenant, CommandSender.Agent, user.FindFirst(KeyIdClaim)?.Value, user.FindFirst(KeyIdClaim) is null ? null : user.FindFirst(KeyLabelClaim)?.Value ?? "")
+                : null,
             AuthTypes.Session => tenant is { Length: > 0 } ? new CommandSender(tenant, CommandSender.Person) : null,
             AuthTypes.AdminSession or AuthTypes.AdminKey => user.FindFirst("AdminId")?.Value is { Length: > 0 } admin ? new CommandSender(admin, CommandSender.Admin) : null,
             _ => null

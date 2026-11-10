@@ -283,6 +283,8 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         Model = d.Model,
         OrderedBy = d.SenderId,
         OrderedByKind = d.SenderKind,
+        OrderedByKey = d.SenderKey,
+        OrderedByKeyLabel = d.SenderKeyLabel,
         Image = d.Image ?? string.Empty,
         DeadlineSeconds = d.DeadlineSeconds,
         PricePerSecond = d.PricePerSecond ?? 0,
