@@ -80,6 +80,13 @@ def found_setting():
     return next(x["value"] for x in r["settings"] if x["name"] == SETTING)
 
 
+def own_disk():
+    s, r = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/get-platform-settings", headers=AS_ADMIN)
+    if s != 200:
+        fail(f"get-platform-settings answered {s}")
+    return next(int(x["value"]) for x in r["settings"] if x["name"] == "market.own_disk_bytes")
+
+
 def put_back(value):
     s, r = setting(value)
     if s != 201:
@@ -193,12 +200,14 @@ own, node_key, own_report = up_node(renter, "own-h100", "GPU-own-0")
 listed = eventually("the account's menu listing its card up and free", lambda: (m := own_model(renter, renter_key)) and m["devices"] == 1 and m["devices_free"] == 1 and m)
 if (listed["model"], listed["memory_bytes"], listed["compute"]["api"]) != (H100, 80 << 30, "cuda"):
     fail(f"get-menu does not state the card from its readings: {listed}")
+if listed["disk_bytes"] != own_disk():
+    fail(f"own_models' disk is not market.own_disk_bytes ({own_disk()}): {listed['disk_bytes']}")
 s, public = http("GET", f"{API}/api/best/public/queries/get-menu")
 if s != 200 or public.get("own_models"):
     fail(f"the public surface lists own models: {s} {str(public.get('own_models'))[:200]}")
 if "own-h100" in json.dumps(listed) or own in json.dumps(listed) or "GPU-own-0" in json.dumps(listed):
     fail(f"own_models names the node or the device: {listed}")
-print("ok: get-menu lists the card by its model, one up and free; the public surface lists none", flush=True)
+print("ok: get-menu lists the card by its model, one up and free, with market.own_disk_bytes as its disk; the public surface lists none", flush=True)
 
 first, answer = run_job(renter, renter_key, {"Model": " nvidia h100 80gb HBM3"})
 if answer[0] != 201:
