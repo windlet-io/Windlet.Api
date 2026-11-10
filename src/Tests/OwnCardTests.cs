@@ -251,7 +251,8 @@ public class OwnCardTests
         {
             Assert.That((own.GetProperty("offer").GetString(), own.GetProperty("model").ValueKind), Is.EqualTo(("own", JsonValueKind.Null)));
             Assert.That(own.GetProperty("disk_gib").GetInt64(), Is.EqualTo(50 + 25 + 50), "the system's, the 25 GiB image bound's images and the larger of the 50 GiB floor and market.own_disk_bytes");
-            Assert.That((own.GetProperty("memory_gib").GetInt64(), own.GetProperty("job_memory_gib").GetInt64(), own.GetProperty("image_bound_gib").GetInt64()), Is.EqualTo((8L, 0L, 25L)));
+            Assert.That((own.GetProperty("memory_gib").GetInt64(), own.GetProperty("job_memory_gib").GetInt64(), own.GetProperty("image_bound_gib").GetInt64()), Is.EqualTo((12L, 4L, 25L)),
+                "the host's 8 GiB and the 4 GiB a job holds when its order names no memory, as Windlet.Node's DEFAULT_JOB_MEMORY");
             Assert.That(own.GetProperty("link_bytes_per_second").ValueKind, Is.EqualTo(JsonValueKind.Null));
             Assert.That(answer.GetProperty("note").GetString(), Does.Contain("offer own with no model").And.Contain("image_bound_bytes").And.Contain("is no floor"));
         });

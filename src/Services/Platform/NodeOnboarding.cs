@@ -49,6 +49,12 @@ public static class NodeOnboarding
     /// <summary>A node's owner settings its startup script writes, each in GiB; left out, the node's own default, and for job memory the machine's less <see cref="ReservedGiB"/>.</summary>
     public sealed record OwnerSettings(long? DiskFloorGiB, long? ImageBoundGiB, long? JobMemoryGiB);
 
+    /// <summary>
+    /// The memory a job holds of its node's job memory when its order names none, as an order by an own card does: Windlet.Node's
+    /// DEFAULT_JOB_MEMORY (settings.rs), held against the pool the script sets, the machine's less <see cref="ReservedGiB"/>.
+    /// </summary>
+    public const long OwnJobMemoryGiB = 4;
+
     /// <summary>The image bound a node pulls to when its env names none: Windlet.Node's WINDLET_IMAGE_BOUND default.</summary>
     public const long DefaultImageBoundGiB = 25;
 
@@ -57,9 +63,9 @@ public static class NodeOnboarding
     /// settings hold it: its disk (<see cref="SystemGiB"/>, the offer's image room floor, and the larger of the disk floor and the offer's disk:
     /// Windlet.Node holds the floor only while it pulls, and makes the order's disk after the pull, beside the image), its memory (the offer's host memory for the jobs and <see cref="ReservedGiB"/> for the host), the image
     /// bound its node must pull to, and the link it must measure. In whole GiB, rounded up. For a node on an account (<paramref name="ownCards"/>),
-    /// first what the account's own cards need, whatever the card (spec#310): an order by Model holds no host memory, image room or link floor
-    /// (0 or null, none), so its disk is the system's, the images it holds up to the image bound the script writes, and the larger of the disk
-    /// floor and market.own_disk_bytes, and its memory the host's alone. The fleet's node takes no order by Model, so it has no such entry.
+    /// first what the account's own cards need, whatever the card (spec#310): an order by Model holds no image room or link floor, so its disk is
+    /// the system's, the images it holds up to the image bound the script writes, and the larger of the disk floor and market.own_disk_bytes, and
+    /// its memory the host's and the <see cref="OwnJobMemoryGiB"/> each job holds. The fleet's node takes no order by Model, so it has no such entry.
     /// </summary>
     public static JsonArray NeedsOf(Menu shown, OwnerSettings owner, bool ownCards = false)
     {
@@ -71,8 +77,8 @@ public static class NodeOnboarding
             ["offer"] = Placement.OwnOffer,
             ["model"] = null,
             ["disk_gib"] = SystemGiB + bound + Math.Max(floor, Gib(shown.OwnDiskBytes)),
-            ["memory_gib"] = ReservedGiB,
-            ["job_memory_gib"] = 0,
+            ["memory_gib"] = ReservedGiB + OwnJobMemoryGiB,
+            ["job_memory_gib"] = OwnJobMemoryGiB,
             ["image_bound_gib"] = bound,
             ["link_bytes_per_second"] = null
         };
@@ -117,7 +123,7 @@ public static class NodeOnboarding
             ["expires_at"] = expiresAt,
             ["needs"] = needs.DeepClone(),
             ["startup_script"] = Script(origin, account, node, (string)pending[TokenField]!, expiresAt, owner),
-            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} needs says, for each offer on the menu, the machine a node needs to take its orders with no DiskBytes past the offer's own: disk_gib (the system's {SystemGiB} GiB, the offer's image room, and the larger of the disk floor and the offer's disk, since the floor is held only while the image is pulled and the order's disk is made after it, all on one disk), memory_gib as MemTotal counts it (job_memory_gib for its jobs and {ReservedGiB} GiB for the host), image_bound_gib, the least image bound its node pulls to, and link_bytes_per_second, the least its link must measure to the registry; an image_bound_gib or job_memory_gib of 0, or a null link_bytes_per_second, is no floor, so any machine meets it; a card sells as its model's offer, so choose the machine by its card's.{(ownCards ? $" The first entry, offer own with no model, is what any card of the account's own needs for run-job's Model orders, whatever its model, the catalogue's or not: the images it holds up to the image bound this script writes ({owner.ImageBoundGiB ?? DefaultImageBoundGiB} GiB: an own order's image larger than it waits, saying image, until set-node-setting raises image_bound_bytes, as io.windlet.workflows.change-a-node-setting leads), the disk such an order takes (market.own_disk_bytes, unless its DiskBytes names another) and no memory floor past the host's." : "")}{Short(needs, owner)} It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. {((bool)pending[OpensField]! ? "get-node shows it onboarding until the machine has claimed it, then open, and it takes this account's orders from then on: there is nothing more to send." : "get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node.")}"
+            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} needs says, for each offer on the menu, the machine a node needs to take its orders with no DiskBytes past the offer's own: disk_gib (the system's {SystemGiB} GiB, the offer's image room, and the larger of the disk floor and the offer's disk, since the floor is held only while the image is pulled and the order's disk is made after it, all on one disk), memory_gib as MemTotal counts it (job_memory_gib for its jobs and {ReservedGiB} GiB for the host), image_bound_gib, the least image bound its node pulls to, and link_bytes_per_second, the least its link must measure to the registry; an image_bound_gib or job_memory_gib of 0, or a null link_bytes_per_second, is no floor, so any machine meets it; a card sells as its model's offer, so choose the machine by its card's.{(ownCards ? $" The first entry, offer own with no model, is what any card of the account's own needs for run-job's Model orders, whatever its model, the catalogue's or not: the images it holds up to the image bound this script writes ({owner.ImageBoundGiB ?? DefaultImageBoundGiB} GiB: an own order's image larger than it waits, saying image, until set-node-setting raises image_bound_bytes, as io.windlet.workflows.change-a-node-setting leads), the disk such an order takes (market.own_disk_bytes, unless its DiskBytes names another) and memory_gib for one job at a time: each holds {OwnJobMemoryGiB} GiB of the jobs' memory, so the jobs run at once on the machine are as many as that memory holds." : "")}{Short(needs, owner)} It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. {((bool)pending[OpensField]! ? "get-node shows it onboarding until the machine has claimed it, then open, and it takes this account's orders from then on: there is nothing more to send." : "get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node.")}"
         };
     }
 
