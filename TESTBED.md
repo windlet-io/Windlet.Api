@@ -157,11 +157,14 @@ A lane that makes an account makes a real one, in the store every testbed on the
    dies half way still cleans. `KEEP=1` is the only way to keep it standing.
 2. A test account is an `e2e-` id onboarded with an `@example.com` address, and nothing else ever is.
 3. The account lives in its streams, not in its document: the cleanup tombstones its `WindletAccounting-*` streams and its
-   registrations' (`ES-HardDelete`), then deletes its partition and their documents from `windlet-platform-dev`, and its
+   registrations' (`ES-HardDelete`) and its orders' and nodes' `WindletMarket-*` streams, found by their events' `tenant-id`
+   as well as in the index, so an order the Synchroniser had not folded yet goes too; once the index holds each of those, it
+   deletes its partition and their documents from `windlet-platform-dev`, so none lands after it as an order market-pm still
+   acts on (spec#313), and its
    nodes' readings (`windlet-telemetry-dev` and their history) and its jobs' logs from the telemetry's store on 5188 once
    the telemetry's queues are read (the sweep takes those that land later). Until a scavenge drops the events, a
    Synchroniser start within the day folds the run back (the `TestAccounts` rule: older test accounts are skipped), so
-   every run first sweeps the index of the `e2e-` accounts whose stream is tombstoned. A cleanup that could not finish
+   every run first sweeps the index of the `e2e-` accounts whose stream is tombstoned, their market streams with them. A cleanup that could not finish
    ends the run red (`CLEANUP RED`), whatever the lane said before. The fake-node lane's `-Keep` keeps its account too.
 4. A lane publishes nothing until its consumer is there: a command left in a queue makes its account after the cleanup.
 5. A new lane without its cleanup is not finished. `testbed/e2e_support.py` holds it (`require_consumer`, `sweep`,

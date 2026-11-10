@@ -3,7 +3,9 @@
 A lane's account is a real one in the store every testbed on the machine shares, so the lane registers `Cleanup.run` with
 atexit the moment the account exists: its nodes' keys are revoked through the API (so market-pm places nothing more on
 them), the account's (and its registrations') WindletAccounting streams and its orders' and nodes' WindletMarket streams
-are tombstoned in KurrentDB, then their documents are deleted from the index, and from the telemetry store its nodes'
+are tombstoned in KurrentDB, the market's found both from the index and by their events' tenant-id in $all, so an order the
+Synchroniser had not folded yet goes too (spec#313); once the index holds a document for each of those, their documents are
+deleted from the index, so none lands after the cleanup as a live order market-pm keeps acting on; and from the telemetry store its nodes'
 readings (the latest and the history) and its jobs' logs; a cleanup that could not finish ends the run red. A tombstoned
 stream's events stay in $all until a scavenge, so a Synchroniser started within the day folds a run back: `sweep()` first
 deletes the e2e accounts and registrations whose stream is tombstoned.
@@ -221,7 +223,7 @@ def labelled_registrations(prefix):
 
 
 def sweep():
-    """The e2e accounts and registrations a Synchroniser restart folded back after their run tombstoned them."""
+    """The e2e accounts and registrations a Synchroniser restart folded back after their run tombstoned them, with their orders' and nodes' market streams."""
     s, r = http("POST", f"{ES}/{INDEX}/_search?size=0",
                 {"query": {"prefix": {"partition.keyword": "e2e-"}}, "aggs": {"p": {"terms": {"field": "partition.keyword", "size": 500}}}})
     if s == 404:
@@ -231,6 +233,11 @@ def sweep():
     for bucket in r["aggregations"]["p"]["buckets"]:
         partition = bucket["key"]
         if tombstoned(f"WindletAccounting-ManagingAccount-{partition}"):
+            # Its orders' and nodes' market streams go too, so an order its run left open ends for good (spec#313).
+            for kind, mid, _ in market_documents(partition) or []:
+                stream = f"WindletMarket-{'Ordering' if kind == 'Order' else 'Hosting'}-{mid}"
+                if not tombstoned(stream):
+                    http("DELETE", f"{KURRENT}/streams/{urllib.parse.quote(stream, safe='')}", headers={"ES-HardDelete": "true"}, auth="admin:changeit")
             print(f"swept {delete_partition(partition)} document(s) of {partition}, folded back after its run")
     # A lane's workspace folded back: its partition is a plain uuid and its invitations are the platform's.
     for workspace in lane_workspaces() or set():
@@ -305,11 +312,13 @@ class Cleanup:
         self.registrations.add(registration_id)
 
     def _run_streams(self):
-        # The run's other streams, walking $all back from its head to the store's time when the run started; None when the
-        # walk could not finish.
+        # The run's other streams, walking $all back from its head to the store's time when the run started: the account's
+        # WindletAccounting streams by name, and its orders' and nodes' WindletMarket streams by their events' tenant-id
+        # (spec#313); None when the walk could not finish.
         if self.started is None:
             return None
-        streams, url = set(), f"{KURRENT}/streams/%24all/head/backward/500"
+        streams, url = set(), f"{KURRENT}/streams/%24all/head/backward/500?embed=body"
+        self.market_streams = set()
         for _ in range(200):
             try:
                 s, page = http("GET", url, headers=ATOM, auth="admin:changeit")
@@ -321,14 +330,36 @@ class Cleanup:
                 sid = e.get("title", "").split("@", 1)[-1]
                 if sid.startswith("WindletAccounting-") and sid.endswith(self.tenant):
                     streams.add(sid)
+                if sid.startswith("WindletMarket-") and self._of_tenant(e):
+                    streams.add(sid)
+                    self.market_streams.add(sid)
                 when = kurrent_time(e)
                 if when and when < self.started:
                     return streams
             nxt = [l["uri"] for l in page.get("links", []) if l.get("relation") == "next"]
             if not nxt:
                 return streams
-            url = nxt[0]
+            url = nxt[0] if "embed=" in nxt[0] else nxt[0] + "?embed=body"
         return None
+
+    def _of_tenant(self, entry):
+        try:
+            meta = json.loads(entry.get("metaData") or "{}")
+        except (TypeError, ValueError):
+            return False
+        return isinstance(meta, dict) and meta.get("tenant-id") == self.tenant
+
+    def _folded(self, market_streams, seconds=30):
+        # The market streams whose document the index does not hold yet, after waiting up to `seconds` for the Synchroniser:
+        # a document deleted before it is folded would land after the cleanup.
+        ids = {sid.split("-", 2)[2] for sid in market_streams}
+        deadline = time.time() + seconds
+        while True:
+            held = market_documents(self.tenant)
+            missing = ids - {mid for _, mid, _ in held} if held is not None else ids
+            if not missing or time.time() >= deadline:
+                return missing
+            time.sleep(1)
 
     def run(self):
         if os.environ.get("KEEP") == "1":
@@ -382,6 +413,12 @@ class Cleanup:
             print(f"tombstoned {shown}: {s}")
             if s not in (204, 404, 410):
                 problems.append(f"{shown} answered {s} to its tombstone")
+        try:
+            unfolded = self._folded(getattr(self, "market_streams", set()))
+        except Exception:
+            unfolded = {"(the index could not be read)"}
+        if unfolded:
+            problems.append(f"the Synchroniser had not folded {len(unfolded)} of the run's market streams within 30 s, so their documents may land after this cleanup: {sorted(unfolded)[:3]}")
         try:
             deleted = delete_partition(self.tenant)
         except Exception:

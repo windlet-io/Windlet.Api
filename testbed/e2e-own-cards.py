@@ -22,7 +22,7 @@ import time
 import urllib.parse
 import uuid
 
-from e2e_support import API, ES, INDEX, MARKET_QUEUE, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer
+from e2e_support import API, ES, INDEX, MARKET_QUEUE, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
 
 SETTING = "market.own_nodes_only"
 AS_ADMIN = {"X-Api-Key": PLATFORM_KEY, "X-On-Behalf-Of": "admin:e2e-admin-testbed", "Content-Type": "application/cloudevents+json"}
@@ -181,6 +181,7 @@ def refused(what, answer, *words):
 
 
 require_consumer()
+sweep()
 found = found_setting()
 atexit.register(put_back, found)
 s, r = setting(0)
