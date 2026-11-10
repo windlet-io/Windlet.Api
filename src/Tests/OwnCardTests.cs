@@ -404,6 +404,26 @@ public class OwnCardTests
     }
 
     [Test]
+    public void Every_recipe_that_has_an_agent_tell_a_price_or_a_bill_says_it_holds_only_while_get_menu_says_charged()
+    {
+        var quoting = new System.Text.RegularExpressions.Regex(@"(?i)(price per second|bounds the bill|will pay|it costs until|costs for it|billed by the second)");
+        var unqualified = BestWorkflowCatalogue.Names().Keys
+            .Select(id => (id, recipe: JsonSerializer.SerializeToElement(BestWorkflowCatalogue.BuildRecipe(id, "https://h")!, JsonSerializerOptions.Web)))
+            .Where(r => r.recipe.TryGetProperty("steps", out _) && !r.id.Contains("cash") && !r.id.Contains("invoice") && !r.id.Contains("price") && !r.id.Contains("menu"))
+            .SelectMany(r => Texts(r.recipe).Where(t => quoting.IsMatch(t) && !t.Contains("charged")).Select(t => $"{r.id}: {t[..Math.Min(120, t.Length)]}"))
+            .ToList();
+        Assert.That(unqualified, Is.Empty, "while market.own_nodes_only holds no order is charged, and an agent quotes no price (spec#315)");
+
+        static IEnumerable<string> Texts(JsonElement e) => e.ValueKind switch
+        {
+            JsonValueKind.String => [e.GetString()!],
+            JsonValueKind.Object => e.EnumerateObject().SelectMany(p => Texts(p.Value)),
+            JsonValueKind.Array => e.EnumerateArray().SelectMany(Texts),
+            _ => []
+        };
+    }
+
+    [Test]
     public async Task The_public_menu_fails_closed_when_the_platform_settings_cannot_be_read()
     {
         using var anonymous = _factory.CreateClient();
