@@ -379,6 +379,31 @@ public class OwnCardTests
     }
 
     [Test]
+    public async Task An_accounts_menu_says_no_order_is_charged_while_own_nodes_only_holds_and_charged_otherwise()
+    {
+        await Node(_renter, "own-h100", Card(H100));
+        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
+        using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
+        var before = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
+        Assert.That(before.GetProperty("charged").GetBoolean(), Is.True, "an order off the account's own nodes is charged at its price");
+        var set = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 1 }));
+        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
+        try
+        {
+            var mine = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
+            Assert.Multiple(() =>
+            {
+                Assert.That(mine.GetProperty("charged").GetBoolean(), Is.False, "every order runs on the account's own nodes, at no price (spec#293)");
+                Assert.That(mine.GetProperty("sizes").GetArrayLength(), Is.GreaterThan(0), "the figures are still answered, for when it is lifted");
+            });
+        }
+        finally
+        {
+            await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 0 }));
+        }
+    }
+
+    [Test]
     public async Task The_public_menu_fails_closed_when_the_platform_settings_cannot_be_read()
     {
         using var anonymous = _factory.CreateClient();
