@@ -219,6 +219,8 @@ public class StackTests
     [TestCase("/input/a/", "input", "not a key")]
     [TestCase("/input/a.txt\n", "input", "not a key")]
     [TestCase("/input/my text.txt", "input", "not a key")]
+    [TestCase("/input/orders/x.txt", "input", "not a key")]
+    [TestCase("/input/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a", "input", "not a key")]
     [TestCase("-0.5\n", "number", "not a number")]
     [TestCase("-5 ", "integer", "not a number")]
     public void A_default_that_is_not_plainly_its_type_is_refused(string value, string type, string fault)

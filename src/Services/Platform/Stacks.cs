@@ -74,11 +74,9 @@ public sealed record OrderTemplate(string Name, string Title, string Description
 
     private static bool IsInput(string value) =>
         value.StartsWith(InputRoot, StringComparison.Ordinal)
-        && value.Length - InputRoot.Length <= InputKeyMost
-        && value[InputRoot.Length..].Split('/') is var parts
-        && parts.All(p => KeyPart.IsMatch(p) && p != "." && p != "..");
-
-    private const int InputKeyMost = 256;
+        && value[InputRoot.Length..] is var key
+        && Storage.ObjectKeys.Refusal(key, "Inputs") is null
+        && key.Split('/').All(p => KeyPart.IsMatch(p) && p != "." && p != "..");
 
     private static readonly Regex KeyPart = new(@"^[A-Za-z0-9._-]+\z", RegexOptions.CultureInvariant);
 }
