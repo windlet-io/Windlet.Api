@@ -60,7 +60,7 @@ public sealed record OrderTemplate(string Name, string Title, string Description
             if (!ArgumentTypes.Contains(a.Type)) return $"{Name}: {a.Flag} has type {a.Type}, not one of {string.Join(", ", ArgumentTypes)}";
             var value = DefaultOf(a);
             var numeric = a.Type is "integer" or "number";
-            if (value is null || (value.StartsWith('-') && !(numeric && Number.IsMatch(value)))) return $"{Name}: {a.Flag} has no value after it in args";
+            if (value is null || (value.StartsWith('-') && !(numeric && value.Length > 1 && char.IsAsciiDigit(value[1])))) return $"{Name}: {a.Flag} has no value after it in args";
             if (!numeric && (a.Min is not null || a.Max is not null)) return $"{Name}: {a.Flag} is {a.Type} and takes no range";
             if (a.Type == "input" && !IsInput(value)) return $"{Name}: {a.Flag} is an input whose default is not a key under {InputRoot}";
             if (!numeric) continue;
@@ -74,8 +74,13 @@ public sealed record OrderTemplate(string Name, string Title, string Description
 
     private static bool IsInput(string value) =>
         value.StartsWith(InputRoot, StringComparison.Ordinal)
+        && value.Length - InputRoot.Length <= InputKeyMost
         && value[InputRoot.Length..].Split('/') is var parts
-        && parts.All(p => p.Length > 0 && p != "." && p != "..");
+        && parts.All(p => KeyPart.IsMatch(p) && p != "." && p != "..");
+
+    private const int InputKeyMost = 256;
+
+    private static readonly Regex KeyPart = new(@"^[A-Za-z0-9._-]+\z", RegexOptions.CultureInvariant);
 }
 
 public sealed record TemplateArgument(string Flag, string Title, string Description, string Type, double? Min = null, double? Max = null);

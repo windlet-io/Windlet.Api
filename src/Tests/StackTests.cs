@@ -184,6 +184,8 @@ public class StackTests
             new("--name", "Name", "What it is called.", "text"),
             new("--data", "Text", "What it learns.", "input")).Fault(), Is.Null);
         Assert.That(Train().Fault(), Is.Null, "a template need explain none");
+        Assert.That(new OrderTemplate("t", "T", "D.", TemplateImage, ["--data", "/input/" + new string('a', 257)], 60, [new("--data", "Text", "What.", "input")]).Fault(), Does.Contain("not a key"), "a key is at most 256 bytes, as run-job's Inputs takes it");
+        Assert.That(new OrderTemplate("t", "T", "D.", TemplateImage, ["--data", "/input/data/text-1_a.txt"], 60, [new("--data", "Text", "What.", "input")]).Fault(), Is.Null);
         Assert.That(new OrderTemplate("t", "T", "D.", TemplateImage, ["--seed", "-1", "--shift", "-0.5"], 60,
             [new("--seed", "Seed", "Which run.", "integer", -1, 100), new("--shift", "Shift", "How far.", "number", -1, 1)]).Fault(), Is.Null, "a negative number is a value, not a flag");
     }
@@ -215,6 +217,10 @@ public class StackTests
     [TestCase("/input/../etc/passwd", "input", "not a key")]
     [TestCase("/input/a//b", "input", "not a key")]
     [TestCase("/input/a/", "input", "not a key")]
+    [TestCase("/input/a.txt\n", "input", "not a key")]
+    [TestCase("/input/my text.txt", "input", "not a key")]
+    [TestCase("-0.5\n", "number", "not a number")]
+    [TestCase("-5 ", "integer", "not a number")]
     public void A_default_that_is_not_plainly_its_type_is_refused(string value, string type, string fault)
     {
         var template = new OrderTemplate("t", "T", "D.", TemplateImage, ["--v", value], 60, [new("--v", "V", "What.", type, type == "input" ? null : 0, type == "input" ? null : 1)]);
