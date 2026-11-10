@@ -98,6 +98,14 @@ public class UnitTests
             Assert.That(ownUsage.GetProperty("jobs")[0].GetProperty("held").GetDouble(), Is.Zero);
             Assert.That(Views.Billed(own, t0.AddSeconds(200)), Is.EqualTo((100d, 0d)));
         });
+        var byFilter = new Order
+        {
+            Id = "o4", AccountId = "a", Size = "cuda-24gb", Asked = "cuda-24gb", Offer = "rtx-4090", Image = "x", PricePerSecond = 0.0004, QueuedAt = t0, NodeTenantId = "a",
+            Accepted = [new AcceptedOffer("rtx-4090", 0.0004, "RTX 4090", [])]
+        };
+        var receipt = JsonSerializer.SerializeToElement(Views.Receipt(byFilter), JsonSerializerOptions.Web);
+        Assert.That((receipt.GetProperty("price_per_second").GetDouble(), receipt.GetProperty("accepted")[0].GetProperty("price_per_second").GetDouble()), Is.EqualTo((0d, 0d)),
+            "placed on its own account's node, its receipt names no price (spec#293)");
         var usage = JsonSerializer.SerializeToElement(Views.Usage([finished, lost], null, t0.AddSeconds(200), t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web);
         var jobs = usage.GetProperty("jobs").EnumerateArray().ToList();
         Assert.Multiple(() =>

@@ -57,7 +57,7 @@ public static class Views
     public static object Receipt(Order o) => o.Asked is { } asked
         ? new
         {
-            asked, accepted = o.Accepted.Select(a => new { offer = a.Offer, model = a.Model, price_per_second = a.PricePerSecond }).ToArray(), offer = o.Offer, model = o.Model,
+            asked, accepted = o.Accepted.Select(a => new { offer = a.Offer, model = a.Model, price_per_second = OnOwnNode(o) ? 0 : a.PricePerSecond }).ToArray(), offer = o.Offer, model = o.Model,
             price_per_second = ChargedPerSecond(o), currency = o.Currency, disk_bytes = o.DiskBytes
         }
         : new { size = o.Size, price_per_second = ChargedPerSecond(o), currency = o.Currency, disk_bytes = o.DiskBytes };
@@ -267,8 +267,9 @@ public static class Views
 
     /// <summary>The seconds billed and the cost of an order the market metered at its end; null for one it did not.</summary>
     /// <summary>What a second of the order costs: nothing once it is placed on a node of its own account's, however it was ordered (spec#293), else its receipt's price.</summary>
-    public static double ChargedPerSecond(Order o) =>
-        o.NodeTenantId is { } nodeTenant && string.Equals(nodeTenant, o.AccountId, StringComparison.Ordinal) ? 0 : o.PricePerSecond;
+    public static double ChargedPerSecond(Order o) => OnOwnNode(o) ? 0 : o.PricePerSecond;
+
+    private static bool OnOwnNode(Order o) => o.NodeTenantId is { } nodeTenant && string.Equals(nodeTenant, o.AccountId, StringComparison.Ordinal);
 
     private static (double Seconds, double Cost)? Metered(Order o) =>
         o.BilledSeconds is { } seconds && o.BilledMillionths is { } millionths ? (seconds, millionths / 1_000_000d) : null;
