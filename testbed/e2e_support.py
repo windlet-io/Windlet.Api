@@ -303,6 +303,17 @@ class Cleanup:
         started = kurrent_now() if walk else None
         self.started = started - timedelta(seconds=5) if started else None
 
+    def since_account(self):
+        """The walk for a cleanup handed an account after its run (`e2e_support.py cleanup`): back to the account's first event,
+        so the orders it placed go by their tenant-id too and are folded before its documents go (spec#313)."""
+        try:
+            s, page = http("GET", f"{KURRENT}/streams/WindletAccounting-ManagingAccount-{self.tenant}/0/forward/1", headers=ATOM, auth="admin:changeit")
+        except Exception:
+            return
+        first = kurrent_time(page["entries"][-1]) if s == 200 and isinstance(page, dict) and page.get("entries") else None
+        if first is not None:
+            self.walk, self.started = True, first - timedelta(seconds=5)
+
     def stream(self, name):
         """A stream of the run's the account's name does not lead to: it goes with the account."""
         self.named.add(name)
@@ -459,6 +470,7 @@ if __name__ == "__main__":
         print("usage: e2e_support.py ready | cleanup <e2e-account> [<registration id> ...]")
         sys.exit(2)
     run = Cleanup(sys.argv[2], walk=False)  # the caller names what it made; the account stream goes by name
+    run.since_account()
     for rid in sys.argv[3:]:
         run.registration(rid)
     run.run()
