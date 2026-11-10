@@ -20,10 +20,10 @@
     {
       "name": "couch",
       "title": "Train a small GPT from scratch",
-      "description": "Trains couch, a small character-level GPT, from random weights on a text you give it, Shakespeare to start. Every 100 steps it prints its training and validation loss and a sample of what it writes, charted live in the order's Training tab; run it long and the validation loss turns up while the training loss keeps falling, which is overfitting. It keeps the weights of its lowest validation loss in /output as a checkpoint. On an RTX 5090 a step takes about 0.09 s, so 5,000 steps take about 8 minutes. Needs a driver that supports CUDA 13.",
+      "description": "Trains couch, a small character-level GPT, from random weights on a text you give it, Shakespeare to start. Every 100 steps it prints its training and validation loss and a sample of what it writes, charted live in the order's Training tab; run it long and the validation loss turns up while the training loss keeps falling, which is overfitting. It keeps the weights of its lowest validation loss in /output as a checkpoint. On an RTX 5090 a step takes about 0.09 s, so 5,000 steps take about 8 minutes and 30,000 about 46; it stops at two hours, room for a card half as fast. Needs a driver that supports CUDA 13.",
       "image": "ghcr.io/cameronpyne-smith/couch@sha256:ebdfc6989314472fbef148edb17c1549bda21dca35dbb08d2f23ab4496d0da24",
       "args": ["--input-data-path", "/input/shakespeare.txt", "--output-dir", "/output", "--max-steps", "5000"],
-      "deadline_seconds": 3600,
+      "deadline_seconds": 7200,
       "arguments": [
         { "flag": "--max-steps", "title": "Training steps", "description": "How many steps it trains for. More steps learn more of the text, and past the lowest validation loss the model starts to memorise it rather than learn from it.", "type": "integer", "min": 100, "max": 30000 },
         { "flag": "--input-data-path", "title": "Training text", "description": "A plain UTF-8 text file it learns to write like: the first 90% is trained on and the last 10% kept for validation.", "type": "input", "example": { "title": "Shakespeare (1.1 MB)", "url": "https://raw.githubusercontent.com/karpathy/char-rnn/6f9487a6fe5b420b7ca9afb0d7c078e37c1d1b4e/data/tinyshakespeare/input.txt", "bytes": 1115394, "sha256": "86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed" } }

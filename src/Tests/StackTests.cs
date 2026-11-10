@@ -279,6 +279,15 @@ public class StackTests
     }
 
     [Test]
+    public void Couchs_deadline_holds_its_most_steps_on_a_card_half_as_fast_as_the_one_it_was_proven_on()
+    {
+        const double ProvenSecondsPerStep = 0.092;
+        var couch = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "couch");
+        var steps = couch.Arguments!.Single(a => a.Flag == "--max-steps");
+        Assert.That(steps.Max!.Value * ProvenSecondsPerStep * 2, Is.LessThan(couch.DeadlineSeconds));
+    }
+
+    [Test]
     public void A_flag_explained_twice_or_an_argument_with_no_title_is_refused_by_name()
     {
         Assert.That(Train(new("--max-steps", "Steps", "How long.", "integer", 100, 20000), new("--max-steps", "Again", "Twice.", "integer", 100, 20000)).Fault(), Does.Contain("explained more than once"));
