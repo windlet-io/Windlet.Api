@@ -197,7 +197,8 @@ public class BestController(
         // The account a tenant command acts on is the route's: written here, so a payload that leaves it out is still partitioned.
         // Whatever shape the payload came in (a JsonElement from a plain JSON body, a JsonObject once an edge above rewrote it), so a
         // command that names no account never falls to a component's own default, such as onboard-node's platform fleet.
-        if (!IsPlatformCaller && !IsAdminCaller && CloudEventTenant.AsObject((object?)ce.Data) is { } payload && payload["TenantId"] is null)
+        if (!IsPlatformCaller && !IsAdminCaller && CloudEventTenant.AsObject((object?)ce.Data) is { } payload
+            && string.IsNullOrWhiteSpace(CloudEventTenant.ExtractString(payload, "TenantId")))
         {
             payload["TenantId"] = tenantId;
             ce.Data = payload;

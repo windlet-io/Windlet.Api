@@ -302,6 +302,10 @@ public class FleetTests
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         var forwarded = _factory.Market.SentOf("onboard-node").Single();
         Assert.That(forwarded["TenantId"]!.GetValue<string>(), Is.EqualTo(account), "the route's account, written at the edge whatever shape the payload came in");
+
+        var blank = await person.PostAsync($"/api/best/tenants/{account}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "lab-c", TenantId = "   " }));
+        Assert.That(blank.StatusCode, Is.EqualTo(HttpStatusCode.Created), await blank.Content.ReadAsStringAsync());
+        Assert.That(_factory.Market.SentOf("onboard-node").Last()["TenantId"]!.GetValue<string>(), Is.EqualTo(account), "a blank TenantId names no account either");
     }
 
     [Test]
