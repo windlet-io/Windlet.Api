@@ -181,6 +181,13 @@ public sealed class Menu
     [JsonIgnore]
     public long OwnDiskBytes { get; init; } = PlatformSettings.Find(PlatformSettings.MarketOwnDiskBytes)!.Default;
 
+    /// <summary>
+    /// The host memory a job of an order by an own card holds of its node's job memory (market.own_job_memory_bytes, spec#312): its default
+    /// until the settings lay theirs on (<see cref="SetBy"/>).
+    /// </summary>
+    [JsonIgnore]
+    public long OwnJobMemoryBytes { get; init; } = PlatformSettings.Find(PlatformSettings.MarketOwnJobMemoryBytes)!.Default;
+
     /// <summary>The most disk an order may ask for (run-job's DiskBytes, behavioralstate/spec#190); none sells no disk past a size's own.</summary>
     public long? MaxDiskBytes { get; init; }
 
@@ -209,6 +216,7 @@ public sealed class Menu
             Currency = Currency,
             StepBytes = PlatformSettings.Value(set, PlatformSettings.MarketMenuStepBytes),
             OwnDiskBytes = PlatformSettings.Value(set, PlatformSettings.MarketOwnDiskBytes),
+            OwnJobMemoryBytes = PlatformSettings.Value(set, PlatformSettings.MarketOwnJobMemoryBytes),
             MaxDiskBytes = MaxDiskBytes,
             ExtraDiskPricePerGibSecond = ExtraDiskPricePerGibSecond,
             Sizes = sized.Sizes,

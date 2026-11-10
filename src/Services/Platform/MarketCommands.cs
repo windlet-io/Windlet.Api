@@ -295,7 +295,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             ?? throw new InvalidPayloadException(models.Count == 0
                 ? $"Model: no node of this account reports a card, so none is named '{model}'. A node shows its card once it reports its readings (get-nodes), so a node already registered need only come up, and registering its name again replaces its key. A new machine comes on with onboard-node, which the account's owner, an admin or their agent sends, or with register-node, which its signed-in owner sends. Then read get-menu's own_models."
                 : $"Model: no node of this account reports a card named '{model}'. Its cards are {string.Join(", ", models.Select(m => m.Name))}: read get-menu's own_models and copy a model as it is.", new { field = "Model" });
-        return (Placement.OwnCard(card, Placement.OwnDisk(setMenu)), $"model {card.Name}", null);
+        return (Placement.OwnCard(card, Placement.OwnDisk(setMenu), setMenu.OwnJobMemoryBytes), $"model {card.Name}", null);
     }
 
     /// <summary>

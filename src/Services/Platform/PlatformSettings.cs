@@ -93,6 +93,7 @@ public static partial class PlatformSettings
     public const string MarketOwnNodesOnly = "market.own_nodes_only";
     public const string MarketMenuStepBytes = "market.menu_step_bytes";
     public const string MarketOwnDiskBytes = "market.own_disk_bytes";
+    public const string MarketOwnJobMemoryBytes = "market.own_job_memory_bytes";
     public const string ConsoleModel = "console.model";
     public const string ConsoleTurnsPerDay = "console.turns_per_day";
     /// <summary>
@@ -225,6 +226,8 @@ public static partial class PlatformSettings
             "The step get-menu's disk_most_bytes and image_most_bytes round down to, and the stream's Menu moves by, so an account reads no other account's order or image off a node's disk while nodes take any account's orders. 0: the exact figures, for a private fleet where every node serves only its own account (market.own_nodes_only on). Applies to get-menu and the streams from the next read."),
         new(MarketOwnDiskBytes, "Own card disk", "bytes", 50 * GiB, GiB, 10240 * GiB,
             "The disk an order by one of the account's own cards (run-job's Model, behavioralstate/spec#291) takes when it names no DiskBytes, and the disk get-menu's own_models states and counts its free cards by (behavioralstate/spec#308). A freshly onboarded machine should hold it, since a size's disk is what the marketplace sells and not what a team's own machine has free. An order names less, or more up to get-menu's max_disk_bytes, with DiskBytes. Keep it at most max_disk_bytes: above it, an order that names no DiskBytes is refused, naming this setting. Applies to get-menu and to orders taken from the next read; an order taken keeps its disk."),
+        new(MarketOwnJobMemoryBytes, "Own card job memory", "bytes", 4 * GiB, GiB, 1024 * GiB,
+            "The host memory a job of an order by one of the account's own cards (run-job's Model) holds of its node's job memory (behavioralstate/spec#312): the order records it, its node gives the job that much, and placement and get-menu's own_models count it against what the node's jobs share, so a node whose job memory is taken waits instead of failing the job. The default is what a node gives a job whose order names none. onboard-node's needs count it for the account's own cards. Applies to get-menu and to orders taken from the next read; an order taken keeps its memory."),
         .. Disks,
         .. NodeFloors
     ];

@@ -259,6 +259,36 @@ public class OwnCardTests
     }
 
     [Test]
+    public async Task An_own_order_records_the_memory_its_job_holds_and_own_models_counts_the_cards_a_nodes_job_memory_holds()
+    {
+        var (key, node, _) = await Testbed.NodeKeyFor(_factory, _renter, "own-three");
+        using (var client = _factory.WithKey(key))
+        {
+            object Gpu(int i) => new
+            {
+                id = $"GPU-own-{i}", vendor = "nvidia", name = H100, memory = new { total_bytes = 80 * GiB, free_bytes = 80 * GiB },
+                compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
+            };
+            var sent = await client.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("report-readings", "ReportReadings",
+                new { TenantId = _renter, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { Gpu(0), Gpu(1), Gpu(2) }, HostMemoryBytes = 8 * GiB, FreeDiskBytes = 400 * GiB }));
+            Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        }
+        _factory.Market.Up(_renter, node);
+        var h100 = (await OwnModels()).EnumerateArray().Single();
+        Assert.That((h100.GetProperty("devices").GetInt32(), h100.GetProperty("devices_free").GetInt32()), Is.EqualTo((3, 2)),
+            "8 GiB of job memory holds two jobs of market.own_job_memory_bytes' 4 GiB, so the third card reads taken (spec#312)");
+
+        var order = Guid.NewGuid().ToString();
+        var placed = await RunJob(order, new { Model = H100 });
+        Assert.That(placed.StatusCode, Is.EqualTo(HttpStatusCode.Created), await placed.Content.ReadAsStringAsync());
+        Assert.That(_factory.Market.SentOf("run-job").Last()["HostMemoryBytes"]!.GetValue<long>(), Is.EqualTo(4 * GiB), "the order records the memory its node gives its job");
+
+        _factory.Accounting.HoldPlatformSetting(PlatformSettings.MarketOwnJobMemoryBytes, (8 * GiB).ToString());
+        h100 = (await OwnModels()).EnumerateArray().Single();
+        Assert.That(h100.GetProperty("devices_free").GetInt32(), Is.EqualTo(1), "the setting is what is counted");
+    }
+
+    [Test]
     public async Task Get_node_tells_the_nodes_free_disk()
     {
         await Node(_renter, "own-h100", Card(H100), freeDisk: 148 * GiB);

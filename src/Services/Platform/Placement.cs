@@ -249,10 +249,11 @@ public static class Placement
 
     /// <summary>
     /// The floors an order by an own card is held to (spec#291): the card by its name, its device memory and compute API as its readings say,
-    /// no host memory or node floor (the account's own machines are its own to size), the disk the order holds and no price.
+    /// the host memory its job holds of the node's job memory (market.own_job_memory_bytes, spec#312), which the node gives it and placement
+    /// counts as it counts any order's, no node floor (the account's own machines are its own to size), the disk the order holds and no price.
     /// </summary>
-    public static Size OwnCard(OwnModel model, long? diskBytes) =>
-        new(OwnOffer, null, model.MemoryBytes, new Compute(model.Api, null), null, 1, 0, diskBytes, [model.Name]);
+    public static Size OwnCard(OwnModel model, long? diskBytes, long hostMemoryBytes) =>
+        new(OwnOffer, null, model.MemoryBytes, new Compute(model.Api, null), hostMemoryBytes, 1, 0, diskBytes, [model.Name]);
 
     /// <summary>
     /// The disk an order by an own card takes unless its DiskBytes names another (spec#291): market.own_disk_bytes (spec#308), never a size's,
