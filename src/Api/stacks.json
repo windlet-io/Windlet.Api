@@ -16,6 +16,18 @@
       "image": "nvidia/cuda:13.0.1-base-ubuntu24.04",
       "args": ["nvidia-smi"],
       "deadline_seconds": 1800
+    },
+    {
+      "name": "couch",
+      "title": "Train a small GPT from scratch",
+      "description": "Trains couch, a small character-level GPT, from random weights on a text you give it, Shakespeare to start. Every 100 steps it prints its training and validation loss and a sample of what it writes, charted live in the order's Training tab; run it long and the validation loss turns up while the training loss keeps falling, which is overfitting. It keeps the weights of its lowest validation loss in /output as a checkpoint. Needs a driver that supports CUDA 13.",
+      "image": "ghcr.io/cameronpyne-smith/couch@sha256:ebdfc6989314472fbef148edb17c1549bda21dca35dbb08d2f23ab4496d0da24",
+      "args": ["--input-data-path", "/input/shakespeare.txt", "--output-dir", "/output", "--max-steps", "5000"],
+      "deadline_seconds": 3600,
+      "arguments": [
+        { "flag": "--max-steps", "title": "Training steps", "description": "How many steps it trains for. More steps learn more of the text, and past the lowest validation loss the model starts to memorise it rather than learn from it.", "type": "integer", "min": 100, "max": 30000 },
+        { "flag": "--input-data-path", "title": "Training text", "description": "A plain UTF-8 text file it learns to write like: the first 90% is trained on and the last 10% kept for validation.", "type": "input" }
+      ]
     }
   ],
   "runtimes": [

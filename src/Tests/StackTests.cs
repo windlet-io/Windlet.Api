@@ -150,7 +150,7 @@ public class StackTests
     {
         var templates = StackCatalogue.Load(Testbed.StacksPath()).Templates;
 
-        Assert.That(templates.Select(t => t.Name), Is.EqualTo(new[] { "hello", "device-check" }));
+        Assert.That(templates.Select(t => t.Name), Is.EqualTo(new[] { "hello", "device-check", "couch" }));
         Assert.That(templates.All(t => t.Title.Length > 0 && t.Description.Length > 0 && t.Image.Length > 0 && t.Args.Length > 0 && t.DeadlineSeconds is > 0 and <= 604800), Is.True);
         Assert.That(templates.Select(t => t.Fault()).Where(f => f is not null), Is.Empty);
     }
