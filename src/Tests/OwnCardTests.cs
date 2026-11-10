@@ -404,23 +404,21 @@ public class OwnCardTests
     }
 
     [Test]
-    public void Every_recipe_that_has_an_agent_tell_a_price_or_a_bill_says_it_holds_only_while_get_menu_says_charged()
+    public void Every_renter_recipe_that_speaks_of_a_price_or_a_bill_says_first_it_holds_only_while_get_menu_says_charged()
     {
-        var quoting = new System.Text.RegularExpressions.Regex(@"(?i)(price per second|bounds the bill|will pay|it costs until|costs for it|billed by the second)");
-        var unqualified = BestWorkflowCatalogue.Names().Keys
-            .Select(id => (id, recipe: JsonSerializer.SerializeToElement(BestWorkflowCatalogue.BuildRecipe(id, "https://h")!, JsonSerializerOptions.Web)))
-            .Where(r => r.recipe.TryGetProperty("steps", out _) && !r.id.Contains("cash") && !r.id.Contains("invoice") && !r.id.Contains("price") && !r.id.Contains("menu"))
-            .SelectMany(r => Texts(r.recipe).Where(t => quoting.IsMatch(t) && !t.Contains("charged")).Select(t => $"{r.id}: {t[..Math.Min(120, t.Length)]}"))
-            .ToList();
-        Assert.That(unqualified, Is.Empty, "while market.own_nodes_only holds no order is charged, and an agent quotes no price (spec#315)");
-
-        static IEnumerable<string> Texts(JsonElement e) => e.ValueKind switch
+        // Not the platform's charge: the administrators' lane, the hidden cash and invoices, and a model provider's own bill.
+        string[] apart = ["see-your-cash", "buy-cash", "see-your-invoices", "set-who-your-invoices-name", "use-your-own-model-key", "approve-an-admin-agent", "onboard-a-node",
+            "take-a-node-off-the-market", "change-a-platform-setting", "change-the-menu", "set-the-prices", "give-an-account-cash", "refund-an-account-cash", "answer-support-requests", "revoke-this-admin-agent"];
+        var money = new System.Text.RegularExpressions.Regex(@"(?i)\b(bill|billed|billing|price|prices|cost|costs|pay|pays|paid)\b");
+        var recipes = BestWorkflowCatalogue.Names().Keys.Where(id => !apart.Any(a => id.EndsWith("." + a, StringComparison.Ordinal)))
+            .Select(id => (id, recipe: JsonSerializer.SerializeToElement(BestWorkflowCatalogue.BuildRecipe(id, "https://h")!, JsonSerializerOptions.Web))).ToList();
+        var unqualified = recipes.Where(r => money.IsMatch(r.recipe.GetRawText()) && !r.recipe.GetProperty("description").GetString()!.Contains(BestWorkflowCatalogue.WhileCharged, StringComparison.Ordinal))
+            .Select(r => r.id).ToList();
+        Assert.Multiple(() =>
         {
-            JsonValueKind.String => [e.GetString()!],
-            JsonValueKind.Object => e.EnumerateObject().SelectMany(p => Texts(p.Value)),
-            JsonValueKind.Array => e.EnumerateArray().SelectMany(Texts),
-            _ => []
-        };
+            Assert.That(recipes.Select(r => r.id), Does.Contain("io.windlet.workflows.serve-a-model"));
+            Assert.That(unqualified, Is.Empty, "while market.own_nodes_only holds no order is charged, and an agent quotes no price or bill (spec#315)");
+        });
     }
 
     [Test]
