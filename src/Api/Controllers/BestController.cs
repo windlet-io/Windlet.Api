@@ -198,7 +198,7 @@ public class BestController(
         // Whatever shape the payload came in (a JsonElement from a plain JSON body, a JsonObject once an edge above rewrote it), so a
         // command that names no account never falls to a component's own default, such as onboard-node's platform fleet.
         if (!IsPlatformCaller && !IsAdminCaller && CloudEventTenant.AsObject((object?)ce.Data) is { } payload
-            && (payload["TenantId"] is null || payload["TenantId"] is JsonValue givenTenant && givenTenant.TryGetValue<string>(out var givenText) && string.IsNullOrWhiteSpace(givenText)))
+            && (!payload.ContainsKey("TenantId") || payload["TenantId"] is JsonValue givenTenant && givenTenant.TryGetValue<string>(out var givenText) && string.IsNullOrWhiteSpace(givenText)))
         {
             payload["TenantId"] = tenantId;
             ce.Data = payload;
