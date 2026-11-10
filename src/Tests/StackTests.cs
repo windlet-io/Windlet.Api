@@ -184,6 +184,8 @@ public class StackTests
             new("--name", "Name", "What it is called.", "text"),
             new("--data", "Text", "What it learns.", "input")).Fault(), Is.Null);
         Assert.That(Train().Fault(), Is.Null, "a template need explain none");
+        Assert.That(new OrderTemplate("t", "T", "D.", TemplateImage, ["--seed", "-1", "--shift", "-0.5"], 60,
+            [new("--seed", "Seed", "Which run.", "integer", -1, 100), new("--shift", "Shift", "How far.", "number", -1, 1)]).Fault(), Is.Null, "a negative number is a value, not a flag");
     }
 
     [TestCase("--steps", "integer", 100d, 20000d, "not in args")]

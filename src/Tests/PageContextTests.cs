@@ -31,6 +31,7 @@ public class PageContextTests
     [TestCase("/host/nodes/rig-1", "node", null, "rig-1", null)]
     [TestCase("/orders/abc", "order", "abc", null, null)]
     [TestCase("/orders/abc#stats", "order", "abc", null, "stats")]
+    [TestCase("/orders/abc#training", "order", "abc", null, "training")]
     [TestCase("/orders/abc#nonsense", "order", "abc", null, null)]
     [TestCase("/bill#logs", "bill", null, null, null)]
     public void A_page_of_the_site_is_read_from_its_path(string rest, string view, string? order, string? node, string? tab)
@@ -57,6 +58,7 @@ public class PageContextTests
     {
         var live = await Page(new() { ["view"] = "order", ["order"] = LiveOrder });
         var ended = await Page(new() { ["view"] = "order", ["order"] = EndedOrder, ["tab"] = "stats" });
+        var trained = await Page(new() { ["view"] = "order", ["order"] = EndedOrder, ["tab"] = "training" });
         var old = await Page(new() { ["view"] = "order", ["order"] = OldOrder });
         var unknown = await Page(new() { ["view"] = "order", ["order"] = "bbbbbbbb-0000-4000-8000-000000000009" });
         var unread = await Page(new() { ["view"] = "order", ["order"] = LiveOrder }, failing: "get-order");
@@ -65,6 +67,8 @@ public class PageContextTests
         {
             Assert.That(live["tab"]!.GetValue<string>(), Is.EqualTo("logs"), "the tab it opens on");
             Assert.That(ended["tab"]!.GetValue<string>(), Is.EqualTo("stats"));
+            Assert.That(trained["tab"]!.GetValue<string>(), Is.EqualTo("training"), "the Training tab is the page's own");
+            Assert.That(trained["says"]!.GetValue<string>(), Does.Contain($"{Windlet.Api.Services.BestWorkflowCatalogue.TrainingPrefix.Trim()} lines").And.Contain("tab Training"));
             var stop = live["actions"]!.AsArray().Single()!;
             Assert.That(stop["command"]!.GetValue<string>(), Is.EqualTo("stop-job"));
             Assert.That(stop["inputs"]!["CorrelationId"]!.GetValue<string>(), Is.EqualTo(LiveOrder));

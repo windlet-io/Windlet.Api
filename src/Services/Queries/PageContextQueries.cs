@@ -25,7 +25,7 @@ public static class PageContextQueries
     /// <summary>The site's tabs on each page, the one it opens on first (Windlet.Ui's Tabs).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Tabs = new Dictionary<string, string[]>
     {
-        [Order] = ["logs", "stats"],
+        [Order] = ["logs", "training", "stats"],
         [Account] = ["details", "agent", "console", "settings"]
     };
 
@@ -74,7 +74,7 @@ public static class PageContextQueries
                       "view": { "type": "string", "enum": {{JsonSerializer.Serialize(Views)}}, "description": "Which page. order needs order; node needs node." },
                       "order": { "type": "string", "maxLength": 64, "description": "The order whose page it is: its id, from get-orders." },
                       "node": { "type": "string", "maxLength": 64, "description": "The node whose page it is: its name, from get-nodes." },
-                      "tab": { "type": "string", "maxLength": 32, "description": "The page's tab. An order's: logs | stats. The account's: details | agent | console | settings. Absent: the one it opens on." }
+                      "tab": { "type": "string", "maxLength": 32, "description": "The page's tab. An order's: logs | training | stats. The account's: details | agent | console | settings. Absent: the one it opens on." }
                     },
                     "additionalProperties": false
                   },
@@ -216,7 +216,7 @@ public static class PageContextQueries
         };
         var says = order is null
             ? "An order's page, but this account has no such order, or it could not be read just now."
-            : "One order's page, with its phase, its logs under the tab Logs and its device's use under the tab Stats. \"This order\" is this one.";
+            : "One order's page, with its phase, its logs under the tab Logs, the training its job printed as windlet-training/1 lines charted by step under the tab Training (shown only when its logs hold such lines), and its device's use under the tab Stats. \"This order\" is this one.";
         return new Page(says, shows,
             order is not null && Text(order["phase"]) != "ended" ? [Stop(id)] : [],
             [],

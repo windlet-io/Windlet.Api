@@ -52,8 +52,8 @@ public sealed record OrderTemplate(string Name, string Title, string Description
             if (a.Title.Length == 0 || a.Description.Length == 0) return $"{Name}: {a.Flag} has no title or description";
             if (!ArgumentTypes.Contains(a.Type)) return $"{Name}: {a.Flag} has type {a.Type}, not one of {string.Join(", ", ArgumentTypes)}";
             var value = DefaultOf(a);
-            if (value is null || value.StartsWith('-')) return $"{Name}: {a.Flag} has no value after it in args";
             var numeric = a.Type is "integer" or "number";
+            if (value is null || (value.StartsWith('-') && !(numeric && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _)))) return $"{Name}: {a.Flag} has no value after it in args";
             if (!numeric && (a.Min is not null || a.Max is not null)) return $"{Name}: {a.Flag} is {a.Type} and takes no range";
             if (a.Type == "input" && (!value.StartsWith(InputRoot, StringComparison.Ordinal) || value.Length == InputRoot.Length)) return $"{Name}: {a.Flag} is an input whose default is not under {InputRoot}";
             if (!numeric) continue;
