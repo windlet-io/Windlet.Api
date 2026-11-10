@@ -483,7 +483,7 @@ public class WorkspaceTests
             Assert.That(rows.Keys, Is.EquivalentTo(new[] { firstKey.Id, ciId }), "one row for each of the member's agent keys");
             Assert.That((rows[ciId].GetProperty("key_label").GetString(), rows[ciId].GetProperty("kind").GetString(), rows[ciId].GetProperty("jobs").GetInt32()), Is.EqualTo(("ci runner", "agent", 2)),
                 "the revoked key's jobs still read by its label (spec#311)");
-            Assert.That((rows[firstKey.Id].GetProperty("key_label").GetString(), rows[firstKey.Id].GetProperty("jobs").GetInt32()), Is.EqualTo((firstKey.Label, 1)));
+            Assert.That((rows[firstKey.Id].GetProperty("key_label").GetString(), rows[firstKey.Id].GetProperty("jobs").GetInt32()), Is.EqualTo((firstKey.Label is { Length: > 0 } label ? label : firstKey.Id, 1)), "a key with no label reads by its id, as get-account names it");
             Assert.That((jobs[byCi].GetProperty("ordered_by_key").GetString(), jobs[byCi].GetProperty("ordered_by_key_label").GetString()), Is.EqualTo((ciId, "ci runner")));
             Assert.That(usage.GetRawText(), Does.Not.Contain(ciKey), "the key itself is never read back");
         });

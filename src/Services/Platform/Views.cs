@@ -324,17 +324,19 @@ public static class Views
             totalSeconds += seconds;
             totalCost += cost;
             var busy = (clipTo - clipFrom).TotalSeconds;
-            var who = (o.OrderedBy ?? "", o.OrderedByKind ?? "", o.OrderedByKind == CommandSender.Agent ? o.OrderedByKey ?? "" : "");
+            var keyed = o.OrderedByKind == CommandSender.Agent ? o.OrderedByKey : null;
+            var keyLabel = keyed is null ? null : o.OrderedByKeyLabel is { Length: > 0 } named ? named : keyed;
+            var who = (o.OrderedBy ?? "", o.OrderedByKind ?? "", keyed ?? "");
             var was = byMember.GetValueOrDefault(who);
-            byMember[who] = (was.Seconds + busy, was.Cost + cost, was.Jobs + 1, was.Label ?? (who.Item3.Length > 0 ? o.OrderedByKeyLabel : null));
+            byMember[who] = (was.Seconds + busy, was.Cost + cost, was.Jobs + 1, was.Label ?? keyLabel);
             jobs.Add(new
             {
                 job = o.Job ?? o.Id,
                 order = o.Id,
                 ordered_by = o.OrderedBy,
                 ordered_by_kind = o.OrderedByKind,
-                ordered_by_key = o.OrderedByKind == CommandSender.Agent ? o.OrderedByKey : null,
-                ordered_by_key_label = o.OrderedByKind == CommandSender.Agent && o.OrderedByKey is not null ? o.OrderedByKeyLabel ?? "" : null,
+                ordered_by_key = keyed,
+                ordered_by_key_label = keyLabel,
                 cloud = o.Cloud,
                 peer = (string?)null,
                 size = SizeOf(o),
@@ -379,7 +381,7 @@ public static class Views
                 email = m.Key.Member is { Length: > 0 } named ? emails?.GetValueOrDefault(named) : null,
                 kind = m.Key.Kind is { Length: > 0 } kind ? kind : null,
                 key = m.Key.Key is { Length: > 0 } key ? key : null,
-                key_label = m.Key.Key is { Length: > 0 } ? m.Value.Label ?? "" : null,
+                key_label = m.Key.Key is { Length: > 0 } ? m.Value.Label : null,
                 seconds = Math.Round(m.Value.Seconds, 3),
                 cost = Math.Round(m.Value.Cost, 6),
                 jobs = m.Value.Jobs

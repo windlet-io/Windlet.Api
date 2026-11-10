@@ -90,6 +90,7 @@ public class ApiKeyAuthenticationHandler(
             AgentKey? held;
             try { held = await dataReader.TryGetAgentKeyAsync(person, hash); }
             catch (PlatformUnavailableException) { return Unavailable(); }
+            if (held is null) return AuthenticateResult.Fail("Invalid API key");
             return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.Name, person),
@@ -97,7 +98,8 @@ public class ApiKeyAuthenticationHandler(
                 new Claim("TenantId", person),
                 new Claim(WorkspaceAccess.WorkspaceIdClaim, tenantId),
                 new Claim(WorkspaceAccess.WorkspaceRoleClaim, role),
-                .. held is null ? Array.Empty<Claim>() : [new Claim(CommandSenders.KeyIdClaim, held.Id), new Claim(CommandSenders.KeyLabelClaim, held.Label)]
+                new Claim(CommandSenders.KeyIdClaim, held.Id),
+                new Claim(CommandSenders.KeyLabelClaim, held.Label)
             ], Scheme.Name)), Scheme.Name));
         }
         if (inWorkspace.Person is not null) Context.Items[AnotherAccountsKey] = true;
