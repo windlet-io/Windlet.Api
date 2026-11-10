@@ -269,7 +269,7 @@ public static class BestWorkflowCatalogue
             ]),
         new("io.windlet.workflows.give-an-account-cash",
             "Give an account cash",
-            "Use when the administrator asks to give an account cash, for a test, compensation or beta credit. The account holds it at once and a fact is never taken back, so say the account and the amount first. The account reads it on its get-cash, the admin feed tells it as CashGranted, with what it left the balance at, and get-account-cash reads what the account holds and who gave each grant.",
+            "Use when the administrator asks to give an account cash, for a test, compensation or beta credit. The account holds it at once and a fact is never taken back, so say the account and the amount first. The account reads it on its get-cash where the host offers one, the admin feed tells it as CashGranted, with what it left the balance at, and get-account-cash reads what the account holds and who gave each grant.",
             [
                 new("command", "grant-cash", "TenantId = the account, Amount in whole millionths of the menu's currency (25000000 is 25.00), Reason, which the account reads, and a GrantId of your own: keep it, because sending the same GrantId and Amount again counts once, so a retry is safe. Send it only once the administrator agrees."),
                 new("query", "get-account-cash", "account = the account: read it back and tell the administrator the balance it now holds, with the grant on top of its entries, granted_by_self true.")

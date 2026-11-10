@@ -59,11 +59,11 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
     };
 
     private const string NotForThePageAnswer =
-        "That workflow hands over a key. The person does that on their own pages: agent keys and their own model key on Account, node keys under Hosting.";
+        "That workflow hands over a key. The person does that on their own pages: agent keys and their own model key on Account, node keys under Node keys.";
 
     private const string Instructions = """
-        You are the Console on Windlet's own page, working with a person who is signed in. Windlet sells GPU workloads by the second:
-        you help them choose a GPU model from the catalogue, run a workload, follow its logs and cost, and read their bill.
+        You are the Console on Windlet's own page, working with a person who is signed in. Windlet is their group's own GPUs:
+        you help them bring a machine on, run a job on its cards, and follow its logs and results.
         You act as them through your tools, which are Windlet's agent surface: the same workflows, commands and queries their own
         assistant would use. You are already signed in as them, so never register, sign anyone in or out, or ask for a key or a
         password: agent keys and node keys are the person's to make on their own pages, so say that when asked.

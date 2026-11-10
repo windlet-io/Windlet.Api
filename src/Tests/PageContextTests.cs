@@ -139,6 +139,19 @@ public class PageContextTests
     }
 
     [Test]
+    public async Task On_a_host_with_no_cash_the_bill_shows_none_and_names_no_cash_read()
+    {
+        var page = await Page(new() { ["view"] = "bill" }, cash: false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(page["shows"]!.AsObject().ContainsKey("cash"), Is.False);
+            Assert.That(page.ToJsonString(), Does.Not.Contain("get-cash"));
+            Assert.That(page["shows"]!["orders"]!.GetValue<int>(), Is.EqualTo(1), "the usage stands");
+        });
+    }
+
+    [Test]
     public async Task A_node_page_tells_another_accounts_workload_from_their_own_and_names_no_hardware()
     {
         var page = await Page(new() { ["view"] = "node", ["node"] = "rig-1" });
@@ -202,15 +215,15 @@ public class PageContextTests
         });
     }
 
-    private static async Task<JsonObject> Page(Dictionary<string, string?> parameters, JsonObject? account = null, string? failing = null)
+    private static async Task<JsonObject> Page(Dictionary<string, string?> parameters, JsonObject? account = null, string? failing = null, bool cash = true)
     {
         parameters[QueryEndpoint.CallerParameter] = Me;
-        var result = await Endpoint(account, failing).ExecuteAsync(Me, PageContextQueries.Schema, parameters, QueryLanes.Tenant);
+        var result = await Endpoint(account, failing, cash).ExecuteAsync(Me, PageContextQueries.Schema, parameters, QueryLanes.Tenant);
         Assert.That(result.ErrorCode, Is.Null, result.ErrorMessage);
         return (JsonObject)JsonSerializer.SerializeToNode(result.Data, JsonSerializerOptions.Web)!;
     }
 
-    private static QueryEndpoint Endpoint(JsonObject? account = null, string? failing = null)
+    private static QueryEndpoint Endpoint(JsonObject? account = null, string? failing = null, bool cash = true)
     {
         var endpoint = new QueryEndpoint();
         void Serve(string schema, string answer) => endpoint.Register(new QueryRegistration(schema, "1.0", schema, """{"parameters":{"type":"object"}}""",
@@ -236,7 +249,7 @@ public class PageContextTests
                 : orders.TryGetValue(p["order"] ?? "", out var one) ? QueryResult.Ok(JsonNode.Parse(one)!)
                 : QueryResult.Missing("ORDER_NOT_FOUND", "order: no such order"))));
         Serve("get-usage", $$"""{"totals":[{"currency":"EUR","seconds":10,"cost":0.01}],"cap":{"amount":5,"currency":"EUR"},"jobs":[{"order":"{{LiveOrder}}","ordered_by":"{{Me}}"}]}""");
-        Serve("get-cash", """{"currency":"EUR","balance":25000000,"available":25000000,"changed_at":null}""");
+        if (cash) Serve("get-cash", """{"currency":"EUR","balance":25000000,"available":25000000,"changed_at":null}""");
         Serve("get-settings", """{"settings":[{"name":"node.upgrades","label":"Upgrades","values":["manual","automatic"],"value":"manual","is_default":true,"set_by":null}]}""");
         Serve("get-model-keys", """{"keys":[{"provider":"openai","configured":true,"key_hint":"wxyz"}]}""");
         Serve("get-nodes", """{"nodes":[{"name":"rig-1","state":"up","status":"open","driver":"A100","devices":[{"name":"A100"}]}]}""");

@@ -55,7 +55,7 @@ public class ManifestTests
             Assert.That(service.Value.GetProperty("description").GetString()!.Length, Is.LessThanOrEqualTo(500));
         Assert.That(services.GetProperty("io.windlet.platform").GetProperty("description").GetString(), Does.Contain("your group's own GPUs").And.Contain("by its card"),
             "it says what Windlet is now (spec#295)");
-        Assert.That(services.GetProperty("io.windlet.public").GetProperty("description").GetString(), Does.Contain("GPU models").And.Not.Contain("menu of sizes"));
+        Assert.That(services.GetProperty("io.windlet.public").GetProperty("description").GetString(), Does.Contain("before they approve an agent").And.Not.Contain("menu of sizes"));
     }
 
     [Test]
@@ -182,7 +182,7 @@ public class ManifestTests
 
         var facts = await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-onboarding-info"));
         Assert.That(facts.GetProperty("keyModel").GetString(), Does.StartWith("several-keys"));
-        Assert.That(facts.GetProperty("service").GetString(), Does.Contain("by a GPU model, by a filter").And.Contain("or by a size"), "as run-job takes it (spec#267)");
+        Assert.That(facts.GetProperty("service").GetString(), Does.Contain("a group's own GPUs").And.Contain("by its card"), "what Windlet is now (spec#295)");
     }
 
     [Test]

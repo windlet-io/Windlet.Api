@@ -119,7 +119,7 @@ public static class PageContextQueries
                         return null;
                     }
                 }
-                return QueryResult.Ok(await BuildAsync(Read, caller, view, workflows, commandAllowed, workspaceRule, permissionOf));
+                return QueryResult.Ok(await BuildAsync(Read, caller, view, workflows, commandAllowed, workspaceRule, permissionOf, endpoint.GetSchema("get-cash", "1.0", QueryLanes.Tenant) is not null));
             }));
     }
 
@@ -143,13 +143,13 @@ public static class PageContextQueries
 
     /// <summary>The page as get-page-context answers it, from <paramref name="read"/> (a query and its parameters, answered as the caller, null when it could not be read).</summary>
     public static async Task<JsonObject> BuildAsync(Func<string, (string Name, string Value)[], Task<JsonObject?>> read, string? person, PageView view,
-        IReadOnlyDictionary<string, string> workflows, Func<string, bool> commandAllowed, Func<string, string?> workspaceRule, Func<string, string?>? permissionOf)
+        IReadOnlyDictionary<string, string> workflows, Func<string, bool> commandAllowed, Func<string, string?> workspaceRule, Func<string, string?>? permissionOf, bool cash = true)
     {
         var profile = await read("get-account", []);
         var page = view.Name switch
         {
             Order => await OrderPage(view, read),
-            Bill => await BillPage(read),
+            Bill => await BillPage(read, cash),
             Account => await AccountPage(profile, read),
             Nodes => await NodesPage(read),
             Node => await NodePage(view, read),
@@ -191,15 +191,15 @@ public static class PageContextQueries
             ["spent"] = usage is null ? Unread("get-usage") : usage["totals"]?.DeepClone()
         };
         return new Page(
-            "The person's overview: their live orders, the ones that ended, what they spent, and the catalogue of GPU models with the form that places an order. \"This order\" is the one they name, or their only live one.",
+            "The person's overview: their live orders, the ones that ended, and the menu with the cards on the account's own machines and the form that places an order. \"This order\" is the one they name, or their only live one.",
             shows,
             [
-                Action("Orders", "run-job", "Order", [], "Places an order for a GPU model, a filter of models or a size of the menu, with its image, arguments and deadline. It starts billing by the second when its workload starts."),
+                Action("Orders", "run-job", "Order", [], "Places an order, on a card of the account's own machines by its model, or on what else the menu lists, with its image, arguments and deadline. An order by its model has no price."),
                 .. orders.Where(o => Text(o["order"]) is not null).Select(o => Stop(Text(o["order"])!))
             ],
             [],
             [
-                ReadOf("get-menu", [], "The GPU models and filters with their prices, the sizes, and whether each can start now."),
+                ReadOf("get-menu", [], "own_models, the cards on the account's own machines, and what else is listed, with whether each can start now."),
                 ReadOf("get-templates", [], "Proven starting points for an order."),
                 ReadOf("get-orders", [], "Every order, ended ones included.")
             ]);
@@ -229,17 +229,21 @@ public static class PageContextQueries
             ]);
     }
 
-    private static async Task<Page> BillPage(Func<string, (string, string)[], Task<JsonObject?>> read)
+    /// <summary>The bill; its cash only on a host that offers it, since one without a payment provider charges nothing and answers no get-cash.</summary>
+    private static async Task<Page> BillPage(Func<string, (string, string)[], Task<JsonObject?>> read, bool served)
     {
         var usage = await read("get-usage", []);
-        var cash = await read("get-cash", []);
         var shows = new JsonObject
         {
             ["spent"] = usage is null ? Unread("get-usage") : usage["totals"]?.DeepClone(),
             ["spendingCap"] = usage?["cap"]?.DeepClone(),
-            ["orders"] = usage is null ? null : List(usage["jobs"]).Count(),
-            ["cash"] = cash is null ? Unread("get-cash") : Picked(cash, "currency", "balance", "available")
+            ["orders"] = usage is null ? null : List(usage["jobs"]).Count()
         };
+        if (served)
+        {
+            var cash = await read("get-cash", []);
+            shows["cash"] = cash is null ? Unread("get-cash") : Picked(cash, "currency", "balance", "available");
+        }
         return new Page(
             "The person's bill: what they spent, the spending cap, and the usage of each order. Cash is in whole millionths of its currency (25000000 is 25.00).",
             shows,
@@ -251,7 +255,7 @@ public static class PageContextQueries
             [],
             [
                 ReadOf("get-usage", [], "Each order's seconds and cost; from and to narrow the period."),
-                ReadOf("get-cash-history", [], "What changed the cash, newest first.")
+                .. served ? [ReadOf("get-cash-history", [], "What changed the cash, newest first.")] : Array.Empty<JsonObject>()
             ]);
     }
 
