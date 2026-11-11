@@ -269,6 +269,7 @@ public class StorageTests
     }
 
     [Test]
+    [NonParallelizable] // it changes a process-wide static the other fixtures read (spec#320)
     public async Task A_completion_slower_than_a_clients_wait_says_to_ask_again_and_finishes()
     {
         var wait = StorageCommands.FinishWait;
@@ -301,6 +302,7 @@ public class StorageTests
     }
 
     [Test]
+    [NonParallelizable] // it changes a process-wide static the other fixtures read (spec#320)
     public async Task A_completion_asked_again_as_its_move_ends_answers_success_and_never_says_to_upload()
     {
         var wait = StorageCommands.FinishWait;

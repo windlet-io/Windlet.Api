@@ -13,6 +13,9 @@ namespace Windlet.Tests;
 /// filtered to one correlation.
 /// </summary>
 [TestFixture]
+// Alone, as before the fixtures ran in parallel (spec#320): its tests watch the stream for fixed windows that the feeder's timing must fall
+// inside, which a busy machine can push past.
+[NonParallelizable]
 public class LiveStreamTests
 {
     private const string Lane = "/api/best/tenants/platform-001";

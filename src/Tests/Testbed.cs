@@ -35,6 +35,8 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
         Windlet.Services.LiveTelemetryFeeder.Settle = TimeSpan.FromMilliseconds(100);
         Windlet.Services.LiveTelemetryFeeder.Confirm = TimeSpan.FromMilliseconds(800);
         Windlet.Services.LiveTelemetryFeeder.Reopen = TimeSpan.FromMilliseconds(400);
+        // A followed get-job-logs asks again every 50 ms, set once for the process, since the fixtures run in parallel (spec#320).
+        Windlet.Services.Queries.JobQueries.FollowEvery = TimeSpan.FromMilliseconds(50);
     }
     public static readonly RsaSecurityKey Key = new(RSA.Create(2048)) { KeyId = "hanko-test" };
     public const string RegistryHost = "registry.windlet.test";

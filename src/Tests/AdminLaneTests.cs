@@ -272,6 +272,7 @@ public class AdminLaneTests
     }
 
     [Test]
+    [NonParallelizable] // it changes a process-wide static the other fixtures read (spec#320)
     public async Task An_administrators_agent_reads_the_admin_feed_and_its_stream_ends_when_its_key_is_revoked()
     {
         var was = Api.Controllers.EventsController.KeepAlive;

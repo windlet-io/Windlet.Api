@@ -323,6 +323,7 @@ public class WorkspaceTests
     }
 
     [Test]
+    [NonParallelizable] // it changes a process-wide static the other fixtures read (spec#320)
     public async Task Their_open_stream_ends_at_its_next_keepalive()
     {
         var workspace = await WithMemberAsync();

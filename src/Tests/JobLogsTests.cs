@@ -27,7 +27,6 @@ public class JobLogsTests
     [SetUp]
     public async Task SetUp()
     {
-        JobQueries.FollowEvery = TimeSpan.FromMilliseconds(50);
         _factory = new WindletServerFactory();
         _renter = Guid.NewGuid().ToString();
         _operator = Guid.NewGuid().ToString();
@@ -45,7 +44,6 @@ public class JobLogsTests
     [TearDown]
     public void TearDown()
     {
-        JobQueries.FollowEvery = TimeSpan.FromSeconds(1);
         _agent.Dispose();
         _node.Dispose();
         _factory.Dispose();

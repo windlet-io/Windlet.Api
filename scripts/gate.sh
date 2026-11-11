@@ -11,7 +11,10 @@ red() { echo "GATE RED: $1"; exit 1; }
 echo "== build"
 dotnet build "$src/Windlet.Api.slnx" --configuration Release --nologo -v q || red "build failed"
 echo "== test"
-dotnet test "$src/Windlet.Api.slnx" --configuration Release --no-build --nologo -v q --logger "console;verbosity=minimal" || red "tests failed"
+# The fixtures run in parallel (src/Tests/Parallel.cs): one worker a core, and at least 8, since many tests wait on the live stream's
+# windows rather than compute, so a runner of two cores still runs eight at once (spec#320).
+workers=$(nproc 2>/dev/null || echo 8); [ "$workers" -lt 8 ] && workers=8
+dotnet test "$src/Windlet.Api.slnx" --configuration Release --no-build --nologo -v q --logger "console;verbosity=minimal" -- NUnit.NumberOfTestWorkers="$workers" || red "tests failed"
 
 echo "== best-validate"
 # On the real pipeline served on a port over the fake of Windlet.Accounting (src/Tests/BestValidateTests.cs): no broker, no
