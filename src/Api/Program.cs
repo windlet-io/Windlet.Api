@@ -128,7 +128,7 @@ public class Program
             SettingsQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), settings);
             NodeSettingsQueries.RegisterWith(endpoint, market);
             CashQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), market, menu, settings);
-            WorkspaceQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), schemas: () => sp.GetRequiredService<ISchemaProvider>().GetAvailableSchemas().Where(s => (settings.BestToolPolicy.Exposes ?? (_ => true))(s.Name)));
+            WorkspaceQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), market, schemas: () => sp.GetRequiredService<ISchemaProvider>().GetAvailableSchemas().Where(s => (settings.BestToolPolicy.Exposes ?? (_ => true))(s.Name)));
             SupportQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>());
             MarketBoardQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>());
             GatewayQueries.RegisterWith(endpoint, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<Windlet.Services.Platform.KeyUses>());

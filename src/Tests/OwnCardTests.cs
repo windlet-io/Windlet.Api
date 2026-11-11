@@ -353,6 +353,7 @@ public class OwnCardTests
             Assert.That(first.GetProperty("dataschema").GetString(), Is.EqualTo("https://h/queries/list-workspaces/1.0"), "an agent new to Windlet finds the team's workspace before it orders (spec#317)");
             Assert.That(guidance, Does.Contain("--tenant {workspace_id}").And.Contain("/api/best/tenants/{workspace_id}"));
             Assert.That(guidance, Does.Contain("own account has none unless they brought one on"));
+            Assert.That(guidance, Does.Contain("the only one whose machines_up is above 0"), "an agent told to use the team's GPU picks the workspace where machines are up (spec#319)");
             Assert.That(recipe.GetProperty("description").GetString(), Does.Contain("workspace's route"));
         });
     }

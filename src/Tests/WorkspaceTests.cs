@@ -127,6 +127,26 @@ public class WorkspaceTests
     }
 
     [Test]
+    public async Task List_workspaces_says_how_many_machines_each_workspace_has_and_how_many_are_up()
+    {
+        var lab = await CreateAsync("Lab");
+        var empty = await CreateAsync("Paperwork");
+        using var owner = _factory.WithSession(_owner);
+        foreach (var node in new[] { "gpu-a", "gpu-b", "gpu-c" })
+            await Created(await Send(owner, lab, "register-node", "RegisterNode", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = lab, Name = node }));
+        _factory.Market.Up(lab, "gpu-a");
+        await Created(await Send(owner, lab, "revoke-node-key", "RevokeNodeKey", new { TenantId = lab, Node = "gpu-c" }));
+
+        var listed = (await Read(_ownerAgent, _owner, "list-workspaces")).GetProperty("workspaces").EnumerateArray()
+            .ToDictionary(w => w.GetProperty("name").GetString()!, w => (w.GetProperty("machines").GetInt32(), w.GetProperty("machines_up").GetInt32()));
+        Assert.That(listed["Lab"], Is.EqualTo((2, 1)), "a node whose key is revoked is no machine of the team's (spec#319)");
+        Assert.That(listed["Paperwork"], Is.EqualTo((0, 0)), "an agent told to use the team's GPU sees where none is");
+
+        _factory.Market.Readable = false;
+        Assert.That((await _ownerAgent.GetAsync($"{Route(_owner)}/queries/list-workspaces")).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), "never a 0 the store did not say");
+    }
+
+    [Test]
     public async Task The_id_and_the_owners_address_are_the_edges_whatever_was_sent()
     {
         var chosen = Guid.NewGuid().ToString();

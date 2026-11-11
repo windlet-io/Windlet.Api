@@ -10,7 +10,10 @@ namespace Windlet.Services.Queries;
 /// </summary>
 public static class WorkspaceQueries
 {
-    public static void RegisterWith(QueryEndpoint endpoint, IDataReader reader, Func<DateTime>? clock = null, Func<IEnumerable<SchemaInfo>>? schemas = null)
+    /// <summary>A machine of the workspace's (spec#319): a node that holds its key and that the market places on.</summary>
+    private static bool Machine(NodeRecord node) => node.KeyHash is { Length: > 0 } && node.OnMarket;
+
+    public static void RegisterWith(QueryEndpoint endpoint, IDataReader reader, IMarketStore market, Func<DateTime>? clock = null, Func<IEnumerable<SchemaInfo>>? schemas = null)
     {
         var now = clock ?? (() => DateTime.UtcNow);
 
@@ -69,7 +72,7 @@ public static class WorkspaceQueries
         endpoint.Register(new QueryRegistration(
             Schema: "list-workspaces",
             Version: "1.0",
-            Description: "Where this person works: their own account, and every workspace they are in, with their role there (owner or member). A workspace is an account of its own that several people work in: the same commands and queries as an account, on the workspace's own route (/api/best/tenants/{workspace_id}), billed to it; this person's key works there too (with best-cli, --tenant <workspace_id> on the same connection). Read it on the person's own account's route. To open one: create-workspace; invitations waiting for the person: list-invitations.",
+            Description: "Where this person works: their own account, and every workspace they are in, with their role there (owner or member). A workspace is an account of its own that several people work in: the same commands and queries as an account, on the workspace's own route (/api/best/tenants/{workspace_id}), billed to it; this person's key works there too (with best-cli, --tenant <workspace_id> on the same connection). Each workspace says how many machines it has (machines) and how many of them are up (machines_up): a team's GPUs are its workspace's, so when the person names none, order where machines are up. Read it on the person's own account's route. To open one: create-workspace; invitations waiting for the person: list-invitations.",
             ParametersSchema: """
                 {
                   "description": "The person's own account and the workspaces they are in.",
@@ -87,7 +90,9 @@ public static class WorkspaceQueries
                             "workspace_id": { "type": "string", "description": "The workspace's account id: the {tenantId} of its route." },
                             "name": { "type": ["string", "null"] },
                             "role": { "type": "string", "enum": ["owner", "admin", "member"], "description": "owner = the person who created it or was handed it: only they change its settings, register its nodes, remove people, set roles, hand it over and close it. admin = works in it, and brings its machines on and takes them off with their agents. member = works in it and may invite." },
-                            "joined_at": { "type": ["string", "null"], "format": "date-time" }
+                            "joined_at": { "type": ["string", "null"], "format": "date-time" },
+                            "machines": { "type": "integer", "description": "The machines registered on the workspace that hold their key (get-nodes on its route lists them): 0 means no job runs there until one is brought on." },
+                            "machines_up": { "type": "integer", "description": "How many of them the market hears now: a job placed there starts on one of these." }
                           }
                         }
                       }
@@ -103,10 +108,16 @@ public static class WorkspaceQueries
                     return QueryResult.Error("INVALID_PARAMETER", "list-workspaces reads a PERSON's workspaces: read it on your own account's route, not a workspace's.");
                 var (ok, memberships) = await reader.TryGetMembershipsAsync(tenant);
                 if (!ok) return QueryResult.Unavailable("UNAVAILABLE", "The workspaces could not be read; try again.");
+                var fleets = await Task.WhenAll(memberships.Select(m => market.TryGetNodesAsync(m.WorkspaceId)));
+                if (fleets.Any(f => !f.Success)) return QueryResult.Unavailable("UNAVAILABLE", "The workspaces' machines could not be read; try again.");
                 return QueryResult.Ok(new
                 {
                     personal = new { tenant_id = tenant },
-                    workspaces = memberships.Select(m => new { workspace_id = m.WorkspaceId, name = m.WorkspaceName, role = m.Role, joined_at = m.JoinedAt }).ToArray()
+                    workspaces = memberships.Zip(fleets, (m, f) =>
+                    {
+                        var machines = f.Nodes.Where(Machine).ToList();
+                        return new { workspace_id = m.WorkspaceId, name = m.WorkspaceName, role = m.Role, joined_at = m.JoinedAt, machines = machines.Count, machines_up = machines.Count(n => n.State == NodeStates.Up) };
+                    }).ToArray()
                 });
             }));
 
