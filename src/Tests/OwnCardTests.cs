@@ -374,6 +374,17 @@ public class OwnCardTests
     }
 
     [Test]
+    public void No_recipe_says_a_doubled_comma()
+    {
+        var texts = BestWorkflowCatalogue.Names().Keys
+            .Select(id => (id, recipe: JsonSerializer.SerializeToElement(BestWorkflowCatalogue.BuildRecipe(id, "https://h")!, JsonSerializerOptions.Web)))
+            .SelectMany(r => r.recipe.GetProperty("steps").EnumerateArray().Select(s => (r.id, text: s.GetProperty("guidance").GetString()!)).Append((r.id, text: r.recipe.GetProperty("description").GetString()!)))
+            .ToList();
+        Assert.That(texts, Is.Not.Empty);
+        Assert.That(texts.Where(t => t.text.Contains(",,", StringComparison.Ordinal)).Select(t => t.id), Is.Empty, "every recipe reads as sentences");
+    }
+
+    [Test]
     public void Every_step_that_reads_an_order_back_names_its_parameter()
     {
         var steps = BestWorkflowCatalogue.Names().Keys
@@ -385,7 +396,6 @@ public class OwnCardTests
         {
             Assert.That(steps, Is.Not.Empty);
             Assert.That(unnamed, Is.Empty, "an agent need not guess get-order's parameter (spec#317)");
-            Assert.That(steps.Select(x => x.s.GetProperty("guidance").GetString()).Where(g => g!.Contains(",,", StringComparison.Ordinal)), Is.Empty, "the step reads as a sentence");
         });
     }
 
