@@ -106,6 +106,11 @@ holds every change to.
 - `scripts/gate.ps1` (or `scripts/gate.sh`) builds and tests in Release, then runs `best-validate` on the manifest and the
   tenant surface of the real pipeline a test serves on 5181 over the fake of Windlet.Accounting (`BestValidateTests`), and
   ends in `GATE GREEN`. CI runs the same script.
+- The test fixtures run in parallel (`src/Tests/Parallel.cs`; the gate asks for one worker a core, at least 8), each test on a
+  `WindletServerFactory` of its own over fakes of its own, the tests of one fixture one at a time. A test that changes a
+  process-wide static (`EventsController.KeepAlive`, `StorageCommands.FinishWait` and the like) says `[NonParallelizable]`, and so
+  does a fixture whose tests watch the stream for fixed windows (`LiveStreamTests`); a window every test needs short is set once
+  in `WindletServerFactory`'s static constructor.
 - A behavioural change is exercised on the workspace testbed (`TESTBED.md`): the fake node's run
   (`scripts/fake-node.ps1`), the device-flow lane and the site lane.
 - A failing count is never reported as passing.
