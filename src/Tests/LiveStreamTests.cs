@@ -43,7 +43,9 @@ public class LiveStreamTests
     private static async Task<Task<List<Testbed.SseEvent>>> WatchAsync(HttpClient client, string url, Func<List<Testbed.SseEvent>, bool> until, TimeSpan? timeout = null)
     {
         var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var watching = Testbed.ReadStreamAsync(client, url, until, timeout ?? Patience, telemetry: true, quiet: Tail, opened: opened);
+        // Opened by its first menu, never by a fact told before it (the account's own key, say): a node registered before that menu
+        // would be in it, and the menu it opens with never told.
+        var watching = Testbed.ReadStreamAsync(client, url, until, timeout ?? Patience, telemetry: true, quiet: Tail, opened: opened, opensOn: e => e.Type() == LiveTelemetry.MenuType);
         await Task.WhenAny(opened.Task, watching, Task.Delay(Patience));
         return watching;
     }

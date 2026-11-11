@@ -230,8 +230,9 @@ public static partial class Testbed
     /// <summary>The stream's facts, as they come; with <paramref name="telemetry"/>, the telemetry between them too (the menu, the readings: an event with no id).
     /// With <paramref name="quiet"/>, once <paramref name="until"/> holds it reads on for that long, so an event that should not come
     /// after it is still caught, and returns then rather than at the timeout (spec#320). <paramref name="opened"/> is set once the stream
-    /// has told its first event, so a test acts after it is attached rather than after a guess at how long that takes.</summary>
-    public static async Task<List<SseEvent>> ReadStreamAsync(HttpClient client, string url, Func<List<SseEvent>, bool> until, TimeSpan timeout, string? lastEventId = null, bool telemetry = false, TimeSpan? quiet = null, TaskCompletionSource? opened = null)
+    /// has told its first event (with <paramref name="opensOn"/>, the first that holds it), so a test acts after it is attached rather than
+    /// after a guess at how long that takes.</summary>
+    public static async Task<List<SseEvent>> ReadStreamAsync(HttpClient client, string url, Func<List<SseEvent>, bool> until, TimeSpan timeout, string? lastEventId = null, bool telemetry = false, TimeSpan? quiet = null, TaskCompletionSource? opened = null, Func<SseEvent, bool>? opensOn = null)
     {
         var tail = false;
         var events = new List<SseEvent>();
@@ -258,7 +259,7 @@ public static partial class Testbed
                     if (data is not null && (telemetry || id is not null))
                     {
                         events.Add(new SseEvent(id, JsonDocument.Parse(data).RootElement));
-                        opened?.TrySetResult();
+                        if (opensOn?.Invoke(events[^1]) ?? true) opened?.TrySetResult();
                         if (!tail && until(events))
                         {
                             if (quiet is not { } q) break;
