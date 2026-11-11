@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Windlet.Api.Services;
 using Windlet.Services.Platform;
 
@@ -339,6 +340,52 @@ public class OwnCardTests
     {
         var recipe = JsonSerializer.Serialize(BestWorkflowCatalogue.BuildRecipe(id, "https://h"));
         Assert.That(recipe, Does.Contain("own_models").And.Contain("Model"));
+    }
+
+    [Test]
+    public void Run_a_job_first_finds_where_the_person_works_and_orders_on_the_workspaces_route()
+    {
+        var recipe = JsonSerializer.SerializeToElement(BestWorkflowCatalogue.BuildRecipe("io.windlet.workflows.run-a-job", "https://h")!, JsonSerializerOptions.Web);
+        var first = recipe.GetProperty("steps")[0];
+        var guidance = first.GetProperty("guidance").GetString()!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(first.GetProperty("dataschema").GetString(), Is.EqualTo("https://h/queries/list-workspaces/1.0"), "an agent new to Windlet finds the team's workspace before it orders (spec#317)");
+            Assert.That(guidance, Does.Contain("--tenant {workspace_id}").And.Contain("/api/best/tenants/{workspace_id}"));
+            Assert.That(guidance, Does.Contain("own account has none unless they brought one on"));
+            Assert.That(recipe.GetProperty("description").GetString(), Does.Contain("workspace's route"));
+        });
+    }
+
+    [Test]
+    public async Task An_accounts_route_tells_a_newcomer_of_its_workspaces_before_its_menu()
+    {
+        using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
+        var index = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}"));
+        Assert.That(index.GetProperty("note").GetString(), Does.Contain("list-workspaces").And.Contain("--tenant <workspace id>"), "a team's machines are its workspace's (spec#317)");
+    }
+
+    [Test]
+    public void Run_jobs_TenantId_says_the_route_decides_it()
+    {
+        var schema = JsonNode.Parse(File.ReadAllText(Path.Combine(Testbed.SchemasDir(), "run-job", "1.0", "schema.json")))!;
+        var tenant = schema["properties"]!["TenantId"]!["description"]!.GetValue<string>();
+        Assert.That(tenant, Does.Contain("the route decides: left out").And.Contain("send the id of the route you are on").And.Contain("--tenant"), "spec#317");
+    }
+
+    [Test]
+    public void Every_step_that_reads_an_order_back_names_its_parameter()
+    {
+        var steps = BestWorkflowCatalogue.Names().Keys
+            .SelectMany(id => JsonSerializer.SerializeToElement(BestWorkflowCatalogue.BuildRecipe(id, "https://h")!, JsonSerializerOptions.Web).GetProperty("steps").EnumerateArray().Select(s => (id, s)))
+            .Where(x => x.s.GetProperty("dataschema").GetString() is { } d && (d.EndsWith("/get-order/1.0") || d.EndsWith("/get-job-logs/1.0") || d.EndsWith("/get-job-output/1.0")))
+            .ToList();
+        var unnamed = steps.Where(x => !x.s.GetProperty("guidance").GetString()!.Contains("order = ", StringComparison.Ordinal)).Select(x => $"{x.id} {x.s.GetProperty("dataschema")}").ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(steps, Is.Not.Empty);
+            Assert.That(unnamed, Is.Empty, "an agent need not guess get-order's parameter (spec#317)");
+        });
     }
 
     [Test]

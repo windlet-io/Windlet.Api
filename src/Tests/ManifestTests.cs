@@ -276,7 +276,8 @@ public class ManifestTests
         var recipe = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-index/workflows/io.windlet.workflows.run-a-job"));
         var steps = recipe.GetProperty("steps").EnumerateArray().ToList();
         Assert.That(steps[0].GetProperty("kind").GetString(), Is.EqualTo("query"));
-        Assert.That(steps[0].GetProperty("dataschema").GetString(), Does.EndWith("/queries/get-menu/1.0"));
+        Assert.That(steps[0].GetProperty("dataschema").GetString(), Does.EndWith("/queries/list-workspaces/1.0"), "where the person works comes first (spec#317)");
+        Assert.That(steps[1].GetProperty("dataschema").GetString(), Does.EndWith("/queries/get-menu/1.0"));
         // The blind pass: every step resolves through its dataschema alone.
         foreach (var step in steps)
         {
