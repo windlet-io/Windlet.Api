@@ -385,6 +385,7 @@ public class OwnCardTests
         {
             Assert.That(steps, Is.Not.Empty);
             Assert.That(unnamed, Is.Empty, "an agent need not guess get-order's parameter (spec#317)");
+            Assert.That(steps.Select(x => x.s.GetProperty("guidance").GetString()).Where(g => g!.Contains(",,", StringComparison.Ordinal)), Is.Empty, "the step reads as a sentence");
         });
     }
 
