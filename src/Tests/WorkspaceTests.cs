@@ -141,6 +141,8 @@ public class WorkspaceTests
             .ToDictionary(w => w.GetProperty("name").GetString()!, w => (w.GetProperty("machines").GetInt32(), w.GetProperty("machines_up").GetInt32()));
         Assert.That(listed["Lab"], Is.EqualTo((2, 1)), "a node whose key is revoked is no machine of the team's (spec#319)");
         Assert.That(listed["Paperwork"], Is.EqualTo((0, 0)), "an agent told to use the team's GPU sees where none is");
+        var described = (await Testbed.Json(await _ownerAgent.GetAsync($"{Route(_owner)}/queries/list-workspaces/1.0"))).ToString();
+        Assert.That(described, Does.Contain("draining").And.Contain("get-menu"), "up is not free: a draining machine takes no job, and get-menu says what is");
 
         _factory.Market.Readable = false;
         Assert.That((await _ownerAgent.GetAsync($"{Route(_owner)}/queries/list-workspaces")).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), "never a 0 the store did not say");

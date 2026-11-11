@@ -92,7 +92,7 @@ public static class WorkspaceQueries
                             "role": { "type": "string", "enum": ["owner", "admin", "member"], "description": "owner = the person who created it or was handed it: only they change its settings, register its nodes, remove people, set roles, hand it over and close it. admin = works in it, and brings its machines on and takes them off with their agents. member = works in it and may invite." },
                             "joined_at": { "type": ["string", "null"], "format": "date-time" },
                             "machines": { "type": "integer", "description": "The machines registered on the workspace that hold their key (get-nodes on its route lists them): 0 means no job runs there until one is brought on." },
-                            "machines_up": { "type": "integer", "description": "How many of them the market hears now: a job placed there starts on one of these." }
+                            "machines_up": { "type": "integer", "description": "How many of them the market hears now (up). A job is placed only on a machine that is up, though one draining to upgrade itself or held for its contract takes none until it is done: get-menu on the workspace's route says what is free to take a job." }
                           }
                         }
                       }
