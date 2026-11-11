@@ -12,10 +12,11 @@ namespace Windlet.Tests;
 /// lane's, at most once a second a node. Neither is a fact: no id, never in the log, never for a node's credential or a stream
 /// filtered to one correlation.
 /// </summary>
+// Its tests run in parallel, each on an instance and a host of its own (spec#320): a watch reads until what it waits for is told and a
+// quiet tail after it (Tail), so a busy machine only makes it longer. A test whose timing is what it proves runs alone ([NonParallelizable]).
 [TestFixture]
-// Alone, as before the fixtures ran in parallel (spec#320): its tests watch the stream for fixed windows that the feeder's timing must fall
-// inside, which a busy machine can push past.
-[NonParallelizable]
+[FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
+[Parallelizable(ParallelScope.Children)]
 public class LiveStreamTests
 {
     private const string Lane = "/api/best/tenants/platform-001";
@@ -30,6 +31,20 @@ public class LiveStreamTests
 
     [SetUp]
     public void SetUp() => _factory = new WindletServerFactory();
+
+    /// <summary>How long a watch reads on once what it waits for is told: past the feeder's second read, which would tell anything more.</summary>
+    private static TimeSpan Tail => LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(300);
+
+    /// <summary>The longest a watch waits for what it waits for; a watch that is told it returns a Tail later.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
+
+    private static List<Testbed.SseEvent> Menus(List<Testbed.SseEvent> events) => events.Where(e => e.Type() == LiveTelemetry.MenuType).ToList();
+
+    /// <summary>Until the stream has told this many menus.</summary>
+    private static Func<List<Testbed.SseEvent>, bool> MenusTold(int count) => e => Menus(e).Count >= count;
+
+    /// <summary>Until the last menu told is this one.</summary>
+    private static Func<List<Testbed.SseEvent>, bool> LastMenu(Func<Testbed.SseEvent, bool> holds) => e => Menus(e) is { Count: > 0 } m && holds(m[^1]);
 
     [TearDown]
     public void TearDown() => _factory.Dispose();
@@ -52,11 +67,11 @@ public class LiveStreamTests
         Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, JobLand = jobLand, JobPort = jobPort, Driver = "580.95", Contract = 2, Devices = new[] { device ?? Rtx }, HostMemoryBytes = 64L * 1024 * 1024 * 1024, FreeDiskBytes = freeDisk }));
 
     /// <summary>An account watching its stream, a node of another account up with its card free, and the menu told so.</summary>
-    private async Task<(Task<List<Testbed.SseEvent>> Watching, HttpClient Node, string Host, HttpClient Agent, string Account)> UpAsync(string name, TimeSpan watch)
+    private async Task<(Task<List<Testbed.SseEvent>> Watching, HttpClient Node, string Host, HttpClient Agent, string Account)> UpAsync(string name, Func<List<Testbed.SseEvent>, bool> until, TimeSpan? timeout = null)
     {
         var account = Guid.NewGuid().ToString();
         var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
-        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, watch, telemetry: true);
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", until, timeout ?? Patience, telemetry: true, quiet: Tail);
         await Task.Delay(300);
         var host = Guid.NewGuid().ToString();
         var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, name);
@@ -70,16 +85,16 @@ public class LiveStreamTests
 
     /// <summary>A node up with its card free, an order of the watching account queued for it, and the account's stream opened
     /// once the reading's own reads are past, so nothing but a fact moves the menu.</summary>
-    private async Task<(Task<List<Testbed.SseEvent>> Watching, HttpClient Node, string Host, string Account, string Order)> OrderedAsync(string name)
+    private async Task<(Task<List<Testbed.SseEvent>> Watching, HttpClient Node, string Host, string Account, string Order)> OrderedAsync(string name, TimeSpan? watch = null)
     {
-        var (_, node, host, agent, account) = await UpAsync(name, TimeSpan.FromSeconds(1));
+        var (_, node, host, agent, account) = await UpAsync(name, _ => false, TimeSpan.FromSeconds(1));
         var id = Guid.NewGuid().ToString();
         var ordered = await agent.PostAsync($"/api/best/tenants/{account}/commands",
             Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "small", Image = "ghcr.io/example/x:1" }));
         Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
         var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream",
-            e => e.Count(x => x.Type() == LiveTelemetry.MenuType) >= 2, TimeSpan.FromSeconds(6), telemetry: true);
+            e => e.Count(x => x.Type() == LiveTelemetry.MenuType) >= 2, watch ?? TimeSpan.FromSeconds(6), telemetry: true);
         await Task.Delay(300);
         _factory.Market.Unrefreshed = true;
         return (watching, node, host, account, id);
@@ -92,6 +107,7 @@ public class LiveStreamTests
     }
 
     [Test]
+    [NonParallelizable] // its timing is what it proves, so a busy machine must not stretch it
     public async Task A_fact_moves_the_menu_within_a_second_with_the_index_refreshed_before_the_read()
     {
         var (watching, node, host, account, id) = await OrderedAsync("lab-f");
@@ -115,6 +131,7 @@ public class LiveStreamTests
     }
 
     [Test]
+    [NonParallelizable] // its timing is what it proves, so a busy machine must not stretch it
     public async Task A_refresh_that_failed_is_asked_for_again_so_the_fact_still_moves_the_menu()
     {
         var (watching, node, host, account, id) = await OrderedAsync("lab-g");
@@ -140,9 +157,10 @@ public class LiveStreamTests
     }
 
     [Test]
+    [NonParallelizable] // its timing is what it proves, so a busy machine must not stretch it
     public async Task A_refresh_that_never_answers_is_given_up_after_a_few_tries_and_reads_nothing_more()
     {
-        var (watching, node, host, account, id) = await OrderedAsync("lab-h");
+        var (watching, node, host, account, id) = await OrderedAsync("lab-h", (LiveTelemetryFeeder.RefreshTries + 3) * (LiveTelemetryFeeder.Reopen + LiveTelemetryFeeder.Gather) + TimeSpan.FromSeconds(1));
         try
         {
             _factory.Market.Refreshable = false;
@@ -163,9 +181,10 @@ public class LiveStreamTests
     }
 
     [Test]
+    [NonParallelizable] // its timing is what it proves, so a busy machine must not stretch it
     public async Task A_menu_the_store_could_not_answer_is_never_told_and_is_read_again_until_it_answers()
     {
-        var (watching, node, host, _, _) = await UpAsync("lab-d", TimeSpan.FromSeconds(4));
+        var (watching, node, host, _, _) = await UpAsync("lab-d", MenusTold(3));
         _factory.Market.Readable = false;
         // As the readings exchange carries them while the store cannot answer (the edge's own check of the node's key reads it too).
         await _factory.Market.PublishAsync(new NodeReadings(host, FakeMarket.NodeIdOf(host, "lab-d"), "lab-d", "580.95",
@@ -180,9 +199,10 @@ public class LiveStreamTests
     }
 
     [Test]
+    [NonParallelizable] // its timing is what it proves, so a busy machine must not stretch it
     public async Task A_reading_that_moves_the_menu_is_read_again_once_the_index_shows_it()
     {
-        var (watching, node, host, _, _) = await UpAsync("lab-e", TimeSpan.FromSeconds(4));
+        var (watching, node, host, _, _) = await UpAsync("lab-e", MenusTold(3));
         _factory.Market.IndexLag = TimeSpan.FromMilliseconds(400);
         Assert.That((await Readings(node, host, "lab-e", BusyRtx)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
 
@@ -195,7 +215,7 @@ public class LiveStreamTests
     [Test]
     public async Task A_reading_that_only_says_a_node_now_lands_moves_the_menu()
     {
-        var (watching, node, host, _, _) = await UpAsync("lab-l", TimeSpan.FromSeconds(6));
+        var (watching, node, host, _, _) = await UpAsync("lab-l", LastMenu(m => m.Data.GetProperty("data").GetProperty("job_land").GetProperty("sizes").GetArrayLength() > 0));
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
         Assert.That((await Readings(node, host, "lab-l", jobLand: true)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
 
@@ -207,7 +227,7 @@ public class LiveStreamTests
     [Test]
     public async Task A_reading_that_only_says_a_nodes_tunnel_is_up_moves_the_menu()
     {
-        var (watching, node, host, _, _) = await UpAsync("lab-p", TimeSpan.FromSeconds(6));
+        var (watching, node, host, _, _) = await UpAsync("lab-p", LastMenu(m => m.Data.GetProperty("data").GetProperty("job_port").GetProperty("sizes").GetArrayLength() > 0));
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
         Assert.That((await Readings(node, host, "lab-p", jobPort: true)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
 
@@ -219,7 +239,7 @@ public class LiveStreamTests
     [Test]
     public async Task A_reading_that_only_lowers_the_free_disk_below_a_sizes_disk_moves_the_menu()
     {
-        var (watching, node, host, _, _) = await UpAsync("lab-g", TimeSpan.FromSeconds(6));
+        var (watching, node, host, _, _) = await UpAsync("lab-g", LastMenu(m => Small(m) == (true, false)));
         const long GiB = 1024L * 1024 * 1024;
         // Past the up reading's own second read, so only the next reading can move the menu.
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
@@ -252,7 +272,7 @@ public class LiveStreamTests
         Placed(id, host, "lab-h", account);
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
 
-        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(4), telemetry: true);
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", LastMenu(m => Of(m, "medium") == (true, true)), Patience, telemetry: true, quiet: Tail);
         await Task.Delay(300);
         Assert.That((await Report(95 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
 
@@ -263,6 +283,7 @@ public class LiveStreamTests
     }
 
     [Test]
+    [NonParallelizable] // its timing is what it proves, so a busy machine must not stretch it
     public async Task A_nodes_room_for_images_moving_a_step_is_told_on_the_stream_and_moving_within_one_reads_nothing_again()
     {
         const long GiB = 1024L * 1024 * 1024;
@@ -278,7 +299,7 @@ public class LiveStreamTests
         _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-r", ["state"] = "up" }, "lab-r");
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
 
-        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(4), telemetry: true);
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", e => Menus(e).Count >= 2 && SmallImageMost(Menus(e)[^1]) == 10L * 1024 * 1024 * 1024, Patience, telemetry: true, quiet: Tail);
         await Task.Delay(300);
         Assert.That((await Report(31 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         await Task.Delay(LiveTelemetryFeeder.Gather + TimeSpan.FromMilliseconds(500));
@@ -289,6 +310,7 @@ public class LiveStreamTests
     }
 
     [Test]
+    [NonParallelizable] // its timing is what it proves, so a busy machine must not stretch it
     public async Task The_most_disk_a_size_can_get_moves_on_the_stream_in_steps_and_says_short_of_disk_once_the_size_does_not_fit()
     {
         const long GiB = 1024L * 1024 * 1024;
@@ -304,7 +326,7 @@ public class LiveStreamTests
         _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-m", ["state"] = "up" }, "lab-m");
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
 
-        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(6), telemetry: true);
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", MenusTold(4), Patience, telemetry: true, quiet: Tail);
         await Task.Delay(300);
         Assert.That((await Report(199 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         await Task.Delay(LiveTelemetryFeeder.Settle + TimeSpan.FromMilliseconds(500));
@@ -341,12 +363,11 @@ public class LiveStreamTests
         Placed(id, host, "lab-s", account);
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
 
-        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(4), telemetry: true);
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", LastMenu(m => ShortOfSmall(m) == "booked"), Patience, telemetry: true, quiet: Tail);
         await Task.Delay(300);
         Assert.That((await Report(21 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
 
-        var told = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType)
-            .Select(m => string.Join(",", m.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small").GetProperty("short_of").EnumerateArray().Select(r => r.GetString()))).ToList();
+        var told = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(ShortOfSmall).ToList();
         Assert.That(told.First(), Is.EqualTo("booked,disk"), "15 GiB does not hold small's 20, with or without the order");
         Assert.That(told.Last(), Is.EqualTo("booked"), "21 does, less the 20 the order holds leaves no step and no job: only the reason moved");
     }
@@ -367,11 +388,11 @@ public class LiveStreamTests
         _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-d", ["state"] = "up" }, "lab-d");
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
 
-        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(4), telemetry: true);
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", LastMenu(m => SmallImageMostOrNull(m) is null), Patience, telemetry: true, quiet: Tail);
         await Task.Delay(300);
         Assert.That((await Report(true)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
 
-        var told = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(m => (long?)(m.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small").GetProperty("image_most_bytes") is { ValueKind: JsonValueKind.Number } most ? most.GetInt64() : null)).ToList();
+        var told = (await watching).Where(e => e.Type() == LiveTelemetry.MenuType).Select(SmallImageMostOrNull).ToList();
         Assert.That(told.First(), Is.EqualTo(30 * GiB));
         Assert.That(told.Last(), Is.Null, "the node that was the only one can no longer take an order");
     }
@@ -393,7 +414,7 @@ public class LiveStreamTests
         _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-l", ["state"] = "up" }, "lab-l");
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
 
-        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(4), telemetry: true);
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", LastMenu(m => Small(m).Offered), Patience, telemetry: true, quiet: Tail);
         await Task.Delay(300);
         Assert.That((await Report(20_000_000)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
 
@@ -424,7 +445,7 @@ public class LiveStreamTests
         Assert.That(small.GetProperty("image_most_bytes").GetInt64(), Is.EqualTo(8 * GiB), "an 8 GiB bound reads 8 GiB, not a 5 GiB step");
         Assert.That(small.GetProperty("disk_most_bytes").GetInt64(), Is.EqualTo(73 * GiB + GiB / 2), "the free disk as it is");
 
-        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(4), telemetry: true);
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", LastMenu(m => SmallImageMost(m) == 9L * 1024 * 1024 * 1024), Patience, telemetry: true, quiet: Tail);
         await Task.Delay(300);
         Assert.That((await Report(9 * GiB)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
 
@@ -432,6 +453,12 @@ public class LiveStreamTests
         Assert.That(told.First(), Is.EqualTo(8 * GiB));
         Assert.That(told.Last(), Is.EqualTo(9 * GiB), "a bound that moves within what was one step is told");
     }
+
+    private static string ShortOfSmall(Testbed.SseEvent menu) =>
+        string.Join(",", menu.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small").GetProperty("short_of").EnumerateArray().Select(r => r.GetString()));
+
+    private static long? SmallImageMostOrNull(Testbed.SseEvent menu) =>
+        menu.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small").GetProperty("image_most_bytes") is { ValueKind: JsonValueKind.Number } most ? most.GetInt64() : null;
 
     private static long SmallImageMost(Testbed.SseEvent menu) =>
         menu.Data.GetProperty("data").GetProperty("sizes").EnumerateArray().First(s => s.GetProperty("name").GetString() == "small").GetProperty("image_most_bytes").GetInt64();
@@ -486,6 +513,7 @@ public class LiveStreamTests
     }
 
     [Test]
+    [NonParallelizable] // its timing is what it proves, so a busy machine must not stretch it
     public async Task The_admin_lane_gets_every_nodes_readings_and_its_hosts_stream_its_own_as_get_node_shows_them_and_another_account_none()
     {
         var host = Guid.NewGuid().ToString();
@@ -539,10 +567,11 @@ public class LiveStreamTests
 
         var menuOnly = await Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream?type=Menu", e => e.Count >= 1, TimeSpan.FromSeconds(5), telemetry: true);
         Assert.That(menuOnly.Select(e => e.Type()), Is.EqualTo(new[] { LiveTelemetry.MenuType }));
-        var correlated = await Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream?correlationId={Guid.NewGuid()}", _ => false, TimeSpan.FromSeconds(2), telemetry: true);
-        Assert.That(correlated, Is.Empty, "a stream about one order carries nothing else");
-        var nodes = await Testbed.ReadStreamAsync(node, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(2), telemetry: true);
-        Assert.That(nodes, Is.Empty, "a node reads what concerns it, never the menu");
+        // Both silences watched over the same two seconds.
+        var correlating = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream?correlationId={Guid.NewGuid()}", _ => false, TimeSpan.FromSeconds(2), telemetry: true);
+        var nodesReading = Testbed.ReadStreamAsync(node, $"/api/best/tenants/{account}/events/stream", _ => false, TimeSpan.FromSeconds(2), telemetry: true);
+        Assert.That(await correlating, Is.Empty, "a stream about one order carries nothing else");
+        Assert.That(await nodesReading, Is.Empty, "a node reads what concerns it, never the menu");
 
         var refused = await agent.GetAsync($"/api/best/tenants/{account}/events/stream?type=NodeRegistered");
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a type of the admin lane's alone");

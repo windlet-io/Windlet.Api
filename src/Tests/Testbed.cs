@@ -227,9 +227,12 @@ public static partial class Testbed
     /// <summary>
     /// Reads the account's event stream until <paramref name="until"/> is satisfied or the time runs out: the events read, in order.
     /// </summary>
-    /// <summary>The stream's facts, as they come; with <paramref name="telemetry"/>, the telemetry between them too (the menu, the readings: an event with no id).</summary>
-    public static async Task<List<SseEvent>> ReadStreamAsync(HttpClient client, string url, Func<List<SseEvent>, bool> until, TimeSpan timeout, string? lastEventId = null, bool telemetry = false)
+    /// <summary>The stream's facts, as they come; with <paramref name="telemetry"/>, the telemetry between them too (the menu, the readings: an event with no id).
+    /// With <paramref name="quiet"/>, once <paramref name="until"/> holds it reads on for that long, so an event that should not come
+    /// after it is still caught, and returns then rather than at the timeout (spec#320).</summary>
+    public static async Task<List<SseEvent>> ReadStreamAsync(HttpClient client, string url, Func<List<SseEvent>, bool> until, TimeSpan timeout, string? lastEventId = null, bool telemetry = false, TimeSpan? quiet = null)
     {
+        var tail = false;
         var events = new List<SseEvent>();
         using var cts = new CancellationTokenSource(timeout);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -254,7 +257,12 @@ public static partial class Testbed
                     if (data is not null && (telemetry || id is not null))
                     {
                         events.Add(new SseEvent(id, JsonDocument.Parse(data).RootElement));
-                        if (until(events)) break;
+                        if (!tail && until(events))
+                        {
+                            if (quiet is not { } q) break;
+                            tail = true;
+                            cts.CancelAfter(q);
+                        }
                     }
                     id = null;
                     data = null;
