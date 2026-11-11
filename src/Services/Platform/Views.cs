@@ -412,7 +412,8 @@ public static class Views
     /// <summary>
     /// The menu as get-menu answers it: each size, whether some device could hold it, whether one has room now, and the share of the
     /// devices serving it that are free (null when it is not offered). The counts themselves only when <paramref name="counts"/>: the
-    /// public surface never tells how many devices the platform has (behavioralstate/spec#187).
+    /// public surface never tells how many devices the platform has (behavioralstate/spec#187). While nothing is <paramref name="charged"/>,
+    /// every price is 0, so no reader sees a price beside it (spec#318); the currency stays, for the administrators' prices.
     /// </summary>
     public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts, IReadOnlyList<string> sites, IReadOnlyList<string> sizesWithNetwork, IReadOnlyList<string> sizesWithPort, long relayGibPerOrder, IReadOnlyList<string> sizesThatLand, long? inputSeconds = null, Func<Size, (long Low, long High, DateTime MeasuredSince)?>? download = null, Func<Size, long?>? imageMost = null, Func<Size, IReadOnlyList<string>>? shortOf = null, Func<Size, long?>? diskMost = null, Served? network = null, Served? port = null, Served? land = null, IReadOnlyList<object>? ownModels = null, bool charged = true) => new
     {
@@ -421,7 +422,7 @@ public static class Views
         own_models = ownModels,
         currency = menu.Sizes.Count == 0 && menu.Offers.Count == 0 ? null : menu.Currency,
         max_disk_bytes = menu.MaxDiskBytes,
-        extra_disk_price_per_gib_second = menu.ExtraDiskPricePerGibSecond,
+        extra_disk_price_per_gib_second = charged ? menu.ExtraDiskPricePerGibSecond : menu.ExtraDiskPricePerGibSecond is null ? null : 0,
         job_network = new { sites, sizes = sizesWithNetwork, offers = (network ?? Served.None).Offers, filters = (network ?? Served.None).Filters },
         job_port = new { sizes = sizesWithPort, offers = (port ?? Served.None).Offers, filters = (port ?? Served.None).Filters, relay_gib_per_order = relayGibPerOrder },
         job_land = new { sizes = sizesThatLand, offers = (land ?? Served.None).Offers, filters = (land ?? Served.None).Filters },
@@ -430,6 +431,7 @@ public static class Views
         {
             var (offered, available, devices, free) = room(s);
             var view = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(s, Menu.Json)) as JsonObject ?? new JsonObject();
+            if (!charged) view["price_per_second"] = 0;
             view["offered"] = offered;
             view["available_now"] = available;
             view["free_share"] = offered ? (devices == 0 ? 0 : Math.Round((double)free / devices, 4)) : null;
@@ -461,8 +463,8 @@ public static class Views
                 ["disk_bytes"] = o.DiskBytes,
                 ["image_room_floor_bytes"] = o.ImageRoomFloorBytes,
                 ["download_floor_bytes_per_second"] = o.DownloadFloorBytesPerSecond,
-                ["price_per_second"] = o.PricePerSecond,
-                ["price_per_hour"] = PerHour(o.PricePerSecond)
+                ["price_per_second"] = charged ? o.PricePerSecond : 0,
+                ["price_per_hour"] = charged ? PerHour(o.PricePerSecond) : 0
             };
             Room(view, offered, available, devices, free, shortOf?.Invoke(o.Floors) ?? [], counts);
             if (counts)
@@ -491,8 +493,8 @@ public static class Views
                 ["image_room_floor_bytes"] = floors.ImageRoomFloorBytes,
                 ["download_floor_bytes_per_second"] = floors.DownloadFloorBytesPerSecond,
                 ["offers"] = new JsonArray([.. accepted.Select(o => (JsonNode?)o.Id)]),
-                ["price_per_second"] = accepted.Count == 0 ? null : new JsonObject { ["low"] = accepted.Min(o => o.PricePerSecond), ["high"] = accepted.Max(o => o.PricePerSecond) },
-                ["price_per_hour"] = accepted.Count == 0 ? null : new JsonObject { ["low"] = PerHour(accepted.Min(o => o.PricePerSecond)), ["high"] = PerHour(accepted.Max(o => o.PricePerSecond)) }
+                ["price_per_second"] = accepted.Count == 0 ? null : charged ? new JsonObject { ["low"] = accepted.Min(o => o.PricePerSecond), ["high"] = accepted.Max(o => o.PricePerSecond) } : new JsonObject { ["low"] = 0, ["high"] = 0 },
+                ["price_per_hour"] = accepted.Count == 0 ? null : charged ? new JsonObject { ["low"] = PerHour(accepted.Min(o => o.PricePerSecond)), ["high"] = PerHour(accepted.Max(o => o.PricePerSecond)) } : new JsonObject { ["low"] = 0, ["high"] = 0 }
             };
             Room(view, offered, available, devices, free, reasons, counts);
             if (counts)

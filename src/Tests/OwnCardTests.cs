@@ -433,6 +433,7 @@ public class OwnCardTests
         using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
         var before = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
         Assert.That(before.GetProperty("charged").GetBoolean(), Is.True, "an order off the account's own nodes is charged at its price");
+        Assert.That(Prices(before).Where(p => p > 0), Is.Not.Empty, "while charged, the menu quotes its prices");
         var set = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 1 }));
         Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
         try
@@ -441,13 +442,69 @@ public class OwnCardTests
             Assert.Multiple(() =>
             {
                 Assert.That(mine.GetProperty("charged").GetBoolean(), Is.False, "every order runs on the account's own nodes, at no price (spec#293)");
-                Assert.That(mine.GetProperty("sizes").GetArrayLength(), Is.GreaterThan(0), "the figures are still answered, for when it is lifted");
+                Assert.That(mine.GetProperty("sizes").GetArrayLength(), Is.GreaterThan(0), "the sizes are still answered, for when it is lifted");
+                Assert.That(mine.GetProperty("offers").GetArrayLength(), Is.GreaterThan(0));
+                Assert.That(Prices(mine), Is.Not.Empty.And.All.EqualTo(0), "no price beside charged false (spec#318)");
+                Assert.That(mine.GetProperty("currency").ValueKind, Is.EqualTo(JsonValueKind.String), "the administrators' prices page still reads the currency");
             });
         }
         finally
         {
             await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 0 }));
         }
+    }
+
+    [Test]
+    public async Task Run_jobs_impact_is_financial_only_while_an_order_is_charged()
+    {
+        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
+        using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
+        async Task<(JsonElement Entry, JsonElement Schema)> Impact()
+        {
+            var catalogue = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/commands"));
+            var entry = catalogue.GetProperty("commands").EnumerateArray().Single(c => c.GetProperty("schema").GetString() == "run-job").GetProperty("impact");
+            var schema = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/commands/run-job/1.0"));
+            return (entry, schema.GetProperty("impact"));
+        }
+        var charged = await Impact();
+        Assert.That(charged.Entry.GetProperty("categories").EnumerateArray().Select(c => c.GetString()), Does.Contain("financial"), "an order off the account's own machines is billed");
+        var set = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 1 }));
+        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
+        try
+        {
+            var free = await Impact();
+            Assert.Multiple(() =>
+            {
+                foreach (var impact in new[] { free.Entry, free.Schema })
+                {
+                    Assert.That(impact.GetProperty("categories").EnumerateArray().Select(c => c.GetString()), Is.EqualTo(new[] { "operations" }), "nothing is charged, so no client asks about money (spec#318)");
+                    Assert.That(impact.GetProperty("warning").GetString(), Does.Contain("about the job, not money").And.Contain("pass --yes"), "an agent with no terminal is told what to do");
+                }
+            });
+        }
+        finally
+        {
+            await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 0 }));
+        }
+    }
+
+    // Every price get-menu quotes: each size's, each offer's per second and per hour, each filter's range, and the extra disk's.
+    private static IEnumerable<double> Prices(JsonElement menu)
+    {
+        foreach (var size in menu.GetProperty("sizes").EnumerateArray()) yield return size.GetProperty("price_per_second").GetDouble();
+        foreach (var offer in menu.GetProperty("offers").EnumerateArray())
+        {
+            yield return offer.GetProperty("price_per_second").GetDouble();
+            yield return offer.GetProperty("price_per_hour").GetDouble();
+        }
+        foreach (var filter in menu.GetProperty("filters").EnumerateArray())
+            foreach (var name in new[] { "price_per_second", "price_per_hour" })
+                if (filter.GetProperty(name) is { ValueKind: JsonValueKind.Object } range)
+                {
+                    yield return range.GetProperty("low").GetDouble();
+                    yield return range.GetProperty("high").GetDouble();
+                }
+        if (menu.GetProperty("extra_disk_price_per_gib_second") is { ValueKind: JsonValueKind.Number } disk) yield return disk.GetDouble();
     }
 
     [Test]
