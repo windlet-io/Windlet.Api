@@ -24,7 +24,7 @@ public class SiteAnalyticsTests
             Days = days;
             return Task.FromResult((Answers, new SiteAnalyticsReport(2, 40,
                 [new SiteDay(new DateOnly(2026, 11, 11), 12), new SiteDay(new DateOnly(2026, 11, 12), 28)],
-                [new SitePage("/docs/[slug]", 50, 20)], [new SiteEvent("page_view", 90)])));
+                [new SitePage("/docs/[slug]", 50, 20)], [new SiteEvent("page_view", 90)], new DateOnly(2026, 11, 6), new DateOnly(2026, 11, 12))));
         }
     }
 
@@ -68,6 +68,8 @@ public class SiteAnalyticsTests
         Assert.That(json["realtime_users"]!.GetValue<long>(), Is.EqualTo(2));
         Assert.That(json["active_users"]!.GetValue<long>(), Is.EqualTo(40));
         Assert.That(json["daily"]![1]!["date"]!.GetValue<string>(), Is.EqualTo("2026-11-12"));
+        Assert.That(json["from"]!.GetValue<string>(), Is.EqualTo("2026-11-06"));
+        Assert.That(json["to"]!.GetValue<string>(), Is.EqualTo("2026-11-12"));
         Assert.That(json["top_pages"]![0]!["path"]!.GetValue<string>(), Is.EqualTo("/docs/[slug]"));
         Assert.That(json["top_events"]![0]!["count"]!.GetValue<long>(), Is.EqualTo(90));
     }
@@ -119,15 +121,22 @@ public class SiteAnalyticsTests
 
     private const string Batch = """
         {"reports":[
-          {"rows":[{"dimensionValues":[{"value":"20261112"}],"metricValues":[{"value":"28"}]},{"dimensionValues":[{"value":"20261111"}],"metricValues":[{"value":"12"}]}]},
+          {"rows":[{"dimensionValues":[{"value":"20261112"}],"metricValues":[{"value":"28"}]},{"dimensionValues":[{"value":"20261111"}],"metricValues":[{"value":"12"}]}],"metadata":{"timeZone":"America/Los_Angeles"}},
           {"rows":[{"dimensionValues":[{"value":"/docs/[slug]"}],"metricValues":[{"value":"50"},{"value":"20"}]}]},
           {"rows":[{"dimensionValues":[{"value":"page_view"}],"metricValues":[{"value":"90"}]}]},
           {"rows":[{"metricValues":[{"value":"40"}]}]}
         ]}
         """;
 
+    private sealed class Clock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private static readonly DateTimeOffset EarlyOnTheThirteenthUtc = new(2026, 11, 13, 3, 0, 0, TimeSpan.Zero);
+
     private static GoogleSiteAnalytics Google(Wire wire) =>
-        new(new HttpClient(wire), "564000215", _ => Task.FromResult("tok"), NullLogger<GoogleSiteAnalytics>.Instance);
+        new(new HttpClient(wire), "564000215", _ => Task.FromResult("tok"), NullLogger<GoogleSiteAnalytics>.Instance, new Clock(EarlyOnTheThirteenthUtc));
 
     [Test]
     public async Task Google_is_asked_for_the_property_with_the_token_and_its_answer_is_read()
@@ -148,6 +157,16 @@ public class SiteAnalyticsTests
         Assert.That(report.Daily.Select(d => d.Date), Is.EqualTo(new[] { new DateOnly(2026, 11, 11), new DateOnly(2026, 11, 12) }), "days in order");
         Assert.That(report.TopPages.Single(), Is.EqualTo(new SitePage("/docs/[slug]", 50, 20)));
         Assert.That(report.TopEvents.Single(), Is.EqualTo(new SiteEvent("page_view", 90)));
+        Assert.That((report.From, report.To), Is.EqualTo((new DateOnly(2026, 11, 6), new DateOnly(2026, 11, 12))),
+            "03:00 UTC on the 13th is still the 12th in Los Angeles, the property's zone, so 7 days end on the 12th");
+    }
+
+    [Test]
+    public async Task A_report_that_names_no_time_zone_ends_on_todays_utc_date()
+    {
+        var wire = new Wire((request, _) => request.RequestUri!.AbsolutePath.EndsWith(":batchRunReports") ? Json("""{"reports":[{},{},{},{}]}""") : Json("{}"));
+        var (_, report) = await Google(wire).TryReadAsync(30, CancellationToken.None);
+        Assert.That((report.From, report.To), Is.EqualTo((new DateOnly(2026, 10, 15), new DateOnly(2026, 11, 13))));
     }
 
     [Test]
@@ -166,6 +185,25 @@ public class SiteAnalyticsTests
     [TestCase("""{"type":"service_account","client_email":"reader@x.iam.gserviceaccount.com","private_key":"not a key"}""")]
     public void A_key_that_is_not_a_service_accounts_leaves_the_query_off(string json) =>
         Assert.That(GoogleSiteAnalytics.TryTokenFrom(json), Is.Null);
+
+    [Test]
+    public void A_cut_or_non_RSA_private_key_leaves_the_query_off_and_the_host_up()
+    {
+        static string Key(string pem) => new JsonObject
+        {
+            ["type"] = "service_account",
+            ["client_email"] = "reader@x.iam.gserviceaccount.com",
+            ["private_key"] = pem,
+            ["private_key_id"] = "k1",
+            ["token_uri"] = "https://oauth2.googleapis.com/token"
+        }.ToJsonString();
+        using var ec = System.Security.Cryptography.ECDsa.Create();
+        using var rsa = System.Security.Cryptography.RSA.Create(2048);
+        var body = rsa.ExportPkcs8PrivateKeyPem().Split('\n').Where(l => !l.StartsWith("-----")).ToList();
+        var cut = $"-----BEGIN PRIVATE KEY-----\n{string.Join('\n', body.Take(body.Count / 2))}\n-----END PRIVATE KEY-----";
+        Assert.That(GoogleSiteAnalytics.TryTokenFrom(Key(ec.ExportPkcs8PrivateKeyPem())), Is.Null, "an EC key");
+        Assert.That(GoogleSiteAnalytics.TryTokenFrom(Key(cut)), Is.Null, "a key cut mid-paste");
+    }
 
     [Test]
     public void A_service_accounts_key_gives_a_token_source()

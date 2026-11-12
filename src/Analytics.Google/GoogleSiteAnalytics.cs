@@ -14,7 +14,7 @@ namespace Windlet.Analytics;
 /// windlet.io's visitor statistics from the Google Analytics Data API (GA4), read with a service account that has Viewer on the
 /// property. One batch of four reports over the window and one realtime report per read; nothing is kept here.
 /// </summary>
-public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func<CancellationToken, Task<string>> accessToken, ILogger<GoogleSiteAnalytics> logger) : ISiteAnalytics
+public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func<CancellationToken, Task<string>> accessToken, ILogger<GoogleSiteAnalytics> logger, TimeProvider? time = null) : ISiteAnalytics
 {
     public const string Scope = "https://www.googleapis.com/auth/analytics.readonly";
     private const string DataApi = "https://analyticsdata.googleapis.com/v1beta/properties/";
@@ -31,7 +31,7 @@ public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func
         {
             credential = CredentialFactory.FromJson<ServiceAccountCredential>(serviceAccountJson).ToGoogleCredential().CreateScoped(Scope);
         }
-        catch (Exception e) when (e is InvalidOperationException or JsonException or ArgumentException or FormatException or System.Security.Cryptography.CryptographicException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
             return null;
         }
@@ -61,7 +61,8 @@ public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func
             var events = Rows(reports[2]).Select(r => new SiteEvent(r.Dimensions[0], r.Metrics[0])).ToList();
             var active = Rows(reports[3]).Select(r => r.Metrics[0]).FirstOrDefault();
             var now = Rows(realtime).Select(r => r.Metrics[0]).FirstOrDefault();
-            return (true, new SiteAnalyticsReport(now, active, daily, pages, events));
+            var to = TodayIn(reports[0]?["metadata"]?["timeZone"]?.GetValue<string>());
+            return (true, new SiteAnalyticsReport(now, active, daily, pages, events, to.AddDays(1 - days), to));
         }
         catch (Exception e) when (e is HttpRequestException or JsonException or FormatException or InvalidOperationException or TokenResponseException or TaskCanceledException)
         {
@@ -70,7 +71,14 @@ public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func
         }
     }
 
-    private static readonly SiteAnalyticsReport Empty = new(0, 0, [], [], []);
+    private static readonly SiteAnalyticsReport Empty = new(0, 0, [], [], [], default, default);
+
+    /// <summary>Today where the property counts its days, which is what Google's "today" means; UTC when the report does not say.</summary>
+    private DateOnly TodayIn(string? timeZone)
+    {
+        var zone = timeZone is { Length: > 0 } && TimeZoneInfo.TryFindSystemTimeZoneById(timeZone, out var found) ? found : TimeZoneInfo.Utc;
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime((time ?? TimeProvider.System).GetUtcNow(), zone).DateTime);
+    }
 
     private static JsonObject Report(JsonArray window, string[] dimensions, string[] metrics, JsonObject? orderBy, int? limit)
     {

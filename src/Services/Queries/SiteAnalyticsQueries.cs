@@ -33,6 +33,8 @@ public static class SiteAnalyticsQueries
                     "type": "object",
                     "properties": {
                       "days":           { "type": "integer" },
+                      "from":           { "type": "string", "format": "date", "description": "The window's first day, in the property's time zone." },
+                      "to":             { "type": "string", "format": "date", "description": "The window's last day, today in the property's time zone." },
                       "realtime_users": { "type": "integer", "description": "Visitors in the last 30 minutes." },
                       "active_users":   { "type": "integer", "description": "Distinct visitors in the window." },
                       "daily":      { "type": "array", "items": { "type": "object", "properties": { "date": { "type": "string", "format": "date" }, "users": { "type": "integer" } } } },
@@ -53,6 +55,8 @@ public static class SiteAnalyticsQueries
                     : QueryResult.Ok(new
                     {
                         days,
+                        from = report.From.ToString("yyyy-MM-dd"),
+                        to = report.To.ToString("yyyy-MM-dd"),
                         realtime_users = report.RealtimeUsers,
                         active_users = report.ActiveUsers,
                         daily = report.Daily.Select(d => new { date = d.Date.ToString("yyyy-MM-dd"), users = d.Users }),
