@@ -23,6 +23,7 @@
     <ProjectReference Include="..\Bus.RabbitMq\Bus.RabbitMq.csproj" />
     <ProjectReference Include="..\DataReader.Elastic\DataReader.Elastic.csproj" />
     <ProjectReference Include="..\Payments.Stripe\Payments.Stripe.csproj" />
+    <ProjectReference Include="..\Analytics.Google\Analytics.Google.csproj" />
   </ItemGroup>
 
   <!-- The command-schema catalogue, the menu, the stacks and the settings travel with the host. -->

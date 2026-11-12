@@ -35,6 +35,10 @@ cannot wait for a read model. Anything else that looks like one of them follows 
   BEST call on this host with the person's session, so what it changes goes through the flow, and only a person's session opens it.
   It keeps no conversation (the page sends it whole) and only a count of each person's turns today, in memory, lost on a restart.
   A person's own model key is the one secret it reads: encrypted by Windlet.Accounting, decrypted here for that turn's client alone.
+- windlet.io's visitor statistics (`SiteAnalyticsQueries`, `Analytics.Google`): `get-site-analytics`, on the admin lane alone, reads
+  Google Analytics' totals of visits to the site with a service account that may only read them, the way DotQuant's admin page reads
+  its own. Visits are telemetry, never a platform fact: it appends nothing, reads no read model and keeps nothing, and a figure
+  nobody on the platform made cannot come from a projection.
 
 ## The kinds of component
 

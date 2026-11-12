@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="Analytics.Google/Analytics.Google.csproj" />
   <Project Path="Api/Api.csproj" />
   <Project Path="Bus.RabbitMq/Bus.RabbitMq.csproj" />
   <Project Path="Contracts/Contracts.csproj" />

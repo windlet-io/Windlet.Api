@@ -119,6 +119,7 @@ public class AppSettings
     public GatewaySettings Gateway { get; set; } = new();
     public StorageSettings Storage { get; set; } = new();
     public PaymentsSettings Payments { get; set; } = new();
+    public SiteAnalyticsSettings SiteAnalytics { get; set; } = new();
     public ConsoleSettings Console { get; set; } = new();
 }
 
@@ -240,6 +241,18 @@ public class PaymentsSettings
         if (string.IsNullOrWhiteSpace(WebhookSecret)) return "Payments:ApiKey is set without Payments:WebhookSecret: every payment notification would go unverified.";
         return development && !ApiKey.Contains("_test_", StringComparison.Ordinal) ? "Payments:ApiKey: a development host takes a test-mode key alone." : null;
     }
+}
+
+/// <summary>
+/// windlet.io's visitor statistics (spec#324): the GA4 property and a service account's key with Viewer on it, this host's alone and
+/// sealed in production, never a platform setting. Inert while either is empty: get-site-analytics is then off the catalogue.
+/// </summary>
+public class SiteAnalyticsSettings
+{
+    public string PropertyId { get; set; } = string.Empty;
+    public string ServiceAccountJson { get; set; } = string.Empty;
+
+    public bool Enabled => !string.IsNullOrWhiteSpace(PropertyId) && !string.IsNullOrWhiteSpace(ServiceAccountJson);
 }
 
 /// <summary>Agent registration (RFC 8628): the page the person approves on, how long a code lives, how fast an agent may poll.</summary>
