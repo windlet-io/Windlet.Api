@@ -1,6 +1,7 @@
 """THE SITE AND ITS API AS A VISITOR AND AN AGENT MEET THEM: read-only, no account, free, seconds.
 
-The page answers its probe, says what Windlet is and shows no menu or price (spec#295), gives the two lines that connect an agent
+The page answers its probe, says what Windlet does in its one h1 and title, with its FAQ, Playground strip, JSON-LD and a PNG to show when shared,
+and shows no menu (spec#295, spec#321); robots.txt and the sitemap name each other; it gives the two lines that connect an agent
 (best-cli's installer, and `best login` naming the API's manifest), and serves the page an agent's device flow sends a person to; the API answers its manifest. Against windlet.io
 it also checks that www and http land on https://windlet.io with the path kept.
 
@@ -56,7 +57,23 @@ if PROD:
 
 s, _, page = get(f"{SITE}/")
 check(s == 200, f"the home page answers 200 ({s})")
-check("shared with people you know" in page, "the page says what Windlet is")
+check("own GPUs.</h1>" in page and page.count("<h1") == 1, "the page says what Windlet does, in its one h1")
+check("run AI jobs on your team" in page.split("</title>", 1)[0], "the title says what Windlet does")
+check("What does a machine need?" in page and "Train a small GPT" in page, "the page has its FAQ and its Playground strip")
+lds = [json.loads(b.split(">", 1)[1]) for b in page.split('<script type="application/ld+json"')[1:] for b in [b.split("</script>", 1)[0]]]
+types = [d.get("@type") for ld in lds for d in (ld if isinstance(ld, list) else [ld])]
+check({"Organization", "SoftwareApplication", "FAQPage"} <= set(types), f"the page's JSON-LD names the organisation, the application and its FAQ ({', '.join(map(str, types)) or 'none'})")
+og = next((m.split('content="', 1)[1].split('"', 1)[0] for m in page.split("<meta")[1:] if 'property="og:image"' in m), "")
+check(og.endswith("/assets/og.png") and 'name="twitter:card" content="summary_large_image"' in page, f"a shared link shows the page's picture ({og or 'none'})")
+s, h, _ = get(f"{SITE}/assets/og.png")
+check(s == 200 and h.get("Content-Type", "").startswith("image/png"), f"the picture answers as a PNG ({s} {h.get('Content-Type')})")
+s, _, robots = get(f"{SITE}/robots.txt")
+named = next((l.split(":", 1)[1].strip() for l in robots.splitlines() if l.startswith("Sitemap:")), "")
+check(s == 200 and "Disallow: /accounts/" in robots and named.endswith("/sitemap.xml"), f"robots.txt keeps accounts out and names the sitemap ({named or 'none'})")
+s, _, sitemap = get(f"{SITE}/sitemap.xml")
+check(s == 200 and "<urlset" in sitemap and "/</loc>" in sitemap and "/accounts" not in sitemap, f"the sitemap lists the home page ({s})")
+if PROD:
+    check(named == f"{SITE}/sitemap.xml" and f"<loc>{SITE}/</loc>" in sitemap, f"robots.txt and the sitemap name {SITE}")
 shown = [n for n in listed if f">{n}<" in page]
 check(not shown and 'id="menu"' not in page, "the page shows no menu" + (f" (shows {', '.join(shown)})" if shown else ""))
 check("raw.githubusercontent.com/behavioralstate/best-cli/main/install.sh | sh" in page, "the page gives best-cli's installer")
