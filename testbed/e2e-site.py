@@ -10,6 +10,7 @@ it also checks that www and http land on https://windlet.io with the path kept.
 """
 import json
 import os
+import re
 import sys
 import urllib.request
 
@@ -58,7 +59,8 @@ if PROD:
 s, _, page = get(f"{SITE}/")
 check(s == 200, f"the home page answers 200 ({s})")
 check("own GPUs.</h1>" in page and page.count("<h1") == 1, "the page says what Windlet does, in its one h1")
-check("run AI jobs on your team" in page.split("</title>", 1)[0], "the title says what Windlet does")
+title = re.search(r"<title[^>]*>(.*?)</title>", page, re.S)
+check(title is not None and "run AI jobs on your team" in title.group(1), f"the title says what Windlet does ({title.group(1) if title else 'no title'})")
 check("What does a machine need?" in page and "Train a small GPT" in page, "the page has its FAQ and its Playground strip")
 lds = [json.loads(b.split(">", 1)[1]) for b in page.split('<script type="application/ld+json"')[1:] for b in [b.split("</script>", 1)[0]]]
 types = [d.get("@type") for ld in lds for d in (ld if isinstance(ld, list) else [ld])]
