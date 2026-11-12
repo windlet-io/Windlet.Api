@@ -58,6 +58,46 @@ public class ManifestTests
         Assert.That(services.GetProperty("io.windlet.public").GetProperty("description").GetString(), Does.Contain("before they approve an agent").And.Not.Contain("menu of sizes"));
     }
 
+    // BEST, Discovery: an ETag and a Cache-Control other than no-store on the root manifest, and a 304 to a conditional
+    // request. A tenant manifest can be read with a credential, and a URL can carry one: both stay no-store.
+    [Test]
+    public async Task The_root_manifest_is_cacheable_by_its_etag_and_a_tenant_manifest_is_not()
+    {
+        var first = await _http.GetAsync("/.well-known/best");
+        var tag = first.Headers.ETag;
+        Assert.That(tag, Is.Not.Null, "an ETag on the root manifest");
+        Assert.That(first.Headers.CacheControl!.NoStore, Is.False);
+        Assert.That(first.Headers.CacheControl.Private, Is.True, "one URL, two representations: only the client that asked keeps this one");
+        Assert.That(first.Headers.CacheControl.MaxAge, Is.EqualTo(TimeSpan.FromMinutes(5)));
+        Assert.That(first.Headers.Vary, Does.Contain("Accept"));
+
+        var again = await _http.GetAsync("/.well-known/best");
+        Assert.That(again.Headers.ETag, Is.EqualTo(tag), "the same document, the same tag");
+
+        var conditional = new HttpRequestMessage(HttpMethod.Get, "/.well-known/best");
+        conditional.Headers.IfNoneMatch.Add(tag!);
+        var notModified = await _http.SendAsync(conditional);
+        Assert.That(notModified.StatusCode, Is.EqualTo(HttpStatusCode.NotModified));
+        Assert.That(notModified.Headers.ETag, Is.EqualTo(tag));
+        Assert.That(await notModified.Content.ReadAsStringAsync(), Is.Empty);
+
+        var stale = new HttpRequestMessage(HttpMethod.Get, "/.well-known/best");
+        stale.Headers.TryAddWithoutValidation("If-None-Match", "\"not-this-one\", W/\"nor-this\"");
+        Assert.That((await _http.SendAsync(stale)).StatusCode, Is.EqualTo(HttpStatusCode.OK), "a tag that is not the document's gets the document");
+
+        var withQuery = await _http.GetAsync("/.well-known/best?access_token=x");
+        Assert.That(withQuery.Headers.CacheControl!.NoStore, Is.True, "a credential may ride in a URL");
+        Assert.That(withQuery.Headers.ETag, Is.Null);
+
+        var browser = new HttpRequestMessage(HttpMethod.Get, "/.well-known/best");
+        browser.Headers.TryAddWithoutValidation("Accept", "text/html");
+        Assert.That((await _http.SendAsync(browser)).Headers.CacheControl!.NoStore, Is.True, "the page for people is not the manifest");
+
+        var tenant = await _http.GetAsync("/.well-known/best/acme");
+        Assert.That(tenant.Headers.CacheControl!.NoStore, Is.True, "a tenant manifest can be read with a credential");
+        Assert.That(tenant.Headers.ETag, Is.Null);
+    }
+
     [Test]
     public async Task The_tenant_manifest_is_fully_resolved_and_declares_the_four_capabilities()
     {

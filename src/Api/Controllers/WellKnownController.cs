@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Windlet.Api.Auth;
 using Windlet.Contracts.Model;
 using Windlet.Services;
@@ -84,7 +87,7 @@ public class WellKnownController(AppSettings settings) : ControllerBase
         var origin = $"{Request.Scheme}://{Request.Host}";
         Negotiated();
         if (AskedAsAPerson()) return ForPeople(origin);
-        return Ok(new
+        return Cacheable(new
         {
             best = WithDocs(new Dictionary<string, object>
             {
@@ -202,6 +205,30 @@ public class WellKnownController(AppSettings settings) : ControllerBase
     {
         Response.Headers.Vary = "Accept";
         Response.Headers.CacheControl = "no-store";
+    }
+
+    /// <summary>How long a client may keep the root manifest before it asks again with its ETag.</summary>
+    public const string RootCacheControl = "private, max-age=300";
+
+    /// <summary>
+    /// The root manifest, to a program, cacheable (BEST, Discovery: an ETag and a Cache-Control other than no-store, and a
+    /// 304 to a conditional request), so an agent can tell it changed without reading it again: its version is the
+    /// protocol's and does not move with the document. The ETag is the document's own hash, so a deploy that changes the
+    /// manifest changes the tag. Private, since this URL has two representations and only the client that asked may keep
+    /// this one. Never with a query string, where a credential may ride (RFC 6750 §2.3), and never a tenant manifest,
+    /// which can be read with a credential: those stay no-store.
+    /// </summary>
+    private IActionResult Cacheable(object manifest)
+    {
+        if (Request.QueryString.HasValue) return Ok(manifest);
+        var hash = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(manifest));
+        var tag = new EntityTagHeaderValue($"\"{Convert.ToHexString(hash, 0, 16).ToLowerInvariant()}\"");
+        Response.Headers.ETag = tag.ToString();
+        Response.Headers.CacheControl = RootCacheControl;
+        return EntityTagHeaderValue.TryParseList(Request.Headers.IfNoneMatch, out var asked)
+               && asked!.Any(t => t.Equals(EntityTagHeaderValue.Any) || t.Compare(tag, useStrongComparison: false))
+            ? StatusCode(StatusCodes.Status304NotModified)
+            : Ok(manifest);
     }
 
     /// <summary>A browser asked (Accept prefers text/html and names no JSON): a person. The manifest is for the agent, over HTTP.</summary>
