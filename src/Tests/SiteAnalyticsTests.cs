@@ -161,6 +161,23 @@ public class SiteAnalyticsTests
             "03:00 UTC on the 13th is still the 12th in Los Angeles, the property's zone, so 7 days end on the 12th");
     }
 
+    private sealed class Ticking(params DateTimeOffset[] reads) : TimeProvider
+    {
+        private int read;
+        public override DateTimeOffset GetUtcNow() => reads[Math.Min(read++, reads.Length - 1)];
+    }
+
+    [Test]
+    public async Task The_window_ends_on_the_day_it_was_asked_even_when_the_answer_comes_after_midnight()
+    {
+        var wire = new Wire((request, _) => request.RequestUri!.AbsolutePath.EndsWith(":batchRunReports") ? Json(Batch) : Json("{}"));
+        var lastSecondOfThe12thInLosAngeles = new DateTimeOffset(2026, 11, 13, 7, 59, 59, TimeSpan.Zero);
+        var google = new GoogleSiteAnalytics(new HttpClient(wire), "564000215", _ => Task.FromResult("tok"), NullLogger<GoogleSiteAnalytics>.Instance,
+            new Ticking(lastSecondOfThe12thInLosAngeles, lastSecondOfThe12thInLosAngeles.AddMinutes(1)));
+        var (_, report) = await google.TryReadAsync(7, CancellationToken.None);
+        Assert.That(report.To, Is.EqualTo(new DateOnly(2026, 11, 12)));
+    }
+
     [Test]
     public async Task A_report_that_names_no_time_zone_ends_on_todays_utc_date()
     {

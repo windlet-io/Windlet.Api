@@ -42,6 +42,7 @@ public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func
     {
         try
         {
+            var asked = (time ?? TimeProvider.System).GetUtcNow();
             var token = await accessToken(cancellationToken);
             var window = new JsonArray(new JsonObject { ["startDate"] = $"{days - 1}daysAgo", ["endDate"] = "today" });
             var batch = new JsonObject
@@ -61,7 +62,7 @@ public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func
             var events = Rows(reports[2]).Select(r => new SiteEvent(r.Dimensions[0], r.Metrics[0])).ToList();
             var active = Rows(reports[3]).Select(r => r.Metrics[0]).FirstOrDefault();
             var now = Rows(realtime).Select(r => r.Metrics[0]).FirstOrDefault();
-            var to = TodayIn(reports[0]?["metadata"]?["timeZone"]?.GetValue<string>());
+            var to = DayIn(reports[0]?["metadata"]?["timeZone"]?.GetValue<string>(), asked);
             return (true, new SiteAnalyticsReport(now, active, daily, pages, events, to.AddDays(1 - days), to));
         }
         catch (Exception e) when (e is HttpRequestException or JsonException or FormatException or InvalidOperationException or TokenResponseException or TaskCanceledException)
@@ -73,11 +74,14 @@ public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func
 
     private static readonly SiteAnalyticsReport Empty = new(0, 0, [], [], [], default, default);
 
-    /// <summary>Today where the property counts its days, which is what Google's "today" means; UTC when the report does not say.</summary>
-    private DateOnly TodayIn(string? timeZone)
+    /// <summary>
+    /// The day it was, when the window was asked, where the property counts its days: what Google's "today" meant for that read;
+    /// UTC when the report does not say.
+    /// </summary>
+    private static DateOnly DayIn(string? timeZone, DateTimeOffset asked)
     {
         var zone = timeZone is { Length: > 0 } && TimeZoneInfo.TryFindSystemTimeZoneById(timeZone, out var found) ? found : TimeZoneInfo.Utc;
-        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime((time ?? TimeProvider.System).GetUtcNow(), zone).DateTime);
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(asked, zone).DateTime);
     }
 
     private static JsonObject Report(JsonArray window, string[] dimensions, string[] metrics, JsonObject? orderBy, int? limit)
