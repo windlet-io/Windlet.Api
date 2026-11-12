@@ -186,6 +186,9 @@ public class SiteAnalyticsTests
         var asked = wire.Sent.Where(s => s.Url.EndsWith(":batchRunReports")).SelectMany(s => s.Body["requests"]!.AsArray()).ToList();
         Assert.That(asked.Select(r => r!["dateRanges"]![0]!["startDate"]!.GetValue<string>()), Is.All.EqualTo("6daysAgo"), "7 days end today, so they start 6 days ago");
         Assert.That(wire.Sent.Select(s => s.Body.ToJsonString()), Has.None.Contains("\"city\"").And.None.Contains("\"region\""), "a place is asked as a country, never finer");
+        var nowByCountry = wire.Sent.Single(s => s.Url.EndsWith(":runRealtimeReport") && s.Body["dimensions"] is not null).Body;
+        Assert.That(nowByCountry["orderBys"]![0]!["metric"]!["metricName"]!.GetValue<string>(), Is.EqualTo("activeUsers"), "Google cuts at 10 after ordering, so the 10 are the busiest");
+        Assert.That(nowByCountry["orderBys"]![0]!["desc"]!.GetValue<bool>(), Is.True);
         Assert.That(report.RealtimeCountries, Is.EqualTo(new[] { new SiteShare("Italy", 2), new SiteShare("Germany", 1) }), "most visitors first");
         Assert.That(report.Countries, Is.EqualTo(new[] { new SiteShare("Italy", 30), new SiteShare("Germany", 10) }));
         Assert.That(report.DeviceCategories, Is.EqualTo(new[] { new SiteShare("desktop", 31), new SiteShare("mobile", 9) }));

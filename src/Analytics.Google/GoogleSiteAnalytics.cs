@@ -65,7 +65,7 @@ public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func
                 PostAsync($"{DataApi}{propertyId}:batchRunReports", visits, token, cancellationToken),
                 PostAsync($"{DataApi}{propertyId}:batchRunReports", visitors, token, cancellationToken),
                 PostAsync($"{DataApi}{propertyId}:runRealtimeReport", new JsonObject { ["metrics"] = ActiveUsers() }, token, cancellationToken),
-                PostAsync($"{DataApi}{propertyId}:runRealtimeReport", new JsonObject { ["dimensions"] = new JsonArray(new JsonObject { ["name"] = "country" }), ["metrics"] = ActiveUsers(), ["limit"] = Top }, token, cancellationToken));
+                PostAsync($"{DataApi}{propertyId}:runRealtimeReport", new JsonObject { ["dimensions"] = new JsonArray(new JsonObject { ["name"] = "country" }), ["metrics"] = ActiveUsers(), ["orderBys"] = new JsonArray(MostUsers()), ["limit"] = Top }, token, cancellationToken));
             var reports = answers[0]["reports"]?.AsArray();
             var people = answers[1]["reports"]?.AsArray();
             var realtime = answers[2];
