@@ -12,7 +12,8 @@ namespace Windlet.Analytics;
 
 /// <summary>
 /// windlet.io's visitor statistics from the Google Analytics Data API (GA4), read with a service account that has Viewer on the
-/// property. One batch of four reports over the window and one realtime report per read; nothing is kept here.
+/// property. Two batches of reports over the window and two realtime reports per read, all at once; nothing is kept here. A place
+/// is asked as a country, never a city.
 /// </summary>
 public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func<CancellationToken, Task<string>> accessToken, ILogger<GoogleSiteAnalytics> logger, TimeProvider? time = null) : ISiteAnalytics
 {
@@ -45,7 +46,7 @@ public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func
             var asked = (time ?? TimeProvider.System).GetUtcNow();
             var token = await accessToken(cancellationToken);
             var window = new JsonArray(new JsonObject { ["startDate"] = $"{days - 1}daysAgo", ["endDate"] = "today" });
-            var batch = new JsonObject
+            var visits = new JsonObject
             {
                 ["requests"] = new JsonArray(
                     Report(window, ["date"], ["activeUsers"], new JsonObject { ["dimension"] = new JsonObject { ["dimensionName"] = "date" } }, null),
@@ -53,17 +54,34 @@ public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func
                     Report(window, ["eventName"], ["eventCount"], new JsonObject { ["metric"] = new JsonObject { ["metricName"] = "eventCount" }, ["desc"] = true }, Top),
                     Report(window, [], ["activeUsers"], null, null))
             };
-            var reports = (await PostAsync($"{DataApi}{propertyId}:batchRunReports", batch, token, cancellationToken))["reports"]?.AsArray();
-            var realtime = await PostAsync($"{DataApi}{propertyId}:runRealtimeReport", new JsonObject { ["metrics"] = new JsonArray(new JsonObject { ["name"] = "activeUsers" }) }, token, cancellationToken);
-            if (reports is not { Count: 4 }) return (false, Empty);
+            var visitors = new JsonObject
+            {
+                ["requests"] = new JsonArray(
+                    Report(window, ["country"], ["activeUsers"], MostUsers(), Top),
+                    Report(window, ["deviceCategory"], ["activeUsers"], MostUsers(), null),
+                    Report(window, ["sessionDefaultChannelGroup", "sessionSource"], ["activeUsers"], MostUsers(), Top))
+            };
+            var answers = await Task.WhenAll(
+                PostAsync($"{DataApi}{propertyId}:batchRunReports", visits, token, cancellationToken),
+                PostAsync($"{DataApi}{propertyId}:batchRunReports", visitors, token, cancellationToken),
+                PostAsync($"{DataApi}{propertyId}:runRealtimeReport", new JsonObject { ["metrics"] = ActiveUsers() }, token, cancellationToken),
+                PostAsync($"{DataApi}{propertyId}:runRealtimeReport", new JsonObject { ["dimensions"] = new JsonArray(new JsonObject { ["name"] = "country" }), ["metrics"] = ActiveUsers(), ["limit"] = Top }, token, cancellationToken));
+            var reports = answers[0]["reports"]?.AsArray();
+            var people = answers[1]["reports"]?.AsArray();
+            var realtime = answers[2];
+            if (reports is not { Count: 4 } || people is not { Count: 3 }) return (false, Empty);
 
             var daily = Rows(reports[0]).Select(r => new SiteDay(DateOnly.ParseExact(r.Dimensions[0], "yyyyMMdd", CultureInfo.InvariantCulture), r.Metrics[0])).OrderBy(d => d.Date).ToList();
             var pages = Rows(reports[1]).Select(r => new SitePage(r.Dimensions[0], r.Metrics[0], r.Metrics[1])).ToList();
             var events = Rows(reports[2]).Select(r => new SiteEvent(r.Dimensions[0], r.Metrics[0])).ToList();
             var active = Rows(reports[3]).Select(r => r.Metrics[0]).FirstOrDefault();
             var now = Rows(realtime).Select(r => r.Metrics[0]).FirstOrDefault();
+            var nowByCountry = Shares(answers[3]).OrderByDescending(c => c.Users).ToList();
+            var countries = Shares(people[0]).ToList();
+            var categories = Shares(people[1]).ToList();
+            var sources = Rows(people[2]).Select(r => new SiteSource(r.Dimensions[0], r.Dimensions[1], r.Metrics[0])).ToList();
             var to = DayIn(reports[0]?["metadata"]?["timeZone"]?.GetValue<string>(), asked);
-            return (true, new SiteAnalyticsReport(now, active, daily, pages, events, to.AddDays(1 - days), to));
+            return (true, new SiteAnalyticsReport(now, active, daily, pages, events, to.AddDays(1 - days), to, nowByCountry, countries, categories, sources));
         }
         catch (Exception e) when (e is HttpRequestException or JsonException or FormatException or InvalidOperationException or TokenResponseException or TaskCanceledException)
         {
@@ -72,7 +90,13 @@ public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func
         }
     }
 
-    private static readonly SiteAnalyticsReport Empty = new(0, 0, [], [], [], default, default);
+    private static readonly SiteAnalyticsReport Empty = new(0, 0, [], [], [], default, default, [], [], [], []);
+
+    private static JsonObject MostUsers() => new() { ["metric"] = new JsonObject { ["metricName"] = "activeUsers" }, ["desc"] = true };
+
+    private static JsonArray ActiveUsers() => new(new JsonObject { ["name"] = "activeUsers" });
+
+    private static IEnumerable<SiteShare> Shares(JsonNode? report) => Rows(report).Select(r => new SiteShare(r.Dimensions[0], r.Metrics[0]));
 
     /// <summary>
     /// The day it was, when the window was asked, where the property counts its days: what Google's "today" meant for that read;

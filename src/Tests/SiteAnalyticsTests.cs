@@ -24,7 +24,9 @@ public class SiteAnalyticsTests
             Days = days;
             return Task.FromResult((Answers, new SiteAnalyticsReport(2, 40,
                 [new SiteDay(new DateOnly(2026, 11, 11), 12), new SiteDay(new DateOnly(2026, 11, 12), 28)],
-                [new SitePage("/docs/[slug]", 50, 20)], [new SiteEvent("page_view", 90)], new DateOnly(2026, 11, 6), new DateOnly(2026, 11, 12))));
+                [new SitePage("/docs/[slug]", 50, 20)], [new SiteEvent("page_view", 90)], new DateOnly(2026, 11, 6), new DateOnly(2026, 11, 12),
+                [new SiteShare("Italy", 1)], [new SiteShare("Italy", 30), new SiteShare("Germany", 10)], [new SiteShare("desktop", 31)],
+                [new SiteSource("Organic Search", "google", 22)])));
         }
     }
 
@@ -72,6 +74,10 @@ public class SiteAnalyticsTests
         Assert.That(json["to"]!.GetValue<string>(), Is.EqualTo("2026-11-12"));
         Assert.That(json["top_pages"]![0]!["path"]!.GetValue<string>(), Is.EqualTo("/docs/[slug]"));
         Assert.That(json["top_events"]![0]!["count"]!.GetValue<long>(), Is.EqualTo(90));
+        Assert.That(json["realtime_countries"]!.ToJsonString(), Is.EqualTo("""[{"country":"Italy","users":1}]"""));
+        Assert.That(json["countries"]![1]!.ToJsonString(), Is.EqualTo("""{"country":"Germany","users":10}"""));
+        Assert.That(json["device_categories"]!.ToJsonString(), Is.EqualTo("""[{"category":"desktop","users":31}]"""));
+        Assert.That(json["sources"]!.ToJsonString(), Is.EqualTo("""[{"channel":"Organic Search","source":"google","users":22}]"""));
     }
 
     [TestCase("7", 7)]
@@ -106,15 +112,27 @@ public class SiteAnalyticsTests
 
     private sealed class Wire(Func<HttpRequestMessage, string, HttpResponseMessage> answer) : HttpMessageHandler
     {
-        public readonly List<(string Url, string? Auth, JsonNode Body)> Sent = [];
+        private readonly List<(string Url, string? Auth, JsonNode Body)> sent = [];
+
+        public IReadOnlyList<(string Url, string? Auth, JsonNode Body)> Sent
+        {
+            get { lock (sent) return [.. sent]; }
+        }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var body = await request.Content!.ReadAsStringAsync(cancellationToken);
-            Sent.Add((request.RequestUri!.ToString(), request.Headers.Authorization?.ToString(), JsonNode.Parse(body)!));
+            lock (sent) sent.Add((request.RequestUri!.ToString(), request.Headers.Authorization?.ToString(), JsonNode.Parse(body)!));
             return answer(request, body);
         }
     }
+
+    private static bool AsksVisitors(string body) => body.Contains("\"country\"") || body.Contains("\"deviceCategory\"");
+
+    private static Wire Answering(string visits = Batch, string visitors = Visitors, string now = "{}", string nowByCountry = "{}") =>
+        new((request, body) => request.RequestUri!.AbsolutePath.EndsWith(":batchRunReports")
+            ? Json(AsksVisitors(body) ? visitors : visits)
+            : Json(AsksVisitors(body) ? nowByCountry : now));
 
     private static HttpResponseMessage Json(string json, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
@@ -127,6 +145,17 @@ public class SiteAnalyticsTests
           {"rows":[{"metricValues":[{"value":"40"}]}]}
         ]}
         """;
+
+    private const string Visitors = """
+        {"reports":[
+          {"rows":[{"dimensionValues":[{"value":"Italy"}],"metricValues":[{"value":"30"}]},{"dimensionValues":[{"value":"Germany"}],"metricValues":[{"value":"10"}]}]},
+          {"rows":[{"dimensionValues":[{"value":"desktop"}],"metricValues":[{"value":"31"}]},{"dimensionValues":[{"value":"mobile"}],"metricValues":[{"value":"9"}]}]},
+          {"rows":[{"dimensionValues":[{"value":"Organic Search"},{"value":"google"}],"metricValues":[{"value":"22"}]},{"dimensionValues":[{"value":"Referral"},{"value":"news.ycombinator.com"}],"metricValues":[{"value":"8"}]}]}
+        ]}
+        """;
+
+    private const string NoVisits = """{"reports":[{},{},{},{}]}""";
+    private const string NoVisitors = """{"reports":[{},{},{}]}""";
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {
@@ -141,17 +170,26 @@ public class SiteAnalyticsTests
     [Test]
     public async Task Google_is_asked_for_the_property_with_the_token_and_its_answer_is_read()
     {
-        var wire = new Wire((request, _) => request.RequestUri!.AbsolutePath.EndsWith(":batchRunReports") ? Json(Batch) : Json("""{"rows":[{"metricValues":[{"value":"3"}]}]}"""));
+        var wire = Answering(now: """{"rows":[{"metricValues":[{"value":"3"}]}]}""",
+            nowByCountry: """{"rows":[{"dimensionValues":[{"value":"Germany"}],"metricValues":[{"value":"1"}]},{"dimensionValues":[{"value":"Italy"}],"metricValues":[{"value":"2"}]}]}""");
         var (read, report) = await Google(wire).TryReadAsync(7, CancellationToken.None);
 
         Assert.That(read, Is.True);
-        Assert.That(wire.Sent.Select(s => s.Url), Is.EqualTo(new[]
+        Assert.That(wire.Sent.Select(s => s.Url), Is.EquivalentTo(new[]
         {
             "https://analyticsdata.googleapis.com/v1beta/properties/564000215:batchRunReports",
+            "https://analyticsdata.googleapis.com/v1beta/properties/564000215:batchRunReports",
+            "https://analyticsdata.googleapis.com/v1beta/properties/564000215:runRealtimeReport",
             "https://analyticsdata.googleapis.com/v1beta/properties/564000215:runRealtimeReport"
         }));
         Assert.That(wire.Sent.Select(s => s.Auth), Is.All.EqualTo("Bearer tok"));
-        Assert.That(wire.Sent[0].Body["requests"]![0]!["dateRanges"]![0]!["startDate"]!.GetValue<string>(), Is.EqualTo("6daysAgo"), "7 days end today, so they start 6 days ago");
+        var asked = wire.Sent.Where(s => s.Url.EndsWith(":batchRunReports")).SelectMany(s => s.Body["requests"]!.AsArray()).ToList();
+        Assert.That(asked.Select(r => r!["dateRanges"]![0]!["startDate"]!.GetValue<string>()), Is.All.EqualTo("6daysAgo"), "7 days end today, so they start 6 days ago");
+        Assert.That(wire.Sent.Select(s => s.Body.ToJsonString()), Has.None.Contains("\"city\"").And.None.Contains("\"region\""), "a place is asked as a country, never finer");
+        Assert.That(report.RealtimeCountries, Is.EqualTo(new[] { new SiteShare("Italy", 2), new SiteShare("Germany", 1) }), "most visitors first");
+        Assert.That(report.Countries, Is.EqualTo(new[] { new SiteShare("Italy", 30), new SiteShare("Germany", 10) }));
+        Assert.That(report.DeviceCategories, Is.EqualTo(new[] { new SiteShare("desktop", 31), new SiteShare("mobile", 9) }));
+        Assert.That(report.Sources, Is.EqualTo(new[] { new SiteSource("Organic Search", "google", 22), new SiteSource("Referral", "news.ycombinator.com", 8) }));
         Assert.That(report.RealtimeUsers, Is.EqualTo(3));
         Assert.That(report.ActiveUsers, Is.EqualTo(40));
         Assert.That(report.Daily.Select(d => d.Date), Is.EqualTo(new[] { new DateOnly(2026, 11, 11), new DateOnly(2026, 11, 12) }), "days in order");
@@ -170,7 +208,7 @@ public class SiteAnalyticsTests
     [Test]
     public async Task The_window_ends_on_the_day_it_was_asked_even_when_the_answer_comes_after_midnight()
     {
-        var wire = new Wire((request, _) => request.RequestUri!.AbsolutePath.EndsWith(":batchRunReports") ? Json(Batch) : Json("{}"));
+        var wire = Answering();
         var lastSecondOfThe12thInLosAngeles = new DateTimeOffset(2026, 11, 13, 7, 59, 59, TimeSpan.Zero);
         var google = new GoogleSiteAnalytics(new HttpClient(wire), "564000215", _ => Task.FromResult("tok"), NullLogger<GoogleSiteAnalytics>.Instance,
             new Ticking(lastSecondOfThe12thInLosAngeles, lastSecondOfThe12thInLosAngeles.AddMinutes(1)));
@@ -181,7 +219,7 @@ public class SiteAnalyticsTests
     [Test]
     public async Task A_report_that_names_no_time_zone_ends_on_todays_utc_date()
     {
-        var wire = new Wire((request, _) => request.RequestUri!.AbsolutePath.EndsWith(":batchRunReports") ? Json("""{"reports":[{},{},{},{}]}""") : Json("{}"));
+        var wire = Answering(NoVisits, NoVisitors);
         var (_, report) = await Google(wire).TryReadAsync(30, CancellationToken.None);
         Assert.That((report.From, report.To), Is.EqualTo((new DateOnly(2026, 10, 15), new DateOnly(2026, 11, 13))));
     }
@@ -189,11 +227,19 @@ public class SiteAnalyticsTests
     [Test]
     public async Task A_property_with_no_visits_yet_is_an_honest_empty_answer()
     {
-        var wire = new Wire((request, _) => request.RequestUri!.AbsolutePath.EndsWith(":batchRunReports") ? Json("""{"reports":[{},{},{},{}]}""") : Json("{}"));
+        var wire = Answering(NoVisits, NoVisitors);
         var (read, report) = await Google(wire).TryReadAsync(30, CancellationToken.None);
         Assert.That(read, Is.True);
-        Assert.That(report, Is.EqualTo(report with { RealtimeUsers = 0, ActiveUsers = 0 }));
-        Assert.That(report.Daily, Is.Empty);
+        Assert.That((report.RealtimeUsers, report.ActiveUsers), Is.EqualTo((0L, 0L)));
+        Assert.That(new object[] { report.Daily, report.TopPages, report.TopEvents, report.RealtimeCountries, report.Countries, report.DeviceCategories, report.Sources }, Is.All.Empty);
+    }
+
+    [Test]
+    public async Task A_visitors_batch_that_comes_back_short_is_no_answer_never_an_empty_one()
+    {
+        var wire = Answering(visitors: """{"reports":[{},{}]}""");
+        var (read, _) = await Google(wire).TryReadAsync(30, CancellationToken.None);
+        Assert.That(read, Is.False);
     }
 
     [TestCase("not json")]
