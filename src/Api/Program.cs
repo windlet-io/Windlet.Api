@@ -112,10 +112,10 @@ public class Program
         builder.Services.AddSingleton<IMessageSenderFactory, PlatformRouter>();
         builder.Services.AddSingleton<ILogStoreReader, Windlet.DataReader.Elastic.ElasticLogStoreReader>();
         // windlet.io's visitor statistics (ARCHITECTURE.md, the edge's exceptions): read from GA4 on the admin lane, nothing appended.
-        if (settings.SiteAnalytics.Enabled)
+        var analyticsToken = settings.SiteAnalytics.Enabled ? Windlet.Analytics.GoogleSiteAnalytics.TryTokenFrom(settings.SiteAnalytics.ServiceAccountJson) : null;
+        if (analyticsToken is not null)
             builder.Services.AddSingleton<ISiteAnalytics>(sp => new Windlet.Analytics.GoogleSiteAnalytics(new HttpClient { Timeout = TimeSpan.FromSeconds(20) },
-                settings.SiteAnalytics.PropertyId, Windlet.Analytics.GoogleSiteAnalytics.TokenFrom(settings.SiteAnalytics.ServiceAccountJson),
-                sp.GetRequiredService<ILogger<Windlet.Analytics.GoogleSiteAnalytics>>()));
+                settings.SiteAnalytics.PropertyId, analyticsToken, sp.GetRequiredService<ILogger<Windlet.Analytics.GoogleSiteAnalytics>>()));
         var logCollector = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT");
         if (string.IsNullOrWhiteSpace(logCollector)) builder.Services.AddSingleton<INodeLogs, NoNodeLogs>();
         else builder.Services.AddSingleton<INodeLogs>(sp => new OtlpNodeLogs(new HttpClient { Timeout = TimeSpan.FromSeconds(5) }, logCollector, sp.GetRequiredService<ILogger<OtlpNodeLogs>>()));
@@ -144,7 +144,7 @@ public class Program
             StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), menu, sp.GetRequiredService<IAccountStore>(), settings);
             if (!string.IsNullOrWhiteSpace(settings.LogStore_Link))
                 LogQueries.RegisterPlatform(endpoint, sp.GetRequiredService<ILogStoreReader>(), TimeProvider.System);
-            if (settings.SiteAnalytics.Enabled)
+            if (analyticsToken is not null)
                 SiteAnalyticsQueries.RegisterPlatform(endpoint, sp.GetRequiredService<ISiteAnalytics>());
             // Last: a page lists the recipes an account's caller can drive, read from the queries registered above.
             var commands = sp.GetRequiredService<ISchemaProvider>().GetAvailableSchemas().ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
@@ -255,6 +255,8 @@ public class Program
         });
 
         var app = builder.Build();
+        if (settings.SiteAnalytics.Enabled && analyticsToken is null)
+            app.Logger.LogError("SiteAnalytics__ServiceAccountJson is not a Google service account's key; get-site-analytics is off until it is");
         // The registry's signing key is read at the start: a key file that is missing stops the host, never a token request later.
         app.Services.GetRequiredService<RegistryTokens>();
 

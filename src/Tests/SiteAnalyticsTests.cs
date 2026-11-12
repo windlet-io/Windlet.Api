@@ -142,7 +142,7 @@ public class SiteAnalyticsTests
             "https://analyticsdata.googleapis.com/v1beta/properties/564000215:runRealtimeReport"
         }));
         Assert.That(wire.Sent.Select(s => s.Auth), Is.All.EqualTo("Bearer tok"));
-        Assert.That(wire.Sent[0].Body["requests"]![0]!["dateRanges"]![0]!["startDate"]!.GetValue<string>(), Is.EqualTo("7daysAgo"));
+        Assert.That(wire.Sent[0].Body["requests"]![0]!["dateRanges"]![0]!["startDate"]!.GetValue<string>(), Is.EqualTo("6daysAgo"), "7 days end today, so they start 6 days ago");
         Assert.That(report.RealtimeUsers, Is.EqualTo(3));
         Assert.That(report.ActiveUsers, Is.EqualTo(40));
         Assert.That(report.Daily.Select(d => d.Date), Is.EqualTo(new[] { new DateOnly(2026, 11, 11), new DateOnly(2026, 11, 12) }), "days in order");
@@ -158,6 +158,28 @@ public class SiteAnalyticsTests
         Assert.That(read, Is.True);
         Assert.That(report, Is.EqualTo(report with { RealtimeUsers = 0, ActiveUsers = 0 }));
         Assert.That(report.Daily, Is.Empty);
+    }
+
+    [TestCase("not json")]
+    [TestCase("{}")]
+    [TestCase("""{"type":"service_account"}""")]
+    [TestCase("""{"type":"service_account","client_email":"reader@x.iam.gserviceaccount.com","private_key":"not a key"}""")]
+    public void A_key_that_is_not_a_service_accounts_leaves_the_query_off(string json) =>
+        Assert.That(GoogleSiteAnalytics.TryTokenFrom(json), Is.Null);
+
+    [Test]
+    public void A_service_accounts_key_gives_a_token_source()
+    {
+        using var rsa = System.Security.Cryptography.RSA.Create(2048);
+        var key = new JsonObject
+        {
+            ["type"] = "service_account",
+            ["client_email"] = "reader@x.iam.gserviceaccount.com",
+            ["private_key"] = rsa.ExportPkcs8PrivateKeyPem(),
+            ["private_key_id"] = "k1",
+            ["token_uri"] = "https://oauth2.googleapis.com/token"
+        };
+        Assert.That(GoogleSiteAnalytics.TryTokenFrom(key.ToJsonString()), Is.Not.Null);
     }
 
     [TestCase(HttpStatusCode.Forbidden)]

@@ -20,10 +20,21 @@ public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func
     private const string DataApi = "https://analyticsdata.googleapis.com/v1beta/properties/";
     private const int Top = 10;
 
-    /// <summary>The token of the service account whose key the host was given, scoped to reading analytics alone.</summary>
-    public static Func<CancellationToken, Task<string>> TokenFrom(string serviceAccountJson)
+    /// <summary>
+    /// The token of the service account whose key the host was given, scoped to reading analytics alone; null when the key is
+    /// not a service account's, so a mis-pasted key leaves the query off instead of failing every query on the host.
+    /// </summary>
+    public static Func<CancellationToken, Task<string>>? TryTokenFrom(string serviceAccountJson)
     {
-        ITokenAccess credential = CredentialFactory.FromJson<ServiceAccountCredential>(serviceAccountJson).ToGoogleCredential().CreateScoped(Scope);
+        ITokenAccess credential;
+        try
+        {
+            credential = CredentialFactory.FromJson<ServiceAccountCredential>(serviceAccountJson).ToGoogleCredential().CreateScoped(Scope);
+        }
+        catch (Exception e) when (e is InvalidOperationException or JsonException or ArgumentException or FormatException or System.Security.Cryptography.CryptographicException)
+        {
+            return null;
+        }
         return cancellationToken => credential.GetAccessTokenForRequestAsync(cancellationToken: cancellationToken);
     }
 
@@ -32,7 +43,7 @@ public sealed class GoogleSiteAnalytics(HttpClient http, string propertyId, Func
         try
         {
             var token = await accessToken(cancellationToken);
-            var window = new JsonArray(new JsonObject { ["startDate"] = $"{days}daysAgo", ["endDate"] = "today" });
+            var window = new JsonArray(new JsonObject { ["startDate"] = $"{days - 1}daysAgo", ["endDate"] = "today" });
             var batch = new JsonObject
             {
                 ["requests"] = new JsonArray(
