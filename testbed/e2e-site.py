@@ -8,6 +8,7 @@ it also checks that www and http land on https://windlet.io with the path kept.
     python Windlet.Api/testbed/e2e-site.py                    (the testbed: the site :5182, the API :5180)
     WINDLET_SITE=https://windlet.io python Windlet.Api/testbed/e2e-site.py   (production, after a deploy)
 """
+import html
 import json
 import os
 import re
@@ -76,16 +77,23 @@ s, _, sitemap = get(f"{SITE}/sitemap.xml")
 check(s == 200 and "<urlset" in sitemap and "/</loc>" in sitemap and "/accounts" not in sitemap, f"the sitemap lists the home page ({s})")
 if PROD:
     check(named == f"{SITE}/sitemap.xml" and f"<loc>{SITE}/</loc>" in sitemap, f"robots.txt and the sitemap name {SITE}")
-GUIDES = ["connect-a-machine", "run-a-job-from-your-agent", "train-a-small-gpt"]
-for path in ["/docs"] + [f"/docs/{g}" for g in GUIDES]:
+DOCS = {
+    "/docs": "Windlet docs: your team's GPUs, run by you and your agents",
+    "/docs/connect-a-machine": "Connect a GPU machine to Windlet",
+    "/docs/run-a-job-from-your-agent": "Run a GPU job on your own machines from your AI agent",
+    "/docs/train-a-small-gpt": "Train a small GPT from scratch on your own GPU",
+}
+guides_nav = re.search(r'<nav class="guides[^"]*"[^>]*>(.*?)</nav>', page, re.S)
+for path, want in DOCS.items():
     s, _, doc = get(f"{SITE}{path}")
     canonical = re.search(r'<link rel="canonical" href="([^"]+)"', doc)
     head_title = re.search(r"<title[^>]*>(.*?)</title>", doc, re.S)
     described = re.search(r'<meta name="description" content="([^"]+)"', doc)
-    check(s == 200 and doc.count("<h1") == 1 and head_title and described and canonical and canonical.group(1).endswith(path),
-          f"{path} answers with one h1, its title, description and canonical link ({s}, {head_title.group(1) if head_title else 'no title'})")
+    told = html.unescape(head_title.group(1)) if head_title else ""
+    check(s == 200 and doc.count("<h1") == 1 and told == want and described and canonical and canonical.group(1) == f"{SITE}{path}",
+          f"{path} answers with one h1, its title, description and canonical link ({s}, {told or 'no title'}, {canonical.group(1) if canonical else 'no canonical'})")
     check(f"<loc>{SITE}{path}</loc>" in sitemap, f"the sitemap lists {SITE}{path}")
-    check(f'href="{path}"' in page, f"the home page links to {path}")
+    check(guides_nav is not None and f'href="{path}"' in guides_nav.group(1), f"the home page's guides link to {path}")
 s, _, doc = get(f"{SITE}/docs/connect-a-machine")
 check("24 GiB of memory" in doc and "journalctl -u windlet-node" in doc, "the machine guide says what a machine needs and where its log is")
 s, _, doc = get(f"{SITE}/docs/run-a-job-from-your-agent")
