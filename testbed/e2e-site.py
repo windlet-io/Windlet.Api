@@ -1,7 +1,7 @@
 """THE SITE AND ITS API AS A VISITOR AND AN AGENT MEET THEM: read-only, no account, free, seconds.
 
 The page answers its probe, says what Windlet does in its one h1 and title, with its FAQ, Playground strip, JSON-LD and a PNG to show when shared,
-and shows no menu (spec#295, spec#321); robots.txt and the sitemap name each other; it gives the two lines that connect an agent
+and shows no menu (spec#295, spec#321); robots.txt and the sitemap name each other; /docs and its three guides answer, indexed and linked from the home page (spec#322); it gives the two lines that connect an agent
 (best-cli's installer, and `best login` naming the API's manifest), and serves the page an agent's device flow sends a person to; the API answers its manifest. Against windlet.io
 it also checks that www and http land on https://windlet.io with the path kept.
 
@@ -76,6 +76,22 @@ s, _, sitemap = get(f"{SITE}/sitemap.xml")
 check(s == 200 and "<urlset" in sitemap and "/</loc>" in sitemap and "/accounts" not in sitemap, f"the sitemap lists the home page ({s})")
 if PROD:
     check(named == f"{SITE}/sitemap.xml" and f"<loc>{SITE}/</loc>" in sitemap, f"robots.txt and the sitemap name {SITE}")
+GUIDES = ["connect-a-machine", "run-a-job-from-your-agent", "train-a-small-gpt"]
+for path in ["/docs"] + [f"/docs/{g}" for g in GUIDES]:
+    s, _, doc = get(f"{SITE}{path}")
+    canonical = re.search(r'<link rel="canonical" href="([^"]+)"', doc)
+    head_title = re.search(r"<title[^>]*>(.*?)</title>", doc, re.S)
+    described = re.search(r'<meta name="description" content="([^"]+)"', doc)
+    check(s == 200 and doc.count("<h1") == 1 and head_title and described and canonical and canonical.group(1).endswith(path),
+          f"{path} answers with one h1, its title, description and canonical link ({s}, {head_title.group(1) if head_title else 'no title'})")
+    check(f"<loc>{SITE}{path}</loc>" in sitemap, f"the sitemap lists {SITE}{path}")
+    check(f'href="{path}"' in page, f"the home page links to {path}")
+s, _, doc = get(f"{SITE}/docs/connect-a-machine")
+check("24 GiB of memory" in doc and "journalctl -u windlet-node" in doc, "the machine guide says what a machine needs and where its log is")
+s, _, doc = get(f"{SITE}/docs/run-a-job-from-your-agent")
+check(f"best login windlet --manifest {API.split('://', 1)[1] if API.startswith('https://') else API + '/.well-known/best'}" in doc, "the agent guide gives the home page's sign-up line")
+s, _, _ = get(f"{SITE}/docs/no-such-guide")
+check(s == 404, f"a guide that does not exist is 404 ({s})")
 shown = [n for n in listed if f">{n}<" in page]
 check(not shown and 'id="menu"' not in page, "the page shows no menu" + (f" (shows {', '.join(shown)})" if shown else ""))
 check("raw.githubusercontent.com/behavioralstate/best-cli/main/install.sh | sh" in page, "the page gives best-cli's installer")
