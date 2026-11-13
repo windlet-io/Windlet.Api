@@ -28,6 +28,19 @@
         { "flag": "--max-steps", "title": "Training steps", "description": "How many steps it trains for. More steps learn more of the text, and past the lowest validation loss the model starts to memorise it rather than learn from it.", "type": "integer", "min": 100, "max": 30000 },
         { "flag": "--input-data-path", "title": "Training text", "description": "A plain UTF-8 text file it learns to write like: the first 90% is trained on and the last 10% kept for validation.", "type": "input", "example": { "title": "Shakespeare (1.1 MB)", "url": "https://raw.githubusercontent.com/karpathy/char-rnn/6f9487a6fe5b420b7ca9afb0d7c078e37c1d1b4e/data/tinyshakespeare/input.txt", "bytes": 1115394, "sha256": "86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed" } }
       ]
+    },
+    {
+      "name": "planted-bugs",
+      "title": "Fine-tune a model to find a planted bug",
+      "description": "Fine-tunes Qwen2.5-Coder-1.5B-Instruct, a small open code model, to find a bug planted in a function. Each function comes from an open-source C# or TypeScript repository, once as written and once with one operator on one line changed: == to !=, < to <=, && to ||, true to false, a dropped !. The model answers with the number of the changed line, or none. It trains a LoRA adapter on 5,035 such pairs from 35 repositories and is tested on 300 pairs from three it never sees: before its first step and every tenth of the run, the order's Training tab charts how often it names the planted line and how often it names a line in a function that has no bug. Untrained, it names a line in every clean function and finds the planted one about one time in seven; on an RTX 5090, 50 steps take about 3 minutes and find about a third, 250 steps about 12 minutes and find three in four. /output keeps the adapter, its scores and its answers before and after for six functions. The model is in the image, about 8 GB, which a machine's first run downloads. Needs 12 GB of GPU memory and a driver that supports CUDA 13.",
+      "image": "ghcr.io/cameronpyne-smith/couch-planted-bugs@sha256:a04f41337acf83f843319a6ca314d7f45d634fe8242b746173befa11b5d8023c",
+      "args": ["--input-data-path", "/input/planted-bugs.jsonl", "--output-dir", "/output", "--steps", "50", "--lr", "0.0002"],
+      "deadline_seconds": 3600,
+      "arguments": [
+        { "flag": "--steps", "title": "Training steps", "description": "How many steps it trains for, each on about 85 functions. 50 show it learning in a few minutes; past 250 it gains little more.", "type": "integer", "min": 10, "max": 500 },
+        { "flag": "--lr", "title": "Learning rate", "description": "How far each step moves the adapter. Too high and the scores jump about or collapse; too low and 50 steps learn little.", "type": "number", "min": 0.00001, "max": 0.001 },
+        { "flag": "--input-data-path", "title": "Functions", "description": "A JSON Lines file with one function per line: split (train or val), pair, code with numbered lines, and bug_line, the planted line's number or null.", "type": "input", "example": { "title": "Planted bugs in 38 open-source repositories (11.6 MB)", "url": "https://raw.githubusercontent.com/cameronpyne-smith/couch/90e0dd57011b78b8b6c29939c9225965872f94c7/projects/planted_bugs/data/planted-bugs.jsonl", "bytes": 11619038, "sha256": "3c2c52380f26b9b0af2d5e3998f6603a8324dc580a0c2c6b038274feb49dd3d4" } }
+      ]
     }
   ],
   "runtimes": [

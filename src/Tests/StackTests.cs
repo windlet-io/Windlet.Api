@@ -150,7 +150,7 @@ public class StackTests
     {
         var templates = StackCatalogue.Load(Testbed.StacksPath()).Templates;
 
-        Assert.That(templates.Select(t => t.Name), Is.EqualTo(new[] { "hello", "device-check", "couch" }));
+        Assert.That(templates.Select(t => t.Name), Is.EqualTo(new[] { "hello", "device-check", "couch", "planted-bugs" }));
         Assert.That(templates.All(t => t.Title.Length > 0 && t.Description.Length > 0 && t.Image.Length > 0 && t.Args.Length > 0 && t.DeadlineSeconds is > 0 and <= 604800), Is.True);
         Assert.That(templates.Select(t => t.Fault()).Where(f => f is not null), Is.Empty);
     }
@@ -285,6 +285,24 @@ public class StackTests
         var couch = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "couch");
         var steps = couch.Arguments!.Single(a => a.Flag == "--max-steps");
         Assert.That(steps.Max!.Value * ProvenSecondsPerStep * 2, Is.LessThan(couch.DeadlineSeconds));
+    }
+
+    [Test]
+    public void Planted_bugs_names_its_functions_by_a_pinned_address_its_size_and_hash()
+    {
+        var planted = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "planted-bugs");
+        var example = planted.Arguments!.Single(a => a.Type == "input").Example!;
+        Assert.That(example.Url, Does.Match("^https://raw\\.githubusercontent\\.com/cameronpyne-smith/couch/[0-9a-f]{40}/projects/planted_bugs/data/planted-bugs\\.jsonl$"));
+        Assert.That((example.Bytes, example.Sha256), Is.EqualTo((11619038L, "3c2c52380f26b9b0af2d5e3998f6603a8324dc580a0c2c6b038274feb49dd3d4")));
+    }
+
+    [Test]
+    public void Planted_bugs_deadline_holds_its_most_steps_on_a_card_half_as_fast_as_the_one_it_was_proven_on()
+    {
+        const double ProvenSecondsPerStep = 2.7;
+        var planted = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "planted-bugs");
+        var steps = planted.Arguments!.Single(a => a.Flag == "--steps");
+        Assert.That(steps.Max!.Value * ProvenSecondsPerStep * 2, Is.LessThan(planted.DeadlineSeconds));
     }
 
     [Test]
