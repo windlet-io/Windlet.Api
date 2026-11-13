@@ -98,6 +98,23 @@ public class ManifestTests
         Assert.That(tenant.Headers.ETag, Is.Null);
     }
 
+    // BEST 0.9.22 (spec#327): a service's and a capability's version are optional and nothing reads them; best.version is
+    // the one version a manifest carries.
+    [TestCase("/.well-known/best")]
+    [TestCase("/.well-known/best/acme")]
+    [TestCase("/.well-known/best/admin")]
+    public async Task A_manifest_carries_the_protocol_version_once(string path)
+    {
+        var response = await _http.GetAsync(path);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), path);
+        var best = (await Testbed.Json(response)).GetProperty("best");
+        Assert.That(best.GetProperty("version").GetString(), Is.EqualTo(global::Windlet.Api.Controllers.BestController.BestVersion));
+        foreach (var service in best.GetProperty("services").EnumerateObject())
+            Assert.That(service.Value.TryGetProperty("version", out _), Is.False, $"{path}: service {service.Name}");
+        foreach (var capability in best.GetProperty("capabilities").EnumerateArray())
+            Assert.That(capability.TryGetProperty("version", out _), Is.False, $"{path}: capability {capability.GetProperty("name")}");
+    }
+
     [Test]
     public async Task The_tenant_manifest_is_fully_resolved_and_declares_the_four_capabilities()
     {

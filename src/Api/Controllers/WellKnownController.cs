@@ -68,7 +68,6 @@ public class WellKnownController(AppSettings settings) : ControllerBase
         var block = new Dictionary<string, object>
         {
             ["name"] = name,
-            ["version"] = BestController.BestVersion,
             ["service"] = service,
             ["description"] = description,
             ["spec"] = Spec(name.Split('.')[^1]),
@@ -95,10 +94,9 @@ public class WellKnownController(AppSettings settings) : ControllerBase
                 ["authentication"] = AuthBlock(origin),
                 ["services"] = new Dictionary<string, object>
                 {
-                    [ServiceId] = new { version = BestController.BestVersion, description = ServiceDescription, http = new { endpoint = $"{origin}/{TenantsRootController.Path}" } },
+                    [ServiceId] = new { description = ServiceDescription, http = new { endpoint = $"{origin}/{TenantsRootController.Path}" } },
                     [PublicServiceId] = new
                     {
-                        version = BestController.BestVersion,
                         description = PublicDescription,
                         authentication = new { type = "none" },
                         http = new { endpoint = $"{origin}/{PublicSurfaceController.PublicPath}" }
@@ -143,7 +141,7 @@ public class WellKnownController(AppSettings settings) : ControllerBase
                 },
                 ["services"] = new Dictionary<string, object>
                 {
-                    [AdminServiceId] = new { version = BestController.BestVersion, description = AdminDescription, http = new { endpoint } }
+                    [AdminServiceId] = new { description = AdminDescription, http = new { endpoint } }
                 },
                 ["capabilities"] = new[]
                 {
@@ -180,7 +178,7 @@ public class WellKnownController(AppSettings settings) : ControllerBase
                 ["authentication"] = AuthBlock(origin),
                 ["services"] = new Dictionary<string, object>
                 {
-                    [ServiceId] = new { version = BestController.BestVersion, description = ServiceDescription, http = new { endpoint } }
+                    [ServiceId] = new { description = ServiceDescription, http = new { endpoint } }
                 },
                 ["capabilities"] = new[]
                 {
