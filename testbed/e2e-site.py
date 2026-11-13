@@ -2,7 +2,8 @@
 
 The page answers its probe, says what Windlet does in its one h1 and title, with its FAQ, Playground strip, JSON-LD and a PNG to show when shared,
 and shows no menu (spec#295, spec#321); robots.txt and the sitemap name each other; /docs and its three guides answer, indexed and linked from the home page (spec#322); it gives the two lines that connect an agent
-(best-cli's installer, and `best login` naming the API's manifest), and serves the page an agent's device flow sends a person to; the API answers its manifest. Against windlet.io
+(best-cli's installer, and `best login` naming the API's manifest), and serves the page an agent's device flow sends a person to; the API answers its manifest, cacheable by its ETag
+(private, max-age=300, a 304 to the tag) while a URL with a query string stays no-store (spec#328). Against windlet.io
 it also checks that www and http land on https://windlet.io with the path kept.
 
     python Windlet.Api/testbed/e2e-site.py                    (the testbed: the site :5182, the API :5180)
@@ -25,10 +26,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def get(url, follow=True):
+def get(url, follow=True, headers=None):
     opener = urllib.request.build_opener() if follow else urllib.request.build_opener(NoRedirect)
     try:
-        with opener.open(urllib.request.Request(url, headers={"User-Agent": "windlet-e2e-site"}), timeout=20) as r:
+        with opener.open(urllib.request.Request(url, headers={"User-Agent": "windlet-e2e-site", **(headers or {})}), timeout=20) as r:
             return r.status, r.headers, r.read().decode(errors="replace")
     except urllib.error.HTTPError as e:
         return e.code, e.headers, e.read().decode(errors="replace")
@@ -46,9 +47,16 @@ def check(ok, what):
 s, _, _ = get(f"{SITE}/healthz")
 check(s == 200, f"{SITE}/healthz answers 200 ({s})")
 
-s, _, body = get(f"{API}/.well-known/best")
+s, h, body = get(f"{API}/.well-known/best")
 manifest = json.loads(body) if s == 200 else {}
 check(s == 200 and manifest.get("best", {}).get("version"), f"the API's manifest at {API}/.well-known/best ({s})")
+etag, cache = h.get("ETag"), h.get("Cache-Control", "")
+check(bool(etag) and cache == "private, max-age=300", f"the manifest carries an ETag and private, max-age=300 ({etag}, {cache or 'no Cache-Control'})")
+if etag:
+    s, h, body = get(f"{API}/.well-known/best", headers={"If-None-Match": etag})
+    check(s == 304 and not body, f"the manifest answers 304 to its own ETag ({s})")
+s, h, _ = get(f"{API}/.well-known/best?access_token=x")
+check("no-store" in h.get("Cache-Control", "") and not h.get("ETag"), f"a manifest URL with a query string is no-store, with no ETag ({h.get('Cache-Control')}, {h.get('ETag')})")
 
 s, _, body = get(f"{API}/api/best/public/queries/get-menu")
 menu = json.loads(body) if s == 200 else {}
