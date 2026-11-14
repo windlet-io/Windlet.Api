@@ -379,7 +379,7 @@ public class WindletConsoleTests
     [Test]
     public void The_key_commands_never_go_through_the_model()
     {
-        Assert.That(WindletConsole.NeverSent, Does.Contain("set-model-provider-key").And.Contain("clear-model-provider-key"));
+        Assert.That(WindletConsole.NeverSent, Does.Contain("set-model-provider-key").And.Contain("clear-model-provider-key").And.Contain("issue-order-token"));
     }
 
     private static async Task<List<ConsoleEvent>> Run(WindletConsole console, ConsoleTurn turn)

@@ -33,13 +33,13 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
     public Task<ConsoleModel?> ModelForAsync(string person) => models.ForAsync(person);
 
     /// <summary>
-    /// Never sent from the page, whatever a recipe says. A key's 201 answer would put the key through the model and the conversation,
+    /// Never sent from the page, whatever a recipe says. A key's or an order token's 201 answer would put it through the model and the conversation,
     /// and the rest sign an agent or an administrator in or out, which are the person's to do on their own pages.
     /// </summary>
     public static readonly IReadOnlySet<string> NeverSent = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "generate-api-key", "revoke-api-key", "forget-apikey", "register-node", "revoke-node-key", "onboard-node",
-        "set-model-provider-key", "clear-model-provider-key",
+        "set-model-provider-key", "clear-model-provider-key", "issue-order-token",
         "onboard-individual", "approve-registration", "deny-registration",
         "approve-admin-registration", "deny-admin-registration", "revoke-admin-key"
     };
