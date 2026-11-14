@@ -43,6 +43,7 @@
       ]
     }
   ],
+  "servers": [],
   "runtimes": [
     {
       "name": "llama.cpp-server-cuda",

@@ -92,6 +92,43 @@ public sealed record OrderTemplate(string Name, string Title, string Description
         && Storage.ObjectKeys.Refusal(key, "Inputs") is null;
 }
 
+public sealed record ServerTemplate(string Name, string Title, string Description, string Image, string Loads, string[] Args, int Port, int DeadlineSeconds, long DiskBytes)
+{
+    public const string FilePlaceholder = "{file}";
+
+    public const int LowestPort = 1024;
+
+    public const int DeadlineSecondsMax = 604800;
+
+    public const long DiskBytesMax = 10995116277760;
+
+    private static readonly Regex NameShape = new("^[a-z0-9][a-z0-9-]{0,63}\\z", RegexOptions.CultureInvariant);
+
+    private static readonly Regex Pinned = new("^[^@\\s]+@sha256:[0-9a-f]{64}\\z", RegexOptions.CultureInvariant);
+
+    private static readonly Regex FileName = new("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\z", RegexOptions.CultureInvariant);
+
+    public string? Fault()
+    {
+        if (Name is null || !NameShape.IsMatch(Name)) return $"{Name}: a server's name is lowercase letters, digits and hyphens";
+        if (string.IsNullOrEmpty(Title) || string.IsNullOrEmpty(Description)) return $"{Name}: has no title or description";
+        if (Image is null || !Pinned.IsMatch(Image)) return $"{Name}: its image is not pinned by its digest";
+        if (Loads is null || !FileName.IsMatch(Loads)) return $"{Name}: loads names no one file";
+        if (Args is null || Args.Sum(a => Occurrences(a ?? string.Empty)) != 1) return $"{Name}: {FilePlaceholder} is not in args exactly once";
+        if (Port is < LowestPort or > 65535) return $"{Name}: port {Port} is not {LowestPort} to 65535, which run-job's Port takes";
+        if (DeadlineSeconds is < 1 or > DeadlineSecondsMax) return $"{Name}: deadline_seconds is not 1 to {DeadlineSecondsMax}";
+        if (DiskBytes is < 1 or > DiskBytesMax) return $"{Name}: disk_bytes is not 1 to {DiskBytesMax}";
+        return null;
+    }
+
+    private static int Occurrences(string arg)
+    {
+        var count = 0;
+        for (var at = arg.IndexOf(FilePlaceholder, StringComparison.Ordinal); at >= 0; at = arg.IndexOf(FilePlaceholder, at + FilePlaceholder.Length, StringComparison.Ordinal)) count++;
+        return count;
+    }
+}
+
 public sealed record TemplateArgument(string Flag, string Title, string Description, string Type, double? Min = null, double? Max = null, TemplateExample? Example = null);
 
 public sealed record TemplateExample(string Title, string Url, long Bytes, string Sha256);
@@ -107,6 +144,8 @@ public sealed class StackCatalogue
     public List<Runtime> Runtimes { get; init; } = [];
 
     public List<OrderTemplate> Templates { get; init; } = [];
+
+    public List<ServerTemplate> Servers { get; init; } = [];
 
     public static StackCatalogue Load(string path)
     {

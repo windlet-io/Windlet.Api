@@ -28,15 +28,34 @@ public static class StackQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-templates",
             Version: "1.0",
-            Description: "Proven starting points for an order: each names what to run and a deadline, to send with run-job on the size it names, or on a GPU model or filter whose floors meet it. Use one when the person wants to try the platform or has no image of their own; show its title and description and let them choose. A template's arguments are the args the person may change, each explained, with its default and, for a number, its range: to change one, replace the value after its flag in args and keep the rest. An argument of type input is a file the job reads: its value is /input/<key>, and <key>, a key of the account's storage, goes in run-job's Inputs. An input may name an example, a file anyone may download, to try it with before the person has data of their own: download it, check its size and SHA-256, put it in the account's storage under the default's key with request-upload (unless get-storage already lists that key with its size) and order the default. Produces nothing and costs nothing to read.",
+            Description: "Proven starting points for an order: each names what to run and a deadline, to send with run-job on the size it names, or on a GPU model or filter whose floors meet it. Use one when the person wants to try the platform or has no image of their own; show its title and description and let them choose. A template's arguments are the args the person may change, each explained, with its default and, for a number, its range: to change one, replace the value after its flag in args and keep the rest. An argument of type input is a file the job reads: its value is /input/<key>, and <key>, a key of the account's storage, goes in run-job's Inputs. An input may name an example, a file anyone may download, to try it with before the person has data of their own: download it, check its size and SHA-256, put it in the account's storage under the default's key with request-upload (unless get-storage already lists that key with its size) and order the default. servers lists model servers, each a server that loads one file a training order wrote or the person uploaded and answers on a port: to load one, send run-job with Model, a card of get-menu's own_models, its image, args with the literal {file} replaced by the path the file will have under /input, its port, disk_bytes as DiskBytes, deadline_seconds as DeadlineSeconds, and Inputs naming the file (orders/<order id>/ for an earlier order's output, which lands under /input/orders/<order id>/, or the file's key in the account's storage, which lands at /input/<key>); its endpoint answers once JobListening says so, and issue-order-token gives a server of yours a short-lived token to call it with. Produces nothing and costs nothing to read.",
             ParametersSchema: """
                 {
                   "description": "The order templates. Takes no parameters.",
                   "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
                   "response": {
                     "type": "object",
-                    "required": ["templates"],
+                    "required": ["templates", "servers"],
                     "properties": {
+                      "servers": {
+                        "type": "array",
+                        "description": "Model servers: each loads one file and answers on a port, ordered with run-job by Model on the account's own card",
+                        "items": {
+                          "type": "object",
+                          "required": ["name", "title", "description", "image", "loads", "args", "port", "deadline_seconds", "disk_bytes"],
+                          "properties": {
+                            "name": { "type": "string" },
+                            "title": { "type": "string", "description": "What to show the person" },
+                            "description": { "type": "string", "description": "What it serves, in a sentence or two" },
+                            "image": { "type": "string", "description": "run-job's Image, exactly as given: pinned by its digest" },
+                            "loads": { "type": "string", "description": "The name of the file it loads, such as checkpoint.pt: an earlier order's output or an object of the account's storage of that name" },
+                            "args": { "type": "array", "items": { "type": "string" }, "description": "run-job's Args, with the literal {file}, once, to be replaced by the loaded file's path under /input" },
+                            "port": { "type": "integer", "description": "run-job's Port: what it listens on" },
+                            "deadline_seconds": { "type": "integer", "description": "run-job's DeadlineSeconds: how long it serves before it is stopped" },
+                            "disk_bytes": { "type": "integer", "description": "run-job's DiskBytes: holds the file it loads and what it writes" }
+                          }
+                        }
+                      },
                       "templates": {
                         "type": "array",
                         "items": {
@@ -89,7 +108,8 @@ public static class StackQueries
             {
                 templates = stacks.Templates.Select(t => new { name = t.Name, title = t.Title, description = t.Description, image = t.Image, args = t.Args, deadline_seconds = t.DeadlineSeconds, size = (string?)null, arguments = ArgumentsOf(t) })
                     .Concat(stacks.Stacks.Select(s => new { name = s.Name, title = s.Model.Name, description = s.Description, image = s.Image, args = s.Usage.ExampleArgs, deadline_seconds = StackDeadlineSeconds, size = (string?)s.Size, arguments = Array.Empty<object>() }))
-                    .ToArray()
+                    .ToArray(),
+                servers = stacks.Servers.Select(v => new { name = v.Name, title = v.Title, description = v.Description, image = v.Image, loads = v.Loads, args = v.Args, port = v.Port, deadline_seconds = v.DeadlineSeconds, disk_bytes = v.DiskBytes }).ToArray()
             })),
             Scope: QueryLanes.Tenant));
 

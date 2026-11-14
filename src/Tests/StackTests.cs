@@ -29,6 +29,7 @@ public class StackTests
     private HttpClient _http = null!;
     private const string TemplateImage = "ghcr.io/example/train@sha256:1111111111111111111111111111111111111111111111111111111111111111";
     private string _stacksFile = null!;
+    private const string ServerImage = "ghcr.io/example/serve@sha256:3333333333333333333333333333333333333333333333333333333333333333";
 
     [SetUp]
     public void SetUp()
@@ -68,6 +69,21 @@ public class StackTests
                         new { flag = "--max-steps", title = "Training steps", description = "How long it trains.", type = "integer", min = 100, max = 20000 },
                         new { flag = "--data", title = "Training text", description = "The text it learns from.", type = "input", example = new { title = "A text", url = "https://example.org/v1/text.txt", bytes = 1024, sha256 = new string('a', 64) } }
                     }
+                }
+            },
+            servers = new[]
+            {
+                new
+                {
+                    name = "couch-gpt",
+                    title = "Talk to a small GPT",
+                    description = "Loads a couch checkpoint and answers chat completions.",
+                    image = ServerImage,
+                    loads = "checkpoint.pt",
+                    args = new[] { "--checkpoint", "{file}", "--port", "8000" },
+                    port = 8000,
+                    deadline_seconds = 1800,
+                    disk_bytes = 10L * 1024 * 1024 * 1024
                 }
             }
         }));
@@ -153,6 +169,115 @@ public class StackTests
         Assert.That(templates.Select(t => t.Name), Is.EqualTo(new[] { "hello", "device-check", "couch", "planted-bugs" }));
         Assert.That(templates.All(t => t.Title.Length > 0 && t.Description.Length > 0 && t.Image.Length > 0 && t.Args.Length > 0 && t.DeadlineSeconds is > 0 and <= 604800), Is.True);
         Assert.That(templates.Select(t => t.Fault()).Where(f => f is not null), Is.Empty);
+    }
+
+    [Test]
+    public async Task A_server_is_served_beside_the_templates_with_what_an_order_of_it_takes()
+    {
+        var person = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+
+        var server = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("servers").EnumerateArray().Single();
+
+        Assert.That(server.EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "name", "title", "description", "image", "loads", "args", "port", "deadline_seconds", "disk_bytes" }));
+        Assert.That((server.GetProperty("name").GetString(), server.GetProperty("image").GetString(), server.GetProperty("loads").GetString()), Is.EqualTo(("couch-gpt", ServerImage, "checkpoint.pt")));
+        Assert.That(server.GetProperty("args").EnumerateArray().Select(a => a.GetString()), Is.EqualTo(new[] { "--checkpoint", "{file}", "--port", "8000" }));
+        Assert.That((server.GetProperty("port").GetInt32(), server.GetProperty("deadline_seconds").GetInt32(), server.GetProperty("disk_bytes").GetInt64()), Is.EqualTo((8000, 1800, 10L * 1024 * 1024 * 1024)));
+    }
+
+    [Test]
+    public async Task A_server_is_ordered_as_it_is_served_by_the_accounts_own_card_with_the_file_it_loads()
+    {
+        const string card = "NVIDIA H100 80GB HBM3";
+        var person = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+        var (nodeKey, node, _) = await Testbed.NodeKeyFor(_factory, person, "own-h100");
+        using (var peer = _factory.WithKey(nodeKey))
+        {
+            var read = await peer.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("report-readings", "ReportReadings", new
+            {
+                TenantId = person, Node = node, Driver = "580.95", Contract = 2, HostMemoryBytes = 200L * 1024 * 1024 * 1024, FreeDiskBytes = 400L * 1024 * 1024 * 1024, JobPort = true,
+                Devices = new[] { new { id = "GPU-own-0", vendor = "nvidia", name = card, memory = new { total_bytes = 80L << 30, free_bytes = 80L << 30 }, compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" } } }
+            }));
+            Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.Created), await read.Content.ReadAsStringAsync());
+        }
+        _factory.Market.Up(person, node);
+        _factory.Accounting.Seed(person, "models/checkpoint.pt", 50L * 1024 * 1024);
+        var server = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("servers").EnumerateArray().Single();
+        var args = server.GetProperty("args").EnumerateArray().Select(a => a.GetString()!.Replace("{file}", "/input/models/checkpoint.pt")).ToArray();
+
+        var order = Guid.NewGuid().ToString();
+        var sent = await agent.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("run-job", "RunJob", new
+        {
+            CorrelationId = order, Model = card, Image = server.GetProperty("image").GetString(), Args = args, Port = server.GetProperty("port").GetInt32(),
+            DiskBytes = server.GetProperty("disk_bytes").GetInt64(), DeadlineSeconds = server.GetProperty("deadline_seconds").GetInt32(), Inputs = new[] { "models/checkpoint.pt" }
+        }));
+
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        Assert.That(_factory.Market.Order(order)!.Port, Is.EqualTo(8000));
+    }
+
+    [Test]
+    public async Task The_host_serves_the_servers_of_the_catalogue_beside_it()
+    {
+        using var factory = new WindletServerFactory();
+        var person = Guid.NewGuid().ToString();
+        using var agent = factory.WithKey(await Testbed.KeyFor(factory, person));
+        var served = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("servers");
+        Assert.That(served.GetArrayLength(), Is.EqualTo(StackCatalogue.Load(Testbed.StacksPath()).Servers.Count));
+    }
+
+    [Test]
+    public void The_catalogue_beside_the_host_holds_servers_an_order_can_take_as_they_are()
+    {
+        var servers = StackCatalogue.Load(Testbed.StacksPath()).Servers;
+        Assert.That(servers.Select(s => s.Fault()).Where(f => f is not null), Is.Empty);
+        Assert.That(servers.Select(s => s.Name).Distinct().Count(), Is.EqualTo(servers.Count));
+    }
+
+    private static ServerTemplate Server() =>
+        new("couch-gpt", "Talk", "Serves.", ServerImage, "checkpoint.pt", ["--checkpoint", "{file}"], 8000, 1800, 1L << 30);
+
+    [Test]
+    public void A_server_pinned_by_digest_with_its_file_once_in_args_is_sound()
+    {
+        Assert.That(Server().Fault(), Is.Null);
+        Assert.That((Server() with { Args = ["--checkpoint={file}"] }).Fault(), Is.Null, "the file may sit inside an argument");
+    }
+
+    [TestCase("not pinned by its digest", "image")]
+    [TestCase("exactly once", "args-none")]
+    [TestCase("exactly once", "args-twice")]
+    [TestCase("exactly once", "args-twice-in-one")]
+    [TestCase("which run-job's Port takes", "port-low")]
+    [TestCase("which run-job's Port takes", "port-high")]
+    [TestCase("deadline_seconds", "deadline")]
+    [TestCase("deadline_seconds", "deadline-long")]
+    [TestCase("disk_bytes", "disk")]
+    [TestCase("no one file", "loads-path")]
+    [TestCase("no one file", "loads-empty")]
+    [TestCase("lowercase letters", "name")]
+    [TestCase("no title or description", "title")]
+    public void A_server_that_an_order_could_not_take_as_it_is_is_named_with_its_fault(string fault, string what)
+    {
+        var server = what switch
+        {
+            "image" => Server() with { Image = "ghcr.io/example/serve:latest" },
+            "args-none" => Server() with { Args = ["--checkpoint", "/input/checkpoint.pt"] },
+            "args-twice" => Server() with { Args = ["{file}", "{file}"] },
+            "args-twice-in-one" => Server() with { Args = ["{file},{file}"] },
+            "port-low" => Server() with { Port = 80 },
+            "port-high" => Server() with { Port = 65536 },
+            "deadline" => Server() with { DeadlineSeconds = 0 },
+            "deadline-long" => Server() with { DeadlineSeconds = 604801 },
+            "disk" => Server() with { DiskBytes = 0 },
+            "loads-path" => Server() with { Loads = "models/checkpoint.pt" },
+            "loads-empty" => Server() with { Loads = "" },
+            "name" => Server() with { Name = "Couch GPT" },
+            "title" => Server() with { Title = "" },
+            _ => throw new ArgumentOutOfRangeException(nameof(what))
+        };
+        Assert.That(server.Fault(), Does.Contain(fault));
     }
 
     [Test]
