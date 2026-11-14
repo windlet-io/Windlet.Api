@@ -125,8 +125,9 @@ public class InvalidPayloadException : Exception
     }
 }
 
-public class CommandRefusedException(string code, string message, object? details = null) : Exception(message)
+public class CommandRefusedException(string code, string message, object? details = null, int statusCode = 400) : Exception(message)
 {
     public string Code { get; } = code;
+    public int StatusCode { get; } = statusCode;
     public object? Details { get; } = details;
 }

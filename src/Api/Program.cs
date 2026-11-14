@@ -55,6 +55,8 @@ public class Program
             builder.Services.AddSingleton<IPaymentProvider>(sp => new Windlet.Payments.StripePaymentProvider(new Stripe.StripeClient(settings.Payments.ApiKey), settings.Payments, sp.GetRequiredService<ILogger<Windlet.Payments.StripePaymentProvider>>()));
         else
             settings.BestToolPolicy.Commands.RemoveAll(PaymentCommands.Surface.Contains);
+        if (string.IsNullOrWhiteSpace(settings.BestAuth.TokenSigningSecret))
+            settings.BestToolPolicy.Commands.Remove(OrderTokenCommands.Schema);
 
         // The schema catalogue, the validator and the one ingestion path.
         builder.Services.AddSingleton<IIdGenerator, IdGenerator>();
@@ -105,6 +107,7 @@ public class Program
         builder.Services.AddSingleton<NodeUpgradeModes>();
         builder.Services.AddSingleton<AccountingCommands>();
         builder.Services.AddSingleton<PaymentCommands>();
+        builder.Services.AddSingleton<OrderTokenCommands>();
         builder.Services.AddSingleton<PaymentWebhook>();
         builder.Services.AddSingleton<INodeReleases>(sp => new NodeReleases(settings, new HttpClient { Timeout = NodeReleases.Wait }, TimeProvider.System, sp.GetRequiredService<ILogger<NodeReleases>>()));
         builder.Services.AddSingleton<IImageSizes>(sp => new RegistryImageSizes(settings, sp.GetRequiredService<RegistryTokens>(), new HttpClient { Timeout = RegistryImageSizes.Wait }, sp.GetRequiredService<ILogger<RegistryImageSizes>>()));
@@ -136,7 +139,7 @@ public class Program
             WorkspaceQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), market, schemas: () => sp.GetRequiredService<ISchemaProvider>().GetAvailableSchemas().Where(s => (settings.BestToolPolicy.Exposes ?? (_ => true))(s.Name)));
             SupportQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>());
             MarketBoardQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>());
-            GatewayQueries.RegisterWith(endpoint, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<Windlet.Services.Platform.KeyUses>());
+            GatewayQueries.RegisterWith(endpoint, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<Windlet.Services.Platform.KeyUses>(), settings);
             FleetQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>(), settings);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
             RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>(), sp.GetRequiredService<StackCatalogue>());

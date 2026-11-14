@@ -149,6 +149,7 @@ public class BestAuthSettings
 {
     public string TokenSigningSecret { get; set; } = string.Empty;
     public int TokenTtlSeconds { get; set; } = 600;
+    public int OrderTokenTtlSeconds { get; set; } = 300;
 }
 
 /// <summary>

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "IssueOrderToken",
+  "description": "USE THIS WHEN A SERVER OF YOURS CALLS AN ORDER'S PORT FOR A PERSON and should not hold the account's key: answers a short-lived token that reaches that one order's port and nothing else. Send it on the order's account's route, with the account's key, the signed-in person's session or, on a workspace's route, the key or session of a person in it. Answered at once: the 201's answer holds token and expires_at (RFC 3339), five minutes from now unless the platform says otherwise. Send the token whole as Authorization: Bearer <token> (or X-Api-Key) to the order's endpoint, the address get-orders gives; it is refused there after expires_at, once the order ends, or for any other order, so ask for a new one before it expires. It opens no query, command or stream of the platform, and it is never kept: give it only to the server that calls the port, never to a browser. Refused (404, the same words whatever the reason) when the order is not this account's, does not exist or has ended. Produces: nothing.",
+  "type": "object",
+  "properties": {
+    "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "A fresh UUID for this request, which the 201 echoes." },
+    "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The account the order is for: the route this is sent on, which the platform writes when it is left out." },
+    "Order": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order whose port the token reaches: the CorrelationId of its run-job." }
+  },
+  "required": ["CorrelationId", "Order"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant"
+}

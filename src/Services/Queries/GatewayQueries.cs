@@ -1,4 +1,5 @@
 using Windlet.Contracts;
+using Windlet.Contracts.Model;
 using Windlet.Contracts.Model.Platform;
 using Windlet.Services.Platform;
 
@@ -11,21 +12,23 @@ namespace Windlet.Services.Queries;
 /// </summary>
 public static class GatewayQueries
 {
-    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, IDataReader reader, KeyUses keyUses)
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, IDataReader reader, KeyUses keyUses, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-gateway-route",
             Version: "1.0",
-            Description: "The node that answers an order's port for a caller's key: 200 with the order, its node and how much the order may carry, while the order's job runs on a node and the key is its account's or that of a person in its workspace; 404 for anything else. The gateway's own read.",
+            Description: "The node that answers an order's port for a caller: 200 with the order, its node and how much the order may carry, while the order's job runs on a node and the caller holds either a key, sent as its key_hash, that is the order's account's or that of a person in its workspace, or an order token issue-order-token gave for this order, sent whole as token, that has not expired; 404 for anything else. A key never reads as a token, nor a token as a key. The gateway's own read.",
             ParametersSchema: """
                 {
-                  "description": "Where an order's traffic goes, for one caller's key.",
+                  "description": "Where an order's traffic goes, for one caller's key or order token.",
                   "parameters": {
                     "type": "object",
-                    "required": ["order", "key_hash"],
+                    "required": ["order"],
+                    "oneOf": [{ "required": ["key_hash"] }, { "required": ["token"] }],
                     "properties": {
                       "order": { "type": "string", "pattern": "^[a-z0-9-]{1,63}$", "description": "The host name's first label, which may be no order at all" },
-                      "key_hash": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "The SHA-256 of the caller's key, in lowercase hex" }
+                      "key_hash": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "The SHA-256 of the caller's key, in lowercase hex. Send this or token, never both" },
+                      "token": { "type": "string", "pattern": "^wot_[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$", "maxLength": 1024, "description": "The caller's order token, whole, as issue-order-token answered it: wot_ and what follows. Send this or key_hash, never both" }
                     },
                     "additionalProperties": false
                   },
@@ -45,6 +48,13 @@ public static class GatewayQueries
                 var (read, order) = await market.TryGetOrderAsync(QueryParameters.Get(p, "order")!);
                 if (!read) return Unread();
                 if (order is not { Port: not null, Phase: OrderPhases.Running, NodeId: { } node }) return No();
+                if (QueryParameters.Get(p, "token") is { } token)
+                {
+                    if (!OrderTokens.TryRead(token, settings.BestAuth.TokenSigningSecret, DateTimeOffset.UtcNow, out var account, out var tokenOrder)
+                        || !string.Equals(tokenOrder, order.Id, StringComparison.Ordinal) || !string.Equals(account, order.AccountId, StringComparison.Ordinal))
+                        return No();
+                    return await RouteAsync(reader, order.Id, node);
+                }
                 var hash = QueryParameters.Get(p, "key_hash")!;
                 if (await reader.TryValidateApiKeyAsync(order.AccountId, hash))
                     _ = keyUses.Note(order.AccountId, hash);
@@ -55,9 +65,7 @@ public static class GatewayQueries
                     if (role is null) return No();
                     if (person is not null) _ = keyUses.Note(person, hash);
                 }
-                var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
-                if (!settingsRead) return Unread();
-                return QueryResult.Ok(new { order = order.Id, node, relay_gib = PlatformSettings.Value(set, PlatformSettings.JobsRelayGibPerOrder) });
+                return await RouteAsync(reader, order.Id, node);
             },
             Scope: QueryLanes.Platform));
 
@@ -84,6 +92,13 @@ public static class GatewayQueries
                 return node is null ? No() : QueryResult.Ok(new { node = node.Id });
             },
             Scope: QueryLanes.Platform));
+    }
+
+    private static async Task<QueryResult> RouteAsync(IDataReader reader, string order, string node)
+    {
+        var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
+        if (!settingsRead) return Unread();
+        return QueryResult.Ok(new { order, node, relay_gib = PlatformSettings.Value(set, PlatformSettings.JobsRelayGibPerOrder) });
     }
 
     private static QueryResult No() => QueryResult.Missing("NOT_FOUND", "Nothing here for this key.");

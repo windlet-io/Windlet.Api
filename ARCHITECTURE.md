@@ -30,6 +30,9 @@ cannot wait for a read model. Anything else that looks like one of them follows 
 - Object storage (`StorageCommands`): the edge signs links and drives uploads and deletes, and what becomes a fact goes on to
   the component as a command.
 - A key shown once (`CommandAnswers`): held in memory until the 201 collects it, never read again.
+- An order token (`issue-order-token`, `OrderTokenCommands`): the edge signs a short-lived token for one order's port, answered in the 201
+  and kept nowhere, so a server calling a loaded model for a signed-in person never holds the account's key. It is checked by its
+  signature alone (`get-gateway-route`), and ends with its expiry or the order.
 - The Console (`ConsoleController`, `Services/Console`), the way Sudio's and DotQuant's API hosts run theirs: a turn calls the model and
   answers what it says as a stream, which cannot wait for a read model. It appends nothing of its own: every tool call is an ordinary
   BEST call on this host with the person's session, so what it changes goes through the flow, and only a person's session opens it.
@@ -170,7 +173,8 @@ with a command but route it, and BEST allows no resource-style route.
 - It reads the API's queries, with the platform's credential, to know whether a key may reach an order and which node runs
   it. It fails shut: a query that does not answer lets nothing through, a yes is remembered only for a stated bound, and a
   no is never remembered.
-- A key reaches the API only as its hash. Nothing that identifies the caller reaches the job, and no address of a machine
+- A key reaches the API only as its hash; an order token, which is checked by its signature, reaches it whole, and is logged
+  nowhere, like a key. Nothing that identifies the caller reaches the job, and no address of a machine
   reaches the caller.
 - What it counts, the bytes each order carried, is telemetry. Whether an order is listening is the node's fact, on the
   order's stream.
