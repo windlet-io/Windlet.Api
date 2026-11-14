@@ -183,7 +183,7 @@ public class WellKnownController(AppSettings settings) : ControllerBase
                 ["capabilities"] = new[]
                 {
                     CapabilityBlock("io.best.agents.commands", ServiceId,
-                        "What the account does: order a job on a GPU model, a filter or a size and stop it, end the agent's key; what its person does, signed in: approve or refuse an agent, mint a key, register a node; what its nodes do: report their readings and the facts of the jobs they run. Asynchronous: a 201 acknowledges, and the outcome is read back through the queries and the events.",
+                        "What the account does: order a job on a GPU model, a filter or a size and stop it, get a short-lived token that reaches one order's port, end the agent's key; what its person does, signed in: approve or refuse an agent, mint a key, register a node; what its nodes do: report their readings and the facts of the jobs they run. Asynchronous: a 201 acknowledges, and the outcome is read back through the queries and the events.",
                         [("GET", "/commands"), ("POST", "/commands"), ("GET", "/commands/{schema}/{version}")]),
                     CapabilityBlock("io.best.agents.queries", ServiceId,
                         "Synchronous reads of the account: itself and its keys, its orders and the live ones, its usage and cap, its nodes with their devices and workloads, the menu, and the registration a code names.",

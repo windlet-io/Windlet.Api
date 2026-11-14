@@ -303,9 +303,20 @@ public class OrderTokenTests
     public async Task A_host_with_no_signing_secret_offers_no_order_token()
     {
         await Restart("BestAuth:TokenSigningSecret", "");
-        var commands = await (await _agent.GetAsync($"/api/best/tenants/{_renter}/commands")).Content.ReadAsStringAsync();
+        var commands = (await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/commands"))).GetProperty("commands").EnumerateArray().Select(c => c.GetProperty("schema").GetString()).ToArray();
         Assert.That(commands, Does.Not.Contain("issue-order-token"));
         Assert.That(commands, Does.Contain("run-job"));
+    }
+
+    [Test]
+    public async Task Serving_a_model_says_how_a_server_calls_it_without_the_accounts_key()
+    {
+        var recipe = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/workflows/io.windlet.workflows.serve-a-model"));
+        Assert.That(recipe.GetRawText(), Does.Contain("issue-order-token").And.Contain("never to a browser"));
+        var runJob = await (await _agent.GetAsync($"/api/best/tenants/{_renter}/commands/run-job/1.0")).Content.ReadAsStringAsync();
+        Assert.That(runJob, Does.Contain("issue-order-token"));
+        var manifest = await (await _factory.CreateClient().GetAsync($"/.well-known/best/{_renter}")).Content.ReadAsStringAsync();
+        Assert.That(manifest, Does.Contain("a short-lived token that reaches one order's port"));
     }
 
     [Test]
