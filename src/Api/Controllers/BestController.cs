@@ -476,8 +476,8 @@ public class BestController(
         parameters.Remove(QueryEndpoint.NodeParameter);
         parameters.Remove(QueryEndpoint.AdminParameter);
         parameters.Remove(QueryEndpoint.OrderTokenParameter);
-        if (Request.Headers.TryGetValue(QueryEndpoint.OrderTokenHeader, out var orderToken) && orderToken.Count == 1 && !string.IsNullOrEmpty(orderToken[0]))
-            parameters[QueryEndpoint.OrderTokenParameter] = orderToken[0];
+        if (Request.Headers.TryGetValue(QueryEndpoint.OrderTokenHeader, out var orderToken))
+            parameters[QueryEndpoint.OrderTokenParameter] = orderToken.ToString();
         if (CommandSenders.AccountOf(User) is { } caller) parameters[QueryEndpoint.CallerParameter] = caller;
         if (CallerNode is { } node) parameters[QueryEndpoint.NodeParameter] = node;
         if (CallerAdmin is { } admin) parameters[QueryEndpoint.AdminParameter] = admin;

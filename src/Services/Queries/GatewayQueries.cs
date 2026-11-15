@@ -45,13 +45,13 @@ public static class GatewayQueries
                 """,
             Execute: async (caller, p) =>
             {
-                var (read, order) = await market.TryGetOrderAsync(QueryParameters.Get(p, "order")!);
-                if (!read) return Unread();
-                if (order is not { Port: not null, Phase: OrderPhases.Running, NodeId: { } node }) return No();
                 var token = p.GetValueOrDefault(QueryEndpoint.OrderTokenParameter);
                 var keyHash = QueryParameters.Get(p, "key_hash");
                 if ((token is null) == (keyHash is null))
                     return QueryResult.Error("INVALID_PARAMETER", $"Send key_hash, the caller's key as its SHA-256, or the caller's order token in the {QueryEndpoint.OrderTokenHeader} header: one of them, never both.");
+                var (read, order) = await market.TryGetOrderAsync(QueryParameters.Get(p, "order")!);
+                if (!read) return Unread();
+                if (order is not { Port: not null, Phase: OrderPhases.Running, NodeId: { } node }) return No();
                 if (token is not null)
                 {
                     if (!OrderTokens.TryRead(token, settings.BestAuth.TokenSigningSecret, clock.GetUtcNow(), out var account, out var tokenOrder, out var secondsLeft)

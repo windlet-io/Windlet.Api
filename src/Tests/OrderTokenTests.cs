@@ -142,6 +142,9 @@ public class OrderTokenTests
         Assert.That(OrderTokens.TryRead(token, WindletServerFactory.TokenSecret, expires.AddSeconds(-1), out _, out var named), Is.True);
         Assert.That(named, Is.EqualTo(order));
         Assert.That(OrderTokens.TryRead(token, WindletServerFactory.TokenSecret, expires, out _, out _), Is.False, "not at expires_at");
+        Assert.That(OrderTokens.TryRead(token, WindletServerFactory.TokenSecret, expires.AddSeconds(-0.5), out _, out _, out var left), Is.True);
+        Assert.That(left, Is.EqualTo(0), "half a second is no whole second left, so the gateway remembers nothing past expires_at");
+        Assert.That(OrderTokens.TryRead(token, WindletServerFactory.TokenSecret, expires.AddSeconds(-90.5), out _, out _, out left) ? left : -1, Is.EqualTo(90));
     }
 
     [Test]
@@ -290,8 +293,17 @@ public class OrderTokenTests
         Assert.That((await RouteByToken(order, "wot_" + _renterKey + "." + _renterKey)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
         var both = await RouteByToken(order, token, $"&key_hash={Keys.Sha256Hex(_renterKey)}");
         Assert.That(both.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "one or the other");
-        var neither = await _factory.AsPlatform().GetAsync($"{Lane}/queries/get-gateway-route?order={order}");
-        Assert.That(neither.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "one of them");
+        foreach (var asked in new[] { order, Guid.NewGuid().ToString() })
+        {
+            var neither = await _factory.AsPlatform().GetAsync($"{Lane}/queries/get-gateway-route?order={asked}");
+            Assert.That(neither.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "one of them, whether or not the order runs");
+        }
+        var twice = new HttpRequestMessage(HttpMethod.Get, $"{Lane}/queries/get-gateway-route?order={order}&key_hash={Keys.Sha256Hex(_renterKey)}");
+        twice.Headers.Add(Windlet.Services.QueryEndpoint.OrderTokenHeader, new[] { token, token });
+        Assert.That((await _factory.AsPlatform().SendAsync(twice)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a header sent twice is still a token sent");
+        var twiceAlone = new HttpRequestMessage(HttpMethod.Get, $"{Lane}/queries/get-gateway-route?order={order}");
+        twiceAlone.Headers.Add(Windlet.Services.QueryEndpoint.OrderTokenHeader, new[] { token, token });
+        Assert.That((await _factory.AsPlatform().SendAsync(twiceAlone)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "two tokens are no token");
     }
 
     [Test]
@@ -309,7 +321,7 @@ public class OrderTokenTests
     }
 
     [Test]
-    public void A_token_in_the_gateways_question_is_never_logged()
+    public void A_token_put_in_an_address_by_mistake_is_still_never_logged()
     {
         Assert.That(RequestLoggingMiddleware.SafeQuery("?order=abc&token=wot_abc.def"), Is.EqualTo("?order=abc&token=[REDACTED]"));
         Assert.That(RequestLoggingMiddleware.SafeQuery("?token=wot_abc.def&order=abc"), Is.EqualTo("?token=[REDACTED]&order=abc"));

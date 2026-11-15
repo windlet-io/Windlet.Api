@@ -41,7 +41,7 @@ $Components = [ordered]@{
     'market-pm'  = @{ Dir = "$WindletRoot\Windlet.ProcessManagers\src\MarketPm"; Port = 0; Ready = 'market-pm: event-driven on'; Match = 'Windlet\.ProcessManagers\\src\\MarketPm\\bin\\Debug\\[^\\]+\\MarketPm\.exe"?\s*$'
                       Cmd = "set ProcessManager__BaasApiKey=$PlatformKey&& dotnet run" }
     ui           = @{ Dir = $(if ($env:WINDLET_UI_DIR) { $env:WINDLET_UI_DIR } else { "$WindletRoot\Windlet.Ui\frontend" }); Port = 5182; Match = 'vite(\.js"?)?\s+dev\s+--port 5182\s'
-                      Cmd = "set MOCK_MODE=false&& set WINDLET_API_URL=http://localhost:5180&& set BEST_ENDPOINT=http://localhost:5180&& set SITE_URL=http://localhost:5182&& set VITE_HANKO_API_URL=$Hanko&& set HANKO_API_URL=$Hanko&& npx vite dev --port 5182 --strictPort" }
+                      Cmd = "set MOCK_MODE=false&& set WINDLET_API_URL=http://localhost:5180&& set WINDLET_GATEWAY_DOMAIN=localhost&& set BEST_ENDPOINT=http://localhost:5180&& set SITE_URL=http://localhost:5182&& set VITE_HANKO_API_URL=$Hanko&& set HANKO_API_URL=$Hanko&& npx vite dev --port 5182 --strictPort" }
 }
 
 # The platform's own logs (spec#281), as on windlet.io: every .NET component ships its lines over OTLP to the testbed's log collector

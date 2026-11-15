@@ -46,7 +46,7 @@ public static class OrderTokens
         if (parsed is null || string.IsNullOrWhiteSpace(parsed.t) || string.IsNullOrWhiteSpace(parsed.order) || now.ToUnixTimeSeconds() >= parsed.exp) return false;
         account = parsed.t;
         order = parsed.order;
-        secondsLeft = parsed.exp - now.ToUnixTimeSeconds();
+        secondsLeft = (long)Math.Floor((DateTimeOffset.FromUnixTimeSeconds(parsed.exp) - now).TotalSeconds);
         return true;
     }
 
