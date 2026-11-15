@@ -6,15 +6,15 @@ using Windlet.Contracts.Model.Platform;
 
 namespace Windlet.Services.Platform;
 
-public sealed class OrderTokenCommands(IMarketStore market, CommandAnswers answers, AppSettings settings, TimeProvider clock) : IMessageSender
+public sealed class OrderTokenCommands(IMarketStore market, IDataReader reader, CommandAnswers answers, AppSettings settings, TimeProvider clock) : IMessageSender
 {
     public const string Schema = "issue-order-token";
 
     public const string NothingHere = "Order: no order of this account that has not ended has that id. get-orders lists the account's orders.";
 
-    public static bool Takes(string? schema) => string.Equals(schema, Schema, StringComparison.OrdinalIgnoreCase);
+    public const string NoPort = "Order: this order asked for no Port, so it has no address a token could reach. An order placed with run-job's Port has one.";
 
-    public TimeSpan Lifetime => TimeSpan.FromSeconds(Math.Max(1, settings.BestAuth.OrderTokenTtlSeconds));
+    public static bool Takes(string? schema) => string.Equals(schema, Schema, StringComparison.OrdinalIgnoreCase);
 
     public async Task SendAsync(CloudEventRequest request)
     {
@@ -26,7 +26,10 @@ public sealed class OrderTokenCommands(IMarketStore market, CommandAnswers answe
         if (!read) throw new PlatformUnavailableException("The orders could not be read; try again in a moment.");
         if (order is null || !string.Equals(order.AccountId, tenant, StringComparison.Ordinal) || !order.IsLive)
             throw new CommandRefusedException("NOT_FOUND", NothingHere, new { field = "Order" }, 404);
-        var expires = clock.GetUtcNow().Add(Lifetime);
+        if (order.Port is null) throw new CommandRefusedException("NO_PORT", NoPort, new { field = "Order" }, 409);
+        var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
+        if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
+        var expires = clock.GetUtcNow().AddSeconds(PlatformSettings.Value(set, PlatformSettings.JobsOrderTokenSeconds));
         answers.PutPlain(request.Id, new JsonObject
         {
             ["token"] = OrderTokens.Issue(order.AccountId, order.Id, expires, settings.BestAuth.TokenSigningSecret),

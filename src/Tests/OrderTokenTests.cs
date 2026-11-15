@@ -97,8 +97,12 @@ public class OrderTokenTests
         return (answer.GetProperty("token").GetString()!, DateTimeOffset.Parse(answer.GetProperty("expires_at").GetString()!));
     }
 
-    private Task<HttpResponseMessage> RouteByToken(string order, string token) =>
-        _factory.AsPlatform().GetAsync($"{Lane}/queries/get-gateway-route?order={order}&token={Uri.EscapeDataString(token)}");
+    private Task<HttpResponseMessage> RouteByToken(string order, string token, string more = "")
+    {
+        var asked = new HttpRequestMessage(HttpMethod.Get, $"{Lane}/queries/get-gateway-route?order={order}{more}");
+        asked.Headers.Add(Windlet.Services.QueryEndpoint.OrderTokenHeader, token);
+        return _factory.AsPlatform().SendAsync(asked);
+    }
 
     private Task<HttpResponseMessage> RouteByKey(string order, string key) =>
         _factory.AsPlatform().GetAsync($"{Lane}/queries/get-gateway-route?order={order}&key_hash={Keys.Sha256Hex(key)}");
@@ -119,9 +123,13 @@ public class OrderTokenTests
         var byToken = await RouteByToken(order, token);
         Assert.That(byToken.StatusCode, Is.EqualTo(HttpStatusCode.OK), await byToken.Content.ReadAsStringAsync());
         var byKey = await RouteByKey(order, _renterKey);
-        Assert.That(await byToken.Content.ReadAsStringAsync(), Is.EqualTo(await byKey.Content.ReadAsStringAsync()));
         var route = await Testbed.Json(byToken);
+        var keyRoute = await Testbed.Json(byKey);
         Assert.That((route.GetProperty("order").GetString(), route.GetProperty("node").GetString()), Is.EqualTo((order, nodeId)));
+        Assert.That((route.GetProperty("order").GetString(), route.GetProperty("node").GetString(), route.GetProperty("relay_gib").GetInt64()),
+            Is.EqualTo((keyRoute.GetProperty("order").GetString(), keyRoute.GetProperty("node").GetString(), keyRoute.GetProperty("relay_gib").GetInt64())));
+        Assert.That(route.GetProperty("token_seconds_left").GetInt64(), Is.InRange(290, 300), "so the gateway remembers the yes no longer than the token lasts");
+        Assert.That(keyRoute.TryGetProperty("token_seconds_left", out _), Is.False, "a key has no expiry");
     }
 
     [Test]
@@ -137,13 +145,36 @@ public class OrderTokenTests
     }
 
     [Test]
-    public async Task Its_lifetime_is_the_hosts_setting()
+    public async Task Its_lifetime_is_the_platforms_setting_which_takes_a_minute_to_an_hour()
     {
-        await Restart("BestAuth:OrderTokenTtlSeconds", "60");
+        using var admin = _factory.WithAdminSession(Guid.NewGuid().ToString());
+        Task<HttpResponseMessage> Set(long seconds) => admin.PostAsync($"{Lane}/commands",
+            Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = PlatformSettings.JobsOrderTokenSeconds, Value = seconds }));
+        foreach (var refused in new long[] { -5, 0, 59, 3601, 3_000_000 })
+        {
+            var no = await Set(refused);
+            Assert.That(no.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), $"{refused}");
+            Assert.That(await no.Content.ReadAsStringAsync(), Does.Contain("between 60 and 3600"));
+        }
+        Assert.That((await Set(60)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var (order, _, _) = await Running(_renter, _agent);
         var before = DateTimeOffset.UtcNow;
         var (_, expires) = await Issued(_agent, _renter, order);
         Assert.That(expires, Is.EqualTo(before.AddSeconds(60)).Within(TimeSpan.FromSeconds(5)));
+    }
+
+    [Test]
+    public async Task An_order_with_no_port_is_refused_by_name_since_no_token_could_reach_it()
+    {
+        var order = Guid.NewGuid().ToString();
+        var sent = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob",
+            new { CorrelationId = order, Size = "small", Image = "ollama/ollama", DeadlineSeconds = 600, DiskBytes = await DiskOfSmall() }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+
+        var refused = await Issue(_agent, _renter, order);
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.Conflict));
+        var said = await refused.Content.ReadAsStringAsync();
+        Assert.That(said, Does.Contain("Order").And.Contain("Port").And.Not.Contain("wot_"));
     }
 
     [Test]
@@ -257,8 +288,24 @@ public class OrderTokenTests
         Assert.That((await RouteByKey(order, token)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "a token's hash is no key's");
         Assert.That((await RouteByToken(order, _renterKey)).IsSuccessStatusCode, Is.False, "a key is no token");
         Assert.That((await RouteByToken(order, "wot_" + _renterKey + "." + _renterKey)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
-        var both = await _factory.AsPlatform().GetAsync($"{Lane}/queries/get-gateway-route?order={order}&key_hash={Keys.Sha256Hex(_renterKey)}&token={Uri.EscapeDataString(token)}");
+        var both = await RouteByToken(order, token, $"&key_hash={Keys.Sha256Hex(_renterKey)}");
         Assert.That(both.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "one or the other");
+        var neither = await _factory.AsPlatform().GetAsync($"{Lane}/queries/get-gateway-route?order={order}");
+        Assert.That(neither.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "one of them");
+    }
+
+    [Test]
+    public async Task A_token_is_taken_from_its_header_and_never_from_the_address()
+    {
+        var (order, _, _) = await Running(_renter, _agent);
+        var (token, _) = await Issued(_agent, _renter, order);
+
+        Assert.That((await RouteByToken(order, token)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        foreach (var inTheAddress in new[] { $"&token={Uri.EscapeDataString(token)}", $"&%24order_token={Uri.EscapeDataString(token)}" })
+        {
+            var asked = await _factory.AsPlatform().GetAsync($"{Lane}/queries/get-gateway-route?order={order}{inTheAddress}");
+            Assert.That(asked.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), inTheAddress);
+        }
     }
 
     [Test]
@@ -312,7 +359,11 @@ public class OrderTokenTests
     public async Task Serving_a_model_says_how_a_server_calls_it_without_the_accounts_key()
     {
         var recipe = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/workflows/io.windlet.workflows.serve-a-model"));
-        Assert.That(recipe.GetRawText(), Does.Contain("issue-order-token").And.Contain("never to a browser"));
+        var told = recipe.GetProperty("steps").EnumerateArray()
+            .Where(step => !(step.TryGetProperty("optional", out var optional) && optional.GetBoolean()))
+            .Select(step => step.GetProperty("guidance").GetString()!).Single(guidance => guidance.Contains("issue-order-token"));
+        Assert.That(told, Does.Contain("never to a browser").And.Contain("the signed-in person's session or a key of the account it keeps to itself"),
+            "in a step every agent reads, and it says what the server sends the command with");
         var runJob = await (await _agent.GetAsync($"/api/best/tenants/{_renter}/commands/run-job/1.0")).Content.ReadAsStringAsync();
         Assert.That(runJob, Does.Contain("issue-order-token"));
         var manifest = await (await _factory.CreateClient().GetAsync($"/.well-known/best/{_renter}")).Content.ReadAsStringAsync();

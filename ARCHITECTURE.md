@@ -173,8 +173,8 @@ with a command but route it, and BEST allows no resource-style route.
 - It reads the API's queries, with the platform's credential, to know whether a key may reach an order and which node runs
   it. It fails shut: a query that does not answer lets nothing through, a yes is remembered only for a stated bound, and a
   no is never remembered.
-- A key reaches the API only as its hash; an order token, which is checked by its signature, reaches it whole, and is logged
-  nowhere, like a key. Nothing that identifies the caller reaches the job, and no address of a machine
+- A key reaches the API only as its hash; an order token, which is checked by its signature, reaches it whole in the
+  `X-Order-Token` header, never in an address, and is logged nowhere, like a key. Nothing that identifies the caller reaches the job, and no address of a machine
   reaches the caller.
 - What it counts, the bytes each order carried, is telemetry. Whether an order is listening is the node's fact, on the
   order's stream.

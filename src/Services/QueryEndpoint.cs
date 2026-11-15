@@ -27,6 +27,9 @@ public class QueryEndpoint : IQueryEndpoint
     public const string NodeParameter = "$node";
     /// <summary>The administrator the door authenticated (the admin lane), when the caller is one.</summary>
     public const string AdminParameter = "$admin";
+    /// <summary>The order token the gateway's caller sent, which the door reads from its header so it is never part of an address.</summary>
+    public const string OrderTokenParameter = "$order_token";
+    public const string OrderTokenHeader = "X-Order-Token";
 
     private readonly Dictionary<string, QueryRegistration> _registrations = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (JsonSchema Schema, JsonObject? Properties)?> _parameterSchemas = new(StringComparer.OrdinalIgnoreCase);

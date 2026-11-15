@@ -139,7 +139,7 @@ public class Program
             WorkspaceQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), market, schemas: () => sp.GetRequiredService<ISchemaProvider>().GetAvailableSchemas().Where(s => (settings.BestToolPolicy.Exposes ?? (_ => true))(s.Name)));
             SupportQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>());
             MarketBoardQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>());
-            GatewayQueries.RegisterWith(endpoint, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<Windlet.Services.Platform.KeyUses>(), settings);
+            GatewayQueries.RegisterWith(endpoint, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<Windlet.Services.Platform.KeyUses>(), settings, sp.GetRequiredService<TimeProvider>());
             FleetQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>(), settings);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
             RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>(), sp.GetRequiredService<StackCatalogue>());

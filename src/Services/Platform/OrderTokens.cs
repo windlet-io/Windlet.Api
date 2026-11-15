@@ -22,9 +22,13 @@ public static class OrderTokens
         return $"{Prefix}{Base64Url(payload)}.{Base64Url(Sign(payload, secret))}";
     }
 
-    public static bool TryRead(string? token, string secret, DateTimeOffset now, out string account, out string order)
+    public static bool TryRead(string? token, string secret, DateTimeOffset now, out string account, out string order) =>
+        TryRead(token, secret, now, out account, out order, out _);
+
+    public static bool TryRead(string? token, string secret, DateTimeOffset now, out string account, out string order, out long secondsLeft)
     {
         account = order = string.Empty;
+        secondsLeft = 0;
         if (string.IsNullOrWhiteSpace(secret) || token is null || token.Length > MaxLength || !token.StartsWith(Prefix, StringComparison.Ordinal)) return false;
         var parts = token[Prefix.Length..].Split('.');
         if (parts.Length != 2) return false;
@@ -42,6 +46,7 @@ public static class OrderTokens
         if (parsed is null || string.IsNullOrWhiteSpace(parsed.t) || string.IsNullOrWhiteSpace(parsed.order) || now.ToUnixTimeSeconds() >= parsed.exp) return false;
         account = parsed.t;
         order = parsed.order;
+        secondsLeft = parsed.exp - now.ToUnixTimeSeconds();
         return true;
     }
 

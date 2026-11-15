@@ -90,6 +90,7 @@ public static partial class PlatformSettings
     public const string JobsAllowedSites = "jobs.allowed_sites";
     public const string JobsRelayGibPerOrder = "jobs.relay_gib_per_order";
     public const string JobsLandedPerOrder = "jobs.landed_per_order";
+    public const string JobsOrderTokenSeconds = "jobs.order_token_seconds";
     public const string MarketOwnNodesOnly = "market.own_nodes_only";
     public const string MarketMenuStepBytes = "market.menu_step_bytes";
     public const string MarketOwnDiskBytes = "market.own_disk_bytes";
@@ -218,6 +219,8 @@ public static partial class PlatformSettings
             "The sites an order with Network sites may download from over https, as exact host names separated by commas, read when the order is taken: an order already taken keeps its list. No wildcard, address, scheme, port or path, so this can never say the open internet; each host must not resolve to a private address, which the node refuses whatever this says.", DefaultSites),
         new(JobsRelayGibPerOrder, "Traffic an order's port may carry", "GiB", 100, 1, 1024 * 1024,
             "How much one order's port may carry through the gateway, both directions counted, read when the gateway routes a request: past it, its requests are refused in words, and one open is cut. The gateway counts afresh when it restarts, so this is a guard and not a meter. Not priced yet: the gateway's logs say what orders carry, so a price can be set from real figures.", null),
+        new(JobsOrderTokenSeconds, "How long an order token lasts", "seconds", 300, 60, 3600,
+            "How long a token issue-order-token answers reaches its order's port, read when it is issued: a token already issued keeps its own expiry. Nothing ends a token before then but its order ending, so this is how long a server that should no longer reach the port still can; an hour at most."),
         new(FleetReturnMultiplier, "The fleet's return multiplier", Hundredths, 100, 0, MostMultiplier,
             "What the fleet's return is multiplied by, in hundredths: 100 is 1.00, the default return; 0 charges nothing on top of the base; 120 is a return 20% larger. Each size's datacenter price per second is its base plus its return times this, on get-menu and on every order by size placed from then on; an order placed already keeps the price on its receipt. An offer's price is its own, which set-offers changes."),
         new(MarketOwnNodesOnly, "Own nodes only", Flag, 0, 0, 1,
