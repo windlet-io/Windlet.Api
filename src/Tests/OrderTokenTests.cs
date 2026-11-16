@@ -327,6 +327,9 @@ public class OrderTokenTests
         Assert.That(RequestLoggingMiddleware.SafeQuery("?token=wot_abc.def&order=abc"), Is.EqualTo("?token=[REDACTED]&order=abc"));
         Assert.That(RequestLoggingMiddleware.SafeQuery("?access_token=bt1.abc"), Is.EqualTo("?access_token=[REDACTED]"));
         Assert.That(RequestLoggingMiddleware.SafeQuery("?page_token=next&order=abc"), Is.EqualTo("?page_token=next&order=abc"));
+        foreach (var name in new[] { "order_token", "$order_token", "%24order_token", "%24ORDER_TOKEN", "x-order-token", "X-Order-Token" })
+            Assert.That(RequestLoggingMiddleware.SafeQuery($"?order=abc&{name}=secret1"), Is.EqualTo($"?order=abc&{name}=[REDACTED]"), name);
+        Assert.That(RequestLoggingMiddleware.SafeQuery("?order=abc&whatever=wot_abc.def"), Is.EqualTo("?order=abc&whatever=[REDACTED]"), "a value that reads as an order token, under any name");
     }
 
     [Test]

@@ -55,13 +55,13 @@ public class AuthFailThrottleMiddleware(RequestDelegate next, ILogger<AuthFailTh
 /// <summary>
 /// Logs every request line (GET: line only; POST/PUT: with body) and every non-success response WITH its body, each body cut at
 /// <see cref="LoggedBodyLength"/>. Credential
-/// hygiene: <c>access_token=</c> is redacted from logged query strings; the token and device POST bodies (a secret, a label a
+/// hygiene: <c>access_token=</c>, an order token under any name it may be sent by, and any value that reads as one are redacted from logged query strings; the token and device POST bodies (a secret, a label a
 /// person reads) are never logged; a code a person typed is redacted; the key a 201 answers once is redacted. The event stream
 /// bypasses the capture: a buffered stream emits nothing until it closes.
 /// </summary>
 public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggingMiddleware> logger)
 {
-    private static readonly Regex Secrets = new("((?:^|[?&])token=|access_token=|device_code=|client_secret=|userCode=)[^&]*", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex Secrets = new("((?:^|[?&])(?:token|(?:[$]|%24)?order_token|x-order-token)=|access_token=|device_code=|client_secret=|userCode=|=(?=wot_))[^&]*", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex SecretsInBody = new("(\"(?:UserCode|access_token|ProviderKey)\"\\s*:\\s*\")[^\"]*\"", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     /// <summary>A request record without its secrets: a key answered once, the code a person typed, a person's own model key.</summary>
     public static string SafeBody(string body) => SecretsInBody.Replace(body, "$1[REDACTED]\"");
