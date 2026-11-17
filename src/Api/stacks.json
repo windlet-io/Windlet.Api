@@ -47,7 +47,7 @@
     {
       "name": "couch-gpt",
       "title": "Talk to a small GPT",
-      "description": "Loads a checkpoint the couch template trained and continues what you write, a character at a time, in the style of the text it learned. It is a base model, not a chat model: it reads only your last message, drops any character its training text never held, and answers with the continuation alone. Temperature 0 always picks the likeliest character; higher is more varied. A reply of 500 characters takes about a second on an RTX 5090.",
+      "description": "Loads a checkpoint the couch template trained and continues what you write, a character at a time, in the style of the text it learned. It is a base model, not a chat model: it reads only your last message, drops any character its training text never held, and answers with the continuation alone. Temperature 0 always picks the likeliest character; higher is more varied. A reply of 500 characters takes about a second on an RTX 5090. Needs a driver that supports CUDA 13.",
       "image": "ghcr.io/cameronpyne-smith/couch-server@sha256:b57883be00c998edd15e83d973f74b16c0aa6ea7e56036d3863d9b2a9db4e3f3",
       "loads": "checkpoint.pt",
       "args": ["--checkpoint", "{file}"],
