@@ -209,6 +209,18 @@ public class FleetTests
         var listed = fleet.GetProperty("nodes").EnumerateArray().Single();
         Assert.That((listed.GetProperty("account").GetString(), listed.GetProperty("fleet").GetBoolean(), listed.GetProperty("status").ValueKind, listed.GetProperty("on_market").GetBoolean()),
             Is.EqualTo((account, false, JsonValueKind.Null, true)));
+        Assert.That(listed.GetProperty("idle_since").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        using (var pm = _factory.AsPlatform())
+        {
+            await pm.PostAsync($"/api/best/tenants/{account}/commands", Testbed.Envelope("mark-node-up", "MarkNodeUp", new { TenantId = account, Node = name }));
+            await pm.PostAsync($"/api/best/tenants/{account}/commands", Testbed.Envelope("mark-node-idle", "MarkNodeIdle", new { TenantId = account, Node = name, Since = DateTime.UtcNow.AddMinutes(-31) }));
+        }
+        foreach (var read in new[] { "get-fleet", $"get-fleet-node?node={name}&account={account}" })
+        {
+            var answer = await Testbed.Json(await _admin.GetAsync($"{Lane}/queries/{read}"));
+            var seen = read == "get-fleet" ? answer.GetProperty("nodes").EnumerateArray().Single() : answer.GetProperty("node");
+            Assert.That(seen.GetProperty("idle_since").ValueKind, Is.EqualTo(JsonValueKind.String), $"an administrator sees which machines sit idle (spec#333): {read}");
+        }
 
         Assert.That((await Admin("close-node", "CloseNode", new { TenantId = account, Node = name })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         Assert.That(await Offered(), Is.False);

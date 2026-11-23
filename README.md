@@ -183,7 +183,7 @@ request) can still claim a key, so send it again once that code has expired: an 
 
 `get-fleet` serves each node with its `node_id` (a node's name is one account's, so an id is how it is told apart), its
 `owner` (`{kind: "fleet"}` when its account is `FleetTenantId`, compared trimmed and ignoring case as the Synchroniser reads a
-partition, else `{kind: "hosted", account}`), its `status`, `on_market`, `holds_key`, `state`, `driver`, devices as the node
+partition, else `{kind: "hosted", account}`), its `status`, `on_market`, `holds_key`, `state`, its `idle_since` (since when it has been open and up with nothing placed on it, spec#333; null while it is not), `driver`, devices as the node
 reported them, `free_disk_bytes`, `image_bound_bytes` and `image_room_bytes` (its latest readings': the room for order disks, the most an order's image may take on it, spec#163, and the room left for images past its disk floor on the disk its engine pulls to, which may be another disk, spec#215), `sizes` (what each device is sold as and, for the next size up, every
 floor that stops it: `device_memory`, `compute`, `host_memory` or `disk`, with what it takes and what there is; what the host
 space's `get-node` serves too) and `orders`, the orders placed on it and not ended (`order`, `account`, `size`, `phase`, `device`,
