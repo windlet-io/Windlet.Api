@@ -64,6 +64,7 @@ public class StackTests
                     image = TemplateImage,
                     args = new[] { "--data", "/input/examples/text.txt", "--output-dir", "/output", "--max-steps", "5000" },
                     deadline_seconds = 3600,
+                    disk_bytes = 2L * 1024 * 1024 * 1024,
                     arguments = new object[]
                     {
                         new { flag = "--max-steps", title = "Training steps", description = "How long it trains.", type = "integer", min = 100, max = 20000 },
@@ -169,6 +170,8 @@ public class StackTests
         Assert.That(templates.Select(t => t.Name), Is.EqualTo(new[] { "hello", "device-check", "couch", "planted-bugs" }));
         Assert.That(templates.All(t => t.Title.Length > 0 && t.Description.Length > 0 && t.Image.Length > 0 && t.Args.Length > 0 && t.DeadlineSeconds is > 0 and <= 604800), Is.True);
         Assert.That(templates.Select(t => t.Fault()).Where(f => f is not null), Is.Empty);
+        Assert.That(templates.Where(t => (t.Arguments ?? []).Any(a => a.Type == "input") && t.DiskBytes is null).Select(t => t.Name), Is.Empty,
+            "a template that reads a file names the disk its run needs, so it never takes the platform's default for an own card");
     }
 
     [Test]
@@ -299,6 +302,8 @@ public class StackTests
         Assert.That(arguments[0].GetProperty("example").ValueKind, Is.EqualTo(JsonValueKind.Null), "an argument with no example says so");
         var stack = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("templates").EnumerateArray().Single(t => t.GetProperty("image").GetString() == Image);
         Assert.That(stack.GetProperty("arguments").GetArrayLength(), Is.Zero, "a stack's template has none to change");
+        Assert.That(template.GetProperty("disk_bytes").GetInt64(), Is.EqualTo(2L * 1024 * 1024 * 1024), "the disk its run needs, run-job's DiskBytes");
+        Assert.That(stack.GetProperty("disk_bytes").ValueKind, Is.EqualTo(JsonValueKind.Null), "a stack names none");
     }
 
     private static OrderTemplate Train(params TemplateArgument[] arguments) =>
@@ -313,6 +318,7 @@ public class StackTests
             new("--name", "Name", "What it is called.", "text"),
             new("--data", "Text", "What it learns.", "input")).Fault(), Is.Null);
         Assert.That(Train().Fault(), Is.Null, "a template need explain none");
+        Assert.That((Train() with { DiskBytes = 2L * 1024 * 1024 * 1024 }).Fault(), Is.Null, "a template may name the disk its run needs");
         Assert.That(new OrderTemplate("t", "T", "D.", TemplateImage, ["--data", "/input/" + new string('a', 257)], 60, [new("--data", "Text", "What.", "input")]).Fault(), Does.Contain("not a key"), "a key is at most 256 bytes, as run-job's Inputs takes it");
         Assert.That(new OrderTemplate("t", "T", "D.", TemplateImage, ["--data", "/input/data/text-1_a.txt"], 60, [new("--data", "Text", "What.", "input")]).Fault(), Is.Null);
         Assert.That(new OrderTemplate("t", "T", "D.", TemplateImage, ["--seed", "-1", "--shift", "-0.5"], 60,
@@ -334,6 +340,14 @@ public class StackTests
     public void A_template_whose_argument_does_not_match_its_args_names_the_fault(string flag, string type, double? min, double? max, string fault)
     {
         Assert.That(Train(new TemplateArgument(flag, "Title", "Explained.", type, min, max)).Fault(), Does.Contain(fault));
+    }
+
+    [TestCase(0L)]
+    [TestCase(-1L)]
+    [TestCase(ServerTemplate.DiskBytesMax + 1)]
+    public void A_template_whose_disk_is_out_of_range_names_the_fault(long disk)
+    {
+        Assert.That((Train() with { DiskBytes = disk }).Fault(), Does.Contain("disk_bytes"));
     }
 
     [TestCase("NaN", "number", "not a number")]

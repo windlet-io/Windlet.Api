@@ -32,7 +32,7 @@ public sealed record Stack(
 public sealed record Runtime(string Name, string Description, string From, string Image);
 
 /// <summary>A proven starting point for an order: what it runs and how long it may take, on any size that is offered.</summary>
-public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds, TemplateArgument[]? Arguments = null)
+public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds, TemplateArgument[]? Arguments = null, long? DiskBytes = null)
 {
     public static readonly string[] ArgumentTypes = ["integer", "number", "text", "input"];
 
@@ -50,6 +50,7 @@ public sealed record OrderTemplate(string Name, string Title, string Description
 
     public string? Fault()
     {
+        if (DiskBytes is < 1 or > ServerTemplate.DiskBytesMax) return $"{Name}: disk_bytes is not 1 to {ServerTemplate.DiskBytesMax}";
         var arguments = Arguments ?? [];
         foreach (var a in arguments)
         {
