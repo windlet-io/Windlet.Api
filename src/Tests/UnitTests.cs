@@ -191,11 +191,33 @@ public class UnitTests
             var followed = JsonSerializer.SerializeToElement(BestWorkflowCatalogue.BuildRecipe(id, "https://h")!, JsonSerializerOptions.Web);
             Assert.That(followed.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("guidance").GetString()), Has.None.Contains("get-orders"), $"{id} follows its one order by its id, never through the list");
         }
-        Assert.That(BestWorkflowCatalogue.BuildIndex().Length, Is.EqualTo(30), "twenty on an account's lane, ten on the admin lane");
+        Assert.That(BestWorkflowCatalogue.BuildIndex().Length, Is.EqualTo(31), "twenty-one on an account's lane, ten on the admin lane");
         Assert.That(BestWorkflowCatalogue.WorkflowsByCommand["set-offers"], Is.EqualTo(new[] { "io.windlet.workflows.change-the-menu" }));
         Assert.That(BestWorkflowCatalogue.WorkflowsByCommand["set-platform-setting"], Is.EquivalentTo(new[] { "io.windlet.workflows.change-a-platform-setting", "io.windlet.workflows.set-the-prices" }));
         Assert.That(BestWorkflowCatalogue.WorkflowsByQuery["get-fleet-node"], Is.EquivalentTo(new[] { "io.windlet.workflows.onboard-a-node", "io.windlet.workflows.take-a-node-off-the-market" }));
         Assert.That(BestWorkflowCatalogue.WorkflowsByCommand["revoke-admin-key"], Is.EqualTo(new[] { "io.windlet.workflows.revoke-this-admin-agent" }));
+    }
+
+    [Test]
+    public void Renting_on_the_teams_own_cloud_keeps_the_credential_with_the_agent_and_ends_with_the_machine_given_back()
+    {
+        const string id = "io.windlet.workflows.rent-a-machine-on-your-cloud";
+        var recipe = JsonSerializer.SerializeToElement(BestWorkflowCatalogue.BuildRecipe(id, "https://h")!, JsonSerializerOptions.Web);
+        var steps = recipe.GetProperty("steps").EnumerateArray().ToList();
+        var description = recipe.GetProperty("description").GetString()!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(steps.Select(s => s.GetProperty("dataschema").GetString()!.Split('/')[^2]),
+                Is.EqualTo(new[] { "get-nodes", "onboard-node", "get-node", "get-menu", "close-node", "get-node", "retire-node" }),
+                "what an earlier conversation left first, and the machine given back last");
+            Assert.That(steps.Any(s => s.TryGetProperty("optional", out _)), Is.False, "giving the machine back is no optional step: it is charged until deleted");
+            Assert.That(description, Does.Contain("never holds that credential").And.Contain("never send the credential or the startup script to Windlet"), "the credential stays with the team's agent (spec#332)");
+            Assert.That(description, Does.Contain("price per hour").And.Contain("charged until deleted").And.Contain("go-ahead"), "the person hears the provider's price before a machine is made");
+            Assert.That(description, Does.Contain("hostname"), "a later conversation finds the machine by the node's name");
+            Assert.That(steps[^1].GetProperty("guidance").GetString(), Does.Contain("delete the machine, not shut it down").And.Contain("volumes"));
+            Assert.That(Windlet.Services.Console.WindletConsole.NotForThePage, Does.Contain(id), "the page's Console holds no provider credential");
+            Assert.That(BestWorkflowCatalogue.BuildRecipe(id, "https://h", (_, s) => s != "onboard-node"), Is.Null, "hidden where onboard-node is");
+        });
     }
 
     [Test]

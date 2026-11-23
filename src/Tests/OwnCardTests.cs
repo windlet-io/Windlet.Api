@@ -522,8 +522,8 @@ public class OwnCardTests
     [Test]
     public void Every_renter_recipe_that_speaks_of_a_price_or_a_bill_says_first_it_holds_only_while_get_menu_says_charged()
     {
-        // Not the platform's charge: the administrators' lane, the hidden cash and invoices, and a model provider's own bill.
-        string[] apart = ["see-your-cash", "buy-cash", "see-your-invoices", "set-who-your-invoices-name", "use-your-own-model-key", "approve-an-admin-agent", "onboard-a-node",
+        // Not the platform's charge: the administrators' lane, the hidden cash and invoices, and a model or cloud provider's own bill.
+        string[] apart = ["rent-a-machine-on-your-cloud", "see-your-cash", "buy-cash", "see-your-invoices", "set-who-your-invoices-name", "use-your-own-model-key", "approve-an-admin-agent", "onboard-a-node",
             "take-a-node-off-the-market", "change-a-platform-setting", "change-the-menu", "set-the-prices", "give-an-account-cash", "refund-an-account-cash", "answer-support-requests", "revoke-this-admin-agent"];
         var money = new System.Text.RegularExpressions.Regex(@"(?i)\b(bill|billed|billing|price|prices|cost|costs|pay|pays|paid)\b");
         var recipes = BestWorkflowCatalogue.Names().Keys.Where(id => !apart.Any(a => id.EndsWith("." + a, StringComparison.Ordinal)))
