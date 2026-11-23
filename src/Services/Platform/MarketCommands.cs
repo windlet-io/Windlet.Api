@@ -35,6 +35,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["end-unconfirmed-stop"] = ["CorrelationId", "TenantId"],
         ["mark-node-up"] = ["TenantId", "Node"],
         ["mark-node-lost"] = ["TenantId", "Node"],
+        ["mark-node-idle"] = ["TenantId", "Node", "Since"],
+        ["mark-node-active"] = ["TenantId", "Node"],
         ["onboard-node"] = ["TenantId", "Name", "TokenHash", "ExpiresAt"],
         ["claim-onboarding"] = ["TenantId", "Node", "TokenHash", "KeyHash", "Opens"],
         ["open-node"] = ["TenantId", "Node"],
@@ -53,7 +55,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>The market's process manager's decisions (x-scope platform): sent for an order or a node whatever its account's state.</summary>
     public static readonly IReadOnlySet<string> PlatformDecisions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        { "place-job", "fail-job", "stop-overdue-job", "end-unconfirmed-stop", "mark-node-up", "mark-node-lost" };
+        { "place-job", "fail-job", "stop-overdue-job", "end-unconfirmed-stop", "mark-node-up", "mark-node-lost", "mark-node-idle", "mark-node-active" };
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";

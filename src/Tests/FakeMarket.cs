@@ -237,6 +237,20 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
             case "mark-node-lost":
                 if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var silent) && silent.State == NodeStates.Up) SetState(silent, NodeStates.Lost, now);
                 break;
+            case "mark-node-idle":
+                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var free) && free.KeyHash is not null && free.State == NodeStates.Up && free.OnMarket && free.IdleSince is null)
+                {
+                    free.IdleSince = data["Since"]!.GetValue<DateTime>().ToUniversalTime();
+                    Feed.Tell(free.AccountId, "NodeChanged", new JsonObject { ["node"] = free.Name, ["event"] = "NodeIdled" }, free.Id, now);
+                }
+                break;
+            case "mark-node-active":
+                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var taken) && taken.IdleSince is not null)
+                {
+                    taken.IdleSince = null;
+                    Feed.Tell(taken.AccountId, "NodeChanged", new JsonObject { ["node"] = taken.Name, ["event"] = "NodeIdleEnded" }, taken.Id, now);
+                }
+                break;
             case "store-job-output":
                 if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var toStore) && toStore.AccountId == tenant && toStore.OutputState == OutputStates.Pending)
                 {
@@ -295,13 +309,13 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                     opened.Status = NodeStatuses.Open;
                 break;
             case "close-node":
-                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var closed) && closed.OnMarket) closed.Status = NodeStatuses.Closed;
+                if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var closed) && closed.OnMarket) { closed.Status = NodeStatuses.Closed; closed.IdleSince = null; }
                 break;
             case "retire-node":
                 if (_nodes.TryGetValue(NodeIdOf(tenant, Text(data, "Node")!), out var retired) && retired.Status != NodeStatuses.Retired)
                 {
                     if (retired.KeyHash is not null) retired.KeyRevokedAt = now;
-                    retired.Status = NodeStatuses.Retired; retired.RetiredAt = now; retired.KeyHash = null; retired.TokenHash = null;
+                    retired.Status = NodeStatuses.Retired; retired.RetiredAt = now; retired.KeyHash = null; retired.TokenHash = null; retired.IdleSince = null;
                 }
                 break;
         }
@@ -444,6 +458,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
     private void SetState(NodeRecord node, string state, DateTime now)
     {
         node.State = state;
+        if (state != NodeStates.Up) node.IdleSince = null;
         Feed.Tell(node.AccountId, "NodeStateChanged", new JsonObject { ["node"] = node.Name, ["state"] = state }, node.Id, now);
     }
 
@@ -562,6 +577,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         HostMemoryBytes = withReadings ? n.HostMemoryBytes : null, Build = withReadings ? n.Build : null,
         DownloadBytesPerSecond = withReadings ? n.DownloadBytesPerSecond : null, DownloadMeasuredAt = withReadings ? n.DownloadMeasuredAt : null, LinkMbps = withReadings ? n.LinkMbps : null, FreeDiskBytes = withReadings ? n.FreeDiskBytes : null, ImageBoundBytes = withReadings ? n.ImageBoundBytes : null, ImageRoomBytes = withReadings ? n.ImageRoomBytes : null, JobPort = withReadings && n.JobPort, JobNetwork = withReadings && n.JobNetwork, JobLand = withReadings && n.JobLand, Draining = withReadings && n.Draining, Contract = withReadings ? n.Contract : null, FailedBuild = withReadings ? n.FailedBuild : null, Status = n.Status, TokenHash = n.TokenHash, ExpiresAt = n.ExpiresAt, OnboardedAt = n.OnboardedAt,
         RetiredAt = n.RetiredAt,
+        IdleSince = n.IdleSince,
         Settings = n.Settings,
         SettingsSaid = withReadings ? n.SettingsSaid?.DeepClone() as JsonObject : null
     };

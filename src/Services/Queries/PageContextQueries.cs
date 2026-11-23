@@ -345,7 +345,7 @@ public static class PageContextQueries
         []);
 
     /// <summary>A node as a page's context carries it: how it stands on the market, not what it is made of.</summary>
-    private static readonly string[] NodeFields = ["name", "state", "status", "held", "draining", "observed_at"];
+    private static readonly string[] NodeFields = ["name", "state", "status", "held", "draining", "observed_at", "idle_since"];
 
     private static JsonObject AccountOf(JsonObject? profile)
     {

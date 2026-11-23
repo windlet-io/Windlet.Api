@@ -157,6 +157,7 @@ internal sealed class PlatformDocument
     public string? TokenHash { get; set; }
     public DateTime? OnboardedAt { get; set; }
     public DateTime? RetiredAt { get; set; }
+    public DateTime? IdleSince { get; set; }
     public DateTime? KeyRevokedAt { get; set; }
     public string? NodeSettingsJson { get; set; }
 }

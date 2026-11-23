@@ -35,11 +35,11 @@ public static class MarketBoardQueries
                         "accepted": { "type": ["array", "null"], "description": "An order by an offer or a filter (spec#253): the offers it accepts, each at its price as the order was queued and with the device names a card is matched by then; null for an order by size", "items": { "type": "object", "properties": { "offer": { "type": "string" }, "price_per_second": { "type": "number" }, "device_names": { "type": "array", "items": { "type": "string" } } } } } } } },
                       "nodes": { "type": "array", "items": { "type": "object", "properties": {
                         "node_id": { "type": "string" }, "tenant_id": { "type": "string" }, "name": { "type": "string" }, "state": { "type": "string" }, "status": { "type": ["string", "null"] },
-                        "holds_key": { "type": "boolean" }, "heard_at": { "type": ["string", "null"], "format": "date-time" }, "driver": { "type": ["string", "null"] }, "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha. Null: the node did not say (one built before it did)." },
+                        "holds_key": { "type": "boolean" }, "heard_at": { "type": ["string", "null"], "format": "date-time" }, "idle_since": { "type": ["string", "null"], "format": "date-time", "description": "Since when the market has said the node idle (spec#333): a stretch already told and not ended. Null: not idle." }, "driver": { "type": ["string", "null"] }, "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha. Null: the node did not say (one built before it did)." },
                         "devices": { "type": "array" }, "host_memory_bytes": { "type": ["integer", "null"] }, "free_disk_bytes": { "type": ["integer", "null"] }, "image_bound_bytes": { "type": ["integer", "null"] }, "image_room_bytes": { "type": ["integer", "null"] }, "download_bytes_per_second": { "type": ["integer", "null"] }, "job_network": { "type": "boolean" }, "job_port": { "type": "boolean" }, "job_land": { "type": "boolean" }, "draining": { "type": "boolean", "description": "Draining to upgrade itself (spec#134): nothing is placed on it" }, "held": { "type": "boolean", "description": "Held for a contract below the platform's (spec#134): nothing is placed on it" } } } },
                       "outputs": { "type": "array", "items": { "type": "object", "properties": {
                         "order": { "type": "string" }, "tenant_id": { "type": "string" }, "ended_at": { "type": "string", "format": "date-time" }, "node_id": { "type": ["string", "null"] }, "disk_bytes": { "type": ["integer", "null"] } } } },
-                      "settings": { "type": "object", "properties": { "storage_input_seconds": { "type": "integer" }, "storage_output_seconds": { "type": "integer" }, "market_own_nodes_only": { "type": "boolean" } } },
+                      "settings": { "type": "object", "properties": { "storage_input_seconds": { "type": "integer" }, "storage_output_seconds": { "type": "integer" }, "market_own_nodes_only": { "type": "boolean" }, "market_idle_node_seconds": { "type": "integer", "description": "How long a node may be open and up with nothing placed on it before it is said idle; 0: never" } } },
                       "telemetry": { "type": "object", "properties": {
                         "pulse_at": { "type": ["string", "null"], "format": "date-time" }, "caught_up": { "type": "boolean" } } }
                     }
@@ -64,7 +64,8 @@ public static class MarketBoardQueries
                     {
                         storage_input_seconds = PlatformSettings.Value(set, PlatformSettings.StorageInputSeconds),
                         storage_output_seconds = PlatformSettings.Value(set, PlatformSettings.StorageOutputSeconds),
-                        market_own_nodes_only = PlatformSettings.OwnNodesOnly(set)
+                        market_own_nodes_only = PlatformSettings.OwnNodesOnly(set),
+                        market_idle_node_seconds = PlatformSettings.Value(set, PlatformSettings.MarketIdleNodeSeconds)
                     }
                 });
             },
@@ -82,7 +83,7 @@ public static class MarketBoardQueries
 
     private static object Node(NodeRecord n, Menu menu) => new
     {
-        node_id = n.Id, tenant_id = n.AccountId, name = n.Name, state = n.State, status = n.Status, holds_key = n.KeyHash is not null, heard_at = n.ObservedAt,
+        node_id = n.Id, tenant_id = n.AccountId, name = n.Name, state = n.State, status = n.Status, holds_key = n.KeyHash is not null, heard_at = n.ObservedAt, idle_since = n.IdleSince,
         driver = n.Driver, build = n.Build, devices = n.Devices.DeepClone(), host_memory_bytes = n.HostMemoryBytes, free_disk_bytes = n.FreeDiskBytes, image_bound_bytes = n.ImageBoundBytes, image_room_bytes = n.ImageRoomBytes, download_bytes_per_second = n.DownloadBytesPerSecond, job_network = n.JobNetwork, job_port = n.JobPort, job_land = n.JobLand, draining = n.Draining, held = NodeContract.Held(n)
     };
 }

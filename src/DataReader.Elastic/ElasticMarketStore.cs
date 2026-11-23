@@ -363,7 +363,8 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         TokenHash = d.TokenHash is { Length: > 0 } ? d.TokenHash : null,
         ExpiresAt = d.ExpiresAt,
         OnboardedAt = d.OnboardedAt,
-        RetiredAt = d.RetiredAt
+        RetiredAt = d.RetiredAt,
+        IdleSince = d.IdleSince
     };
 
     /// <summary>What the node's account set; null when the document cannot be read, so the node is told nothing rather than that nothing is set.</summary>

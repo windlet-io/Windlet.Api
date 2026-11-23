@@ -97,6 +97,7 @@ public static class Views
         build = n.Build,
         registered_at = n.RegisteredAt,
         observed_at = n.ObservedAt,
+        idle_since = n.IdleSince,
         devices = n.Devices.DeepClone(),
         host_memory_bytes = n.HostMemoryBytes,
         draining = n.Draining,

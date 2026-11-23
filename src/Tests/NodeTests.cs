@@ -411,6 +411,43 @@ public class NodeTests
     }
 
     [Test]
+    public async Task A_node_open_with_nothing_to_run_is_said_idle_once_until_an_order_is_placed_on_it_or_it_is_closed()
+    {
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        using var pm = _factory.AsPlatform();
+        await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-up", "MarkNodeUp", new { TenantId = _account, Node = _nodeName }));
+        async Task<JsonElement> Node(string query) => query == "get-node"
+            ? (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-node?node={_nodeName}"))).GetProperty("node")
+            : (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-nodes"))).GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == _nodeName);
+        Assert.That((await Node("get-nodes")).GetProperty("idle_since").ValueKind, Is.EqualTo(JsonValueKind.Null), "a node nobody said idle reads none");
+        var board = await Testbed.Json(await pm.GetAsync($"{Surface}/queries/get-market-board"));
+        Assert.That(board.GetProperty("settings").GetProperty("market_idle_node_seconds").GetInt32(), Is.EqualTo(1800), "market-pm waits the platform's market.idle_node_seconds, half an hour unless set");
+
+        var since = DateTime.UtcNow.AddMinutes(-31);
+        var missing = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-idle", "MarkNodeIdle", new { TenantId = _account, Node = _nodeName }));
+        Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "since when is the fact: a command without it is refused at the edge");
+        var idled = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-idle", "MarkNodeIdle", new { TenantId = _account, Node = _nodeName, Since = since }));
+        Assert.That(idled.StatusCode, Is.EqualTo(HttpStatusCode.Created), await idled.Content.ReadAsStringAsync());
+        Assert.That((await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-idle", "MarkNodeIdle", new { TenantId = _account, Node = _nodeName, Since = since }))).StatusCode,
+            Is.Not.EqualTo(HttpStatusCode.Created), "the process manager's alone");
+        foreach (var query in new[] { "get-nodes", "get-node" })
+            Assert.That((await Node(query)).GetProperty("idle_since").GetDateTime().ToUniversalTime(), Is.EqualTo(since).Within(TimeSpan.FromSeconds(1)), query);
+        board = await Testbed.Json(await pm.GetAsync($"{Surface}/queries/get-market-board"));
+        Assert.That(board.GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == _nodeName).GetProperty("idle_since").GetDateTime().ToUniversalTime(),
+            Is.EqualTo(since).Within(TimeSpan.FromSeconds(1)), "market-pm aligns on the stretch already told, and tells it no second time");
+        var stream = await Testbed.ReadStreamAsync(_agent, $"{Surface}/events/stream", events => events.Any(e => e.Type() == "NodeChanged" && e.Data.GetProperty("data").GetProperty("event").GetString() == "NodeIdled"), TimeSpan.FromSeconds(8), lastEventId: "0");
+        Assert.That(stream.Count(e => e.Type() == "NodeChanged" && e.Data.GetProperty("data").GetProperty("event").GetString() == "NodeIdled"), Is.EqualTo(1), "the account is told once for the stretch");
+
+        await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-active", "MarkNodeActive", new { TenantId = _account, Node = _nodeName }));
+        Assert.That((await Node("get-nodes")).GetProperty("idle_since").ValueKind, Is.EqualTo(JsonValueKind.Null), "an order placed on it ends the stretch");
+
+        await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-idle", "MarkNodeIdle", new { TenantId = _account, Node = _nodeName, Since = DateTime.UtcNow.AddMinutes(-1) }));
+        Assert.That((await Node("get-nodes")).GetProperty("idle_since").ValueKind, Is.EqualTo(JsonValueKind.String), "a new stretch is told again");
+        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("close-node", "CloseNode", new { TenantId = _account, Node = _nodeName }));
+        Assert.That((await Node("get-nodes")).GetProperty("idle_since").ValueKind, Is.EqualTo(JsonValueKind.Null), "a closed node waits for no order");
+    }
+
+    [Test]
     public async Task The_market_process_managers_commands_and_board_are_the_platforms_alone()
     {
         Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
