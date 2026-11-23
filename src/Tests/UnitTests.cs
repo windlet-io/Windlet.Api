@@ -215,6 +215,13 @@ public class UnitTests
             Assert.That(description, Does.Contain("price per hour").And.Contain("charged until deleted").And.Contain("go-ahead"), "the person hears the provider's price before a machine is made");
             Assert.That(description, Does.Contain("hostname"), "a later conversation finds the machine by the node's name");
             Assert.That(steps[^1].GetProperty("guidance").GetString(), Does.Contain("delete the machine, not shut it down").And.Contain("volumes"));
+            string Said(int step) => steps[step].GetProperty("guidance").GetString()!;
+            Assert.That(Said(0), Does.Contain("onboarding, open or closed").And.Contain("takes no close-node"), "a closed node's machine is charged too, and close-node refuses a node that is not open");
+            Assert.That(Said(1), Does.Contain("at most 63 characters and not ending in a hyphen"), "onboard-node takes names no provider takes as a hostname");
+            Assert.That(Said(1), Does.Contain("checks neither the driver nor the NVIDIA runtime"), "as the installer does");
+            Assert.That(Said(2), Does.Contain("status is open and state is up").And.Contain("retire-node when the person gives up"), "run-job refuses a card until its node's readings are heard");
+            Assert.That(Said(3), Does.Contain("devices_free"));
+            Assert.That(Said(5), Does.Contain("phase ended").And.Not.Contain("no workload"), "get-node lists a node's ended orders too, so none listed never comes");
             Assert.That(Windlet.Services.Console.WindletConsole.NotForThePage, Does.Contain(id), "the page's Console holds no provider credential");
             Assert.That(BestWorkflowCatalogue.BuildRecipe(id, "https://h", (_, s) => s != "onboard-node"), Is.Null, "hidden where onboard-node is");
         });
