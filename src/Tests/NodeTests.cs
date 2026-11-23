@@ -445,6 +445,7 @@ public class NodeTests
         Assert.That((await Node("get-nodes")).GetProperty("idle_since").ValueKind, Is.EqualTo(JsonValueKind.String), "a new stretch is told again");
         await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("close-node", "CloseNode", new { TenantId = _account, Node = _nodeName }));
         Assert.That((await Node("get-nodes")).GetProperty("idle_since").ValueKind, Is.EqualTo(JsonValueKind.Null), "a closed node waits for no order");
+        Assert.That(Windlet.Services.BestEvents.Described, Does.Contain("NodeIdled").And.Contain("NodeIdleEnded"), "an agent reading the events learns what tells an idle node");
     }
 
     [Test]
