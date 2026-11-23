@@ -220,7 +220,7 @@ public class UnitTests
             Assert.That(Said(1), Does.Contain("at most 63 characters and not ending in a hyphen"), "onboard-node takes names no provider takes as a hostname");
             Assert.That(Said(1), Does.Contain("checks neither the driver nor the NVIDIA runtime"), "as the installer does");
             Assert.That(Said(2), Does.Contain("status is open and state is up").And.Contain("retire-node when the person gives up").And.Contain("no working NVIDIA driver"), "run-job refuses a card until its node's readings are heard");
-            Assert.That(Said(3), Does.Contain("devices_free").And.Not.Contain("no working NVIDIA driver"), "a node with no driver never starts, so it is never up with no card");
+            Assert.That(Said(3), Does.Contain("devices_free").And.Contain("split by MIG with no instance made").And.Not.Contain("no working NVIDIA driver"), "a node with no driver never starts, so one up with no card has a driver that shows none, or a card in MIG mode with no instance");
             Assert.That(Said(5), Does.Contain("phase ended").And.Not.Contain("no workload"), "get-node lists a node's ended orders too, so none listed never comes");
             Assert.That(Windlet.Services.Console.WindletConsole.NotForThePage, Does.Contain(id), "the page's Console holds no provider credential");
             Assert.That(BestWorkflowCatalogue.BuildRecipe(id, "https://h", (_, s) => s != "onboard-node"), Is.Null, "hidden where onboard-node is");
