@@ -317,7 +317,9 @@ if s != 404:
 s, storage = query(owner, "get-storage", owner_key)
 if storage["used_bytes"] != len(data) + output["bytes"]:
     fail(f"the output does not count toward the storage: {storage}")
-print("ok: another account reads none of it, and the output counts toward the storage")
+if storage.get("outputs") != [{"order": order, "bytes": output["bytes"]}]:
+    fail(f"get-storage does not list the stored output beside the objects (spec#344): {storage.get('outputs')}")
+print("ok: another account reads none of it, and the output counts toward the storage, listed by its order (spec#344)")
 
 failed, s, r = run_order(owner, owner_key, stranger, node_id, node_name, DiskBytes=small["disk_bytes"])
 if s != 201:
@@ -368,7 +370,7 @@ if output["state"] != "forgotten":
     fail(f"a forgotten output reads {output}")
 ok(owner, "delete-objects", "DeleteObjects", {"TenantId": owner, "Prefix": "data/"}, owner_key)
 s, storage = query(owner, "get-storage", owner_key)
-if storage["objects"] or storage["used_bytes"] != 0:
+if storage["objects"] or storage["used_bytes"] != 0 or storage.get("outputs") != []:
     fail(f"the storage is not empty after its deletions: {storage}")
 s, body, _ = s3("GET", f"/{BUCKET}/", {"list-type": "2", "prefix": f"{owner}/"})
 if b"<Key>" in body:
