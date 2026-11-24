@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CloseAccount",
+  "description": "USE THIS ONLY WHEN THE PERSON SAYS, IN THEIR OWN WORDS, TO CLOSE THEIR ACCOUNT FOR GOOD. Closes this person's own account; a workspace closes with close-workspace, never here. Every agent key stops working at once, and what the platform keeps to show of the account's own is removed: its settings and the list of what it stored. Its orders and nodes are the market's and stay until they end, and its conversation with support stays, closed, for the people who run Windlet. The record of what happened stays in the platform's log of events, as every fact does. IRREVERSIBLE: there is no reopening, the person's sign-in opens no account afterwards, and a key that stopped cannot be brought back. Before it, the person ends what they still want ended in order: stop-job for an order still running, retire-node for a node, delete-objects and forget-job-output for what the account stores. Sent by the person themselves, signed in on their own account's route, never by an agent. Ask the person plainly and get their explicit agreement before sending it. Produces: AccountClosedV1.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account being closed: the route this is sent on, which the platform writes when it is left out." },
+    "Reason": { "type": ["string", "null"], "maxLength": 200, "description": "For the record: why it was closed." }
+  },
+  "required": [],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant",
+  "x-sender": "person",
+  "x-workspace": "personal",
+  "impact": {
+    "categories": ["destructive", "irreversible"],
+    "confirmation": "required",
+    "warning": "The account is closed for good: its keys stop working and what the platform shows of it is removed. This cannot be undone. Say so in those words, name the account, and get the person's explicit agreement first."
+  }
+}

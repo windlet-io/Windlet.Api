@@ -69,6 +69,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["hand-over-workspace"] = ["CorrelationId", "TenantId", "NewOwnerId", "HandedBy"],
         ["set-member-role"] = ["CorrelationId", "TenantId", "MemberId", "RoleId", "SetBy"],
         ["close-workspace"] = ["CorrelationId", "TenantId", "ClosedBy", "Reason"],
+        // A person closes their own account (spec#176): routed as it is, the aggregate decides.
+        ["close-account"] = ["TenantId", "Reason"],
         ["send-invitation-email"] = ["CorrelationId", "TenantId", "InvitationId"],
         // The support thread (spec#230), on the person's own stream: their words, an administrator's answer, its email; who wrote is the sender.
         ["submit-feedback"] = ["TenantId", "FeedbackId", "Message", "Page", "Context", "Trail"],

@@ -248,6 +248,12 @@ public sealed class FakeAccounting : IAccountStore
                     foreach (var waiting in _invitations.Values.Where(i => i.WorkspaceId == workspace && i.Status == Windlet.Contracts.Model.Platform.Invitation.Pending)) waiting.Status = "closed";
                     break;
                 }
+                case "close-account":
+                    if (_accounts.TryGetValue(Text(data, "TenantId")!, out var closing) && closing.ClosedAt is null && closing.Kind != AccountKinds.Workspace)
+                    {
+                        closing.ClosedAt = now; closing.KeyHash = null; closing.ApiKeys.Clear(); closing.ChangedAt = now;
+                    }
+                    break;
                 case "record-object-stored":
                     if (_accounts.TryGetValue(Text(data, "TenantId")!, out var storing) && storing.ClosedAt is null && _uploads.Add(Text(data, "Upload")!))
                         _objects[(storing.Id, Text(data, "Key")!)] = new StoredObject(Text(data, "Key")!, data["Bytes"]!.GetValue<long>(), now, Text(data, "Upload")!);
