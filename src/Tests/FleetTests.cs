@@ -90,6 +90,10 @@ public class FleetTests
             Assert.That(script, Does.Contain("WINDLET_ACCOUNT=fleet-001").And.Contain("WINDLET_NODE=verda-a100-1").And.Contain("WINDLET_URL=http://localhost").And.Contain("/etc/windlet-node/env").And.Contain("WINDLET_DATA=/var/lib/windlet-node").And.Contain($"{NodeOnboarding.Installer} -o \"$installer\"").And.Contain("sh \"$installer\""), "a download that fails ends the script, never an empty install");
             Assert.That(answer.GetProperty("note").GetString(), Does.Contain(NodeOnboarding.Installer).And.Contain("NVIDIA"), "the note says what the machine needs and where the node comes from");
             Assert.That(File.ReadAllText(Path.Combine(Testbed.SrcDir(), "Api", "Schemas", "onboard-node", "1.0", "schema.json")), Does.Contain(NodeOnboarding.Installer), "the schema names the same installer");
+            var said = new[] { File.ReadAllText(Path.Combine(Testbed.SrcDir(), "Api", "Schemas", "onboard-node", "1.0", "schema.json")), NodeOnboarding.Needs,
+                File.ReadAllText(Path.Combine(Testbed.SrcDir(), "Api", "Services", "BestWorkflowCatalogue.cs")) };
+            Assert.That(said, Has.None.Contains("24 GiB").And.None.Contains("24 GB"), "the memory a machine needs is answer.needs', never a fixed figure beside it (spec#334)");
+            Assert.That(said[0], Does.Contain("memory_gib"));
             Assert.That(token, Has.Length.EqualTo(22));
             Assert.That(answer.TryGetProperty("access_token", out _), Is.False, "no credential: the machine makes its own key");
             Assert.That(DateTime.Parse(answer.GetProperty("expires_at").GetString()!).ToUniversalTime(), Is.EqualTo(DateTime.UtcNow.AddHours(1)).Within(TimeSpan.FromMinutes(1)));
