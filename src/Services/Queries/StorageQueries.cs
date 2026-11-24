@@ -18,9 +18,11 @@ public static class StorageQueries
         if (asked is null) return (null, null);
         var names = asked.Split(',');
         const string fix = "files_named: file names such as checkpoint.pt, comma-separated with no space around them, at most 16, each with no / and not . or ..";
-        if (names.Length > FileNamesMax || names.Any(n => n.Length is 0 or > 256 || n.Contains('/') || n != n.Trim() || n is "." or "..")) return (null, fix);
+        if (names.Length > FileNamesMax || names.Any(n => n.Length is 0 or > 256 || n.Contains('/') || Spaced(n[0]) || Spaced(n[^1]) || n is "." or "..")) return (null, fix);
         return (names.ToHashSet(StringComparer.Ordinal), null);
     }
+
+    private static bool Spaced(char c) => char.IsWhiteSpace(c) || c == '\uFEFF';
 
     private static QueryResult NoOrder(string order) => QueryResult.Missing("ORDER_NOT_FOUND", $"No order {order} on this account. get-orders lists them.");
 
@@ -47,7 +49,7 @@ public static class StorageQueries
                       "prefix": { "type": "string", "maxLength": 256 },
                       "after": { "type": "string", "maxLength": 256 },
                       "limit": { "type": "integer", "minimum": 1, "maximum": 1000 },
-                      "files_named": { "type": "string", "maxLength": 4096, "description": "File names, comma-separated, at most 16: each output lists its files of those names" }
+                      "files_named": { "type": "string", "maxLength": 4111, "description": "File names, comma-separated, at most 16: each output lists its files of those names" }
                     },
                     "additionalProperties": false
                   },

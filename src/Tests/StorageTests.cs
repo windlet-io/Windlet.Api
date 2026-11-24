@@ -619,11 +619,21 @@ public class StorageTests
     [TestCase("..")]
     [TestCase("checkpoint.pt, model.gguf")]
     [TestCase("checkpoint.pt ")]
+    [TestCase("model.gguf\u0085")]
+    [TestCase("\uFEFFmodel.gguf")]
     public async Task A_file_name_get_storage_cannot_match_is_refused_naming_files_named(string names)
     {
         var answer = await _agent.GetAsync($"{Surface(_account)}/queries/get-storage?files_named={Uri.EscapeDataString(names)}");
         Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), names);
         Assert.That(await answer.Content.ReadAsStringAsync(), Does.Contain("files_named"));
+    }
+
+    [Test]
+    public async Task Sixteen_file_names_of_the_longest_a_name_may_be_are_taken()
+    {
+        var names = string.Join(',', Enumerable.Range(0, Windlet.Services.Queries.StorageQueries.FileNamesMax).Select(i => $"{i:D2}".PadRight(256, 'm')));
+        var answer = await _agent.GetAsync($"{Surface(_account)}/queries/get-storage?files_named={Uri.EscapeDataString(names)}");
+        Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK), await answer.Content.ReadAsStringAsync());
     }
 
     [Test]
