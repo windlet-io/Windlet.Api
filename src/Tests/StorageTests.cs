@@ -600,7 +600,11 @@ public class StorageTests
         });
         var orders = await Query(_agent, _account, "get-orders");
         Assert.That(orders.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order).GetProperty("output_state").GetString(), Is.EqualTo("stored"));
-        Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("used_bytes").GetInt64(), Is.EqualTo(4096), "an output counts toward the account's storage");
+        var storage = await Query(_agent, _account, "get-storage");
+        Assert.That(storage.GetProperty("used_bytes").GetInt64(), Is.EqualTo(4096), "an output counts toward the account's storage");
+        Assert.That(storage.GetProperty("outputs").EnumerateArray().Select(o => (o.GetProperty("order").GetString(), o.GetProperty("bytes").GetInt64())), Is.EqualTo(new[] { (order, 4096L) }), "listed beside the objects (spec#344)");
+        Assert.That((await Query(_agent, _account, "get-storage?after=a")).GetProperty("outputs").ValueKind, Is.EqualTo(JsonValueKind.Null), "the first page lists them");
+        Assert.That((await Query(_otherAgent, _other, "get-storage")).GetProperty("outputs").GetArrayLength(), Is.Zero, "another account's are not");
         Assert.That((await _otherAgent.GetAsync($"{Surface(_other)}/queries/get-job-output?order={order}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
     }
 

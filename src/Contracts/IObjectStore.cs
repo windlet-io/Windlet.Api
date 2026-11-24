@@ -26,10 +26,13 @@ public interface IObjectStore
 
 public sealed record StoredObject(string Key, long Bytes, DateTime StoredAt, string Upload = "");
 
+public sealed record StoredOutput(string Order, long Bytes);
+
 public interface IStorageStore
 {
     Task<(bool Success, IReadOnlyList<StoredObject> Objects)> TryListObjectsAsync(string tenantId, string? prefix, string? after, int limit);
     Task<(bool Success, StoredObject? Object)> TryGetObjectAsync(string tenantId, string key);
     Task<(bool Success, long ObjectBytes)> TryGetObjectBytesAsync(string tenantId);
     Task<(bool Success, long OutputBytes)> TryGetOutputBytesAsync(string tenantId);
+    Task<(bool Success, IReadOnlyList<StoredOutput> Outputs)> TryListOutputsAsync(string tenantId, int limit);
 }

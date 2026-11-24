@@ -78,6 +78,28 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
     public Task<(bool Success, long OutputBytes)> TryGetOutputBytesAsync(string tenantId) =>
         SumAsync(tenantId, DocTypes.Order, OutputStates.Stored, "outputBytes");
 
+    public async Task<(bool Success, IReadOnlyList<StoredOutput> Outputs)> TryListOutputsAsync(string tenantId, int limit)
+    {
+        try
+        {
+            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(Math.Clamp(limit, 1, Window))
+                .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Order), Term("outputState.keyword", OutputStates.Stored))))
+                .Sort(so => so.Field("outputAt", f => f.Order(SortOrder.Desc).UnmappedType(global::Elastic.Clients.Elasticsearch.Mapping.FieldType.Date))));
+            if (!response.IsValidResponse)
+            {
+                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
+                logger.LogError("The outputs search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+                return (false, []);
+            }
+            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Select(d => new StoredOutput(d.Id, d.OutputBytes ?? 0)).ToList());
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The outputs search failed");
+            return (false, []);
+        }
+    }
+
     private async Task<(bool Success, long Bytes)> SumAsync(string tenantId, string docType, string? outputState, string field)
     {
         try
