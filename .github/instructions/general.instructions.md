@@ -75,7 +75,10 @@ holds every change to.
   account's storage is listed and counted from its facts, never from the bucket; the node gets URLs for one order's objects only, and never reports
   an output stored. An upload left open is aborted and its staged object deleted by `UploadSweeper`.
 - The registry's token endpoint grants an account its own namespace alone (`<account id>/`), and an administrator's agent
-  key, logged in as `PlatformTenantId`, the stacks namespace alone (`stacks/`). Nothing else is ever granted to anyone.
+  key, logged in as `PlatformTenantId`, the platform's namespaces alone: the stacks (`stacks/`) and the Playground's images
+  (`playground/`, built from Windlet.Training). Nothing else is ever granted to anyone. A Playground image is taken by
+  `run-job` only when a template or server of the catalogue names it exactly, pinned by digest, and only the node its order
+  is placed on pulls it.
   A stack (`src/Api/stacks.json`, its image built from `stacks/`) is pinned by digest. It is listed to a signed-in
   account alone, `run-job` takes it only by that exact reference, and only the node an order of it is placed on pulls it,
   for that order. A new stack, or a new digest of one, is a reviewed change to the catalogue, proved on a real card first

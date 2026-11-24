@@ -751,6 +751,22 @@ public class StackTests
     }
 
     [Test]
+    public void A_playground_image_named_by_a_tag_alone_is_never_one_the_catalogue_pins()
+    {
+        var host = WindletServerFactory.RegistryHost;
+        var tagged = $"{host}/playground/gpt:1";
+        var catalogue = new StackCatalogue
+        {
+            Templates = [new OrderTemplate("gpt", "Train", "Trains.", tagged, ["--max-steps", "10"], 60)],
+            Servers = [Server() with { Image = $"{host}/playground/gpt-serve:latest" }]
+        };
+
+        Assert.That(catalogue.PinsPlayground(tagged), Is.False, "a push under the tag would change what runs with no change to the catalogue");
+        Assert.That(catalogue.PinsPlayground($"{host}/playground/gpt-serve:latest"), Is.False);
+        Assert.That(new StackCatalogue { Servers = [Server()] }.PinsPlayground(ServerImage), Is.True);
+    }
+
+    [Test]
     public async Task The_node_a_playground_order_is_placed_on_pulls_that_image_alone()
     {
         var renter = Guid.NewGuid().ToString();

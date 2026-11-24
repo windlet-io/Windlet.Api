@@ -114,7 +114,7 @@ public sealed record ServerTemplate(string Name, string Title, string Descriptio
 
     private static readonly Regex NameShape = new("^[a-z0-9][a-z0-9-]{0,63}\\z", RegexOptions.CultureInvariant);
 
-    private static readonly Regex Pinned = new("^[^@\\s]+@sha256:[0-9a-f]{64}\\z", RegexOptions.CultureInvariant);
+    internal static readonly Regex Pinned = new("^[^@\\s]+@sha256:[0-9a-f]{64}\\z", RegexOptions.CultureInvariant);
 
     private static readonly Regex FileName = new("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\z", RegexOptions.CultureInvariant);
 
@@ -207,10 +207,10 @@ public sealed class StackCatalogue
     /// <summary>Whether a repository's name is in a namespace of the platform's, which administrators alone push to.</summary>
     public static bool IsPlatformRepository(string repository) => InNamespace(repository) || InPlayground(repository);
 
-    /// <summary>Whether a template or a server runs exactly <paramref name="reference"/>, the registry's host compared as Docker does.</summary>
+    /// <summary>Whether a template or a server runs exactly <paramref name="reference"/>, pinned by its digest, the registry's host compared as Docker does.</summary>
     public bool PinsPlayground(string reference) =>
         Templates.Select(t => t.Image).Concat(Servers.Select(s => s.Image))
-            .Any(image => string.Equals(Normalised(image), Normalised(reference), StringComparison.Ordinal));
+            .Any(image => ServerTemplate.Pinned.IsMatch(image) && string.Equals(Normalised(image), Normalised(reference), StringComparison.Ordinal));
 
     private static bool Within(string repository, string space) =>
         repository.Length > space.Length + 1 && repository.StartsWith(space + "/", StringComparison.Ordinal);
