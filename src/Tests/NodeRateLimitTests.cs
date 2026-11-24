@@ -103,7 +103,8 @@ public class NodeRateLimitTests
     [Test]
     public async Task A_slowed_node_is_told_when_its_next_permit_comes_and_is_let_through_then()
     {
-        using var limited = new WindletServerFactory { Settings = { ["RateLimit:NodePermitLimit"] = "240", ["RateLimit:AccountNodesPermitLimit"] = "2400" } };
+        // A ten-minute window gives a permit back each 2.5 s, so a machine slow enough to take minutes over the burst still meets the refusal well before 1000 (spec#355).
+        using var limited = new WindletServerFactory { Settings = { ["RateLimit:NodePermitLimit"] = "240", ["RateLimit:AccountNodesPermitLimit"] = "2400", ["RateLimit:GlobalWindowSeconds"] = "600" } };
         var account = Guid.NewGuid().ToString();
         var (key, name, _) = await Testbed.NodeKeyFor(limited, account, "lab-a");
         using var node = limited.WithKey(key);
@@ -114,7 +115,7 @@ public class NodeRateLimitTests
         Assert.That(sent, Is.InRange(240, 999), "a burst of its whole allowance, as shipped");
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
         var wait = refused.Headers.RetryAfter?.Delta;
-        Assert.That(wait, Is.Not.Null.And.LessThanOrEqualTo(TimeSpan.FromSeconds(1)), "a permit comes back each quarter second, not the whole window after the burst");
+        Assert.That(wait, Is.Not.Null.And.LessThanOrEqualTo(TimeSpan.FromSeconds(3)), "a permit comes back each window/limit, 2.5 s, not the whole window after the burst");
         await Task.Delay(wait!.Value);
         Assert.That((await Readings(node, account, name)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "heard again when it was told");
     }
