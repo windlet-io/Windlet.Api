@@ -69,10 +69,13 @@ public class ElasticStorageStoreTests
     [Test]
     public async Task The_outputs_are_listed_from_the_accounts_own_stored_outputs_alone_newest_first()
     {
-        _elastic.Hits.Add(new JsonObject { ["partition"] = "t-1", ["id"] = "o-1", ["docType"] = DocTypes.Order, ["outputState"] = OutputStates.Stored, ["outputBytes"] = 3 });
+        _elastic.Hits.Add(new JsonObject { ["partition"] = "t-1", ["id"] = "o-1", ["docType"] = DocTypes.Order, ["outputState"] = OutputStates.Stored, ["outputBytes"] = 3,
+            ["outputFilesJson"] = """[{"Path":"run/checkpoint.pt","Bytes":2},{"Path":"losses.json","Bytes":1}]""", ["outputFileCount"] = 3 });
         var (read, outputs) = await _store.TryListOutputsAsync("t-1", 2);
         Assert.That(read, Is.True);
-        Assert.That(outputs, Is.EqualTo(new[] { new StoredOutput("o-1", 3) }));
+        Assert.That(outputs.Select(o => (o.Order, o.Bytes)), Is.EqualTo(new[] { ("o-1", 3L) }));
+        Assert.That(outputs[0].Files, Is.EqualTo(new[] { new OutputFile("run/checkpoint.pt", 2), new OutputFile("losses.json", 1) }), "its files as the node listed them, read in the same search (spec#357)");
+        Assert.That(outputs[0].FilesTruncated, Is.True, "two listed of three");
         var body = JsonNode.Parse(_elastic.Bodies.Single())!;
         Assert.That(Filters(body.ToJsonString()), Is.EquivalentTo(new[]
         {

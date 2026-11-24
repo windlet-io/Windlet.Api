@@ -317,9 +317,12 @@ if s != 404:
 s, storage = query(owner, "get-storage", owner_key)
 if storage["used_bytes"] != len(data) + output["bytes"]:
     fail(f"the output does not count toward the storage: {storage}")
-if storage.get("outputs") != [{"order": order, "bytes": output["bytes"]}]:
+if storage.get("outputs") != [{"order": order, "bytes": output["bytes"], "files": None, "files_truncated": None}]:
     fail(f"get-storage does not list the stored output beside the objects (spec#344): {storage.get('outputs')}")
-print("ok: another account reads none of it, and the output counts toward the storage, listed by its order (spec#344)")
+s, named = query(owner, "get-storage?files_named=model.gguf,checkpoint.pt", owner_key)
+if s != 200 or named.get("outputs") != [{"order": order, "bytes": output["bytes"], "files": [{"path": "checkpoint.pt", "bytes": output["bytes"]}], "files_truncated": False}]:
+    fail(f"get-storage with files_named does not list the output's files of those names (spec#357): {s} {named.get('outputs')}")
+print("ok: another account reads none of it, and the output counts toward the storage, listed by its order (spec#344) with its files of the names asked (spec#357)")
 
 failed, s, r = run_order(owner, owner_key, stranger, node_id, node_name, DiskBytes=small["disk_bytes"])
 if s != 201:

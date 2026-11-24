@@ -10,6 +10,18 @@ public static class StorageQueries
 {
     private static QueryResult Unreadable(string what) => QueryResult.Unavailable("UNAVAILABLE", $"The {what} could not be read; try again in a moment.");
 
+    public const int FileNamesMax = 16;
+
+    /// <summary>The names files_named asks for, or why they are none get-storage can match: a name is a file's own, never a path.</summary>
+    internal static (HashSet<string>? Names, string? Refusal) FileNames(string? asked)
+    {
+        if (asked is null) return (null, null);
+        var names = asked.Split(',');
+        const string fix = "files_named: file names such as checkpoint.pt, comma-separated, at most 16, each with no / and not . or ..";
+        if (names.Length > FileNamesMax || names.Any(n => n.Length is 0 or > 256 || n.Contains('/') || n is "." or "..")) return (null, fix);
+        return (names.ToHashSet(StringComparer.Ordinal), null);
+    }
+
     private static QueryResult NoOrder(string order) => QueryResult.Missing("ORDER_NOT_FOUND", $"No order {order} on this account. get-orders lists them.");
 
     public static void RegisterWith(QueryEndpoint endpoint, AppSettings settings, IMarketStore market, IStorageStore storage, IObjectStore objects, IDataReader reader)
@@ -25,7 +37,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-storage",
             Version: "1.0",
-            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at), in key order, with used_bytes (its objects and the outputs of its orders), open_uploads_bytes (on the first page: what its open uploads hold, apart from used_bytes, and counted against the quota by request-upload: get-open-uploads lists them), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). On the first page, outputs: the orders whose output is stored, the newest order first, each with its order and bytes, at most limit of them (get-orders' output_state says which others are stored); get-job-output reads one and forget-job-output deletes it.",
+            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at), in key order, with used_bytes (its objects and the outputs of its orders), open_uploads_bytes (on the first page: what its open uploads hold, apart from used_bytes, and counted against the quota by request-upload: get-open-uploads lists them), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). On the first page, outputs: the orders whose output is stored, the newest order first, each with its order and bytes, at most limit of them (get-orders' output_state says which others are stored); get-job-output reads one and forget-job-output deletes it. files_named: file names, comma-separated (at most 16, each a name with no /), such as the loads of get-templates' servers: each output then lists, in files, its files whose name (the last part of the path) is one of them, with files_truncated when its node's list was cut, so one read finds which outputs hold a model to load, however many there are.",
             ParametersSchema: """
                 {
                   "description": "The account's objects, a page at a time.",
@@ -34,7 +46,8 @@ public static class StorageQueries
                     "properties": {
                       "prefix": { "type": "string", "maxLength": 256 },
                       "after": { "type": "string", "maxLength": 256 },
-                      "limit": { "type": "integer", "minimum": 1, "maximum": 1000 }
+                      "limit": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                      "files_named": { "type": "string", "maxLength": 4096, "description": "File names, comma-separated, at most 16: each output lists its files of those names" }
                     },
                     "additionalProperties": false
                   },
@@ -48,7 +61,7 @@ public static class StorageQueries
                       "quota_bytes": { "type": "integer" },
                       "over_quota": { "type": "boolean" },
                       "next": { "type": ["string", "null"], "description": "Send as after for the keys that follow; null at the end" },
-                      "outputs": { "type": ["array", "null"], "description": "On the first page: the orders whose output is stored, the newest order first, each its order and bytes (get-job-output reads one, forget-job-output deletes it), at most limit of them; null on a page asked with after", "items": { "type": "object", "properties": { "order": { "type": "string" }, "bytes": { "type": "integer" } } } }
+                      "outputs": { "type": ["array", "null"], "description": "On the first page: the orders whose output is stored, the newest order first, each its order and bytes (get-job-output reads one, forget-job-output deletes it), at most limit of them; null on a page asked with after", "items": { "type": "object", "properties": { "order": { "type": "string" }, "bytes": { "type": "integer" }, "files": { "type": ["array", "null"], "description": "With files_named: its files of those names (path, bytes); null without it", "items": { "type": "object", "properties": { "path": { "type": "string" }, "bytes": { "type": "integer" } } } }, "files_truncated": { "type": ["boolean", "null"], "description": "With files_named: whether its node's list of files was cut, so a file of those names may be missing from files; null without it" } } } }
                     }
                   }
                 }
@@ -56,6 +69,8 @@ public static class StorageQueries
             Execute: async (tenant, p) =>
             {
                 var limit = QueryParameters.GetInt(p, "limit", 100);
+                var (named, namesRefused) = FileNames(QueryParameters.Get(p, "files_named"));
+                if (namesRefused is not null) return QueryResult.Error("INVALID_PARAMETER", namesRefused);
                 var (platformRead, quota, _) = await PlatformAsync();
                 var (listed, objectsFound) = await storage.TryListObjectsAsync(tenant, QueryParameters.Get(p, "prefix"), QueryParameters.Get(p, "after"), limit + 1);
                 var (objectsRead, objectBytes) = await storage.TryGetObjectBytesAsync(tenant);
@@ -84,7 +99,13 @@ public static class StorageQueries
                     quota_bytes = quota,
                     over_quota = used >= quota,
                     next = objectsFound.Count > limit ? page[^1].Key : null,
-                    outputs = outputs?.Select(o => new { order = o.Order, bytes = o.Bytes }).ToArray()
+                    outputs = outputs?.Select(o => new
+                    {
+                        order = o.Order,
+                        bytes = o.Bytes,
+                        files = named is null ? null : (o.Files ?? []).Where(f => named.Contains(f.Path[(f.Path.LastIndexOf('/') + 1)..])).Select(f => new { path = f.Path, bytes = f.Bytes }).ToArray(),
+                        files_truncated = named is null ? (bool?)null : o.FilesTruncated
+                    }).ToArray()
                 });
             }));
 

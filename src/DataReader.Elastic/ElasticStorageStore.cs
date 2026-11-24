@@ -92,7 +92,11 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
                 logger.LogError("The outputs search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
                 return (false, []);
             }
-            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Select(d => new StoredOutput(d.Id, d.OutputBytes ?? 0)).ToList());
+            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Select(d =>
+            {
+                var files = ElasticMarketStore.OutputFilesOf(d.OutputFilesJson);
+                return new StoredOutput(d.Id, d.OutputBytes ?? 0, files, d.OutputFilesTruncated == true || files.Count < d.OutputFileCount);
+            }).ToList());
         }
         catch (Exception ex)
         {

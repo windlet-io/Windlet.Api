@@ -604,8 +604,24 @@ public class StorageTests
         Assert.That(storage.GetProperty("used_bytes").GetInt64(), Is.EqualTo(4096), "an output counts toward the account's storage");
         Assert.That(storage.GetProperty("outputs").EnumerateArray().Select(o => (o.GetProperty("order").GetString(), o.GetProperty("bytes").GetInt64())), Is.EqualTo(new[] { (order, 4096L) }), "listed beside the objects (spec#344)");
         Assert.That((await Query(_agent, _account, "get-storage?after=a")).GetProperty("outputs").ValueKind, Is.EqualTo(JsonValueKind.Null), "the first page lists them");
+        Assert.That(storage.GetProperty("outputs")[0].GetProperty("files").ValueKind, Is.EqualTo(JsonValueKind.Null), "no file asked for, none listed");
+        var named = (await Query(_agent, _account, "get-storage?files_named=model.gguf,checkpoint.pt")).GetProperty("outputs")[0];
+        Assert.That(named.GetProperty("files").EnumerateArray().Select(f => (f.GetProperty("path").GetString(), f.GetProperty("bytes").GetInt64())), Is.EqualTo(new[] { ("checkpoint.pt", 4096L) }), "each output's files of the names asked, in one read (spec#357)");
+        Assert.That(named.GetProperty("files_truncated").GetBoolean(), Is.False);
+        Assert.That((await Query(_agent, _account, "get-storage?files_named=losses.json")).GetProperty("outputs")[0].GetProperty("files").GetArrayLength(), Is.Zero, "a name it does not hold lists none");
         Assert.That((await Query(_otherAgent, _other, "get-storage")).GetProperty("outputs").GetArrayLength(), Is.Zero, "another account's are not");
         Assert.That((await _otherAgent.GetAsync($"{Surface(_other)}/queries/get-job-output?order={order}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
+    [TestCase("a/checkpoint.pt")]
+    [TestCase("a,,b")]
+    [TestCase("1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17")]
+    [TestCase("..")]
+    public async Task A_file_name_get_storage_cannot_match_is_refused_naming_files_named(string names)
+    {
+        var answer = await _agent.GetAsync($"{Surface(_account)}/queries/get-storage?files_named={Uri.EscapeDataString(names)}");
+        Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), names);
+        Assert.That(await answer.Content.ReadAsStringAsync(), Does.Contain("files_named"));
     }
 
     [Test]

@@ -26,7 +26,8 @@ public interface IObjectStore
 
 public sealed record StoredObject(string Key, long Bytes, DateTime StoredAt, string Upload = "");
 
-public sealed record StoredOutput(string Order, long Bytes);
+/// <summary>An order's stored output: its bytes, and the files its node listed in it, cut when that list was (spec#357).</summary>
+public sealed record StoredOutput(string Order, long Bytes, IReadOnlyList<Model.Platform.OutputFile>? Files = null, bool FilesTruncated = false);
 
 public interface IStorageStore
 {

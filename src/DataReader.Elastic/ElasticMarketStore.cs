@@ -311,7 +311,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         OutputState = d.OutputState,
         OutputBytes = d.OutputBytes,
         OutputFileCount = d.OutputFileCount,
-        OutputFiles = Parse<List<OutputFile>>(d.OutputFilesJson) ?? [],
+        OutputFiles = OutputFilesOf(d.OutputFilesJson),
         OutputFilesTruncated = d.OutputFilesTruncated == true,
         OutputSeconds = d.OutputSeconds,
         OutputReason = d.OutputReason,
@@ -339,6 +339,9 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
     };
 
     private static readonly System.Text.Json.JsonSerializerOptions Lenient = new() { PropertyNameCaseInsensitive = true };
+
+    /// <summary>The files an order's node listed in its output, as its document keeps them.</summary>
+    internal static List<OutputFile> OutputFilesOf(string? json) => Parse<List<OutputFile>>(json) ?? [];
 
     private static T? Parse<T>(string? json) where T : class
     {
