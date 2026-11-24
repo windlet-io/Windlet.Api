@@ -76,6 +76,9 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["submit-feedback"] = ["TenantId", "FeedbackId", "Message", "Page", "Context", "Trail"],
         ["submit-support-reply"] = ["TenantId", "ReplyId", "Message"],
         ["send-support-reply-email"] = ["TenantId", "ReplyId"],
+        // The market's process manager's, once for each idle stretch the market told (spec#333): routed as it is, and the aggregate that
+        // knows the account's people decides who is emailed.
+        ["send-idle-node-email"] = ["TenantId", "Node", "Since"],
         ["draw-cash"] = ["TenantId", "Ref", "Kind", "Amount", "Currency", "At"]
     };
 

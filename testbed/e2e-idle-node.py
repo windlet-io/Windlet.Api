@@ -7,6 +7,8 @@ that this lane plays with its key.
 3. The account stops the order: the node is free again, and a new stretch is told, later than the first.
 4. The account closes the node: a closed node waits for no order, and idle_since reads none.
 5. The node's stream holds exactly two NodeIdledV1 and one NodeIdleEndedV1: one fact a stretch, none at a cadence.
+6. market-pm asked the accounts' component to email each stretch, once: the API's log (testbed/logs/api.log) holds two send-idle-node-email
+   commands on the account's route, each with its stretch's Since. The testbed has no mail settings, so no email leaves it.
 
 The setting is put back at exit to what the lane found. Free, about a minute and a half. Run it alone: while it holds, every other lane's
 free nodes are said idle after 15 seconds.
@@ -18,6 +20,7 @@ THE RULE: the run cleans up after itself, whatever happens (atexit): the account
 import atexit
 import hashlib
 import json
+import os
 import time
 import urllib.parse
 import uuid
@@ -175,4 +178,20 @@ idled, ended = told.count("NodeIdledV1"), told.count("NodeIdleEndedV1")
 if (idled, ended) != (2, 1):
     fail(f"the node's stream holds {idled} NodeIdledV1 and {ended} NodeIdleEndedV1, not 2 and 1: {told}")
 print(f"ok: the node's stream holds 2 NodeIdledV1 and 1 NodeIdleEndedV1, {NOTICE + 5} s after it closed: one fact a stretch", flush=True)
+
+
+def emails_asked():
+    """The Since of every send-idle-node-email the API was sent on the account's route, from its request log."""
+    asked, route = [], f"POST Request: /api/best/tenants/{tenant}/commands"
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", "api.log"), encoding="utf-8", errors="replace") as log:
+        for line in log:
+            if route in line and '"dataschema":"send-idle-node-email/1.0"' in line and '"Since":"' in line:
+                asked.append(line.split('"Since":"', 1)[1].split('"', 1)[0])
+    return asked
+
+
+asked = eventually("market-pm asking for each stretch's email", lambda: len(a := emails_asked()) >= 2 and a, seconds=30)
+if len(asked) != 2 or len(set(asked)) != 2:
+    fail(f"the API was sent {len(asked)} send-idle-node-email on the account's route, not one for each of the two stretches: {asked}")
+print(f"ok: the accounts' component was asked to email each stretch once (since {asked[0]} and {asked[1]})", flush=True)
 print("E2E IDLE NODE GREEN", flush=True)
