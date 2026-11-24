@@ -696,4 +696,28 @@ public class WorkspaceTests
         Assert.That(await Recipes(_memberAgent, workspace), Does.Contain("io.windlet.workflows.work-in-a-workspace").And.Not.Contain("io.windlet.workflows.own-a-workspace").And.Not.Contain("io.windlet.workflows.open-a-workspace"));
         Assert.That(await Recipes(_ownerAgent, workspace), Does.Contain("io.windlet.workflows.own-a-workspace"));
     }
+
+    [Test]
+    public async Task A_member_learns_a_recipe_that_is_not_theirs_to_drive_exists_and_who_drives_it()
+    {
+        var workspace = await WithMemberAsync();
+        const string rent = "io.windlet.workflows.rent-a-machine-on-your-cloud";
+
+        var index = await Testbed.Json(await _memberAgent.GetAsync($"{Route(workspace)}/workflows"));
+        Assert.That(index.GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()), Has.None.EqualTo(rent), "a member brings no machine on, so it is not theirs to drive");
+        Assert.That(index.EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "workflows" }), "the index keeps BEST's shape: what is withheld is told on the route's entry");
+        var note = (await Testbed.Json(await _memberAgent.GetAsync(Route(workspace)))).GetProperty("note").GetString()!;
+        Assert.That(note, Does.Contain("not yours to drive on this route").And.Contain(rent + ": ").And.Contain("onboard-node"), "in the words the command itself is refused with, which say who may");
+
+        var asked = await _memberAgent.GetAsync($"{Route(workspace)}/workflows/{rent}");
+        Assert.That(asked.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "it exists, and is not theirs: never a 404 that reads as no such workflow");
+        Assert.That(await asked.Content.ReadAsStringAsync(), Does.Contain("not yours to drive on this route").And.Contain("onboard-node"));
+
+        var owners = await Testbed.Json(await _ownerAgent.GetAsync($"{Route(workspace)}/workflows"));
+        Assert.That(owners.GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()), Has.Some.EqualTo(rent), "its owner's agent drives it there");
+        Assert.That((await Testbed.Json(await _ownerAgent.GetAsync(Route(workspace)))).GetProperty("note").GetString(), Does.Not.Contain(rent + ": "), "and its entry withholds nothing of it");
+        Assert.That((await _ownerAgent.GetAsync($"{Route(workspace)}/workflows/{rent}")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That((await _memberAgent.GetAsync($"{Route(workspace)}/workflows/io.windlet.workflows.no-such-thing")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "one that does not exist is still not found");
+        Assert.That((await _memberAgent.GetAsync($"{Route(workspace)}/workflows/io.windlet.workflows.change-the-menu")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "one of another lane is not named to an account");
+    }
 }

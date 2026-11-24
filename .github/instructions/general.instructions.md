@@ -21,7 +21,10 @@ holds every change to.
   it, never an event's field; an agent's also carries the key it was sent with, `SenderKey` and `SenderKeyLabel` (its id and
   label, from the key door's claims, spec#311), recorded as `sender-key` and `sender-key-label`, never the key or its hash. A query
   is one registration in `Services/Queries` and one line in `Program.cs`. A recipe step references a live operation by
-  its dataschema.
+  its dataschema. A recipe is published to a caller that can take every step; one it cannot drive only for where it stands or
+  its role there (a member of a workspace, a workspace's recipe read on the person's own route) is named in the
+  route's entry (`GET /api/best/tenants/{account}`, its `note`), with the words its command is refused with, and answers 403 with
+  them by its id, never a 404 (spec#337); the workflow index keeps BEST's shape and lists only what the caller drives.
 - Two deny-by-default gates in front of every command: the host allow-list and the schema's scope against the
   credential. A person's act (approving an agent, minting a key, registering a node) is sent by the person's session,
   never by a key. A node speaks for itself alone: the node a node command names is the key's own.

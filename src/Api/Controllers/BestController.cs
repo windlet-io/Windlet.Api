@@ -94,7 +94,7 @@ public class BestController(
             events = $"{Origin}/api/best/tenants/{tenantId}/events/stream"
         },
         start = $"{Origin}/api/best/tenants/{tenantId}/workflows/io.windlet.workflows.run-a-job",
-        note = "New here: get-account says who this is, list-workspaces the workspaces the person works in, each an account of its own whose machines are its own, reached on its route with the same key (best-cli: --tenant <workspace id>), get-menu's own_models the cards on the account's own machines, the workflow io.windlet.workflows.onboard-a-machine how to bring one on, io.windlet.workflows.run-a-job how to run on it. Every command is asynchronous: a 201 acknowledges, and the outcome is read through the queries and the events."
+        note = "New here: get-account says who this is, list-workspaces the workspaces the person works in, each an account of its own whose machines are its own, reached on its route with the same key (best-cli: --tenant <workspace id>), get-menu's own_models the cards on the account's own machines, the workflow io.windlet.workflows.onboard-a-machine how to bring one on, io.windlet.workflows.run-a-job how to run on it. Every command is asynchronous: a 201 acknowledges, and the outcome is read through the queries and the events." + WithheldNote()
     });
 
     /// <summary>The admin lane's entry: the same paths, and what an administrator's credential reads first.</summary>
@@ -424,6 +424,30 @@ public class BestController(
         }
     }
 
+    /// <summary>
+    /// The recipes this caller cannot drive here only for where it stands or its role (spec#337), each with the words a command of it is
+    /// refused with: a member of a workspace learns a recipe exists and who drives it, rather than finding nothing. Told on the route's
+    /// entry and by the recipe's id, never in the workflow index, whose shape is BEST's.
+    /// </summary>
+    private IReadOnlyList<(string Id, string Name, string Why)> Withheld()
+    {
+        if (IsPlatformCaller || IsAdminCaller || IsNodeCaller) return [];
+        var schemas = schemaProvider.GetAvailableSchemas().Where(s => !s.IsPublic);
+        if (settings.BestToolPolicy.Mode == BestToolPolicyMode.Enforce)
+            schemas = schemas.Where(s => settings.BestToolPolicy.IsAllowed(s.Name));
+        var refused = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in schemas.Where(s => s.IsTenantScoped && (IsPerson || !s.IsPersonOnly)))
+            if (WorkspaceRefusal(s) is { } why) refused[s.Name] = why;
+        return refused.Count == 0 ? [] : BestWorkflowCatalogue.Withheld(Drivable, refused);
+    }
+
+    /// <summary>What the route's entry says of them: BEST's workflow index holds only what the caller drives, so they are told here, in words.</summary>
+    private string WithheldNote() =>
+        Withheld() is { Count: > 0 } withheld
+            ? " Workflows that exist and are not yours to drive on this route, each with why (asked for by its id, it answers 403 with the same words): "
+              + string.Join("; ", withheld.Select(w => $"{w.Id}: {w.Why}"))
+            : string.Empty;
+
     [HttpGet("workflows")]
     public IActionResult GetWorkflows(string tenantId) => Ok(new { workflows = BestWorkflowCatalogue.BuildIndex(Drivable) });
 
@@ -433,6 +457,9 @@ public class BestController(
         var baseUrl = $"{Origin}/api/best/tenants/{tenantId}";
         var recipe = BestWorkflowCatalogue.BuildRecipe(id, baseUrl, Drivable);
         if (recipe is not null) return Ok(recipe);
+        foreach (var held in Withheld().Where(w => string.Equals(w.Id, id, StringComparison.OrdinalIgnoreCase)))
+            return StatusCode(StatusCodes.Status403Forbidden, BestError.From("OPERATION_NOT_ALLOWED",
+                $"The workflow '{held.Id}' ({held.Name}) is not yours to drive on this route. {held.Why} GET /workflows lists what you can drive here."));
         var name = id.Split('.').Last();
         var query = queryEndpoint.GetCatalogue(tenantId, $"{baseUrl}/queries", QueryLane).FirstOrDefault(q => string.Equals(q.Schema, name, StringComparison.OrdinalIgnoreCase));
         return NotFound(BestError.From("WORKFLOW_NOT_FOUND", query is not null

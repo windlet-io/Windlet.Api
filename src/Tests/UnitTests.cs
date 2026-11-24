@@ -208,7 +208,7 @@ public class UnitTests
         Assert.Multiple(() =>
         {
             Assert.That(steps.Select(s => s.GetProperty("dataschema").GetString()!.Split('/')[^2]),
-                Is.EqualTo(new[] { "get-nodes", "onboard-node", "get-node", "get-menu", "close-node", "get-node", "retire-node" }),
+                Is.EqualTo(new[] { "list-workspaces", "get-nodes", "onboard-node", "get-node", "get-menu", "close-node", "get-node", "retire-node" }),
                 "what an earlier conversation left first, and the machine given back last");
             Assert.That(steps.Any(s => s.TryGetProperty("optional", out _)), Is.False, "giving the machine back is no optional step: it is charged until deleted");
             Assert.That(description, Does.Contain("never holds that credential").And.Contain("never send the credential or the startup script to Windlet"), "the credential stays with the team's agent (spec#332)");
@@ -216,14 +216,16 @@ public class UnitTests
             Assert.That(description, Does.Contain("hostname"), "a later conversation finds the machine by the node's name");
             Assert.That(steps[^1].GetProperty("guidance").GetString(), Does.Contain("delete the machine, not shut it down").And.Contain("volumes"));
             string Said(int step) => steps[step].GetProperty("guidance").GetString()!;
-            Assert.That(Said(0), Does.Contain("onboarding, open or closed").And.Contain("one still onboarding takes no close-node").And.Contain("once its workloads have ended"), "a closed node's machine is charged too, close-node refuses a node that is not open, and retire-node one with a live order");
-            Assert.That(Said(1), Does.Contain("at most 63 characters and not ending in a hyphen"), "onboard-node takes names no provider takes as a hostname");
-            Assert.That(Said(1), Does.Contain("checks neither the driver nor the NVIDIA runtime"), "as the installer does");
-            Assert.That(Said(2), Does.Contain("status is open and state is up").And.Contain("retire-node when the person gives up").And.Contain("no working NVIDIA driver"), "run-job refuses a card until its node's readings are heard");
-            Assert.That(Said(3), Does.Contain("devices_free").And.Contain("split by MIG with no instance made").And.Not.Contain("no working NVIDIA driver"), "a node with no driver never starts, so one up with no card has a driver that shows none, or a card in MIG mode with no instance");
-            Assert.That(Said(5), Does.Contain("phase ended").And.Not.Contain("no workload"), "get-node lists a node's ended orders too, so none listed never comes");
+            Assert.That(Said(1), Does.Contain("onboarding, open or closed").And.Contain("one still onboarding takes no close-node").And.Contain("once its workloads have ended"), "a closed node's machine is charged too, close-node refuses a node that is not open, and retire-node one with a live order");
+            Assert.That(Said(2), Does.Contain("at most 63 characters and not ending in a hyphen"), "onboard-node takes names no provider takes as a hostname");
+            Assert.That(Said(2), Does.Contain("checks neither the driver nor the NVIDIA runtime"), "as the installer does");
+            Assert.That(Said(3), Does.Contain("status is open and state is up").And.Contain("retire-node when the person gives up").And.Contain("no working NVIDIA driver"), "run-job refuses a card until its node's readings are heard");
+            Assert.That(Said(4), Does.Contain("devices_free").And.Contain("split by MIG with no instance made").And.Not.Contain("no working NVIDIA driver"), "a node with no driver never starts, so one up with no card has a driver that shows none, or a card in MIG mode with no instance");
+            Assert.That(Said(6), Does.Contain("phase ended").And.Not.Contain("no workload"), "get-node lists a node's ended orders too, so none listed never comes");
             Assert.That(Windlet.Services.Console.WindletConsole.NotForThePage, Does.Contain(id), "the page's Console holds no provider credential");
             Assert.That(BestWorkflowCatalogue.BuildRecipe(id, "https://h", (_, s) => s != "onboard-node"), Is.Null, "hidden where onboard-node is");
+            Assert.That(Said(0), Does.Contain("its owner, an admin or their agent").And.Contain("say so before renting anything").And.Contain("/api/best/tenants/{workspace_id}"), "where the machine goes comes first, and a member is told before a machine is rented (spec#337)");
+            Assert.That(Said(2), Does.Contain("the cheapest of them first").And.Contain("never a default"), "the provider is paid for the whole machine: the cheapest that meets needs is offered first (spec#336)");
         });
     }
 

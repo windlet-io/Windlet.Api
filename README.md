@@ -122,6 +122,12 @@ public image the stacks are built on, by the same digest (an administrator copie
 only a stack's own layers, and so does an account's image built `FROM` that public reference. `get-runtimes` tells anyone
 which, and `push-and-run-an-image` leads an account's agent to build on one.
 
+**The workflows a caller reads** are those it can take every step of. One it cannot drive only for where it stands or its
+role there, as a workspace's member who may not bring a machine on, is named in the route's entry (`GET /api/best/tenants/{account}`, its
+`note`) with the words its command is refused with, and `GET /workflows/{id}` answers 403 with the same words (spec#337): the
+caller learns it exists and who drives it. The index itself keeps BEST's shape, which takes no other member. A recipe of
+another lane is not named.
+
 **The authenticated space** (`/api/best/tenants/{account}`; the account is the person's tenant, the Hanko user id). A command
 sent there may leave `TenantId` out, and none of its schemas requires it: the route writes its account (`BestController`, spec#306,
 spec#309), a blank one too, and one that is not text is refused. The platform credential gets the same for an account's own
