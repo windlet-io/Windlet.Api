@@ -146,7 +146,7 @@ public class OwnCardTests
             "own_models counts by the setting: a disk past the node's free one leaves no card free");
         Assert.That(h100.GetProperty("short_of").EnumerateArray().Select(r => r.GetString()), Is.EqualTo(new[] { Placement.ShortDisk }), "and says why: the card is free, the disk is short");
         var most = h100.GetProperty("disk_most_bytes").GetInt64();
-        Assert.That(most, Is.InRange(1, 148 * GiB), "with the most disk an order may name and still go there");
+        Assert.That(most, Is.EqualTo(148 * GiB), "with the most disk an order may name and still go there: the node's own free disk, to the byte");
         var fits = Guid.NewGuid().ToString();
         var fitted = await RunJob(fits, new { Model = H100, DiskBytes = most });
         Assert.That(fitted.StatusCode, Is.EqualTo(HttpStatusCode.Created), await fitted.Content.ReadAsStringAsync());

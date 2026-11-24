@@ -170,7 +170,7 @@ public static class MenuQueries
                 {
                     model = m.Name, memory_bytes = m.MemoryBytes, compute = new { api = m.Api }, disk_bytes = disk, devices, devices_free = free,
                     short_of = read ? Placement.ShortOf(card, shown, own, placed, outputs) : [],
-                    disk_most_bytes = read ? DiskMostOf(card, shown, own, placed, outputs) : null
+                    disk_most_bytes = read ? OwnDiskMostOf(card, shown, own, placed, outputs) : null
                 };
             })];
         }
@@ -188,6 +188,19 @@ public static class MenuQueries
     /// own disk on a node that holds it, and no more than the menu sells; null when none of them says, or one of them does not, whose disk
     /// is not checked at all.
     /// </summary>
+    /// <summary>
+    /// The most disk an order by Model may name and not be held by disk (spec#346): the free disk of the account's node with the most of it,
+    /// less what its orders hold, never past what run-job takes. To the byte, with no step: the nodes are the account's own, and a step
+    /// under the figure would read as none. Null when no node of its with the card is up, or one of them has not said its free disk.
+    /// </summary>
+    internal static long? OwnDiskMostOf(Size card, Menu menu, IReadOnlyList<NodeRecord> own, IReadOnlyList<Order> placed, IReadOnlyList<Order> outputs)
+    {
+        var can = own.Where(n => n.State == NodeStates.Up && !n.Draining && !NodeContract.Held(n) && Placement.Serves(n, card, menu, placed)).ToList();
+        if (can.Count == 0 || can.Any(n => n.FreeDiskBytes is null)) return null;
+        var left = can.Max(n => Math.Max(0, n.FreeDiskBytes!.Value - Placement.HeldDisk(n.Id, placed, outputs)));
+        return (menu.MaxDiskBytes ?? card.DiskBytes) is { } most ? Math.Min(left, most) : left;
+    }
+
     internal static long? DiskMostOf(Size size, Menu menu, IReadOnlyList<NodeRecord> nodes, IReadOnlyList<Order> placed, IReadOnlyList<Order> outputs)
     {
         var can = nodes.Where(n => n.State == NodeStates.Up && !n.Draining && !NodeContract.Held(n) && Placement.Serves(n, size, menu, placed)).ToList();
@@ -248,8 +261,8 @@ public static class MenuQueries
                             "disk_bytes": { "type": ["integer", "null"], "description": "The disk an order by this model takes unless run-job's DiskBytes names another, the platform's market.own_disk_bytes; devices_free counts by it, and by the host memory each job holds of its node's job memory, the platform's market.own_job_memory_bytes. An order by Model may also name Network, Port and Land, which job_network, job_port and job_land do not list by model: it goes to a node of the account's that gives them (get-node's job_network, job_port and job_land) and holds its image (get-node's image_bound_bytes), else it waits, saying network, port, land or image" },
                             "devices": { "type": "integer" },
                             "devices_free": { "type": "integer", "description": "The cards that could start an order of disk_bytes now: a node's free disk, less what its orders hold, can count for fewer than its free cards. None free while devices is not 0 does not say the cards are busy: short_of says why, and when it says disk an order naming a DiskBytes of disk_most_bytes or less can still go there" },
-                            "short_of": { "type": "array", "items": { "type": "string" }, "description": "Why none of its cards could start an order of disk_bytes now, as a size's short_of reads: empty when one could or no card is up. disk: a node's free disk is under disk_bytes, so name a smaller DiskBytes, disk_most_bytes at most; booked: its cards run orders; owner: its host is using the card" },
-                            "disk_most_bytes": { "type": ["integer", "null"], "description": "The most disk an order by this model may name now in run-job's DiskBytes and be placed at once, as a size's disk_most_bytes reads; null when no node of the account's with the card is up or says its free disk" }
+                            "short_of": { "type": "array", "items": { "type": "string", "enum": ["booked", "owner", "disk", "draining", "contract", "down"] }, "description": "Why none of its cards could start an order of disk_bytes now, every reason that holds, as a size's short_of says them; empty when one could. disk: a node's free disk is under disk_bytes, and the card may well be free: name a smaller DiskBytes, disk_most_bytes at most. booked: its cards run orders, or they hold the disk or the job memory. owner: its host is using the card. draining, contract: the node is upgrading or held. down: no node with the card is up" },
+                            "disk_most_bytes": { "type": ["integer", "null"], "description": "The most disk an order by this model may name in run-job's DiskBytes and not be held by disk: the free disk of the account's node with the most of it, less what its orders hold, and no more than run-job takes. An order naming it or less still waits for a card while short_of says booked or owner. 0 when no node has any to give; null when no node of the account's with the card is up, or one has not said its free disk" }
                           }
                         }
                       },
