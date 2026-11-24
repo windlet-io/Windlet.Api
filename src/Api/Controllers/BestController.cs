@@ -435,10 +435,15 @@ public class BestController(
         var schemas = schemaProvider.GetAvailableSchemas().Where(s => !s.IsPublic);
         if (settings.BestToolPolicy.Mode == BestToolPolicyMode.Enforce)
             schemas = schemas.Where(s => settings.BestToolPolicy.IsAllowed(s.Name));
+        // One read of the schemas for both what is refused and what is visible, as VisibleCommands reads it.
         var refused = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var visible = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var s in schemas.Where(s => s.IsTenantScoped && (IsPerson || !s.IsPersonOnly)))
             if (WorkspaceRefusal(s) is { } why) refused[s.Name] = why;
-        return refused.Count == 0 ? [] : BestWorkflowCatalogue.Withheld(Drivable, refused);
+            else visible.Add(s.Name);
+        if (refused.Count == 0) return [];
+        var lane = QueryLane;
+        return BestWorkflowCatalogue.Withheld((kind, schema) => kind == "command" ? visible.Contains(schema) : queryEndpoint.GetSchema(schema, "1.0", lane) is not null, refused);
     }
 
     /// <summary>What the route's entry says of them: BEST's workflow index holds only what the caller drives, so they are told here, in words.</summary>

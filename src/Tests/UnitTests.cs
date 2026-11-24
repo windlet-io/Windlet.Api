@@ -224,7 +224,7 @@ public class UnitTests
             Assert.That(Said(6), Does.Contain("phase ended").And.Not.Contain("no workload"), "get-node lists a node's ended orders too, so none listed never comes");
             Assert.That(Windlet.Services.Console.WindletConsole.NotForThePage, Does.Contain(id), "the page's Console holds no provider credential");
             Assert.That(BestWorkflowCatalogue.BuildRecipe(id, "https://h", (_, s) => s != "onboard-node"), Is.Null, "hidden where onboard-node is");
-            Assert.That(Said(0), Does.Contain("its owner, an admin or their agent").And.Contain("say so before renting anything").And.Contain("/api/best/tenants/{workspace_id}"), "where the machine goes comes first, and a member is told before a machine is rented (spec#337)");
+            Assert.That(Said(0), Does.Contain("its owner, an admin or their agent").And.Contain("the owner, who alone sets a role (set-member-role), makes the person an admin").And.Contain("say so before renting anything").And.Contain("/api/best/tenants/{workspace_id}"), "where the machine goes comes first, and a member is told before a machine is rented (spec#337)");
             Assert.That(Said(2), Does.Contain("the cheapest of them first").And.Contain("never a default"), "the provider is paid for the whole machine: the cheapest that meets needs is offered first (spec#336)");
         });
     }
