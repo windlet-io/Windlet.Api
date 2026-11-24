@@ -427,6 +427,18 @@ public class StackTests
     }
 
     [Test]
+    public void Couch_lets_a_run_set_its_peak_learning_rate_and_warm_up_and_keeps_the_schedule_it_had_by_default()
+    {
+        var couch = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "couch");
+        var rate = couch.Arguments!.Single(a => a.Flag == "--learning-rate");
+        var warmUp = couch.Arguments!.Single(a => a.Flag == "--warm-up-steps");
+        Assert.That((rate.Type, couch.DefaultOf(rate), rate.Min, rate.Max), Is.EqualTo(("number", "0.001", 0.0001, 0.01)));
+        Assert.That((warmUp.Type, couch.DefaultOf(warmUp), warmUp.Min, warmUp.Max), Is.EqualTo(("integer", "100", 0d, 2000d)));
+        Assert.That(couch.Image, Is.EqualTo("ghcr.io/cameronpyne-smith/couch@sha256:a5c04eb2eed4492a8a91b7b5a5cc3b4b663ea956532ee70f99061c1fe89d5beb"));
+        Assert.That(couch.Fault(), Is.Null);
+    }
+
+    [Test]
     public void Planted_bugs_names_its_functions_by_a_pinned_address_its_size_and_hash()
     {
         var planted = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "planted-bugs");
