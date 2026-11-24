@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://windlet.io/contract/1.0/training-line.schema.json",
+  "title": "TrainingLine",
+  "description": "What follows the prefix windlet-training/1 and one space on a line of a training job's standard output, the line at most 4096 characters: one JSON object. The order's Training tab charts it by step as it comes. step is a whole number of 0 or more; every other member whose name is lowercase letters, digits and underscores, starting with a letter, at most 32 characters, and whose value is a finite number is a measure, charted up to a run's first 12 names. Any other member, such as a text sample, is carried and not charted. A name and val_ that name are one measure on training and validation data, and the lowest val_loss marks the best step.",
+  "type": "object",
+  "required": [
+    "step"
+  ],
+  "properties": {
+    "step": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The training step this line reports"
+    },
+    "loss": {
+      "type": "number",
+      "description": "The training loss, when the job reports one"
+    },
+    "val_loss": {
+      "type": "number",
+      "description": "The validation loss, when the job reports one: its lowest marks the best step"
+    },
+    "lr": {
+      "type": "number",
+      "description": "The learning rate at this step, when the job reports one"
+    }
+  },
+  "minProperties": 2
+}

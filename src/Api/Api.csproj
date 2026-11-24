@@ -26,7 +26,7 @@
     <ProjectReference Include="..\Analytics.Google\Analytics.Google.csproj" />
   </ItemGroup>
 
-  <!-- The command-schema catalogue, the menu, the stacks and the settings travel with the host. -->
+  <!-- The command-schema catalogue, the menu, the stacks, the image contract and the settings travel with the host. -->
   <ItemGroup>
     <Content Include="Schemas\**\*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -38,6 +38,9 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="stacks.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Contract\**\*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

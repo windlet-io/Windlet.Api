@@ -181,6 +181,27 @@ with a command but route it, and BEST allows no resource-style route.
 - What it counts, the bytes each order carried, is telemetry. Whether an order is listening is the node's fact, on the
   order's stream.
 
+## The image contract (spec#356)
+
+An order's image is no component of ours: its author builds and pins it, and the platform drives it through a contract
+alone, never through what one image happens to do. The contract is versioned and written as JSON Schemas
+(2020-12) under `src/Api/Contract/<version>/`, served by `get-contract`; the platform's features read only it.
+
+- **What the platform gives an image.** The files an order names in `Inputs` under `/input/`; an earlier order's stored output,
+  named `orders/<id>/`, unpacked under `/input/orders/<id>/`; `/output`, stored when the order ends; for an order with a
+  `Port`, that port reached through the relay with a token the gateway checks.
+- **Training (1.0).** A line of standard output that is `windlet-training/1 ` and one JSON object
+  (`training-line.schema.json`) is charted live and read back by `get-job-logs`. A template that can continue from an earlier
+  run declares `resume`: args added after its own, with `{dir}` once, filled with `/input/orders/<id>`.
+- **Serving (1.0).** A server answers `POST /v1/chat/completions` on its port (`chat-request.schema.json`,
+  `chat-response.schema.json`). An image of another shape conforms on its own side, never by a second shape in the platform.
+- **The catalogue is the adapter.** `stacks.json` maps each capability onto an image's own flags (`{file}`, `{dir}`), and every
+  template and server names the version it meets; `OrderTemplate.Fault` and `ServerTemplate.Fault` refuse an entry that names
+  none, or declares a capability without what it needs.
+
+A change that breaks what an image could rely on is a new version beside the old, never an edit of one an entry names. A
+feature that knows a template or a server by its name, or speaks a shape the contract does not hold, is a sign of the tangle.
+
 ## What a person or an agent sees change, they see live
 
 Anything a person or an agent follows while it changes (an order's facts, the menu's sizes, a node's readings, a job's output,

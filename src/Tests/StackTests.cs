@@ -65,6 +65,8 @@ public class StackTests
                     args = new[] { "--data", "/input/examples/text.txt", "--output-dir", "/output", "--max-steps", "5000" },
                     deadline_seconds = 3600,
                     disk_bytes = 2L * 1024 * 1024 * 1024,
+                    contract = "1.0",
+                    resume = new[] { "--resume-from", "{dir}/checkpoint.pt" },
                     arguments = new object[]
                     {
                         new { flag = "--max-steps", title = "Training steps", description = "How long it trains.", type = "integer", min = 100, max = 20000 },
@@ -84,7 +86,8 @@ public class StackTests
                     args = new[] { "--checkpoint", "{file}", "--port", "8000" },
                     port = 8000,
                     deadline_seconds = 1800,
-                    disk_bytes = 10L * 1024 * 1024 * 1024
+                    disk_bytes = 10L * 1024 * 1024 * 1024,
+                    contract = "1.0"
                 }
             }
         }));
@@ -182,7 +185,7 @@ public class StackTests
 
         var server = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("servers").EnumerateArray().Single();
 
-        Assert.That(server.EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "name", "title", "description", "image", "loads", "args", "port", "deadline_seconds", "disk_bytes" }));
+        Assert.That(server.EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "name", "title", "description", "image", "loads", "args", "port", "deadline_seconds", "disk_bytes", "contract" }));
         Assert.That((server.GetProperty("name").GetString(), server.GetProperty("image").GetString(), server.GetProperty("loads").GetString()), Is.EqualTo(("couch-gpt", ServerImage, "checkpoint.pt")));
         Assert.That(server.GetProperty("args").EnumerateArray().Select(a => a.GetString()), Is.EqualTo(new[] { "--checkpoint", "{file}", "--port", "8000" }));
         Assert.That((server.GetProperty("port").GetInt32(), server.GetProperty("deadline_seconds").GetInt32(), server.GetProperty("disk_bytes").GetInt64()), Is.EqualTo((8000, 1800, 10L * 1024 * 1024 * 1024)));
@@ -239,7 +242,7 @@ public class StackTests
     }
 
     private static ServerTemplate Server() =>
-        new("couch-gpt", "Talk", "Serves.", ServerImage, "checkpoint.pt", ["--checkpoint", "{file}"], 8000, 1800, 1L << 30);
+        new("couch-gpt", "Talk", "Serves.", ServerImage, "checkpoint.pt", ["--checkpoint", "{file}"], 8000, 1800, 1L << 30, TemplateContract.Latest);
 
     [Test]
     public void A_server_pinned_by_digest_with_its_file_once_in_args_is_sound()
@@ -307,7 +310,7 @@ public class StackTests
     }
 
     private static OrderTemplate Train(params TemplateArgument[] arguments) =>
-        new("train", "Train", "Trains.", TemplateImage, ["--data", "/input/text.txt", "--max-steps", "5000", "--lr", "0.001", "--name", "run"], 3600, arguments);
+        new("train", "Train", "Trains.", TemplateImage, ["--data", "/input/text.txt", "--max-steps", "5000", "--lr", "0.001", "--name", "run"], 3600, arguments, Contract: TemplateContract.Latest);
 
     [Test]
     public void A_template_whose_arguments_match_its_args_is_sound()
@@ -320,9 +323,9 @@ public class StackTests
         Assert.That(Train().Fault(), Is.Null, "a template need explain none");
         Assert.That((Train() with { DiskBytes = 2L * 1024 * 1024 * 1024 }).Fault(), Is.Null, "a template may name the disk its run needs");
         Assert.That(new OrderTemplate("t", "T", "D.", TemplateImage, ["--data", "/input/" + new string('a', 257)], 60, [new("--data", "Text", "What.", "input")]).Fault(), Does.Contain("not a key"), "a key is at most 256 bytes, as run-job's Inputs takes it");
-        Assert.That(new OrderTemplate("t", "T", "D.", TemplateImage, ["--data", "/input/data/text-1_a.txt"], 60, [new("--data", "Text", "What.", "input")]).Fault(), Is.Null);
+        Assert.That(new OrderTemplate("t", "T", "D.", TemplateImage, ["--data", "/input/data/text-1_a.txt"], 60, [new("--data", "Text", "What.", "input")], Contract: TemplateContract.Latest).Fault(), Is.Null);
         Assert.That(new OrderTemplate("t", "T", "D.", TemplateImage, ["--seed", "-1", "--shift", "-0.5"], 60,
-            [new("--seed", "Seed", "Which run.", "integer", -1, 100), new("--shift", "Shift", "How far.", "number", -1, 1)]).Fault(), Is.Null, "a negative number is a value, not a flag");
+            [new("--seed", "Seed", "Which run.", "integer", -1, 100), new("--shift", "Shift", "How far.", "number", -1, 1)], Contract: TemplateContract.Latest).Fault(), Is.Null, "a negative number is a value, not a flag");
     }
 
     [TestCase("--steps", "integer", 100d, 20000d, "not in args")]
@@ -454,6 +457,55 @@ public class StackTests
         var planted = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "planted-bugs");
         var steps = planted.Arguments!.Single(a => a.Flag == "--steps");
         Assert.That(steps.Max!.Value * ProvenSecondsPerStep * 2, Is.LessThan(planted.DeadlineSeconds));
+    }
+
+    [Test]
+    public void Every_entry_of_the_catalogue_beside_the_host_names_a_contract_the_platform_serves()
+    {
+        var catalogue = StackCatalogue.Load(Testbed.StacksPath());
+        Assert.That(catalogue.Templates.Select(t => t.Contract).Concat(catalogue.Servers.Select(s => s.Contract)), Is.All.EqualTo(TemplateContract.Latest));
+        Assert.That(catalogue.Templates.Where(t => t.Resume is not null).Select(t => t.Fault()), Is.All.Null, "a template that resumes says how, {dir} once");
+    }
+
+    [TestCase(null, "names no contract")]
+    [TestCase("2.0", "contract 2.0 is not one of 1.0")]
+    [TestCase("1", "contract 1 is not one of 1.0")]
+    public void An_entry_that_names_no_contract_the_platform_serves_is_refused(string? contract, string fault)
+    {
+        Assert.That((Train() with { Contract = contract }).Fault(), Does.Contain(fault));
+        Assert.That((Server() with { Contract = contract }).Fault(), Does.Contain(fault));
+    }
+
+    [Test]
+    public void A_template_that_resumes_says_how_with_the_folder_once()
+    {
+        Assert.That((Train() with { Resume = ["--resume-from", "{dir}"] }).Fault(), Is.Null);
+        Assert.That((Train() with { Resume = ["--resume-from={dir}/checkpoint.pt"] }).Fault(), Is.Null, "the folder may sit inside an argument");
+        Assert.That((Train() with { Resume = [] }).Fault(), Does.Contain("{dir} exactly once"));
+        Assert.That((Train() with { Resume = ["--resume-from", "/input/orders/x/"] }).Fault(), Does.Contain("{dir} exactly once"));
+        Assert.That((Train() with { Resume = ["--resume-from", "{dir}", "--also", "{dir}"] }).Fault(), Does.Contain("{dir} exactly once"));
+        Assert.That((Train() with { Resume = ["{dir}{dir}"] }).Fault(), Does.Contain("{dir} exactly once"));
+        Assert.That((Train() with { Resume = ["--max-steps", "{dir}"] }).Fault(), Does.Contain("--max-steps is in args already"), "resume adds to args, never sets a flag twice");
+        Assert.That((Train() with { Args = ["--resume-from", "{dir}"] }).Fault(), Does.Contain("only resume holds it"));
+    }
+
+    [Test]
+    public async Task A_templates_contract_and_how_it_resumes_are_served_with_it()
+    {
+        var person = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+
+        var body = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"));
+        var templates = body.GetProperty("templates").EnumerateArray().ToArray();
+        var train = templates.Single(t => t.GetProperty("name").GetString() == "train");
+        Assert.That(train.GetProperty("contract").GetString(), Is.EqualTo("1.0"));
+        Assert.That(train.GetProperty("resume").EnumerateArray().Select(a => a.GetString()), Is.EqualTo(new[] { "--resume-from", "{dir}/checkpoint.pt" }));
+        var stack = templates.Single(t => t.GetProperty("image").GetString() == Image);
+        Assert.That(stack.GetProperty("contract").ValueKind, Is.EqualTo(JsonValueKind.Null), "a stack answers a batch: it meets no template contract");
+        Assert.That(stack.GetProperty("resume").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(body.GetProperty("servers").EnumerateArray().Single().GetProperty("contract").GetString(), Is.EqualTo("1.0"));
+        var schema = await (await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates/1.0")).Content.ReadAsStringAsync();
+        Assert.That(schema, Does.Contain("get-contract").And.Contain("{dir}"), "the description says where the contract is read and how a resume is filled");
     }
 
     [Test]

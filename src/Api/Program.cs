@@ -90,6 +90,8 @@ public class Program
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddHostedService<EdgePulse>();
         builder.Services.AddSingleton(_ => Menu.Load(Path.IsPathRooted(settings.MenuPath) ? settings.MenuPath : Path.Combine(AppContext.BaseDirectory, settings.MenuPath)));
+        // The image contract (spec#356), read once as the host starts: a version without its schemas stops it here.
+        var contracts = TemplateContract.LoadAll(Path.Combine(AppContext.BaseDirectory, TemplateContract.Folder));
         builder.Services.AddSingleton(_ => StackCatalogue.Load(Path.IsPathRooted(settings.StacksPath) ? settings.StacksPath : Path.Combine(AppContext.BaseDirectory, settings.StacksPath)));
         builder.Services.AddSingleton<IDataReader, PlatformReader>();
         builder.Services.AddSingleton<CommandAnswers>();
@@ -145,6 +147,7 @@ public class Program
             RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>(), sp.GetRequiredService<StackCatalogue>());
             StorageQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IStorageStore>(), sp.GetRequiredService<IObjectStore>(), sp.GetRequiredService<IDataReader>());
             StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), menu, sp.GetRequiredService<IAccountStore>(), settings);
+            ContractQueries.RegisterWith(endpoint, contracts);
             if (!string.IsNullOrWhiteSpace(settings.LogStore_Link))
                 LogQueries.RegisterPlatform(endpoint, sp.GetRequiredService<ILogStoreReader>(), TimeProvider.System);
             if (analyticsToken is not null)

@@ -31,8 +31,12 @@ public sealed record Stack(
 /// </summary>
 public sealed record Runtime(string Name, string Description, string From, string Image);
 
-/// <summary>A ready starting point for an order: what it runs and how long it may take, on any size that is offered.</summary>
-public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds, TemplateArgument[]? Arguments = null, long? DiskBytes = null)
+/// <summary>
+/// A ready starting point for an order: what it runs and how long it may take, on any size that is offered. <c>Contract</c> is the
+/// version of the image contract it meets (<see cref="TemplateContract"/>), and <c>Resume</c>, when it can continue from an earlier
+/// run, the args to add to its own with <c>{dir}</c> once, filled with the folder that run's output unpacks to.
+/// </summary>
+public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds, TemplateArgument[]? Arguments = null, long? DiskBytes = null, string? Contract = null, string[]? Resume = null)
 {
     public static readonly string[] ArgumentTypes = ["integer", "number", "text", "input"];
 
@@ -71,7 +75,10 @@ public sealed record OrderTemplate(string Name, string Title, string Description
             if (a.Min is not { } min || a.Max is not { } max || !double.IsFinite(min) || !double.IsFinite(max) || min > max) return $"{Name}: {a.Flag} needs a min no larger than its max";
             if (number < min || number > max) return $"{Name}: {a.Flag} has the default {value} outside {min}..{max}";
         }
-        return null;
+        if (TemplateContract.Occurrences(Args, TemplateContract.DirPlaceholder) != 0) return $"{Name}: {TemplateContract.DirPlaceholder} is in args, where nothing fills it: only resume holds it";
+        if (Resume is not null && (Resume.Length == 0 || TemplateContract.Occurrences(Resume, TemplateContract.DirPlaceholder) != 1)) return $"{Name}: resume does not hold {TemplateContract.DirPlaceholder} exactly once";
+        if (Resume is not null && Resume.FirstOrDefault(r => r is not null && r.StartsWith('-') && Args.Contains(r)) is { } twice) return $"{Name}: resume's {twice} is in args already";
+        return TemplateContract.Refusal(Name, Contract);
     }
 
     public const long ExampleBytesMax = 1L << 30;
@@ -93,7 +100,8 @@ public sealed record OrderTemplate(string Name, string Title, string Description
         && Storage.ObjectKeys.Refusal(key, "Inputs") is null;
 }
 
-public sealed record ServerTemplate(string Name, string Title, string Description, string Image, string Loads, string[] Args, int Port, int DeadlineSeconds, long DiskBytes)
+/// <summary>A model server: loads one file, named in its args by <c>{file}</c>, and answers the chat shape of the contract it names on its port.</summary>
+public sealed record ServerTemplate(string Name, string Title, string Description, string Image, string Loads, string[] Args, int Port, int DeadlineSeconds, long DiskBytes, string? Contract = null)
 {
     public const string FilePlaceholder = "{file}";
 
@@ -115,18 +123,11 @@ public sealed record ServerTemplate(string Name, string Title, string Descriptio
         if (string.IsNullOrEmpty(Title) || string.IsNullOrEmpty(Description)) return $"{Name}: has no title or description";
         if (Image is null || !Pinned.IsMatch(Image)) return $"{Name}: its image is not pinned by its digest";
         if (Loads is null || !FileName.IsMatch(Loads)) return $"{Name}: loads names no one file";
-        if (Args is null || Args.Sum(a => Occurrences(a ?? string.Empty)) != 1) return $"{Name}: {FilePlaceholder} is not in args exactly once";
+        if (Args is null || TemplateContract.Occurrences(Args, FilePlaceholder) != 1) return $"{Name}: {FilePlaceholder} is not in args exactly once";
         if (Port is < LowestPort or > 65535) return $"{Name}: port {Port} is not {LowestPort} to 65535, which run-job's Port takes";
         if (DeadlineSeconds is < 1 or > DeadlineSecondsMax) return $"{Name}: deadline_seconds is not 1 to {DeadlineSecondsMax}";
         if (DiskBytes is < 1 or > DiskBytesMax) return $"{Name}: disk_bytes is not 1 to {DiskBytesMax}";
-        return null;
-    }
-
-    private static int Occurrences(string arg)
-    {
-        var count = 0;
-        for (var at = arg.IndexOf(FilePlaceholder, StringComparison.Ordinal); at >= 0; at = arg.IndexOf(FilePlaceholder, at + FilePlaceholder.Length, StringComparison.Ordinal)) count++;
-        return count;
+        return TemplateContract.Refusal(Name, Contract);
     }
 }
 

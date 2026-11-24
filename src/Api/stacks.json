@@ -7,7 +7,8 @@
       "description": "Prints hello and ends. The quickest way to see an order run, its logs and its cost.",
       "image": "busybox",
       "args": ["echo", "hello"],
-      "deadline_seconds": 300
+      "deadline_seconds": 300,
+      "contract": "1.0"
     },
     {
       "name": "device-check",
@@ -15,7 +16,8 @@
       "description": "Prints what the device you were given holds, then ends. Its first run on a node downloads the image first, which is not billed.",
       "image": "nvidia/cuda:13.0.1-base-ubuntu24.04",
       "args": ["nvidia-smi"],
-      "deadline_seconds": 1800
+      "deadline_seconds": 1800,
+      "contract": "1.0"
     },
     {
       "name": "couch",
@@ -25,6 +27,7 @@
       "args": ["--input-data-path", "/input/shakespeare.txt", "--output-dir", "/output", "--max-steps", "5000", "--learning-rate", "0.001", "--warm-up-steps", "100"],
       "deadline_seconds": 7200,
       "disk_bytes": 2147483648,
+      "contract": "1.0",
       "arguments": [
         { "flag": "--max-steps", "title": "Training steps", "description": "How many steps it trains for. More steps learn more of the text, and past the lowest validation loss the model starts to memorise it rather than learn from it.", "type": "integer", "min": 100, "max": 30000 },
         { "flag": "--learning-rate", "title": "Learning rate", "description": "The largest step it takes. It climbs to this over the warm-up steps, then eases down along a cosine curve to a tenth of it by the last step. Too high and the loss jumps about or stops falling; too low and it learns little in the steps it has.", "type": "number", "min": 0.0001, "max": 0.01 },
@@ -40,6 +43,7 @@
       "args": ["--input-data-path", "/input/planted-bugs.jsonl", "--output-dir", "/output", "--steps", "50", "--lr", "0.0002"],
       "deadline_seconds": 3600,
       "disk_bytes": 4294967296,
+      "contract": "1.0",
       "arguments": [
         { "flag": "--steps", "title": "Training steps", "description": "How many steps it trains for, each on about 85 functions. 50 show it learning in a few minutes; past 250 it gains little more.", "type": "integer", "min": 10, "max": 500 },
         { "flag": "--lr", "title": "Learning rate", "description": "How far each step moves the adapter. Too high and the scores jump about or collapse; too low and 50 steps learn little.", "type": "number", "min": 0.00001, "max": 0.001 },
@@ -57,7 +61,8 @@
       "args": ["--checkpoint", "{file}"],
       "port": 8080,
       "deadline_seconds": 1800,
-      "disk_bytes": 2147483648
+      "disk_bytes": 2147483648,
+      "contract": "1.0"
     }
   ],
   "runtimes": [
