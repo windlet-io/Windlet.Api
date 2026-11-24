@@ -2,6 +2,8 @@
 
 Every design and every implementation in Windlet adheres to this document, and it wins over a spec, a precedent in the
 code or a habit. A spec or an existing shortcut that conflicts with it is raised with the owner before anything is built.
+It is DDD and CQRS: commands are decided by aggregates in processing components, results are read from read models, and
+nothing else decides a command.
 
 ## The flow
 

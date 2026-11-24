@@ -66,6 +66,14 @@
   Every design names the kind of each component it touches and checks the job belongs to it, in the issue, before any code.
   A spec or an existing shortcut that conflicts is raised with the owner before building. A new exception at the edge is the
   owner's decision and is named in that document.
+- **DDD and CQRS: the logic lives in the aggregate.** A command's decision (its guards, what it changes, what it
+  refuses) is made by the aggregate that handles it, in its processing component; a read is a query over a read model.
+  The edge, a process manager, the Synchroniser and the sites hold no command logic: when one starts deciding, the
+  decision moves into the aggregate.
+- **Minimal changes, cohesive code.** A change does the least that meets its Done-when: no refactor, rename or new
+  layer it does not need, and it follows the patterns already in the repository. Code sits with the data and rules it
+  belongs to, so each piece changes for one reason and depends on few others; an abstraction is added when a second
+  use or a test needs it, never ahead of one, and never one that couples two components to share a little code.
 - Every component is one kind: a processing component owns the work, a process manager owns when, the projector owns
   the read model, the edge validates and routes (with what an event may record, in the same document).
 - Facts are events, versioned and never changed; telemetry is never an event; a redelivery is idempotent; nothing is

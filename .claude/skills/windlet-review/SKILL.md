@@ -49,7 +49,11 @@ conversation that wrote the code. Each gets this prompt, filled in (`<branch>` i
 > - The architecture wins over a spec or a precedent: the API validates and ingests; a processing component takes commands and
 >   raises events; the Synchroniser projects them; the API answers through queries or the stream; a process manager takes events
 >   and sends commands. Name the kind of each component the change touches, and report a job in the wrong kind as a defect, above
->   all a command's work or a provider call in the edge beyond the exceptions `ARCHITECTURE.md` names.
+>   all a command's work or a provider call in the edge beyond the exceptions `ARCHITECTURE.md` names. DDD and CQRS: a
+>   command's decision belongs to its aggregate; report one made in the edge, a process manager, the projector or a site.
+> - Minimal and cohesive: report what the change does beyond its issue (a refactor, a rename, a layer it does not need),
+>   a pattern the repository already has done another way, an abstraction with one use and no test that needs it, and
+>   code that couples two components to share a little.
 > - BEST is the only surface: a capability is a schema, a catalogue entry, a recipe step where it belongs and a description
 >   an LLM can act on; no resource-style route. A command is in the host allow-list (Windlet.Api `appsettings.json`
 >   `BestToolPolicy`) and under its schema's `x-scope`; one only the person sends carries `x-sender: person`.
