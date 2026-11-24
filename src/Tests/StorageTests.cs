@@ -625,15 +625,18 @@ public class StorageTests
     {
         var answer = await _agent.GetAsync($"{Surface(_account)}/queries/get-storage?files_named={Uri.EscapeDataString(names)}");
         Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), names);
-        Assert.That(await answer.Content.ReadAsStringAsync(), Does.Contain("files_named"));
+        Assert.That(await answer.Content.ReadAsStringAsync(), Does.Contain("files_named").And.Contain("1 to 256 characters").And.Contain("at most 16"));
     }
 
     [Test]
-    public async Task Sixteen_file_names_of_the_longest_a_name_may_be_are_taken()
+    public async Task Sixteen_file_names_of_the_longest_a_name_may_be_are_taken_and_a_longer_one_refused_saying_how_long()
     {
         var names = string.Join(',', Enumerable.Range(0, Windlet.Services.Queries.StorageQueries.FileNamesMax).Select(i => $"{i:D2}".PadRight(256, 'm')));
         var answer = await _agent.GetAsync($"{Surface(_account)}/queries/get-storage?files_named={Uri.EscapeDataString(names)}");
         Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK), await answer.Content.ReadAsStringAsync());
+        var longer = await _agent.GetAsync($"{Surface(_account)}/queries/get-storage?files_named={new string('m', 257)}");
+        Assert.That(longer.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await longer.Content.ReadAsStringAsync(), Does.Contain("files_named").And.Contain("1 to 256 characters"));
     }
 
     [Test]
