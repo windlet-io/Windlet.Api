@@ -155,7 +155,7 @@ public class Program
             PageContextQueries.RegisterWith(endpoint,
                 Windlet.Api.Services.BestWorkflowCatalogue.Names((kind, schema) => kind == "command"
                     ? exposed(schema) && commands.TryGetValue(schema, out var command) && (command.IsTenantScoped || command.IsPublic)
-                    : endpoint.GetSchema(schema, "1.0", QueryLanes.Tenant) is not null),
+                    : endpoint.GetSchema(schema, "1.0", QueryLanes.Tenant) is not null && sp.GetRequiredService<StackCatalogue>().Leads(schema)),
                 exposed,
                 command => commands.GetValueOrDefault(command)?.Workspace,
                 command => commands.GetValueOrDefault(command)?.Permission);

@@ -148,6 +148,9 @@ public sealed class StackCatalogue
 
     public List<ServerTemplate> Servers { get; init; } = [];
 
+    /// <summary>Whether a recipe step reading <paramref name="query"/> leads anywhere: get-stacks only while a stack is listed, so run-a-model is not published over an empty list (spec#345).</summary>
+    public bool Leads(string query) => query != "get-stacks" || Stacks.Count > 0;
+
     public static StackCatalogue Load(string path)
     {
         if (!File.Exists(path)) return new StackCatalogue();

@@ -420,7 +420,8 @@ public class BestController(
         {
             var visible = VisibleCommands().Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var lane = QueryLane;
-            return (kind, schema) => kind == "command" ? visible.Contains(schema) : queryEndpoint.GetSchema(schema, "1.0", lane) is not null;
+            var stacks = HttpContext?.RequestServices.GetService<StackCatalogue>();
+            return (kind, schema) => kind == "command" ? visible.Contains(schema) : queryEndpoint.GetSchema(schema, "1.0", lane) is not null && (stacks?.Leads(schema) ?? true);
         }
     }
 

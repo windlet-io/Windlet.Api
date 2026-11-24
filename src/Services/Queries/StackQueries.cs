@@ -115,8 +115,7 @@ public static class StackQueries
             Scope: QueryLanes.Tenant));
 
         if (!settings.Registry.Enabled) return;
-        // get-stacks leads somewhere only while the catalogue holds a stack: with none it is not served, so no recipe starts from it (spec#345).
-        if (stacks.Stacks.Count > 0) endpoint.Register(new QueryRegistration(
+        endpoint.Register(new QueryRegistration(
             Schema: "get-stacks",
             Version: "1.0",
             Description: $"The platform's stacks: ready images, each with an open model and its runner baked in, so the person runs a model without building or uploading anything. Each names its image (on {settings.Registry.Host}, pinned by its digest: order it exactly as given, run-job takes no other image under {StackCatalogue.Namespace}/), the model and the licence its weights are under, the smallest size it runs on with that size's price per second, how to pass it prompts (Args) and what it prints. A stack answers a batch and ends: it serves no endpoint, since a job has no network and no inbound port. Its answers are JSON lines on its standard output, read with get-job-logs. Only an account's order runs one, and only the node it is placed on pulls it, for that order. An empty list is no stack yet: build the job's own image instead (io.windlet.workflows.push-and-run-an-image). Takes no parameters.",
