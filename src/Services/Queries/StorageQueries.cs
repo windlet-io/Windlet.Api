@@ -17,7 +17,7 @@ public static class StorageQueries
     {
         if (asked is null) return (null, null);
         var names = asked.Split(',');
-        const string fix = "files_named: file names such as checkpoint.pt, comma-separated with no space around them, at most 16, each 1 to 256 characters with no / and not . or ..";
+        const string fix = "files_named: file names such as checkpoint.pt, comma-separated with no space around them, at most 16, each 1 to 256 UTF-16 code units with no / and not . or ..";
         if (names.Length > FileNamesMax || names.Any(n => n.Length is 0 or > 256 || n.Contains('/') || Spaced(n[0]) || Spaced(n[^1]) || n is "." or "..")) return (null, fix);
         return (names.ToHashSet(StringComparer.Ordinal), null);
     }
@@ -39,7 +39,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-storage",
             Version: "1.0",
-            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at), in key order, with used_bytes (its objects and the outputs of its orders), open_uploads_bytes (on the first page: what its open uploads hold, apart from used_bytes, and counted against the quota by request-upload: get-open-uploads lists them), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). On the first page, outputs: the orders whose output is stored, the newest order first, each with its order and bytes, at most limit of them (get-orders' output_state says which others are stored); get-job-output reads one and forget-job-output deletes it. files_named: file names, comma-separated (at most 16, each a name with no /), such as the loads of get-templates' servers: each output then lists, in files, its files whose name (the last part of the path) is one of them, with files_truncated when its node's list was cut, so one read finds which outputs hold a model to load, however many there are.",
+            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at), in key order, with used_bytes (its objects and the outputs of its orders), open_uploads_bytes (on the first page: what its open uploads hold, apart from used_bytes, and counted against the quota by request-upload: get-open-uploads lists them), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). On the first page, outputs: the orders whose output is stored, the newest order first, each with its order and bytes, at most limit of them (get-orders' output_state says which others are stored); get-job-output reads one and forget-job-output deletes it. files_named: file names, comma-separated (at most 16, each 1 to 256 UTF-16 code units with no / and no space at its ends, and not . or ..), such as the loads of get-templates' servers: each output then lists, in files, its files whose name (the last part of the path) is one of them, with files_truncated when its node's list was cut, so one read finds which outputs hold a model to load, however many there are.",
             ParametersSchema: """
                 {
                   "description": "The account's objects, a page at a time.",
@@ -49,7 +49,7 @@ public static class StorageQueries
                       "prefix": { "type": "string", "maxLength": 256 },
                       "after": { "type": "string", "maxLength": 256 },
                       "limit": { "type": "integer", "minimum": 1, "maximum": 1000 },
-                      "files_named": { "type": "string", "maxLength": 4111, "description": "File names, comma-separated, at most 16, each 1 to 256 characters: each output lists its files of those names" }
+                      "files_named": { "type": "string", "maxLength": 4111, "description": "File names, comma-separated, at most 16, each 1 to 256 UTF-16 code units: each output lists its files of those names" }
                     },
                     "additionalProperties": false
                   },

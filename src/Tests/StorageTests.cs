@@ -625,7 +625,7 @@ public class StorageTests
     {
         var answer = await _agent.GetAsync($"{Surface(_account)}/queries/get-storage?files_named={Uri.EscapeDataString(names)}");
         Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), names);
-        Assert.That(await answer.Content.ReadAsStringAsync(), Does.Contain("files_named").And.Contain("1 to 256 characters").And.Contain("at most 16"));
+        Assert.That(await answer.Content.ReadAsStringAsync(), Does.Contain("files_named").And.Contain("1 to 256 UTF-16 code units").And.Contain("at most 16"));
     }
 
     [Test]
@@ -636,7 +636,7 @@ public class StorageTests
         Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK), await answer.Content.ReadAsStringAsync());
         var longer = await _agent.GetAsync($"{Surface(_account)}/queries/get-storage?files_named={new string('m', 257)}");
         Assert.That(longer.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
-        Assert.That(await longer.Content.ReadAsStringAsync(), Does.Contain("files_named").And.Contain("1 to 256 characters"));
+        Assert.That(await longer.Content.ReadAsStringAsync(), Does.Contain("files_named").And.Contain("1 to 256 UTF-16 code units"));
     }
 
     [Test]
