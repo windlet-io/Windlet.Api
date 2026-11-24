@@ -144,6 +144,13 @@ public class OwnCardTests
         var h100 = (await OwnModels()).EnumerateArray().Single();
         Assert.That((h100.GetProperty("disk_bytes").GetInt64(), h100.GetProperty("devices_free").GetInt32()), Is.EqualTo((160 * GiB, 0)),
             "own_models counts by the setting: a disk past the node's free one leaves no card free");
+        Assert.That(h100.GetProperty("short_of").EnumerateArray().Select(r => r.GetString()), Is.EqualTo(new[] { Placement.ShortDisk }), "and says why: the card is free, the disk is short");
+        var most = h100.GetProperty("disk_most_bytes").GetInt64();
+        Assert.That(most, Is.InRange(1, 148 * GiB), "with the most disk an order may name and still go there");
+        var fits = Guid.NewGuid().ToString();
+        var fitted = await RunJob(fits, new { Model = H100, DiskBytes = most });
+        Assert.That(fitted.StatusCode, Is.EqualTo(HttpStatusCode.Created), await fitted.Content.ReadAsStringAsync());
+        Assert.That(await WaitsFor(fits), Is.Empty, "an order naming that much waits for nothing");
 
         _factory.Accounting.HoldPlatformSetting(PlatformSettings.MarketOwnDiskBytes, PlatformSettings.Find(PlatformSettings.MarketOwnDiskBytes)!.Default.ToString());
         h100 = (await OwnModels()).EnumerateArray().Single();

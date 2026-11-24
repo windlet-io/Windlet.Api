@@ -162,8 +162,16 @@ public static class MenuQueries
             return [.. Placement.OwnModels(own).Select(m =>
             {
                 var disk = Placement.OwnDisk(shown);
-                var (devices, free) = read ? Placement.Count(Placement.OwnCard(m, disk, shown.OwnJobMemoryBytes), shown, own, placed, outputs) : (0, 0);
-                return (object)new { model = m.Name, memory_bytes = m.MemoryBytes, compute = new { api = m.Api }, disk_bytes = disk, devices, devices_free = free };
+                var card = Placement.OwnCard(m, disk, shown.OwnJobMemoryBytes);
+                var (devices, free) = read ? Placement.Count(card, shown, own, placed, outputs) : (0, 0);
+                // Why none is free and the most disk an order may name now, as a size says them (spec#346): a card free on a node short of
+                // disk_bytes reads none free, and an order naming less still goes there.
+                return (object)new
+                {
+                    model = m.Name, memory_bytes = m.MemoryBytes, compute = new { api = m.Api }, disk_bytes = disk, devices, devices_free = free,
+                    short_of = read ? Placement.ShortOf(card, shown, own, placed, outputs) : [],
+                    disk_most_bytes = read ? DiskMostOf(card, shown, own, placed, outputs) : null
+                };
             })];
         }
 
@@ -239,7 +247,9 @@ public static class MenuQueries
                             "compute": { "type": "object", "properties": { "api": { "type": "string" } } },
                             "disk_bytes": { "type": ["integer", "null"], "description": "The disk an order by this model takes unless run-job's DiskBytes names another, the platform's market.own_disk_bytes; devices_free counts by it, and by the host memory each job holds of its node's job memory, the platform's market.own_job_memory_bytes. An order by Model may also name Network, Port and Land, which job_network, job_port and job_land do not list by model: it goes to a node of the account's that gives them (get-node's job_network, job_port and job_land) and holds its image (get-node's image_bound_bytes), else it waits, saying network, port, land or image" },
                             "devices": { "type": "integer" },
-                            "devices_free": { "type": "integer", "description": "The cards that could start an order of disk_bytes now: a node's free disk, less what its orders hold, can count for fewer than its free cards. None free while devices is not 0 can be a node short of that disk: an order naming a smaller DiskBytes can still go there" }
+                            "devices_free": { "type": "integer", "description": "The cards that could start an order of disk_bytes now: a node's free disk, less what its orders hold, can count for fewer than its free cards. None free while devices is not 0 does not say the cards are busy: short_of says why, and when it says disk an order naming a DiskBytes of disk_most_bytes or less can still go there" },
+                            "short_of": { "type": "array", "items": { "type": "string" }, "description": "Why none of its cards could start an order of disk_bytes now, as a size's short_of reads: empty when one could or no card is up. disk: a node's free disk is under disk_bytes, so name a smaller DiskBytes, disk_most_bytes at most; booked: its cards run orders; owner: its host is using the card" },
+                            "disk_most_bytes": { "type": ["integer", "null"], "description": "The most disk an order by this model may name now in run-job's DiskBytes and be placed at once, as a size's disk_most_bytes reads; null when no node of the account's with the card is up or says its free disk" }
                           }
                         }
                       },
