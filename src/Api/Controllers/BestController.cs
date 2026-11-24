@@ -413,14 +413,20 @@ public class BestController(
 
     // ── Workflows ──
 
-    /// <summary>A recipe is published to the caller that can drive it: the host's allow-list, the commands this credential may send and the queries this host answers on its lane.</summary>
+    /// <summary>
+    /// A recipe is published to the caller that can drive it: the host's allow-list, the commands this credential may send and the queries
+    /// this host answers on its lane. get-stacks leads somewhere only while the platform publishes a stack, so a recipe that starts from
+    /// it (run-a-model) is hidden while there is none (spec#345).
+    /// </summary>
     private Func<string, string, bool> Drivable
     {
         get
         {
             var visible = VisibleCommands().Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var lane = QueryLane;
-            return (kind, schema) => kind == "command" ? visible.Contains(schema) : queryEndpoint.GetSchema(schema, "1.0", lane) is not null;
+            var stacks = HttpContext?.RequestServices.GetService<StackCatalogue>()?.Stacks.Count ?? 0;
+            return (kind, schema) => kind == "command" ? visible.Contains(schema)
+                : queryEndpoint.GetSchema(schema, "1.0", lane) is not null && (schema != "get-stacks" || stacks > 0);
         }
     }
 

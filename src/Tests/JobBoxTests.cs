@@ -52,7 +52,6 @@ public class JobBoxTests
 
     [TestCase("io.windlet.workflows.run-a-job")]
     [TestCase("io.windlet.workflows.push-and-run-an-image")]
-    [TestCase("io.windlet.workflows.run-a-model")]
     public async Task The_run_workflows_say_a_first_pull_takes_what_the_nodes_link_needs_and_how_to_follow_it(string workflow)
     {
         var recipe = await Read($"workflows/{workflow}");

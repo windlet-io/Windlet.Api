@@ -723,6 +723,35 @@ public class StackTests
         foreach (var url in steps)
             Assert.That((await agent.GetAsync(url)).StatusCode, Is.EqualTo(HttpStatusCode.OK), url);
         Assert.That(recipe.GetProperty("description").GetString(), Does.Contain("no network").And.Contain("no inbound port"));
+        var text = recipe.ToString();
+        Assert.That(text, Does.Contain("an hour or more").And.Contain("progress_pct").And.Contain("while it rises, wait").And.Contain("stops moving").And.Contain("six hours"), "a first pull of a stack");
+        Assert.That(recipe.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("guidance").GetString()!.Contains("the stack's size")), Is.True, "a stack orders by its size");
+    }
+
+    [Test]
+    public async Task With_no_stack_published_run_a_model_is_hidden_and_serve_a_model_names_the_catalogues_servers()
+    {
+        using var bare = new WindletServerFactory();
+        var empty = Path.Combine(Path.GetTempPath(), $"stacks-empty-{Guid.NewGuid():N}.json");
+        File.WriteAllText(empty, File.ReadAllText(Testbed.StacksPath()));
+        try
+        {
+            Assert.That(StackCatalogue.Load(empty).Stacks, Is.Empty, "the catalogue the host ships holds no stack yet");
+            bare.Settings["StacksPath"] = empty;
+            var person = Guid.NewGuid().ToString();
+            using var agent = bare.WithKey(await Testbed.KeyFor(bare, person));
+            var index = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/workflows"))).GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()).ToList();
+            Assert.That(index, Does.Not.Contain(RunAModel), "an agent is not led to an empty list (spec#345)");
+            Assert.That(index, Does.Contain("io.windlet.workflows.serve-a-model"));
+            Assert.That((await agent.GetAsync($"/api/best/tenants/{person}/workflows/{RunAModel}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+
+            var serve = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/workflows/io.windlet.workflows.serve-a-model"))).ToString();
+            Assert.That(serve, Does.Contain("get-templates").And.Contain("couch-gpt").And.Contain("by Model"), "the catalogue's servers and how to order one");
+        }
+        finally
+        {
+            File.Delete(empty);
+        }
     }
 
     /// <summary>The catalogue the host ships, src/Api/stacks.json: every stack pinned by digest in the stacks namespace, on a size the menu sells, under a licence that lets the person use the answers.</summary>

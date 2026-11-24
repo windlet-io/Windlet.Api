@@ -31,7 +31,7 @@ public sealed record Stack(
 /// </summary>
 public sealed record Runtime(string Name, string Description, string From, string Image);
 
-/// <summary>A proven starting point for an order: what it runs and how long it may take, on any size that is offered.</summary>
+/// <summary>A ready starting point for an order: what it runs and how long it may take, on any size that is offered.</summary>
 public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds, TemplateArgument[]? Arguments = null, long? DiskBytes = null)
 {
     public static readonly string[] ArgumentTypes = ["integer", "number", "text", "input"];

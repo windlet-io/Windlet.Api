@@ -280,7 +280,6 @@ public class ManifestTests
 
         var runAJob = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/workflows/io.windlet.workflows.run-a-job"));
         var pushAndRun = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/workflows/io.windlet.workflows.push-and-run-an-image"));
-        var stacked = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/workflows/io.windlet.workflows.run-a-model"));
         foreach (var w in index.GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()!))
         {
             var steps = (await Testbed.Json(await client.GetAsync($"/api/best/tenants/acc-ordering/workflows/{w}"))).GetProperty("steps").EnumerateArray().ToList();
@@ -289,7 +288,6 @@ public class ManifestTests
             Assert.That(run.Any(r => r.Contains("offer", StringComparison.OrdinalIgnoreCase) || r.StartsWith("As in io.windlet.workflows.run-a-job", StringComparison.Ordinal)), Is.True,
                 $"{w}: a run-job step names an offer or orders as run-a-job does, since a stack alone orders by its size");
         }
-        Assert.That(stacked.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("guidance").GetString()!.Contains("the stack's size")), Is.True);
         foreach (var recipe in new[] { runAJob, pushAndRun })
         {
             var guidance = recipe.GetProperty("steps").EnumerateArray().Select(s => (Schema: s.GetProperty("dataschema").GetString()!.Split('/')[^2], Text: s.GetProperty("guidance").GetString()!)).ToList();
