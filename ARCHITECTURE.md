@@ -196,8 +196,8 @@ alone, never through what one image happens to do. The contract is versioned and
 - **Serving (1.0).** A server answers `POST /v1/chat/completions` on its port (`chat-request.schema.json`,
   `chat-response.schema.json`). An image of another shape conforms on its own side, never by a second shape in the platform.
 - **The catalogue is the adapter.** `stacks.json` maps each capability onto an image's own flags (`{file}`, `{dir}`), and every
-  template and server names the version it meets; `OrderTemplate.Fault` and `ServerTemplate.Fault` refuse an entry that names
-  none, or declares a capability without what it needs.
+  template and server names the version it meets; `OrderTemplate.Fault` and `ServerTemplate.Fault` name an entry that names
+  none, or declares a capability without what it needs, and the catalogue is refused at load while one does.
 
 A change that breaks what an image could rely on is a new version beside the old, never an edit of one an entry names. A
 feature that knows a template or a server by its name, or speaks a shape the contract does not hold, is a sign of the tangle.

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://windlet.io/contract/1.0/training-line.schema.json",
   "title": "TrainingLine",
-  "description": "What follows the prefix windlet-training/1 and one space on a line of a training job's standard output, the line at most 4096 characters: one JSON object. The order's Training tab charts it by step as it comes. step is a whole number of 0 or more; every other member whose name is lowercase letters, digits and underscores, starting with a letter, at most 32 characters, and whose value is a finite number is a measure, charted up to a run's first 12 names. Any other member, such as a text sample, is carried and not charted. A name and val_ that name are one measure on training and validation data, and the lowest val_loss marks the best step.",
+  "description": "What follows the prefix windlet-training/1 and one space on a line of a training job's standard output, the line at most 4096 characters: one JSON object. The order's Training tab charts it by step as it comes. step is a whole number from 0 to 9007199254740991; every other member whose name is lowercase letters, digits and underscores, starting with a letter, at most 32 characters, and whose value is a number is a measure, charted up to a run's first 12 names, and a line holds at least one. Any other member, such as a text sample or a null, is carried and not charted. A name and val_ that name are one measure on training and validation data, and the lowest val_loss marks the best step.",
   "type": "object",
   "required": [
     "step"
@@ -11,20 +11,27 @@
     "step": {
       "type": "integer",
       "minimum": 0,
+      "maximum": 9007199254740991,
       "description": "The training step this line reports"
     },
     "loss": {
-      "type": "number",
-      "description": "The training loss, when the job reports one"
+      "description": "The training loss, when the job reports one: a number to be charted"
     },
     "val_loss": {
-      "type": "number",
       "description": "The validation loss, when the job reports one: its lowest marks the best step"
     },
     "lr": {
-      "type": "number",
       "description": "The learning rate at this step, when the job reports one"
     }
   },
-  "minProperties": 2
+  "not": {
+    "description": "At least one measure: a member other than step, named as a measure is, whose value is a number",
+    "patternProperties": {
+      "^(?!step$)[a-z][a-z0-9_]{0,31}$": {
+        "not": {
+          "type": "number"
+        }
+      }
+    }
+  }
 }

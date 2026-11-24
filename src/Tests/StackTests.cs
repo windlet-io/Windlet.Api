@@ -487,6 +487,32 @@ public class StackTests
         Assert.That((Train() with { Resume = ["{dir}{dir}"] }).Fault(), Does.Contain("{dir} exactly once"));
         Assert.That((Train() with { Resume = ["--max-steps", "{dir}"] }).Fault(), Does.Contain("--max-steps is in args already"), "resume adds to args, never sets a flag twice");
         Assert.That((Train() with { Args = ["--resume-from", "{dir}"] }).Fault(), Does.Contain("only resume holds it"));
+        Assert.That((Train() with { Args = null! }).Fault(), Does.Contain("has no args"), "a refusal naming the entry, never a throw");
+    }
+
+    [Test]
+    public void A_catalogue_with_an_entry_an_order_could_not_take_is_refused_as_it_loads_naming_every_fault()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"windlet-stacks-{Guid.NewGuid():N}.json");
+        File.WriteAllText(file, JsonSerializer.Serialize(new
+        {
+            templates = new object[]
+            {
+                new { name = "fine", title = "Fine", description = "Runs.", image = "busybox", args = new[] { "echo" }, deadline_seconds = 60, contract = "1.0" },
+                new { name = "unversioned", title = "No contract", description = "Runs.", image = "busybox", args = new[] { "echo" }, deadline_seconds = 60 },
+                new { name = "no-dir", title = "Resumes badly", description = "Runs.", image = "busybox", args = new[] { "echo" }, deadline_seconds = 60, contract = "1.0", resume = new[] { "--from" } }
+            },
+            servers = new[] { new { name = "later", title = "Later", description = "Serves.", image = ServerImage, loads = "a.pt", args = new[] { "{file}" }, port = 8000, deadline_seconds = 60, disk_bytes = 1L << 30, contract = "9" } }
+        }));
+        try
+        {
+            var refused = Assert.Throws<InvalidDataException>(() => StackCatalogue.Load(file))!;
+            Assert.That(refused.Message, Does.Contain("unversioned: names no contract").And.Contain("no-dir: resume does not hold {dir}").And.Contain("later: contract 9").And.Not.Contain("fine:"));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 
     [Test]

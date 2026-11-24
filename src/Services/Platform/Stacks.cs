@@ -54,6 +54,7 @@ public sealed record OrderTemplate(string Name, string Title, string Description
 
     public string? Fault()
     {
+        if (Args is null || Args.Length == 0) return $"{Name}: has no args";
         if (DiskBytes is < 1 or > ServerTemplate.DiskBytesMax) return $"{Name}: disk_bytes is not 1 to {ServerTemplate.DiskBytesMax}";
         var arguments = Arguments ?? [];
         foreach (var a in arguments)
@@ -152,10 +153,14 @@ public sealed class StackCatalogue
     /// <summary>Whether a recipe step reading <paramref name="query"/> leads anywhere: get-stacks only while a stack is listed, so run-a-model is not published over an empty list (spec#345).</summary>
     public bool Leads(string query) => query != "get-stacks" || Stacks.Count > 0;
 
+    /// <summary>The catalogue at <paramref name="path"/>, refused whole when an entry is one an order could not take as it is, naming every fault, so the host never serves it.</summary>
     public static StackCatalogue Load(string path)
     {
         if (!File.Exists(path)) return new StackCatalogue();
-        return JsonSerializer.Deserialize<StackCatalogue>(File.ReadAllText(path), Menu.Json) ?? new StackCatalogue();
+        var catalogue = JsonSerializer.Deserialize<StackCatalogue>(File.ReadAllText(path), Menu.Json) ?? new StackCatalogue();
+        var faults = catalogue.Templates.Select(t => t.Fault()).Concat(catalogue.Servers.Select(s => s.Fault())).OfType<string>().ToList();
+        if (faults.Count > 0) throw new InvalidDataException($"{path}: {string.Join("; ", faults)}");
+        return catalogue;
     }
 
     /// <summary>The stack whose image is exactly <paramref name="reference"/>, the registry's host compared as Docker does.</summary>

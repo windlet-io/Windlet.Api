@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Json.Schema;
 using NUnit.Framework;
 using Windlet.Api.Services;
@@ -76,6 +77,10 @@ public class ContractTests
         Assert.That(Valid(line, """{"step": -1, "loss": 2.31}"""), Is.False, "a step under 0");
         Assert.That(Valid(line, """{"step": 1.5, "loss": 2.31}"""), Is.False, "a step that is not whole");
         Assert.That(Valid(line, """{"step": 100}"""), Is.False, "nothing to chart");
+        Assert.That(Valid(line, """{"step": 1, "sample": "hi"}"""), Is.False, "a sample alone charts nothing");
+        Assert.That(Valid(line, """{"step": 1, "Loss": 2}"""), Is.False, "a name the chart does not take charts nothing");
+        Assert.That(Valid(line, """{"step": 1, "loss": null, "val_loss": 2.1}"""), Is.True, "a member that is no number is carried, not refused, as the Training tab reads it");
+        Assert.That(Valid(line, """{"step": 1e300, "loss": 1}"""), Is.False, "a step past what a page holds exactly");
     }
 
     [Test]
@@ -105,8 +110,8 @@ public class ContractTests
 
         Assert.That(recipe, Does.Contain("resume is not null").And.Contain("{dir} replaced by /input/orders/<order id>").And.Contain("starts afresh"));
         Assert.That(recipe, Does.Contain("get-contract"));
-        foreach (var name in StackCatalogue.Load(Testbed.StacksPath()).Templates.Select(t => t.Name).Where(n => n.Length > 5))
-            Assert.That(recipe, Does.Not.Contain($" {name} "), "led by the contract, never by a template's name");
+        foreach (var name in StackCatalogue.Load(Testbed.StacksPath()).Templates.Select(t => t.Name))
+            Assert.That(Regex.IsMatch(recipe, $@"(?<![\w-]){Regex.Escape(name)}(?![\w-])"), Is.False, $"led by the contract, never by a template's name: {name}");
     }
 
     [Test]
