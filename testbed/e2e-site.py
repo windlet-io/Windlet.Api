@@ -103,7 +103,7 @@ for path, want in DOCS.items():
     check(f"<loc>{SITE}{path}</loc>" in sitemap, f"the sitemap lists {SITE}{path}")
     check(guides_nav is not None and f'href="{path}"' in guides_nav.group(1), f"the home page's guides link to {path}")
 s, _, doc = get(f"{SITE}/docs/connect-a-machine")
-check("24 GiB of memory" in doc and "journalctl -u windlet-node" in doc, "the machine guide says what a machine needs and where its log is")
+check("memory_gib" in doc and "8 GiB stay with the host" in doc and "24 GiB" not in doc and "journalctl -u windlet-node" in doc, "the machine guide says what a machine needs and where its log is")
 s, _, doc = get(f"{SITE}/docs/run-a-job-from-your-agent")
 check(f"best login windlet --manifest {API.split('://', 1)[1] if API.startswith('https://') else API + '/.well-known/best'}" in doc, "the agent guide gives the home page's sign-up line")
 s, _, _ = get(f"{SITE}/docs/no-such-guide")

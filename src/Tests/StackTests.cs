@@ -744,6 +744,9 @@ public class StackTests
             Assert.That(index, Does.Not.Contain(RunAModel), "an agent is not led to an empty list (spec#345)");
             Assert.That(index, Does.Contain("io.windlet.workflows.serve-a-model"));
             Assert.That((await agent.GetAsync($"/api/best/tenants/{person}/workflows/{RunAModel}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+            Assert.That((await agent.GetAsync($"/api/best/tenants/{person}/queries/get-stacks")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "no stack, no get-stacks");
+            var page = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-page-context?view=overview"))).GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString());
+            Assert.That(page, Does.Not.Contain(RunAModel), "a page leads to no recipe the workflows hide");
 
             var serve = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/workflows/io.windlet.workflows.serve-a-model"))).ToString();
             Assert.That(serve, Does.Contain("get-templates").And.Contain("couch-gpt").And.Contain("by Model"), "the catalogue's servers and how to order one");

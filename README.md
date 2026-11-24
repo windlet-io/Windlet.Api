@@ -115,7 +115,7 @@ account is ever granted anything under `stacks/` at the token endpoint, so the w
 and never downloaded by anyone. Only an administrator pushes there: `docker login <Registry:Host> --username platform-001
 --password-stdin`, their agent's admin key piped in, is granted pull and push on `stacks/<repository>` and nothing else,
 an account's namespace included. The stacks' Dockerfiles and their runner are `stacks/` (its README says how one is built,
-proved and listed); the recipe `run-a-model` leads an agent from the stacks to the answers in the job's logs.
+proved and listed); the recipe `run-a-model` leads an agent from the stacks to the answers in the job's logs; with no stack in the catalogue `get-stacks` is not served and `run-a-model` is not published (spec#345).
 `stacks.json` also lists the runtimes the nodes keep (spec#161): each the platform's copy, under `stacks/`, of the
 public image the stacks are built on, by the same digest (an administrator copies it, `crane copy <from>
 <Registry:Host>/stacks/<name>:<tag>`, tagged so the clean-up keeps it), so a node that pulled it when it started downloads

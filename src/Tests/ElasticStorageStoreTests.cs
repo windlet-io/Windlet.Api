@@ -66,6 +66,20 @@ public class ElasticStorageStoreTests
     }
 
     [Test]
+    public async Task The_outputs_are_listed_from_the_accounts_own_stored_outputs_alone_newest_first()
+    {
+        var (read, _) = await _store.TryListOutputsAsync("t-1", 100);
+        Assert.That(read, Is.True);
+        var body = JsonNode.Parse(_elastic.Bodies.Single())!;
+        Assert.That(Filters(body.ToJsonString()), Is.EquivalentTo(new[]
+        {
+            Term("partition.keyword", "t-1"), Term("docType.keyword", DocTypes.Order), Term("outputState.keyword", OutputStates.Stored)
+        }), "another account's order ids never listed (spec#344)");
+        Assert.That(body["sort"]!.ToJsonString(), Does.Contain("outputAt").And.Contain("desc"));
+        Assert.That(body["size"]!.GetValue<int>(), Is.EqualTo(100));
+    }
+
+    [Test]
     public async Task The_objects_bytes_are_summed_over_the_accounts_own_objects_alone()
     {
         var (read, _) = await _store.TryGetObjectBytesAsync("t-1");

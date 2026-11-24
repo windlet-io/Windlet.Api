@@ -200,7 +200,7 @@ public static class PageContextQueries
             [],
             [
                 ReadOf("get-menu", [], "own_models, the cards on the account's own machines, and what else is listed, with whether each can start now."),
-                ReadOf("get-templates", [], "Proven starting points for an order."),
+                ReadOf("get-templates", [], "Ready starting points for an order."),
                 ReadOf("get-orders", [], "Every order, ended ones included.")
             ]);
     }
