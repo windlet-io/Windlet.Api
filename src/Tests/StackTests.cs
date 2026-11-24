@@ -29,7 +29,7 @@ public class StackTests
     private HttpClient _http = null!;
     private const string TemplateImage = "ghcr.io/example/train@sha256:1111111111111111111111111111111111111111111111111111111111111111";
     private string _stacksFile = null!;
-    private const string ServerImage = "ghcr.io/example/serve@sha256:3333333333333333333333333333333333333333333333333333333333333333";
+    private static readonly string ServerImage = $"{WindletServerFactory.RegistryHost}/playground/gpt-serve@sha256:3333333333333333333333333333333333333333333333333333333333333333";
 
     [SetUp]
     public void SetUp()
@@ -702,10 +702,69 @@ public class StackTests
     [TestCase("repository:other/stacks/a:pull")]
     [TestCase("repository:stacks/a:delete")]
     [TestCase("repository:stacks/a:*")]
+    [TestCase("repository:playground:pull")]
+    [TestCase("repository:playground/:pull")]
+    [TestCase("repository:playgroundx/a:pull")]
+    [TestCase("repository:other/playground/a:pull")]
+    [TestCase("repository:playground/a:delete")]
     [TestCase("registry:catalog:*")]
     [TestCase("")]
-    public void An_administrator_is_granted_nothing_outside_the_stacks_namespace_nor_beyond_pull_and_push(string scope) =>
-        Assert.That(RegistryTokens.GrantStacks([scope]), Is.Empty);
+    public void An_administrator_is_granted_nothing_outside_the_platforms_namespaces_nor_beyond_pull_and_push(string scope) =>
+        Assert.That(RegistryTokens.GrantPlatform([scope]), Is.Empty);
+
+    [Test]
+    public async Task An_administrators_agent_key_pushes_the_playgrounds_images_and_no_account_is_granted_them()
+    {
+        var adminKey = await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString());
+        var person = Guid.NewGuid().ToString();
+        var accountKey = await Testbed.KeyFor(_factory, person);
+
+        var admins = await Verified(await Login("platform-001", adminKey, "repository:playground/gpt-serve:pull,push", "repository:stacks/qwen2.5-coder-7b:push"));
+        Assert.That(Access(admins), Is.EquivalentTo(new[] { ("playground/gpt-serve", new[] { "pull", "push" }), ("stacks/qwen2.5-coder-7b", new[] { "push" }) }));
+
+        var accounts = await Verified(await Login(person, accountKey, "repository:playground/gpt-serve:pull", "repository:playground/gpt-serve:push"));
+        Assert.That(Access(accounts), Is.Empty, "an account's own login is granted nothing of the Playground's images: a node pulls one for an order");
+    }
+
+    [Test]
+    public async Task An_order_runs_a_playground_image_only_by_the_exact_image_a_template_or_server_pins()
+    {
+        var person = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+        var host = WindletServerFactory.RegistryHost;
+
+        var taken = await RunJob(agent, person, ServerImage);
+        Assert.That(taken.StatusCode, Is.EqualTo(HttpStatusCode.Created), await taken.Content.ReadAsStringAsync());
+
+        foreach (var image in new[]
+                 {
+                     $"{host}/playground/gpt-serve:latest",
+                     $"{host}/playground/gpt-serve@sha256:{new string('4', 64)}",
+                     $"{host}/playground/gpt@sha256:{new string('3', 64)}",
+                     $"{host}/playground/gpt-serve/inner@sha256:{new string('3', 64)}"
+                 })
+        {
+            var refused = await RunJob(agent, person, image);
+            Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), image);
+            Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("Image").And.Contain("get-templates"), "the refusal names the field and where the Playground's images are named");
+        }
+    }
+
+    [Test]
+    public async Task The_node_a_playground_order_is_placed_on_pulls_that_image_alone()
+    {
+        var renter = Guid.NewGuid().ToString();
+        var @operator = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, renter));
+        var (nodeKey, node, _) = await Testbed.NodeKeyFor(_factory, @operator, "lab-a");
+        var order = Guid.NewGuid().ToString();
+        Assert.That((await RunJob(agent, renter, ServerImage, order)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Place(order, @operator, node);
+
+        using var nodeClient = _factory.WithKey(nodeKey);
+        var answer = await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-pull-credential?order={order}");
+        Assert.That(Access(await Verified(answer)), Is.EquivalentTo(new[] { ("playground/gpt-serve", new[] { "pull" }) }), "pull, never push, and that one repository");
+    }
 
     [Test]
     public async Task Anyone_reads_the_runtimes_the_nodes_keep_with_what_to_build_from_and_how_to_layer_an_image()
@@ -874,6 +933,18 @@ public class StackTests
             Assert.That(stack.Usage.Args, Is.Not.Empty);
             Assert.That(stack.Usage.Output, Is.Not.Empty);
             Assert.That(stack.Usage.ExampleArgs, Is.Not.Empty);
+        }
+    }
+
+    /// <summary>The templates and servers the host ships: any on Windlet's own registry is in the Playground's namespace, pinned by its digest, so a node is given a pull of it.</summary>
+    [Test]
+    public void Every_shipped_template_or_server_on_the_platforms_registry_is_pinned_in_the_playgrounds_namespace()
+    {
+        var catalogue = StackCatalogue.Load(Testbed.StacksPath());
+        foreach (var image in catalogue.Templates.Select(t => t.Image).Concat(catalogue.Servers.Select(s => s.Image)).Where(i => ImageRegistry.IsOn(i, "registry.windlet.io")))
+        {
+            Assert.That(StackCatalogue.IsPlaygroundRepository(image), Is.True, image);
+            Assert.That(Regex.IsMatch(image, "@sha256:[0-9a-f]{64}$"), Is.True, $"{image} is pinned by its digest");
         }
     }
 

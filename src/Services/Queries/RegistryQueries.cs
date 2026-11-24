@@ -90,7 +90,7 @@ public static class RegistryQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-pull-credential",
             Version: "1.0",
-            Description: $"For a node: a credential to pull from {registry.Host}, the platform's registry, where an account keeps the images it orders and the platform its stacks and the runtimes the nodes keep. order = an order placed on it: that order's repository, answered only while the order is live on this node; an image on any other registry is pulled without one (NOT_ON_REGISTRY). runtime = the name of a runtime get-runtimes lists: that runtime's repository, to pull its image when the node starts and keep it (RUNTIME_NOT_LISTED for any other name). Exactly one of the two. It pulls that one repository alone, never pushes, and works for expires_in seconds, as long as a node allows a pull to run by default (six hours), since the engine cannot ask for a new one partway through a pull; ask again for a later pull. Pass it to the registry as a bearer token; never write it to a log.",
+            Description: $"For a node: a credential to pull from {registry.Host}, the platform's registry, where an account keeps the images it orders and the platform its stacks, the Playground's images and the runtimes the nodes keep. order = an order placed on it: that order's repository, answered only while the order is live on this node; an image on any other registry is pulled without one (NOT_ON_REGISTRY). runtime = the name of a runtime get-runtimes lists: that runtime's repository, to pull its image when the node starts and keep it (RUNTIME_NOT_LISTED for any other name). Exactly one of the two. It pulls that one repository alone, never pushes, and works for expires_in seconds, as long as a node allows a pull to run by default (six hours), since the engine cannot ask for a new one partway through a pull; ask again for a later pull. Pass it to the registry as a bearer token; never write it to a log.",
             ParametersSchema: """
                 {
                   "description": "The pull credential of an order placed on this node, or of a runtime the nodes keep.",
@@ -138,8 +138,10 @@ public static class RegistryQueries
                 var onRegistry = ImageRegistry.IsOn(order.Image, registry.Host);
                 if (onRegistry && StackCatalogue.InNamespace(repository) && stacks.Find(order.Image) is null)
                     return QueryResult.Error("STACK_NOT_LISTED", "The order's stack is not one get-stacks lists any more: nothing pulls it.");
+                if (onRegistry && StackCatalogue.InPlayground(repository) && !stacks.PinsPlayground(order.Image))
+                    return QueryResult.Error("PLAYGROUND_NOT_LISTED", "The order's image is not one get-templates names any more: nothing pulls it.");
                 IReadOnlyList<RegistryAccess> access = !onRegistry ? []
-                    : StackCatalogue.InNamespace(repository) ? [new RegistryAccess(repository, ["pull"])]
+                    : StackCatalogue.IsPlatformRepository(repository) ? [new RegistryAccess(repository, ["pull"])]
                     : RegistryTokens.Grant(order.AccountId, [$"repository:{repository}:pull"]);
                 if (access.Count == 0)
                     return QueryResult.Error("NOT_ON_REGISTRY", $"The order's image is not one of {registry.Host}'s accounts': pull it as it is named, without a credential.");

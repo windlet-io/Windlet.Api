@@ -16,7 +16,7 @@ namespace Windlet.Api.Controllers;
 /// authentication, asked with the account's id and key as Basic credentials (<c>docker login</c>, GET) or as an OAuth2 password
 /// grant (containerd, POST). It answers a short-lived token granting pull and push on the repositories under the account's own
 /// id, and nothing else asked; a workspace's id with the key of a person in it opens the workspace's namespace, as long as they are. An administrator pushing a stack (spec#154) logs in with the platform tenant's id and their
-/// agent's admin key, and is granted the stacks namespace alone. Every response is no-store; the credentials are never logged.
+/// agent's admin key, and is granted the platform's namespaces alone, the stacks and the Playground's images. Every response is no-store; the credentials are never logged.
 /// </summary>
 [AllowAnonymous]
 [ApiController]
@@ -103,9 +103,9 @@ public class RegistryTokenController(IDataReader dataReader, RegistryTokens toke
         catch (PlatformUnavailableException) { return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" }); }
         if (!found.Read) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "temporarily_unavailable" });
         if (found.Administrator is not { } administrator) return Refused();
-        var access = RegistryTokens.GrantStacks(scopes);
+        var access = RegistryTokens.GrantPlatform(scopes);
         var (token, expiresIn, issuedAt) = tokens.Issue($"admin:{administrator.Id}", access, DateTimeOffset.UtcNow);
-        logger.LogInformation("Registry token: issued to an administrator for {Count} stack repositories, {Seconds}s", access.Count, expiresIn);
+        logger.LogInformation("Registry token: issued to an administrator for {Count} platform repositories, {Seconds}s", access.Count, expiresIn);
         return Ok(new { token, access_token = token, expires_in = expiresIn, issued_at = issuedAt.ToString("O") });
     }
 

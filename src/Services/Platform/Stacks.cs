@@ -142,6 +142,9 @@ public sealed class StackCatalogue
     /// <summary>The registry namespace the stacks live in: no account's (an account's is its id), and pushed by administrators alone.</summary>
     public const string Namespace = "stacks";
 
+    /// <summary>The registry namespace the Playground's images live in, its templates' and servers': no account's, and pushed by administrators alone.</summary>
+    public const string PlaygroundNamespace = "playground";
+
     public List<Stack> Stacks { get; init; } = [];
 
     public List<Runtime> Runtimes { get; init; } = [];
@@ -193,8 +196,24 @@ public sealed class StackCatalogue
     public static bool IsStackRepository(string reference) => InNamespace(ImageRegistry.Repository(reference));
 
     /// <summary>Whether a repository's name is in the stacks namespace.</summary>
-    public static bool InNamespace(string repository) =>
-        repository.Length > Namespace.Length + 1 && repository.StartsWith(Namespace + "/", StringComparison.Ordinal);
+    public static bool InNamespace(string repository) => Within(repository, Namespace);
+
+    /// <summary>Whether a reference's repository is in the Playground's namespace, <c>playground/&lt;repository&gt;</c>.</summary>
+    public static bool IsPlaygroundRepository(string reference) => InPlayground(ImageRegistry.Repository(reference));
+
+    /// <summary>Whether a repository's name is in the Playground's namespace.</summary>
+    public static bool InPlayground(string repository) => Within(repository, PlaygroundNamespace);
+
+    /// <summary>Whether a repository's name is in a namespace of the platform's, which administrators alone push to.</summary>
+    public static bool IsPlatformRepository(string repository) => InNamespace(repository) || InPlayground(repository);
+
+    /// <summary>Whether a template or a server runs exactly <paramref name="reference"/>, the registry's host compared as Docker does.</summary>
+    public bool PinsPlayground(string reference) =>
+        Templates.Select(t => t.Image).Concat(Servers.Select(s => s.Image))
+            .Any(image => string.Equals(Normalised(image), Normalised(reference), StringComparison.Ordinal));
+
+    private static bool Within(string repository, string space) =>
+        repository.Length > space.Length + 1 && repository.StartsWith(space + "/", StringComparison.Ordinal);
 
     private static string Normalised(string reference)
     {

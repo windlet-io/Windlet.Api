@@ -13,7 +13,8 @@ public sealed record RegistryAccess(string Name, string[] Actions);
 /// The registry's tokens (spec#144, Docker token authentication): ES256, the key named by its RFC 7638 thumbprint, which the
 /// registry finds in the JWKS it is given. An account is granted pull and push on the repositories under its own id and
 /// nothing else: a scope outside it is left out of the token, so the registry refuses what it asked. An administrator's agent
-/// key is granted pull and push on the stacks namespace alone (spec#154), and no account is ever granted anything there.
+/// key is granted pull and push on the platform's namespaces alone, the stacks (spec#154) and the Playground's images, and no
+/// account is ever granted anything there.
 /// </summary>
 public sealed class RegistryTokens
 {
@@ -46,10 +47,11 @@ public sealed class RegistryTokens
         Granted(scopes, name => name.StartsWith(tenantId + "/", StringComparison.Ordinal) && name.Length > tenantId.Length + 1);
 
     /// <summary>
-    /// What an administrator's agent key is granted of the scopes asked: pull and push on a repository in the stacks namespace,
-    /// <c>stacks/&lt;repository&gt;</c>, merged by repository. An account's repository, or anything else, is granted nothing.
+    /// What an administrator's agent key is granted of the scopes asked: pull and push on a repository in a namespace of the
+    /// platform's, <c>stacks/&lt;repository&gt;</c> or <c>playground/&lt;repository&gt;</c>, merged by repository. An account's
+    /// repository, or anything else, is granted nothing.
     /// </summary>
-    public static IReadOnlyList<RegistryAccess> GrantStacks(IEnumerable<string?> scopes) => Granted(scopes, StackCatalogue.InNamespace);
+    public static IReadOnlyList<RegistryAccess> GrantPlatform(IEnumerable<string?> scopes) => Granted(scopes, StackCatalogue.IsPlatformRepository);
 
     private static IReadOnlyList<RegistryAccess> Granted(IEnumerable<string?> scopes, Func<string, bool> inside)
     {

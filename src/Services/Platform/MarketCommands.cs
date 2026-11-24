@@ -148,14 +148,19 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new InvalidPayloadException("Image: this does not read as an image reference as Docker reads one: an optional registry (a host, its port), a lowercase path, a tag and a digest, such as ghcr.io/acme/train:1.2 or busybox@sha256:<hex>. Name the image as its registry lists it.", new { field = "Image" });
         var registry = ImageRegistry.Of(image);
         // The platform's own registry is no local one, even where it is on localhost (the testbed's): an account runs from it
-        // only what is under its own id, or a stack by the exact reference the catalogue pins (spec#154), and the node it is
-        // placed on is given a pull of that repository alone.
+        // only what is under its own id, or a stack, a template or a server by the exact reference the catalogue pins (spec#154),
+        // and the node it is placed on is given a pull of that repository alone.
         var own = settings.Registry.Enabled && ImageRegistry.IsOn(image, settings.Registry.Host);
         var tenantId = Text(payload, "TenantId")!;
         if (own && StackCatalogue.IsStackRepository(image))
         {
             if (stacks.Find(image) is null)
                 throw new InvalidPayloadException($"Image: {settings.Registry.Host}/{StackCatalogue.Namespace}/ holds the platform's stacks, and an order runs one only by the exact image get-stacks lists, pinned by its digest. Read get-stacks and copy the stack's image as it is.", new { field = "Image" });
+        }
+        else if (own && StackCatalogue.IsPlaygroundRepository(image))
+        {
+            if (!stacks.PinsPlayground(image))
+                throw new InvalidPayloadException($"Image: {settings.Registry.Host}/{StackCatalogue.PlaygroundNamespace}/ holds the Playground's images, and an order runs one only by the exact image a template or server of get-templates names, pinned by its digest. Read get-templates and copy its image as it is.", new { field = "Image" });
         }
         else if (own && !ImageRegistry.IsInNamespace(image, tenantId))
             throw new InvalidPayloadException($"Image: on {settings.Registry.Host} an account runs only the images under its own id, {settings.Registry.Host}/{tenantId}/<repository>:<tag>. Push the image there (read get-registry) and order it by that name.", new { field = "Image" });
