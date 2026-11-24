@@ -73,7 +73,8 @@ public class CloseAccountTests
 
         var schema = await Testbed.Json(await _person.GetAsync($"{Route(_account)}/commands/close-account/1.0"));
         var description = schema.GetProperty("description").GetString()!;
-        Assert.That(description, Does.Contain("IRREVERSIBLE").And.Contain("Every agent key stops working").And.Contain("its settings and the list of what it stored").And.Contain("stay until they end"), "what it deletes, and what it does not");
+        Assert.That(description, Does.Contain("IRREVERSIBLE").And.Contain("Every agent key and every node key of the account stops working").And.Contain("its settings, the list of what it stored and its model key"), "what it ends and removes");
+        Assert.That(description, Does.Contain("its cash and payment history").And.Contain("not deleted by closing").And.Contain("without its owner"), "and what it leaves, which the person ends first");
         Assert.That(schema.GetProperty("impact").GetProperty("confirmation").GetString(), Is.EqualTo("required"), "an assistant never closes an account in passing");
     }
 }
