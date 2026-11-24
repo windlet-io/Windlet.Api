@@ -81,6 +81,8 @@ public class ContractTests
         Assert.That(Valid(line, """{"step": 1, "Loss": 2}"""), Is.False, "a name the chart does not take charts nothing");
         Assert.That(Valid(line, """{"step": 1, "loss": null, "val_loss": 2.1}"""), Is.True, "a member that is no number is carried, not refused, as the Training tab reads it");
         Assert.That(Valid(line, """{"step": 1e300, "loss": 1}"""), Is.False, "a step past what a page holds exactly");
+        Assert.That(Valid(line, """{"step": 1, "loss\n": 2}"""), Is.False, "a name ending in a newline is no measure's");
+        Assert.That(Valid(line, """{"step": 1, "loss": 1e999}"""), Is.False, "a number past a double's range charts nothing");
     }
 
     [Test]

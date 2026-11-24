@@ -491,6 +491,23 @@ public class StackTests
     }
 
     [Test]
+    public void A_host_given_a_catalogue_with_a_faulty_entry_does_not_start()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"windlet-stacks-{Guid.NewGuid():N}.json");
+        File.WriteAllText(file, JsonSerializer.Serialize(new { templates = new[] { new { name = "unversioned", title = "No contract", description = "Runs.", image = "busybox", args = new[] { "echo" }, deadline_seconds = 60 } } }));
+        try
+        {
+            using var factory = new WindletServerFactory();
+            factory.Settings["StacksPath"] = file;
+            Assert.That(() => factory.CreateClient(), Throws.InstanceOf<InvalidDataException>().With.Message.Contains("unversioned: names no contract"), "refused as the host starts, never a 500 on every later request");
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Test]
     public void A_catalogue_with_an_entry_an_order_could_not_take_is_refused_as_it_loads_naming_every_fault()
     {
         var file = Path.Combine(Path.GetTempPath(), $"windlet-stacks-{Guid.NewGuid():N}.json");

@@ -92,7 +92,8 @@ public class Program
         builder.Services.AddSingleton(_ => Menu.Load(Path.IsPathRooted(settings.MenuPath) ? settings.MenuPath : Path.Combine(AppContext.BaseDirectory, settings.MenuPath)));
         // The image contract (spec#356), read once as the host starts: a version without its schemas stops it here.
         var contracts = TemplateContract.LoadAll(Path.Combine(AppContext.BaseDirectory, TemplateContract.Folder));
-        builder.Services.AddSingleton(_ => StackCatalogue.Load(Path.IsPathRooted(settings.StacksPath) ? settings.StacksPath : Path.Combine(AppContext.BaseDirectory, settings.StacksPath)));
+        // The catalogue too, read as the host starts: one an order could not take as it is stops it here, naming every fault.
+        builder.Services.AddSingleton(StackCatalogue.Load(Path.IsPathRooted(settings.StacksPath) ? settings.StacksPath : Path.Combine(AppContext.BaseDirectory, settings.StacksPath)));
         builder.Services.AddSingleton<IDataReader, PlatformReader>();
         builder.Services.AddSingleton<CommandAnswers>();
         // The Console (ARCHITECTURE.md, the edge's exceptions): one model seam, made here alone. Every tool call is an ordinary BEST
