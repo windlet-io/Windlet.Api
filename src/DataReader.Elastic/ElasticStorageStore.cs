@@ -82,16 +82,17 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
     {
         try
         {
-            // Newest first in memory: outputAt is a date only in an index created since it was added, and text in an older one (spec#344).
-            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(Window)
-                .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Order), Term("outputState.keyword", OutputStates.Stored)))));
+            // By placedAt, a date in every index: outputAt is text in one created before it was added, and Elasticsearch refuses to sort it (spec#344).
+            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(Math.Clamp(limit, 1, Window))
+                .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Order), Term("outputState.keyword", OutputStates.Stored))))
+                .Sort(so => so.Field("placedAt", f => f.Order(SortOrder.Desc).UnmappedType(global::Elastic.Clients.Elasticsearch.Mapping.FieldType.Date))));
             if (!response.IsValidResponse)
             {
                 if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
                 logger.LogError("The outputs search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
                 return (false, []);
             }
-            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().OrderByDescending(d => d.OutputAt).Take(Math.Max(1, limit)).Select(d => new StoredOutput(d.Id, d.OutputBytes ?? 0)).ToList());
+            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Select(d => new StoredOutput(d.Id, d.OutputBytes ?? 0)).ToList());
         }
         catch (Exception ex)
         {

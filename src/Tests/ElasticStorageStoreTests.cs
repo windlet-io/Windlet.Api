@@ -69,17 +69,17 @@ public class ElasticStorageStoreTests
     [Test]
     public async Task The_outputs_are_listed_from_the_accounts_own_stored_outputs_alone_newest_first()
     {
-        foreach (var (id, at, bytes) in new[] { ("o-old", "2026-11-20T10:00:00Z", 1L), ("o-new", "2026-11-24T10:00:00Z", 3L), ("o-mid", "2026-11-22T10:00:00Z", 2L) })
-            _elastic.Hits.Add(new JsonObject { ["partition"] = "t-1", ["id"] = id, ["docType"] = DocTypes.Order, ["outputState"] = OutputStates.Stored, ["outputAt"] = at, ["outputBytes"] = bytes });
+        _elastic.Hits.Add(new JsonObject { ["partition"] = "t-1", ["id"] = "o-1", ["docType"] = DocTypes.Order, ["outputState"] = OutputStates.Stored, ["outputBytes"] = 3 });
         var (read, outputs) = await _store.TryListOutputsAsync("t-1", 2);
         Assert.That(read, Is.True);
-        Assert.That(outputs, Is.EqualTo(new[] { new StoredOutput("o-new", 3), new StoredOutput("o-mid", 2) }), "newest first, cut at the limit asked");
+        Assert.That(outputs, Is.EqualTo(new[] { new StoredOutput("o-1", 3) }));
         var body = JsonNode.Parse(_elastic.Bodies.Single())!;
         Assert.That(Filters(body.ToJsonString()), Is.EquivalentTo(new[]
         {
             Term("partition.keyword", "t-1"), Term("docType.keyword", DocTypes.Order), Term("outputState.keyword", OutputStates.Stored)
         }), "another account's order ids never listed (spec#344)");
-        Assert.That(body["sort"], Is.Null, "no sort on outputAt, which an older index maps as text and refuses to sort (spec#344)");
+        Assert.That(body["sort"]!.ToJsonString(), Does.Contain("placedAt").And.Contain("desc").And.Not.Contain("outputAt"), "never outputAt, text in an index older than it (spec#344)");
+        Assert.That(body["size"]!.GetValue<int>(), Is.EqualTo(2), "the index cuts the list after sorting it, never before");
     }
 
     [Test]

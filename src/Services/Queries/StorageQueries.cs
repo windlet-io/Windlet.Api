@@ -25,7 +25,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-storage",
             Version: "1.0",
-            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at), in key order, with used_bytes (its objects and the outputs of its orders), open_uploads_bytes (on the first page: what its open uploads hold, apart from used_bytes, and counted against the quota by request-upload: get-open-uploads lists them), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). On the first page, outputs: the orders whose output is stored, newest first, each with its order and bytes, at most limit of them (get-orders' output_state says which others are stored); get-job-output reads one and forget-job-output deletes it.",
+            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at), in key order, with used_bytes (its objects and the outputs of its orders), open_uploads_bytes (on the first page: what its open uploads hold, apart from used_bytes, and counted against the quota by request-upload: get-open-uploads lists them), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). On the first page, outputs: the orders whose output is stored, the newest order first, each with its order and bytes, at most limit of them (get-orders' output_state says which others are stored); get-job-output reads one and forget-job-output deletes it.",
             ParametersSchema: """
                 {
                   "description": "The account's objects, a page at a time.",
@@ -48,7 +48,7 @@ public static class StorageQueries
                       "quota_bytes": { "type": "integer" },
                       "over_quota": { "type": "boolean" },
                       "next": { "type": ["string", "null"], "description": "Send as after for the keys that follow; null at the end" },
-                      "outputs": { "type": ["array", "null"], "description": "On the first page: the orders whose output is stored, newest first, each its order and bytes (get-job-output reads one, forget-job-output deletes it), at most limit of them; null on a page asked with after", "items": { "type": "object", "properties": { "order": { "type": "string" }, "bytes": { "type": "integer" } } } }
+                      "outputs": { "type": ["array", "null"], "description": "On the first page: the orders whose output is stored, the newest order first, each its order and bytes (get-job-output reads one, forget-job-output deletes it), at most limit of them; null on a page asked with after", "items": { "type": "object", "properties": { "order": { "type": "string" }, "bytes": { "type": "integer" } } } }
                     }
                   }
                 }
