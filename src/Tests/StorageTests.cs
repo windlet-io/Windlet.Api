@@ -617,6 +617,8 @@ public class StorageTests
     [TestCase("a,,b")]
     [TestCase("1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17")]
     [TestCase("..")]
+    [TestCase("checkpoint.pt, model.gguf")]
+    [TestCase("checkpoint.pt ")]
     public async Task A_file_name_get_storage_cannot_match_is_refused_naming_files_named(string names)
     {
         var answer = await _agent.GetAsync($"{Surface(_account)}/queries/get-storage?files_named={Uri.EscapeDataString(names)}");

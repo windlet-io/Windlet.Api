@@ -17,8 +17,8 @@ public static class StorageQueries
     {
         if (asked is null) return (null, null);
         var names = asked.Split(',');
-        const string fix = "files_named: file names such as checkpoint.pt, comma-separated, at most 16, each with no / and not . or ..";
-        if (names.Length > FileNamesMax || names.Any(n => n.Length is 0 or > 256 || n.Contains('/') || n is "." or "..")) return (null, fix);
+        const string fix = "files_named: file names such as checkpoint.pt, comma-separated with no space around them, at most 16, each with no / and not . or ..";
+        if (names.Length > FileNamesMax || names.Any(n => n.Length is 0 or > 256 || n.Contains('/') || n != n.Trim() || n is "." or "..")) return (null, fix);
         return (names.ToHashSet(StringComparer.Ordinal), null);
     }
 
