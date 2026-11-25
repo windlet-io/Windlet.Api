@@ -470,11 +470,11 @@ public class StackTests
     }
 
     [Test]
-    public void Couchs_text_names_its_example_by_a_pinned_address_its_size_and_hash()
+    public void Couchs_text_names_its_example_served_by_windlet_io_by_its_size_and_hash()
     {
         var couch = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "couch");
         var example = couch.Arguments!.Single(a => a.Type == "input").Example!;
-        Assert.That(example.Url, Does.StartWith("https://raw.githubusercontent.com/karpathy/char-rnn/6f9487a6fe5b420b7ca9afb0d7c078e37c1d1b4e/"));
+        Assert.That(example.Url, Is.EqualTo("https://windlet.io/examples/shakespeare-v1.txt"));
         Assert.That((example.Bytes, example.Sha256), Is.EqualTo((1115394L, "86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed")));
     }
 
@@ -584,11 +584,11 @@ public class StackTests
     }
 
     [Test]
-    public void Planted_bugs_names_its_functions_by_a_pinned_address_its_size_and_hash()
+    public void Planted_bugs_names_its_functions_served_by_windlet_io_by_their_size_and_hash()
     {
         var planted = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "planted-bugs");
         var example = planted.Arguments!.Single(a => a.Type == "input").Example!;
-        Assert.That(example.Url, Does.Match("^https://raw\\.githubusercontent\\.com/cameronpyne-smith/couch/[0-9a-f]{40}/projects/planted_bugs/data/planted-bugs\\.jsonl$"));
+        Assert.That(example.Url, Is.EqualTo("https://windlet.io/examples/planted-bugs-v1.jsonl"));
         Assert.That((example.Bytes, example.Sha256), Is.EqualTo((11619038L, "3c2c52380f26b9b0af2d5e3998f6603a8324dc580a0c2c6b038274feb49dd3d4")));
     }
 
