@@ -34,9 +34,10 @@ public sealed record Runtime(string Name, string Description, string From, strin
 /// <summary>
 /// A ready starting point for an order: what it runs and how long it may take, on any size that is offered. <c>Contract</c> is the
 /// version of the image contract it meets (<see cref="TemplateContract"/>), and <c>Resume</c>, when it can continue from an earlier
-/// run, the args to add to its own with <c>{dir}</c> once, filled with the folder that run's output unpacks to.
+/// run, the args to add to its own with <c>{dir}</c> once, filled with the folder that run's output unpacks to, and <c>ResumeFile</c>
+/// the file that output must hold for it to be continued, as get-storage's files_named finds it.
 /// </summary>
-public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds, TemplateArgument[]? Arguments = null, long? DiskBytes = null, string? Contract = null, string[]? Resume = null)
+public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds, TemplateArgument[]? Arguments = null, long? DiskBytes = null, string? Contract = null, string[]? Resume = null, string? ResumeFile = null)
 {
     public static readonly string[] ArgumentTypes = ["integer", "number", "text", "input"];
 
@@ -79,6 +80,8 @@ public sealed record OrderTemplate(string Name, string Title, string Description
         if (TemplateContract.Occurrences(Args, TemplateContract.DirPlaceholder) != 0) return $"{Name}: {TemplateContract.DirPlaceholder} is in args, where nothing fills it: only resume holds it";
         if (Resume is not null && (Resume.Length == 0 || TemplateContract.Occurrences(Resume, TemplateContract.DirPlaceholder) != 1)) return $"{Name}: resume does not hold {TemplateContract.DirPlaceholder} exactly once";
         if (Resume is not null && Resume.FirstOrDefault(r => r is not null && r.StartsWith('-') && Args.Contains(r)) is { } twice) return $"{Name}: resume's {twice} is in args already";
+        if ((Resume is null) != (ResumeFile is null)) return $"{Name}: resume and resume_file go together";
+        if (ResumeFile is not null && !ServerTemplate.FileName.IsMatch(ResumeFile)) return $"{Name}: resume_file names no one file";
         return TemplateContract.Refusal(Name, Contract);
     }
 
@@ -116,7 +119,7 @@ public sealed record ServerTemplate(string Name, string Title, string Descriptio
 
     internal static readonly Regex Pinned = new("^[^@\\s]+@sha256:[0-9a-f]{64}\\z", RegexOptions.CultureInvariant);
 
-    private static readonly Regex FileName = new("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\z", RegexOptions.CultureInvariant);
+    internal static readonly Regex FileName = new("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\z", RegexOptions.CultureInvariant);
 
     public string? Fault()
     {

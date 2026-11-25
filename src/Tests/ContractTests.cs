@@ -110,7 +110,7 @@ public class ContractTests
 
         var recipe = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/workflows/io.windlet.workflows.train-on-your-data"))).ToString();
 
-        Assert.That(recipe, Does.Contain("resume is not null").And.Contain("{dir} replaced by /input/orders/<order id>").And.Contain("starts afresh"));
+        Assert.That(recipe, Does.Contain("resume is not null").And.Contain("holds its resume_file").And.Contain("{dir} replaced by /input/orders/<order id>").And.Contain("starts afresh"));
         Assert.That(recipe, Does.Contain("get-contract"));
         foreach (var name in StackCatalogue.Load(Testbed.StacksPath()).Templates.Select(t => t.Name))
             Assert.That(Regex.IsMatch(recipe, $@"(?<![\w-]){Regex.Escape(name)}(?![\w-])"), Is.False, $"led by the contract, never by a template's name: {name}");

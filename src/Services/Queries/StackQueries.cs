@@ -73,6 +73,7 @@ public static class StackQueries
                             "size": { "type": "string", "description": "The smallest size it runs on, when it needs more than the smallest: a stack's" },
                             "contract": { "type": ["string", "null"], "description": "The version of the image contract it meets, read with get-contract: the training line it prints and how it resumes; null for a stack" },
                             "resume": { "type": ["array", "null"], "items": { "type": "string" }, "description": "How it continues from an earlier order's output: args to add after its own, the literal {dir} once, replaced by /input/orders/<order id>, with orders/<order id>/ in Inputs; null when it cannot" },
+                            "resume_file": { "type": ["string", "null"], "description": "The file an earlier order's output must hold for resume to continue it, such as last.pt: get-storage with files_named finds the outputs that hold it; null when it cannot resume" },
                             "arguments": {
                               "type": "array",
                               "description": "The args the person may change: each a flag of args and the value after it",
@@ -110,8 +111,8 @@ public static class StackQueries
                 """,
             Execute: (_, _) => Task.FromResult(QueryResult.Ok(new
             {
-                templates = stacks.Templates.Select(t => new { name = t.Name, title = t.Title, description = t.Description, image = t.Image, args = t.Args, deadline_seconds = t.DeadlineSeconds, disk_bytes = t.DiskBytes, size = (string?)null, arguments = ArgumentsOf(t), contract = t.Contract, resume = t.Resume })
-                    .Concat(stacks.Stacks.Select(s => new { name = s.Name, title = s.Model.Name, description = s.Description, image = s.Image, args = s.Usage.ExampleArgs, deadline_seconds = StackDeadlineSeconds, disk_bytes = (long?)null, size = (string?)s.Size, arguments = Array.Empty<object>(), contract = (string?)null, resume = (string[]?)null }))
+                templates = stacks.Templates.Select(t => new { name = t.Name, title = t.Title, description = t.Description, image = t.Image, args = t.Args, deadline_seconds = t.DeadlineSeconds, disk_bytes = t.DiskBytes, size = (string?)null, arguments = ArgumentsOf(t), contract = t.Contract, resume = t.Resume, resume_file = t.ResumeFile })
+                    .Concat(stacks.Stacks.Select(s => new { name = s.Name, title = s.Model.Name, description = s.Description, image = s.Image, args = s.Usage.ExampleArgs, deadline_seconds = StackDeadlineSeconds, disk_bytes = (long?)null, size = (string?)s.Size, arguments = Array.Empty<object>(), contract = (string?)null, resume = (string[]?)null, resume_file = (string?)null }))
                     .ToArray(),
                 servers = stacks.Servers.Select(v => new { name = v.Name, title = v.Title, description = v.Description, image = v.Image, loads = v.Loads, args = v.Args, port = v.Port, deadline_seconds = v.DeadlineSeconds, disk_bytes = v.DiskBytes, contract = v.Contract }).ToArray()
             })),

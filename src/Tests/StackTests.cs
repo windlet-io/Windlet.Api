@@ -67,6 +67,7 @@ public class StackTests
                     disk_bytes = 2L * 1024 * 1024 * 1024,
                     contract = "1.0",
                     resume = new[] { "--resume-from", "{dir}/checkpoint.pt" },
+                    resume_file = "checkpoint.pt",
                     arguments = new object[]
                     {
                         new { flag = "--max-steps", title = "Training steps", description = "How long it trains.", type = "integer", min = 100, max = 20000 },
@@ -446,6 +447,7 @@ public class StackTests
     {
         var couch = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "couch");
         Assert.That(couch.Resume, Is.EqualTo(new[] { "--resume", TemplateContract.DirPlaceholder }), "Windlet.Training 0.2.0's train.py takes the folder an earlier order's output unpacks to");
+        Assert.That(couch.ResumeFile, Is.EqualTo("last.pt"), "train.py continues from the newest last.pt, which a run of 0.1.0 never wrote");
         Assert.That(couch.Description, Does.Contain("Training steps is the total"));
         Assert.That(couch.Description, Does.Contain("to add 5,000 steps to a run of 5,000, set Training steps to 10,000"), "a resume that keeps the default 5,000 after a run of 5,000 is refused by train.py, so it says the value to enter");
         Assert.That(couch.Arguments!.Single(a => a.Flag == "--max-steps").Description, Does.Contain("counted from the start of a run it continues, so more than the steps that run reached"));
@@ -489,14 +491,18 @@ public class StackTests
     [Test]
     public void A_template_that_resumes_says_how_with_the_folder_once()
     {
-        Assert.That((Train() with { Resume = ["--resume-from", "{dir}"] }).Fault(), Is.Null);
-        Assert.That((Train() with { Resume = ["--resume-from={dir}/checkpoint.pt"] }).Fault(), Is.Null, "the folder may sit inside an argument");
-        Assert.That((Train() with { Resume = [] }).Fault(), Does.Contain("{dir} exactly once"));
-        Assert.That((Train() with { Resume = ["--resume-from", "/input/orders/x/"] }).Fault(), Does.Contain("{dir} exactly once"));
-        Assert.That((Train() with { Resume = ["--resume-from", "{dir}", "--also", "{dir}"] }).Fault(), Does.Contain("{dir} exactly once"));
-        Assert.That((Train() with { Resume = ["{dir}{dir}"] }).Fault(), Does.Contain("{dir} exactly once"));
-        Assert.That((Train() with { Resume = ["--max-steps", "{dir}"] }).Fault(), Does.Contain("--max-steps is in args already"), "resume adds to args, never sets a flag twice");
+        Assert.That((Train() with { ResumeFile = "checkpoint.pt", Resume = ["--resume-from", "{dir}"] }).Fault(), Is.Null);
+        Assert.That((Train() with { ResumeFile = "checkpoint.pt", Resume = ["--resume-from={dir}/checkpoint.pt"] }).Fault(), Is.Null, "the folder may sit inside an argument");
+        Assert.That((Train() with { ResumeFile = "checkpoint.pt", Resume = [] }).Fault(), Does.Contain("{dir} exactly once"));
+        Assert.That((Train() with { ResumeFile = "checkpoint.pt", Resume = ["--resume-from", "/input/orders/x/"] }).Fault(), Does.Contain("{dir} exactly once"));
+        Assert.That((Train() with { ResumeFile = "checkpoint.pt", Resume = ["--resume-from", "{dir}", "--also", "{dir}"] }).Fault(), Does.Contain("{dir} exactly once"));
+        Assert.That((Train() with { ResumeFile = "checkpoint.pt", Resume = ["{dir}{dir}"] }).Fault(), Does.Contain("{dir} exactly once"));
+        Assert.That((Train() with { ResumeFile = "checkpoint.pt", Resume = ["--max-steps", "{dir}"] }).Fault(), Does.Contain("--max-steps is in args already"), "resume adds to args, never sets a flag twice");
         Assert.That((Train() with { Args = ["--resume-from", "{dir}"] }).Fault(), Does.Contain("only resume holds it"));
+        Assert.That((Train() with { Resume = ["--resume-from", "{dir}"] }).Fault(), Does.Contain("resume and resume_file go together"), "a page finds the runs it continues by that file");
+        Assert.That((Train() with { ResumeFile = "last.pt" }).Fault(), Does.Contain("resume and resume_file go together"));
+        Assert.That((Train() with { ResumeFile = "runs/last.pt", Resume = ["--resume-from", "{dir}"] }).Fault(), Does.Contain("resume_file names no one file"), "files_named finds a file by its name alone");
+        Assert.That((Train() with { ResumeFile = "", Resume = ["--resume-from", "{dir}"] }).Fault(), Does.Contain("resume_file names no one file"));
         Assert.That((Train() with { Args = null! }).Fault(), Does.Contain("has no args"), "a refusal naming the entry, never a throw");
     }
 
@@ -553,9 +559,11 @@ public class StackTests
         var train = templates.Single(t => t.GetProperty("name").GetString() == "train");
         Assert.That(train.GetProperty("contract").GetString(), Is.EqualTo("1.0"));
         Assert.That(train.GetProperty("resume").EnumerateArray().Select(a => a.GetString()), Is.EqualTo(new[] { "--resume-from", "{dir}/checkpoint.pt" }));
+        Assert.That(train.GetProperty("resume_file").GetString(), Is.EqualTo("checkpoint.pt"));
         var stack = templates.Single(t => t.GetProperty("image").GetString() == Image);
         Assert.That(stack.GetProperty("contract").ValueKind, Is.EqualTo(JsonValueKind.Null), "a stack answers a batch: it meets no template contract");
         Assert.That(stack.GetProperty("resume").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(stack.GetProperty("resume_file").ValueKind, Is.EqualTo(JsonValueKind.Null));
         Assert.That(body.GetProperty("servers").EnumerateArray().Single().GetProperty("contract").GetString(), Is.EqualTo("1.0"));
         var schema = await (await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates/1.0")).Content.ReadAsStringAsync();
         Assert.That(schema, Does.Contain("get-contract").And.Contain("{dir}"), "the description says where the contract is read and how a resume is filled");
