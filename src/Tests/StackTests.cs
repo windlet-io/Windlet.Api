@@ -437,8 +437,17 @@ public class StackTests
         var warmUp = couch.Arguments!.Single(a => a.Flag == "--warm-up-steps");
         Assert.That((rate.Type, couch.DefaultOf(rate), rate.Min, rate.Max), Is.EqualTo(("number", "0.001", 0.0001, 0.01)));
         Assert.That((warmUp.Type, couch.DefaultOf(warmUp), warmUp.Min, warmUp.Max), Is.EqualTo(("integer", "100", 0d, 2000d)));
-        Assert.That(couch.Image, Is.EqualTo("registry.windlet.io/playground/gpt@sha256:c88b3b90d3a61fbbdc5f6e65f28ce1b94d2cb6b88e71e702c7a289d74b29a5de"));
+        Assert.That(couch.Image, Is.EqualTo("registry.windlet.io/playground/gpt@sha256:a8dc8775e93d48d7716c062deec8a0f35813846699640a2ab5f9f95896397c3b"));
         Assert.That(couch.Fault(), Is.Null);
+    }
+
+    [Test]
+    public void Couch_continues_an_earlier_run_from_its_order_s_output_with_resume_and_its_steps_are_the_total()
+    {
+        var couch = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "couch");
+        Assert.That(couch.Resume, Is.EqualTo(new[] { "--resume", TemplateContract.DirPlaceholder }), "Windlet.Training 0.2.0's train.py takes the folder an earlier order's output unpacks to");
+        Assert.That(couch.Description, Does.Contain("Training steps is the total"));
+        Assert.That(couch.Arguments!.Single(a => a.Flag == "--max-steps").Description, Does.Contain("counted from the start of a run it continues"));
     }
 
     [Test]
