@@ -437,7 +437,7 @@ public class StackTests
         var warmUp = couch.Arguments!.Single(a => a.Flag == "--warm-up-steps");
         Assert.That((rate.Type, couch.DefaultOf(rate), rate.Min, rate.Max), Is.EqualTo(("number", "0.001", 0.0001, 0.01)));
         Assert.That((warmUp.Type, couch.DefaultOf(warmUp), warmUp.Min, warmUp.Max), Is.EqualTo(("integer", "100", 0d, 2000d)));
-        Assert.That(couch.Image, Is.EqualTo("ghcr.io/cameronpyne-smith/couch@sha256:a5c04eb2eed4492a8a91b7b5a5cc3b4b663ea956532ee70f99061c1fe89d5beb"));
+        Assert.That(couch.Image, Is.EqualTo("registry.windlet.io/playground/gpt@sha256:c88b3b90d3a61fbbdc5f6e65f28ce1b94d2cb6b88e71e702c7a289d74b29a5de"));
         Assert.That(couch.Fault(), Is.Null);
     }
 
