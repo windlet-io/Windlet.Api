@@ -447,7 +447,7 @@ public class StackTests
     {
         var couch = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "couch");
         Assert.That(couch.Resume, Is.EqualTo(new[] { "--resume", TemplateContract.DirPlaceholder }), "Windlet.Training 0.2.0's train.py takes the folder an earlier order's output unpacks to");
-        Assert.That(couch.ResumeFile, Is.EqualTo("last.pt"), "train.py continues from the newest last.pt, which a run of 0.1.0 never wrote");
+        Assert.That(couch.ResumeFile, Is.EqualTo("last.pt"), "train.py continues from the newest last.pt under the folder it is given");
         Assert.That(couch.Description, Does.Contain("Training steps is the total"));
         Assert.That(couch.Description, Does.Contain("to add 5,000 steps to a run of 5,000, set Training steps to 10,000"), "a resume that keeps the default 5,000 after a run of 5,000 is refused by train.py, so it says the value to enter");
         Assert.That(couch.Arguments!.Single(a => a.Flag == "--max-steps").Description, Does.Contain("counted from the start of a run it continues, so more than the steps that run reached"));
