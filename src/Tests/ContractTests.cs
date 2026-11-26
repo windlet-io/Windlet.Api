@@ -4,7 +4,10 @@ using System.Text.RegularExpressions;
 using Json.Schema;
 using NUnit.Framework;
 using Windlet.Api.Services;
+using Windlet.Contracts;
+using Windlet.Services;
 using Windlet.Services.Platform;
+using Windlet.Services.Queries;
 
 namespace Windlet.Tests;
 
@@ -121,6 +124,15 @@ public class ContractTests
     {
         using var http = _factory.CreateClient();
         Assert.That((await http.GetAsync("/api/best/public/queries/get-contract")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK));
+    }
+
+    [Test]
+    public void The_contract_says_a_run_is_continued_only_from_an_output_that_holds_the_templates_resume_file()
+    {
+        var endpoint = new QueryEndpoint();
+        ContractQueries.RegisterWith(endpoint, TemplateContract.LoadAll(Path.Combine(AppContext.BaseDirectory, TemplateContract.Folder)));
+        var description = endpoint.GetCatalogue("tenant-1", "https://x", QueryLanes.Tenant).Single(q => q.Schema == "get-contract").Description;
+        Assert.That(description, Does.Contain("resume_file"));
     }
 
     [Test]
