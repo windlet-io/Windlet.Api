@@ -123,6 +123,9 @@ public sealed class NodeRecord
     public string? TokenHash { get; set; }
     /// <summary>When the onboarding token stops working, while the node is onboarding.</summary>
     public DateTime? ExpiresAt { get; set; }
+    /// <summary>The person whose session or agent first sent onboard-node for it (spec#360): a workspace's member manages only the nodes they brought on. Null for one
+    /// registered by its operator, brought on by an administrator, or onboarded before it was kept.</summary>
+    public string? BroughtOnBy { get; set; }
     public DateTime? OnboardedAt { get; set; }
     public DateTime? RetiredAt { get; set; }
     /// <summary>Since when the market has said the node idle: open and up with no order placed on it for longer than market.idle_node_seconds (spec#333); null while it is not.</summary>

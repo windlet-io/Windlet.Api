@@ -155,6 +155,7 @@ internal sealed class PlatformDocument
     public string? State { get; set; }
     public DateTime? RegisteredAt { get; set; }
     public string? TokenHash { get; set; }
+    public string? BroughtOnBy { get; set; }
     public DateTime? OnboardedAt { get; set; }
     public DateTime? RetiredAt { get; set; }
     public DateTime? IdleSince { get; set; }

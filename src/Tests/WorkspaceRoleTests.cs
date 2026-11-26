@@ -10,8 +10,8 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// A workspace's roles and permissions (spec#292, Remundo's pattern) and what they open: its owner, admins and their agents bring its machines on
-/// with one command, and a member is told who may.
+/// A workspace's roles and permissions (spec#292, Remundo's pattern) and what they open: anyone in it brings a machine of their own on with one command
+/// and manages the nodes they brought on (spec#360); its owner, admins and their agents manage every node, and a member is told who may.
 /// </summary>
 [TestFixture]
 public class WorkspaceRoleTests
@@ -96,17 +96,57 @@ public class WorkspaceRoleTests
 
     // ── who may ──
 
+    private Task<HttpResponseMessage> Lifecycle(HttpClient by, string command, string type, string node = "lab-a") =>
+        Send(by, _workspace, command, type, new { TenantId = _workspace, Node = node });
+
     [Test]
-    public async Task A_member_is_not_offered_the_node_commands_and_is_told_who_may_send_them()
+    public async Task A_member_is_offered_the_node_commands_and_not_set_member_role()
     {
         var offered = await Catalogue(_memberAgent, _workspace);
-        foreach (var command in new[] { "onboard-node", "open-node", "close-node", "retire-node", "set-member-role" })
-            Assert.That(offered, Does.Not.Contain(command));
 
-        var said = await Refused(await Onboard(_memberAgent, _workspace), HttpStatusCode.Forbidden);
+        Assert.That(offered, Does.Contain("onboard-node").And.Contain("open-node").And.Contain("close-node").And.Contain("retire-node"));
+        Assert.That(offered, Does.Not.Contain("set-member-role"));
+    }
 
-        Assert.That(said, Does.Contain("owner or admin").And.Contain("list-workspace-members"));
-        Assert.That(_factory.Market.SentOf("onboard-node"), Is.Empty, "nothing refused reaches the market");
+    [Test]
+    public async Task A_member_brings_a_machine_of_their_own_on_and_takes_it_off_and_the_node_says_who_brought_it_on()
+    {
+        var claimed = await Claim(_workspace, "lab-a", await ScriptOf(await Onboard(_memberAgent, _workspace)));
+        Assert.That(claimed.StatusCode, Is.EqualTo(HttpStatusCode.OK), await claimed.Content.ReadAsStringAsync());
+
+        var node = (await Read(_ownerAgent, _workspace, "get-nodes")).GetProperty("nodes").EnumerateArray().Single();
+        Assert.That((node.GetProperty("status").GetString(), node.GetProperty("brought_on_by").GetString()), Is.EqualTo(("open", _member)));
+        await Created(await Lifecycle(_memberAgent, "close-node", "CloseNode"));
+        await Created(await Lifecycle(_memberAgent, "open-node", "OpenNode"));
+        await Created(await Lifecycle(_memberAgent, "close-node", "CloseNode"));
+        await Created(await Lifecycle(_memberAgent, "retire-node", "RetireNode"));
+        Assert.That((await Read(_memberAgent, _workspace, "get-node?node=lab-a")).GetProperty("node").GetProperty("status").GetString(), Is.EqualTo("retired"));
+    }
+
+    [Test]
+    public async Task A_member_is_refused_a_node_someone_else_brought_on_and_told_who_may()
+    {
+        await Claim(_workspace, "lab-a", await ScriptOf(await Onboard(_ownerAgent, _workspace)));
+
+        foreach (var (command, type) in new[] { ("close-node", "CloseNode"), ("retire-node", "RetireNode"), ("open-node", "OpenNode") })
+        {
+            var said = await Refused(await Lifecycle(_memberAgent, command, type), HttpStatusCode.Forbidden);
+            Assert.That(said, Does.Contain("lab-a").And.Contain("someone else").And.Contain("owner or admin").And.Contain("list-workspace-members"), command);
+            Assert.That(_factory.Market.SentOf(command), Is.Empty, $"{command}: nothing refused reaches the market");
+        }
+        Assert.That((await Read(_ownerAgent, _workspace, "get-node?node=lab-a")).GetProperty("node").GetProperty("status").GetString(), Is.EqualTo("open"));
+    }
+
+    [Test]
+    public async Task A_member_cannot_take_the_startup_script_of_a_machine_someone_else_is_bringing_on()
+    {
+        var owners = await ScriptOf(await Onboard(_ownerAgent, _workspace, "lab-b"));
+
+        Assert.That(await Refused(await Onboard(_memberAgent, _workspace, "lab-b"), HttpStatusCode.Forbidden), Does.Contain("another Name"));
+
+        Assert.That((await Claim(_workspace, "lab-b", owners)).StatusCode, Is.EqualTo(HttpStatusCode.OK), "the owner's script still works");
+        var mine = await ScriptOf(await Onboard(_memberAgent, _workspace, "lab-c"));
+        Assert.That(await ScriptOf(await Onboard(_memberAgent, _workspace, "lab-c")), Is.Not.EqualTo(mine), "their own, still onboarding, takes a new script");
     }
 
     [Test]
@@ -142,12 +182,23 @@ public class WorkspaceRoleTests
     [Test]
     public async Task A_role_taken_back_holds_from_the_next_request()
     {
+        await Claim(_workspace, "lab-a", await ScriptOf(await Onboard(_ownerAgent, _workspace)));
         await MakeAdminAsync();
-        await Created(await Onboard(_memberAgent, _workspace));
+        await Created(await Lifecycle(_memberAgent, "close-node", "CloseNode"));
 
         await Created(await SetRole(_ownerAgent, _member, "member"));
 
-        await Refused(await Onboard(_memberAgent, _workspace, "lab-b"), HttpStatusCode.Forbidden);
+        await Refused(await Lifecycle(_memberAgent, "open-node", "OpenNode"), HttpStatusCode.Forbidden);
+    }
+
+    [Test]
+    public async Task An_admin_manages_a_node_someone_else_brought_on()
+    {
+        await Claim(_workspace, "lab-a", await ScriptOf(await Onboard(_ownerAgent, _workspace)));
+        await MakeAdminAsync();
+
+        await Created(await Lifecycle(_memberAgent, "close-node", "CloseNode"));
+        await Created(await Lifecycle(_memberAgent, "retire-node", "RetireNode"));
     }
 
     [Test]
@@ -212,7 +263,7 @@ public class WorkspaceRoleTests
         Assert.That(members, Is.EqualTo(new[] { "owner", "admin" }));
         await Created(await Send(_ownerAgent, _workspace, "hand-over-workspace", "HandOverWorkspace", new { TenantId = _workspace, NewOwnerId = _member }));
         Assert.That(await Catalogue(_memberAgent, _workspace), Does.Contain("set-member-role"));
-        Assert.That(await Catalogue(_ownerAgent, _workspace), Does.Not.Contain("onboard-node"), "the former owner is a member from the hand-over");
+        Assert.That(await Catalogue(_ownerAgent, _workspace), Does.Not.Contain("set-member-role"), "the former owner is a member from the hand-over");
     }
 
     // ── what the roles open, generated ──
@@ -229,20 +280,24 @@ public class WorkspaceRoleTests
             Assert.That(roles.Keys, Is.EquivalentTo(new[] { "owner", "admin", "member" }));
             Assert.That(Commands("admin"), Is.EquivalentTo(new[] { "close-node", "onboard-node", "open-node", "retire-node" }));
             Assert.That(Commands("owner"), Is.EquivalentTo(new[] { "close-node", "onboard-node", "open-node", "retire-node", "set-member-role" }));
-            Assert.That(Commands("member"), Is.Empty);
+            Assert.That(Commands("member"), Is.EquivalentTo(new[] { "close-node", "onboard-node", "open-node", "retire-node" }));
+            Assert.That(roles["member"].GetProperty("permissions").EnumerateArray().Select(p => p.GetProperty("key").GetString()), Is.EqualTo(new[] { "NodesBringOn" }));
+            Assert.That(roles["admin"].GetProperty("permissions").EnumerateArray().Select(p => p.GetProperty("key").GetString()), Is.EquivalentTo(new[] { "NodesBringOn", "NodesManage" }));
             Assert.That(MaySet("owner"), Is.EquivalentTo(new[] { "admin", "member" }));
             Assert.That(MaySet("admin"), Is.Empty);
         });
     }
 
     [Test]
-    public void Every_key_a_schema_names_is_in_the_catalogue_and_every_key_opens_a_command()
+    public void Every_key_a_schema_names_is_in_the_catalogue_and_every_other_key_is_one_the_node_edge_reads()
     {
         var named = Directory.GetFiles(Testbed.SchemasDir(), "schema.json", SearchOption.AllDirectories)
             .Select(f => JsonDocument.Parse(File.ReadAllText(f)).RootElement)
             .Where(s => s.TryGetProperty("x-permission", out _)).Select(s => s.GetProperty("x-permission").GetString()!).Distinct().ToList();
 
-        Assert.That(named, Is.EquivalentTo(WorkspacePermissions.All.Select(p => p.Key)));
+        Assert.That(named.Append(WorkspacePermissions.NodesManage), Is.EquivalentTo(WorkspacePermissions.All.Select(p => p.Key)));
+        Assert.That(WorkspaceGate.ManagesOnlyOwnNodes("member"), Is.True);
+        Assert.That(new[] { "admin", "owner", "own", null }.Select(WorkspaceGate.ManagesOnlyOwnNodes), Has.All.False);
     }
 
     [Test]
@@ -340,7 +395,7 @@ public class WorkspaceRoleTests
     {
         var schema = JsonDocument.Parse(File.ReadAllText(Path.Combine(Testbed.SchemasDir(), "onboard-node", "1.0", "schema.json"))).RootElement;
 
-        Assert.That(schema.GetProperty("description").GetString(), Does.Contain("an admin or their agent's key"));
+        Assert.That(schema.GetProperty("description").GetString(), Does.Contain("by anyone in it (owner, admin or member) or their agent's key"));
         Assert.That(schema.GetProperty("x-scope").GetString(), Is.EqualTo("tenant-or-admin"));
     }
 }

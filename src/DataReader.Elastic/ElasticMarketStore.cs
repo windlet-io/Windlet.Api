@@ -366,6 +366,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         TokenHash = d.TokenHash is { Length: > 0 } ? d.TokenHash : null,
         ExpiresAt = d.ExpiresAt,
         OnboardedAt = d.OnboardedAt,
+        BroughtOnBy = d.BroughtOnBy is { Length: > 0 } ? d.BroughtOnBy : null,
         RetiredAt = d.RetiredAt,
         IdleSince = d.IdleSince
     };

@@ -112,6 +112,19 @@ public class BestController(
         note = "The administrators' lane: get-administrators says who holds an admin key (you among them), get-admin-registration reads an agent's pending request by the code it showed. Approving or denying an agent is the administrator's own, signed in on the admin site; an agent may revoke its own admin key. Every command is asynchronous: a 201 acknowledges, and the outcome is read through the queries."
     });
 
+    /// <summary>A workspace's member opens, closes and retires only the nodes they brought on, and sends onboard-node again only for their own still onboarding (spec#360).</summary>
+    private async Task<IActionResult?> NodeOwnerEdgeAsync(string? schemaName, CloudEventRequest ce, string tenantId)
+    {
+        if (IsPlatformCaller || IsAdminCaller || IsNodeCaller || !WorkspaceGate.IsNodeCommand(schemaName) || !WorkspaceGate.ManagesOnlyOwnNodes(WorkspaceAccess.Standing(User, tenantId))) return null;
+        var onboard = schemaName!.Equals("onboard-node", StringComparison.OrdinalIgnoreCase);
+        var name = CloudEventTenant.AsObject((object?)ce.Data)?[onboard ? "Name" : "Node"] is JsonValue v && v.TryGetValue<string>(out var given) ? given : null;
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var (read, node) = await market.TryGetNodeAsync(tenantId, name);
+        if (!read) return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", "The nodes could not be read; try again in a moment."));
+        if (onboard && node?.Status != NodeStatuses.Onboarding) return null;
+        return WorkspaceGate.NodeRefusal(schemaName, CallerPerson, node) is { } said ? StatusCode(StatusCodes.Status403Forbidden, BestError.From("OPERATION_NOT_ALLOWED", said)) : null;
+    }
+
     [HttpGet("commands")]
     public async Task<IActionResult> GetCommandCatalogue(string tenantId)
     {
@@ -192,6 +205,7 @@ public class BestController(
             return refusal.Unavailable
                 ? StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", refusal.Message))
                 : BadRequest(BestError.From("INVALID_PARAMETER", refusal.Message));
+        if (await NodeOwnerEdgeAsync(normalized.SchemaName, ce, tenantId) is { } notTheirNode) return notTheirNode;
         // A closed account puts no machine on the market from its own route; it can still take one off, and the administrators' lane goes whatever the account's state (PlatformRouter).
         if (!IsAdminCaller && !IsPlatformCaller && normalized.SchemaName?.ToLowerInvariant() is "onboard-node" or "open-node")
         {

@@ -12,11 +12,13 @@ public sealed record WorkspacePermission(string Key, string Description);
 public static class WorkspacePermissions
 {
     public const string NodesManage = "NodesManage";
+    public const string NodesBringOn = "NodesBringOn";
     public const string MemberRolesEdit = "MemberRolesEdit";
 
     public static readonly IReadOnlyList<WorkspacePermission> All =
     [
-        new(NodesManage, "Bring the workspace's machines on and take them off: onboard a node, open it, close it, retire it."),
+        new(NodesBringOn, "Bring a machine of your own on and take it off: onboard a node, then open, close and retire the nodes you brought on."),
+        new(NodesManage, "Manage every machine of the workspace, whoever brought it on: open, close and retire any node, and send onboard-node again for one still onboarding."),
         new(MemberRolesEdit, "Set a member's role.")
     ];
 
@@ -33,14 +35,15 @@ public sealed record WorkspaceSystemRole(string Id, string Name, string Descript
 public static class WorkspaceSystemRoles
 {
     private static readonly IReadOnlySet<string> AllKeys = WorkspacePermissions.All.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-    private static readonly IReadOnlySet<string> AdminKeys = new HashSet<string>(StringComparer.Ordinal) { WorkspacePermissions.NodesManage };
+    private static readonly IReadOnlySet<string> AdminKeys = new HashSet<string>(StringComparer.Ordinal) { WorkspacePermissions.NodesBringOn, WorkspacePermissions.NodesManage };
+    private static readonly IReadOnlySet<string> MemberKeys = new HashSet<string>(StringComparer.Ordinal) { WorkspacePermissions.NodesBringOn };
     private static readonly IReadOnlySet<string> NoKeys = new HashSet<string>(StringComparer.Ordinal);
 
     public static readonly IReadOnlyList<WorkspaceSystemRole> System =
     [
         new(WorkspaceRoles.Owner, "Owner", "Holds every permission, and alone changes the workspace's settings, removes people, hands it over and closes it. Given only by hand-over-workspace.", AllKeys),
-        new(WorkspaceRoles.Admin, "Admin", "Works in the workspace as a member does, and brings its machines on and takes them off.", AdminKeys),
-        new(WorkspaceRoles.Member, "Member", "Works in the workspace: runs jobs on its machines and invites people.", NoKeys)
+        new(WorkspaceRoles.Admin, "Admin", "Works in the workspace as a member does, and manages every machine of it, whoever brought it on.", AdminKeys),
+        new(WorkspaceRoles.Member, "Member", "Works in the workspace: runs jobs on its machines, invites people, and brings machines of their own on and takes them off.", MemberKeys)
     ];
 
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> Assignable = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)

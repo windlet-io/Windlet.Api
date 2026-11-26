@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RetireNode",
-  "description": "Retires a node off the market (closed, or onboarded and never opened) with no order running on it: its key or onboarding token opens nothing from now, and it never comes back (its name stays taken). Close an open node first (close-node) and wait until get-node, or get-fleet-node on the administrators' lane, shows no live order. Its account's owner, an admin or their agent's key sends it on the account's route.",
+  "description": "Retires a node off the market (closed, or onboarded and never opened) with no order running on it: its key or onboarding token opens nothing from now, and it never comes back (its name stays taken). Close an open node first (close-node) and wait until get-node, or get-fleet-node on the administrators' lane, shows no live order. On an account's route its owner sends it; on a workspace's, its owner, an admin or their agent's key for any node, and a member or their agent's key for a node they brought on (get-nodes' brought_on_by).",
   "type": "object",
   "properties": {
     "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "On an account's route: that account, which the platform writes when it is left out. On the administrators' lane, only for a node on an account: that account. Left out there, the node is the fleet's." },
@@ -11,7 +11,7 @@
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "tenant-or-admin",
-  "x-permission": "NodesManage",
+  "x-permission": "NodesBringOn",
   "impact": {
     "categories": ["operations"],
     "confirmation": "required",

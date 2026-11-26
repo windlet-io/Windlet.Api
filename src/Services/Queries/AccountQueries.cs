@@ -110,6 +110,7 @@ public static class AccountQueries
             "driver": { "type": ["string", "null"] },
             "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha: which build of the node the readings came from. Null: the node did not say (one built before it did)." },
             "registered_at": { "type": "string", "format": "date-time" },
+            "brought_on_by": { "type": ["string", "null"], "description": "The account id of the person whose session or agent brought the node on with onboard-node: on a workspace, list-workspace-members' member_id. A member opens, closes and retires only the nodes they brought on; the owner and admins any. Null for a node registered by its operator, brought on by an administrator, or brought on before it was kept." },
             "observed_at": { "type": ["string", "null"], "format": "date-time" },
             "idle_since": { "type": ["string", "null"], "format": "date-time", "description": "Since when the node has been idle: open and up with no order placed on it for longer than the platform allows (market.idle_node_seconds, spec#333). Null while it is not. A machine rented from a provider is charged by that provider all this time: give it back by io.windlet.workflows.rent-a-machine-on-your-cloud's last steps, or close the node. NodeChanged tells its start (event NodeIdled). It ends when an order is placed on the node (NodeChanged, event NodeIdleEnded), when it is closed or retired (NodeChanged, NodeClosed or NodeRetired) or when it is lost (NodeStateChanged)." },
             "devices": { "type": "array", "items": {{DeviceSchema}} },
@@ -430,7 +431,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-nodes",
             Version: "1.0",
-            Description: "The account's nodes: the machines its operator registered (register-node) or its owner, an admin or their agent's key brought on (onboard-node), each with its state (registered: not brought up yet, its first readings take up to a few seconds to count; up: the market hears it; lost: silent past the bound, up again once heard), its status on the market (onboarding, onboarded, open, closed or retired), its driver, its build (the commit it was built from, null when it did not say), when it was registered and last heard, and its devices as it last reported them. Takes no parameters.",
+            Description: "The account's nodes: the machines its operator registered (register-node) or a person in it or their agent's key brought on (onboard-node, brought_on_by says who), each with its state (registered: not brought up yet, its first readings take up to a few seconds to count; up: the market hears it; lost: silent past the bound, up again once heard), its status on the market (onboarding, onboarded, open, closed or retired), its driver, its build (the commit it was built from, null when it did not say), when it was registered and last heard, and its devices as it last reported them. Takes no parameters.",
             ParametersSchema: $$"""
                 {
                   "description": "The account's nodes. Takes no parameters.",

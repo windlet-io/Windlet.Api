@@ -104,6 +104,26 @@ public static class WorkspaceGate
             ? null
             : $"Only the workspace's {WorkspaceSystemRoles.HoldersOf(permission)}, or their agent's key, sends '{schemaName}'. list-workspace-members names who holds which role, and the owner sets a member's role with set-member-role.";
     }
+
+    /// <summary>The node commands a role holding NodesBringOn alone sends only for a node its holder brought on (spec#360).</summary>
+    public static bool IsNodeCommand(string? schemaName) => schemaName?.ToLowerInvariant() is "onboard-node" or "open-node" or "close-node" or "retire-node";
+
+    /// <summary>Whether a caller standing so must own the node they name: a workspace's role without NodesManage. Their own account, and the owner and admins, manage any.</summary>
+    public static bool ManagesOnlyOwnNodes(string? standing) =>
+        standing is not (null or WorkspaceRoles.Own) && !WorkspaceSystemRoles.PermissionsOf(standing).Contains(WorkspacePermissions.NodesManage);
+
+    /// <summary>
+    /// The refusal in words when <paramref name="person"/>, holding NodesBringOn alone, names a node someone else brought on, or null (spec#360). A node that
+    /// does not exist, or for onboard-node one past onboarding, is the market edge's to refuse in its own words.
+    /// </summary>
+    public static string? NodeRefusal(string schemaName, string? person, NodeRecord? node)
+    {
+        if (node is null || person is not null && string.Equals(node.BroughtOnBy, person, StringComparison.Ordinal)) return null;
+        var whose = node.BroughtOnBy is null ? "was not brought on by a member's onboard-node" : "was brought on by someone else in the workspace";
+        return $"Node: {node.Name} {whose}, and a workspace's member sends '{schemaName}' only for a node they brought on (get-nodes' brought_on_by is their member_id). " +
+               $"The workspace's {WorkspaceSystemRoles.HoldersOf(WorkspacePermissions.NodesManage)}, or their agent's key, sends it for any node: list-workspace-members names who holds which role." +
+               (schemaName.Equals("onboard-node", StringComparison.OrdinalIgnoreCase) ? " For a machine of your own, give onboard-node another Name." : "");
+    }
 }
 
 /// <summary>A workspace command the edge will not send on: in words, or because the store could not say.</summary>

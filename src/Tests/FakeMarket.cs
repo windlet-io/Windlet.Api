@@ -290,9 +290,10 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 var name = Text(data, "Name")!;
                 var id = NodeIdOf(tenant, name);
                 var expires = DateTime.Parse(Text(data, "ExpiresAt")!, null, System.Globalization.DateTimeStyles.AdjustToUniversal);
+                var broughtOnBy = Text(data, CommandSender.KindField) is CommandSender.Person or CommandSender.Agent ? Text(data, CommandSender.IdField) : null;
                 if (!_nodes.TryGetValue(id, out var onboarding))
-                    _nodes[id] = new NodeRecord { Id = id, Name = name, AccountId = tenant, RegisteredAt = now, Status = NodeStatuses.Onboarding, TokenHash = Text(data, "TokenHash"), ExpiresAt = expires };
-                else if (onboarding.Status == NodeStatuses.Onboarding) { onboarding.TokenHash = Text(data, "TokenHash"); onboarding.ExpiresAt = expires; }
+                    _nodes[id] = new NodeRecord { Id = id, Name = name, AccountId = tenant, RegisteredAt = now, Status = NodeStatuses.Onboarding, TokenHash = Text(data, "TokenHash"), ExpiresAt = expires, BroughtOnBy = broughtOnBy };
+                else if (onboarding.Status == NodeStatuses.Onboarding) { onboarding.TokenHash = Text(data, "TokenHash"); onboarding.ExpiresAt = expires; onboarding.BroughtOnBy ??= broughtOnBy; }
                 break;
             }
             case "claim-onboarding":
@@ -576,6 +577,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         Driver = withReadings ? n.Driver : null, ObservedAt = withReadings ? n.ObservedAt : null, Devices = withReadings ? (JsonArray)n.Devices.DeepClone() : [],
         HostMemoryBytes = withReadings ? n.HostMemoryBytes : null, Build = withReadings ? n.Build : null,
         DownloadBytesPerSecond = withReadings ? n.DownloadBytesPerSecond : null, DownloadMeasuredAt = withReadings ? n.DownloadMeasuredAt : null, LinkMbps = withReadings ? n.LinkMbps : null, FreeDiskBytes = withReadings ? n.FreeDiskBytes : null, ImageBoundBytes = withReadings ? n.ImageBoundBytes : null, ImageRoomBytes = withReadings ? n.ImageRoomBytes : null, JobPort = withReadings && n.JobPort, JobNetwork = withReadings && n.JobNetwork, JobLand = withReadings && n.JobLand, Draining = withReadings && n.Draining, Contract = withReadings ? n.Contract : null, FailedBuild = withReadings ? n.FailedBuild : null, Status = n.Status, TokenHash = n.TokenHash, ExpiresAt = n.ExpiresAt, OnboardedAt = n.OnboardedAt,
+        BroughtOnBy = n.BroughtOnBy,
         RetiredAt = n.RetiredAt,
         IdleSince = n.IdleSince,
         Settings = n.Settings,
