@@ -453,6 +453,8 @@ public class StackTests
         Assert.That((decay.Type, couch.DefaultOf(decay), decay.Min, decay.Max), Is.EqualTo(("number", "0.1", 0d, 0.5)));
         Assert.That((patience.Type, couch.DefaultOf(patience), patience.Min, patience.Max), Is.EqualTo(("integer", "5", 0d, 50d)), "five evaluations, 500 steps, are wider than the noise between two (spec#362)");
         Assert.That(patience.Description, Does.Contain("0 trains to the last step"));
+        Assert.That(patience.Description, Does.Contain("a run that ended itself goes on only with a higher Patience, or 0"), "train.py 0.3.0 takes the three as given on a resume, and the template always gives them");
+        Assert.That(couch.Description, Does.Contain("Dropout, Weight decay and Patience are what this order sets, not the run's"));
         Assert.That(couch.Description, Does.Contain("with Patience it ends itself once its validation loss has stopped falling"));
         Assert.That(couch.Description, Does.Contain("A run stopped part way and continued with the same Training steps ends as one run would"), "spec#339's proof: a finished run continued to more climbs back up the cosine");
     }
@@ -461,7 +463,7 @@ public class StackTests
     public void Couch_continues_an_earlier_run_from_its_order_s_output_with_resume_and_its_steps_are_the_total()
     {
         var couch = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "couch");
-        Assert.That(couch.Resume, Is.EqualTo(new[] { "--resume", TemplateContract.DirPlaceholder }), "Windlet.Training 0.2.0's train.py takes the folder an earlier order's output unpacks to");
+        Assert.That(couch.Resume, Is.EqualTo(new[] { "--resume", TemplateContract.DirPlaceholder }), "Windlet.Training's train.py, from 0.2.0, takes the folder an earlier order's output unpacks to");
         Assert.That(couch.ResumeFile, Is.EqualTo("last.pt"), "train.py continues from the newest last.pt under the folder it is given");
         Assert.That(couch.Description, Does.Contain("Training steps is the total"));
         Assert.That(couch.Description, Does.Contain("to add 5,000 steps to a run of 5,000, set Training steps to 10,000"), "a resume that keeps the default 5,000 after a run of 5,000 is refused by train.py, so it says the value to enter");
