@@ -54,6 +54,6 @@
       "access"
     ],
     "confirmation": "recommended",
-    "warning": "An admin, and their agents' keys, can bring machines onto this workspace and retire them."
+    "warning": "An admin, and their agents' keys, manage every machine of this workspace, whoever brought it on: they can close and retire any of them."
   }
 }

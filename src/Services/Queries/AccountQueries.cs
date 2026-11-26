@@ -106,7 +106,7 @@ public static class AccountQueries
           "properties": {
             "name": { "type": "string" },
             "state": { "type": "string", "enum": ["registered", "up", "lost"] },
-            "status": { "type": "string", "enum": ["onboarding", "onboarded", "open", "closed", "retired"], "description": "Where the node is on the market: open (orders are placed on it), closed (none are until it is opened again) or retired (never again, its key revoked; its state stays as it was last found). The account's owner, an admin or their agent's key opens, closes and retires the account's own node (open-node, close-node, retire-node); an administrator does the fleet's." },
+            "status": { "type": "string", "enum": ["onboarding", "onboarded", "open", "closed", "retired"], "description": "Where the node is on the market: open (orders are placed on it), closed (none are until it is opened again) or retired (never again, its key revoked; its state stays as it was last found). On an account the owner opens, closes and retires its own node (open-node, close-node, retire-node); on a workspace its owner, an admin or their agent's key any node, and a member or their agent's key the nodes they brought on (brought_on_by); an administrator does the fleet's." },
             "driver": { "type": ["string", "null"] },
             "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha: which build of the node the readings came from. Null: the node did not say (one built before it did)." },
             "registered_at": { "type": "string", "format": "date-time" },
