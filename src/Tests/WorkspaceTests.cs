@@ -477,6 +477,35 @@ public class WorkspaceTests
     }
 
     [Test]
+    public async Task Each_order_says_what_ran_and_who_placed_it_as_the_read_model_holds_them_on_every_query_that_lists_orders()
+    {
+        var workspace = await WithMemberAsync();
+        var memberKey = _factory.Accounting.Account(_member)!.AgentKeys.First();
+        var order = (await Created(await _memberAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
+
+        var listed = (await Read(_ownerAgent, workspace, "get-orders")).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order);
+        var one = (await Read(_ownerAgent, workspace, $"get-order?order={order}")).GetProperty("order");
+        var live = (await Read(_ownerAgent, workspace, "get-workloads")).GetProperty("workloads").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order);
+        Assert.Multiple(() =>
+        {
+            foreach (var o in new[] { listed, one, live })
+            {
+                Assert.That(o.GetProperty("image").GetString(), Is.EqualTo("busybox:1.36"), "what ran");
+                Assert.That((o.GetProperty("ordered_by").GetString(), o.GetProperty("ordered_by_kind").GetString(), o.GetProperty("ordered_by_key").GetString()), Is.EqualTo((_member, "agent", memberKey.Id)),
+                    "who placed it: the member, by list-workspace-members' id, and their agent's key");
+                Assert.That(o.GetProperty("ordered_by_key_label").GetString(), Is.EqualTo(memberKey.Label is { Length: > 0 } label ? label : null), "the key's label as it was");
+                Assert.That(o.TryGetProperty("args", out _), Is.False, "never its args");
+            }
+        });
+
+        using var session = _factory.WithSession(_owner);
+        var page = (await Created(await Send(session, workspace, "run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Size = "small", Image = "busybox:1.36" }))).GetProperty("id").GetString()!;
+        var byPerson = (await Read(_ownerAgent, workspace, $"get-order?order={page}")).GetProperty("order");
+        Assert.That((byPerson.GetProperty("ordered_by").GetString(), byPerson.GetProperty("ordered_by_kind").GetString(), byPerson.GetProperty("ordered_by_key").ValueKind),
+            Is.EqualTo((_owner, "person", JsonValueKind.Null)), "a person on a page names no key");
+    }
+
+    [Test]
     public async Task The_workspaces_usage_names_each_of_a_members_agent_keys_apart_by_its_label_and_a_revoked_one_still_by_its_label()
     {
         var workspace = await WithMemberAsync();

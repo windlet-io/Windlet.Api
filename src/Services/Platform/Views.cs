@@ -13,7 +13,10 @@ public static class Views
 {
     public static object Order(Order o) => Order(o, null);
 
-    /// <summary>An order as get-orders shows it, with what it waits for while it is queued (spec#272); null once it is not, or where the caller did not work it out.</summary>
+    /// <summary>
+    /// An order as get-orders shows it, with what it waits for while it is queued (spec#272); null once it is not, or where the caller did not work it out.
+    /// What ran (its image, never its args) and who sent it are served as the read model holds them (spec#369).
+    /// </summary>
     public static object Order(Order o, IReadOnlyList<string>? waitsFor) => new
     {
         job = o.Job ?? o.Id,
@@ -21,6 +24,11 @@ public static class Views
         cloud = o.Cloud,
         size = SizeOf(o),
         asked = o.Asked,
+        image = o.Image is { Length: > 0 } image ? image : null,
+        ordered_by = o.OrderedBy,
+        ordered_by_kind = o.OrderedByKind,
+        ordered_by_key = o.OrderedByKey,
+        ordered_by_key_label = o.OrderedByKeyLabel,
         phase = o.Phase,
         attempt = o.Attempt,
         attempts = Attempts(o),
