@@ -471,6 +471,32 @@ public class StackTests
     }
 
     [Test]
+    public void Planted_bugs_continues_an_earlier_run_from_its_adapter_last_state_and_offers_its_patience_rank_and_evaluation_interval()
+    {
+        var planted = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "planted-bugs");
+        Assert.That(planted.Resume, Is.EqualTo(new[] { "--resume", TemplateContract.DirPlaceholder }), "Windlet.Training's planted_bugs/train.py, from 0.4.0, takes the folder an earlier order's output unpacks to");
+        Assert.That(planted.ResumeFile, Is.EqualTo("adapter-last.pt"), "its own name, so Start from never offers a couch run, whose last.pt it cannot continue");
+        Assert.That(planted.Description, Does.Contain("Training steps is the total"));
+        Assert.That(planted.Description, Does.Contain("another functions file"), "spec#370: a person fine-tunes their best adapter further on new data");
+        var patience = planted.Arguments!.Single(a => a.Flag == "--patience");
+        Assert.That((patience.Type, patience.Min, patience.Max), Is.EqualTo(("integer", (double?)0, (double?)50)));
+        Assert.That(patience.Description, Does.Contain("0 trains to the last step"));
+        var rank = planted.Arguments!.Single(a => a.Flag == "--rank");
+        Assert.That((rank.Type, rank.Min, rank.Max), Is.EqualTo(("integer", (double?)4, (double?)64)));
+        Assert.That(rank.Description, Does.Contain("A run it continues keeps its own"), "planted_bugs/train.py refuses another rank on a resume");
+        var interval = planted.Arguments!.Single(a => a.Flag == "--eval-interval");
+        Assert.That((interval.Type, interval.Min, interval.Max), Is.EqualTo(("integer", (double?)0, (double?)500)));
+        Assert.That(interval.Description, Does.Contain("0 is a tenth of the run"));
+    }
+
+    [Test]
+    public void Every_template_that_resumes_names_a_resume_file_of_its_own()
+    {
+        var files = StackCatalogue.Load(Testbed.StacksPath()).Templates.Where(t => t.Resume is not null).Select(t => t.ResumeFile).ToList();
+        Assert.That(files, Is.Unique, "Start from lists the runs whose output holds the file, so two trainers sharing one would offer each other's runs");
+    }
+
+    [Test]
     public void Planted_bugs_names_its_functions_by_a_pinned_address_its_size_and_hash()
     {
         var planted = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "planted-bugs");

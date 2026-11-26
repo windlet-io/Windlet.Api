@@ -193,7 +193,7 @@ alone, never through what one image happens to do. The contract is versioned and
 - **Training (1.0).** A line of standard output that is `windlet-training/1 ` and one JSON object
   (`training-line.schema.json`) is charted live and read back by `get-job-logs`. A template that can continue from an earlier
   run declares `resume`: args added after its own, with `{dir}` once, filled with `/input/orders/<id>`, and
-  `resume_file`, the file an earlier output must hold to be continued, which `get-storage`'s `files_named` finds.
+  `resume_file`, the file an earlier output must hold to be continued, which `get-storage`'s `files_named` finds; each template that resumes names a file of its own, since a page offers the runs to continue by that name alone.
 - **Serving (1.0).** A server answers `POST /v1/chat/completions` on its port (`chat-request.schema.json`,
   `chat-response.schema.json`). An image of another shape conforms on its own side, never by a second shape in the platform.
 - **The catalogue is the adapter.** `stacks.json` maps each capability onto an image's own flags (`{file}`, `{dir}`), and every
