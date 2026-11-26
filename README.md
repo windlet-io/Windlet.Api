@@ -274,7 +274,7 @@ the bound (while the telemetry is current) is lost and its orders that started e
 job starts, for the node's reason (the node lost, stopped or restarted, its engine, device, disk or link), is placed again
 on another node, never the same one, as attempt 2 and then 3: the stream tells `JobQueued` again with the `attempt` and the
 `reason`, `get-orders` lists the earlier `attempts` (why and when, never the node), and while an order waits for a node its `waits_for`, why, in `get-menu`'s words, on the nodes it has not tried (`not_offered`, `network`, `port`, `land`, `image`, then `short_of`'s reasons; spec#272) and `get-market-board` the `tried_nodes`
-and `requeued_at`, from which its deadline counts. `get-orders` and `get-job-stats` say what a finished job exited with (`exit_code`). `get-menu` gives each size the range of the
+and `requeued_at`, from which its deadline counts. `get-orders` and `get-job-stats` say what a finished job exited with (`exit_code`). `get-orders`, `get-order` and `get-workloads` say what each order ran (`image`, never its args) and who placed it (`ordered_by`, a member's id that `list-workspace-members` names, `ordered_by_kind`, `ordered_by_key`, `ordered_by_key_label`), as the read model holds them (spec#369). `get-menu` gives each size the range of the
 last speed tests of the nodes that are up and serve it (`download_bytes_per_second`, null when none measured one) the window an
 order's image and inputs share (`input_seconds`) and, to a caller a door authenticated, the largest image the nodes it can be placed on pull now, rounded down to `market.menu_step_bytes` (`image_most_bytes`), and says a size is
 offered when some keyed node on the market sells it and meets its floors, by the same rule (`Placement`), and how much

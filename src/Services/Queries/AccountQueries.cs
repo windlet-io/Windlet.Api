@@ -289,7 +289,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-orders",
             Version: "1.0",
-            Description: "Every order the account placed, newest first, the ended ones included: its phase (queued, pulling, running, ended), its outcome and reason once ended, the size it was ordered by or, for an order by an offer or a filter, what it asked (asked) and the receipt (the size and its price per second; or the offers it accepts at their prices and, once placed, the offer and model its card sells as at that offer's price), and while it waits for a node, waits_for: why, in get-menu's words (spec#272). The hardware that served it is never named. Parameters: phase narrows to one phase; limit caps the list (default 100, at most 500).",
+            Description: "Every order the account placed, newest first, the ended ones included: its phase (queued, pulling, running, ended), its outcome and reason once ended, the size it was ordered by or, for an order by an offer or a filter, what it asked (asked) and the receipt (the size and its price per second; or the offers it accepts at their prices and, once placed, the offer and model its card sells as at that offer's price), and while it waits for a node, waits_for: why, in get-menu's words (spec#272); the image it ran (never its args) and who placed it (ordered_by, the member's id, which list-workspace-members names; ordered_by_kind, person or agent; and the agent's key and its label) (spec#369). The hardware that served it is never named. Parameters: phase narrows to one phase; limit caps the list (default 100, at most 500).",
             ParametersSchema: $$"""
                 {
                   "description": "The account's orders, newest first.",
@@ -319,7 +319,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-order",
             Version: "1.0",
-            Description: "One order of the account by its id, as get-orders shows it, however old: its phase, outcome and reason once ended, the size or what it asked (asked) and the receipt. Read it to follow one order without paging the list. Parameter: order, the id run-job's answer gave as its correlationId (get-orders lists them). An order of another account reads as none.",
+            Description: "One order of the account by its id, as get-orders shows it, however old: its phase, outcome and reason once ended, the size or what it asked (asked), the receipt, the image it ran (never its args) and who placed it (ordered_by, the member's id, which list-workspace-members names; ordered_by_kind, person or agent; and the agent's key and its label). Read it to follow one order without paging the list. Parameter: order, the id run-job's answer gave as its correlationId (get-orders lists them). An order of another account reads as none.",
             ParametersSchema: $$"""
                 {
                   "description": "One order of the account.",
@@ -342,7 +342,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-workloads",
             Version: "1.0",
-            Description: "The account's live orders: those queued, pulling or running now, newest first, in the order's shape. What has ended is on get-orders. Takes no parameters.",
+            Description: "The account's live orders: those queued, pulling or running now, newest first, in the order's shape, with what each ran and who placed it. What has ended is on get-orders. Takes no parameters.",
             ParametersSchema: $$"""
                 {
                   "description": "The live orders. Takes no parameters.",
