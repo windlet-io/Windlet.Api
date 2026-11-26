@@ -438,8 +438,23 @@ public class StackTests
         var warmUp = couch.Arguments!.Single(a => a.Flag == "--warm-up-steps");
         Assert.That((rate.Type, couch.DefaultOf(rate), rate.Min, rate.Max), Is.EqualTo(("number", "0.001", 0.0001, 0.01)));
         Assert.That((warmUp.Type, couch.DefaultOf(warmUp), warmUp.Min, warmUp.Max), Is.EqualTo(("integer", "100", 0d, 2000d)));
-        Assert.That(couch.Image, Is.EqualTo("registry.windlet.io/playground/gpt@sha256:a8dc8775e93d48d7716c062deec8a0f35813846699640a2ab5f9f95896397c3b"));
+        Assert.That(couch.Image, Is.EqualTo("registry.windlet.io/playground/gpt@sha256:fbe1ebdbae32c98dda8c006f9b625d3dbd5e553250a8ccc07b73f10093520cba"));
         Assert.That(couch.Fault(), Is.Null);
+    }
+
+    [Test]
+    public void Couch_lets_a_run_set_how_hard_it_resists_overfitting_and_end_itself_when_it_stops_improving()
+    {
+        var couch = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "couch");
+        var dropout = couch.Arguments!.Single(a => a.Flag == "--dropout");
+        var decay = couch.Arguments!.Single(a => a.Flag == "--weight-decay");
+        var patience = couch.Arguments!.Single(a => a.Flag == "--patience");
+        Assert.That((dropout.Type, couch.DefaultOf(dropout), dropout.Min, dropout.Max), Is.EqualTo(("number", "0.2", 0d, 0.5)), "Windlet.Training 0.3.0's train.py refuses more than 0.5");
+        Assert.That((decay.Type, couch.DefaultOf(decay), decay.Min, decay.Max), Is.EqualTo(("number", "0.1", 0d, 0.5)));
+        Assert.That((patience.Type, couch.DefaultOf(patience), patience.Min, patience.Max), Is.EqualTo(("integer", "5", 0d, 50d)), "five evaluations, 500 steps, are wider than the noise between two (spec#362)");
+        Assert.That(patience.Description, Does.Contain("0 trains to the last step"));
+        Assert.That(couch.Description, Does.Contain("with Patience it ends itself once its validation loss has stopped falling"));
+        Assert.That(couch.Description, Does.Contain("A run stopped part way and continued with the same Training steps ends as one run would"), "spec#339's proof: a finished run continued to more climbs back up the cosine");
     }
 
     [Test]
