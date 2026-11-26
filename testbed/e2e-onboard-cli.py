@@ -1,11 +1,11 @@
-"""A WORKSPACE'S ADMIN BRINGS ITS MACHINE ON, WITH best-cli (spec#292), as outsiders signed in with `best login`: a member is neither offered
-onboard-node nor let send it (best-cli stops at the catalogue; the API says who may to a client that sends it anyway); the owner reads what each role may do and makes them admin; their agent's key sends
-onboard-node on the workspace's route and has the startup script once; the lane plays the machine, which claims the node with the
-script's token and the hash of a key it made (another account's name refused); the node is open at once, listed in the workspace's
-get-nodes, up on its own key and placed the workspace's order by market-pm, whose run the owner's get-usage counts on the node and names the member for (spec#294); the admin closes and retires it; and the role taken back holds
-on their next call. The script's token is never printed. Seconds, with market-pm running.
-
-THE RULE: the run cleans up after itself, whatever happens (atexit, `e2e_support.Cleanup`, the run's credential file); KEEP=1 leaves it standing.
+"""A WORKSPACE'S MEMBER BRINGS A MACHINE OF THEIR OWN ON, WITH best-cli (spec#292, spec#360), as outsiders signed in with `best login`: a member is
+offered the node commands and not set-member-role (the API says who may to a client that sends it anyway); list-workspace-roles says what each role may
+do; the member's agent sends onboard-node on the workspace's route and has the startup script once; the lane plays the machine, which claims the node
+with the script's token and the hash of a key it made (another account's name refused); the node is open at once, listed in the workspace's get-nodes
+with the member as brought_on_by, up on its own key and placed the workspace's order by market-pm, whose run the owner's get-usage counts on the node
+and names the member for (spec#294); the member closes and retires it. Then a node the owner brought on: the member is refused it and told who may,
+the owner's set-member-role makes them admin, who closes it, and taken back holds on their next call. The script's token is never printed. Seconds,
+with market-pm running.
 """
 import atexit
 import datetime
@@ -48,7 +48,7 @@ def clean_up():
     shutil.rmtree(home, ignore_errors=True)
     if os.path.exists(home):
         problems.append("the run's credential file still stands")
-    end_cleanup("an admin onboarding a machine", problems)
+    end_cleanup("a member onboarding a machine", problems)
 
 
 atexit.register(clean_up)
@@ -161,28 +161,22 @@ invitation = ask("e2e-maria", "list-invitations")["invitations"][0]["invitation_
 send("e2e-maria", "accept-invitation", {"TenantId": MARIA, "InvitationId": invitation})
 eventually("the member in", lambda: ask("e2e-maria", "get-account", tenant=workspace)["role"] == "member")
 
-# 1. A member is not offered it, and the refusal says who may.
-if catalogue("e2e-maria", workspace) & NODE_COMMANDS:
-    fail("a member is offered the node commands")
-refused("e2e-maria", "onboard-node", {"TenantId": workspace, "Name": NODE}, workspace, ["no command called"])
-told_who_may("e2e-maria", "onboard-node", "OnboardNode", {"TenantId": workspace, "Name": NODE}, ["owner or admin", "list-workspace-members"])
+# 1. A member is offered the node commands, not set-member-role, and the refusal of that one says who may.
+offered = catalogue("e2e-maria", workspace)
+if not NODE_COMMANDS <= offered or "set-member-role" in offered:
+    fail(f"a member's catalogue is not a member's: node commands {sorted(NODE_COMMANDS & offered)}, set-member-role {'set-member-role' in offered}")
 told_who_may("e2e-maria", "set-member-role", "SetMemberRole", {"TenantId": workspace, "MemberId": MARIA, "RoleId": "admin"}, ["owner"])
-print("ok: a member is not offered onboard-node, and the API says who may to a client that sends it anyway")
+print("ok: a member is offered onboard-node, open-node, close-node and retire-node, and not set-member-role, which the API says is the owner's")
 
-# 2. What each role may do, generated; the owner makes them admin and it holds on their next call.
+# 2. What each role may do, generated.
 roles = {r["id"]: r for r in ask("e2e-maria", "list-workspace-roles", tenant=workspace)["roles"]}
-if set(roles["admin"]["commands"]) != NODE_COMMANDS or roles["member"]["commands"] or set(roles["owner"]["may_set"]) != {"admin", "member"}:
-    fail(f"list-workspace-roles reads {roles}")
+if set(roles["admin"]["commands"]) != NODE_COMMANDS or set(roles["member"]["commands"]) != NODE_COMMANDS or set(roles["owner"]["may_set"]) != {"admin", "member"} \
+        or {p["key"] for p in roles["member"]["permissions"]} != {"NodesBringOn"} or {p["key"] for p in roles["admin"]["permissions"]} != {"NodesBringOn", "NodesManage"}:
+    fail(f"list-workspace-roles is not what the gates enforce: {json.dumps(roles)[:600]}")
 refused("e2e-owner", "set-member-role", {"TenantId": workspace, "MemberId": OWNER, "RoleId": "member"}, workspace, ["own role"])
-send("e2e-owner", "set-member-role", {"TenantId": workspace, "MemberId": MARIA, "RoleId": "admin"}, tenant=workspace)
-eventually("the member an admin", lambda: ask("e2e-maria", "get-account", tenant=workspace)["role"] == "admin")
-if not NODE_COMMANDS <= catalogue("e2e-maria", workspace) or "set-member-role" in catalogue("e2e-maria", workspace):
-    fail("an admin's catalogue is not an admin's")
-if {m["member_id"]: m["role"] for m in ask("e2e-owner", "list-workspace-members", tenant=workspace)["members"]} != {OWNER: "owner", MARIA: "admin"}:
-    fail("list-workspace-members does not name the admin")
-print("ok: list-workspace-roles says what each may do, and the owner's set-member-role holds on the member's next call")
+print("ok: list-workspace-roles says a member brings their own machines on and an admin manages every one")
 
-# 3. The admin's agent sends it on the workspace's route; the script comes once and names the workspace.
+# 3. The member's agent sends it on the workspace's route; the script comes once and names the workspace.
 answer = send("e2e-maria", "onboard-node", {"TenantId": workspace, "Name": NODE}, tenant=workspace)["answer"]
 script = answer["startup_script"]
 token = re.search(r"WINDLET_ONBOARDING_TOKEN=(\S+)", script).group(1)
@@ -191,7 +185,9 @@ if f"WINDLET_ACCOUNT={workspace}" not in script or f"WINDLET_NODE={NODE}" not in
 listed = eventually("the node onboarding", lambda: next((n for n in ask("e2e-owner", "get-nodes", tenant=workspace)["nodes"] if n["name"] == NODE), None))
 if listed["status"] != "onboarding" or token in json.dumps(listed):
     fail(f"the node waiting reads {listed['status']}, or its token is on the read")
-print("ok: the admin's agent had the startup script once, naming the workspace, and the node waits on get-nodes")
+if listed.get("brought_on_by") != MARIA:
+    fail(f"get-nodes does not say the member brought it on: {listed.get('brought_on_by')}")
+print("ok: the member's agent had the startup script once, naming the workspace, and the node waits on get-nodes, brought on by them")
 
 # 4. The machine, played here: its key is its own, and the token claims on this account alone.
 node_key = uuid.uuid4().hex + uuid.uuid4().hex
@@ -276,9 +272,26 @@ eventually("the node closed", lambda: ask("e2e-maria", "get-node", tenant=worksp
 stop_reporting.set()
 eventually("retired", lambda: best("send", "e2e-maria", "retire-node", "--data", json.dumps({"TenantId": workspace, "Node": NODE}), "--yes", tenant=workspace)[0] == 0)
 eventually("the node retired", lambda: ask("e2e-owner", "get-node", tenant=workspace, node=NODE)["node"]["status"] == "retired")
-print("ok: the admin closed it and retired it")
+print("ok: the member closed the machine they brought on and retired it")
+
+# 6. A node the owner brought on: the member is refused it and told who may; made admin, they close it; taken back, it holds on their next call.
+OTHER = "e2e-onboard-other"
+owners = re.search(r"WINDLET_ONBOARDING_TOKEN=(\S+)", send("e2e-owner", "onboard-node", {"TenantId": workspace, "Name": OTHER}, tenant=workspace)["answer"]["startup_script"]).group(1)
+told_who_may("e2e-maria", "onboard-node", "OnboardNode", {"TenantId": workspace, "Name": OTHER}, ["someone else", "another Name"])
+s, r = http("POST", CLAIM, {"account": workspace, "node": OTHER, "token": owners, "key_hash": hashlib.sha256(uuid.uuid4().hex.encode()).hexdigest()})
+if s != 200:
+    fail(f"the owner's script no longer claims after the member's refused onboard-node: {s} {str(r)[:300]}")
+eventually("the owner's node open", lambda: ask("e2e-owner", "get-node", tenant=workspace, node=OTHER)["node"]["status"] == "open")
+told_who_may("e2e-maria", "close-node", "CloseNode", {"TenantId": workspace, "Node": OTHER}, ["someone else", "owner or admin", "list-workspace-members"])
+print("ok: a member is refused the owner's node, in words that say who may, and cannot take its startup script")
+send("e2e-owner", "set-member-role", {"TenantId": workspace, "MemberId": MARIA, "RoleId": "admin"}, tenant=workspace)
+eventually("the member an admin", lambda: ask("e2e-maria", "get-account", tenant=workspace)["role"] == "admin")
+send("e2e-maria", "close-node", {"TenantId": workspace, "Node": OTHER}, tenant=workspace)
+eventually("the owner's node closed", lambda: ask("e2e-owner", "get-node", tenant=workspace, node=OTHER)["node"]["status"] == "closed")
 send("e2e-owner", "set-member-role", {"TenantId": workspace, "MemberId": MARIA, "RoleId": "member"}, tenant=workspace)
 eventually("the admin a member again", lambda: ask("e2e-maria", "get-account", tenant=workspace)["role"] == "member")
-told_who_may("e2e-maria", "onboard-node", "OnboardNode", {"TenantId": workspace, "Name": "e2e-onboard-other"}, ["owner or admin"])
-print("ok: the role taken back holds on their next call")
+told_who_may("e2e-maria", "retire-node", "RetireNode", {"TenantId": workspace, "Node": OTHER}, ["someone else"])
+send("e2e-owner", "retire-node", {"TenantId": workspace, "Node": OTHER}, tenant=workspace)
+eventually("the owner's node retired", lambda: ask("e2e-owner", "get-node", tenant=workspace, node=OTHER)["node"]["status"] == "retired")
+print("ok: made admin, the member closed the owner's node; taken back, the role holds on their next call")
 print("E2E ONBOARD CLI GREEN")
