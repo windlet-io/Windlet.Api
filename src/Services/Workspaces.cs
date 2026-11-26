@@ -120,7 +120,8 @@ public static class WorkspaceGate
     {
         if (node is null || person is not null && string.Equals(node.BroughtOnBy, person, StringComparison.Ordinal)) return null;
         var whose = node.BroughtOnBy is null ? "was not brought on by a member's onboard-node" : "was brought on by someone else in the workspace";
-        return $"Node: {node.Name} {whose}, and a workspace's member sends '{schemaName}' only for a node they brought on (get-nodes' brought_on_by is their member_id). " +
+        var field = schemaName.Equals("onboard-node", StringComparison.OrdinalIgnoreCase) ? "Name" : "Node";
+        return $"{field}: node {node.Name} {whose}, and a workspace's member sends '{schemaName}' only for a node they brought on (get-nodes' brought_on_by is their member_id). " +
                $"The workspace's {WorkspaceSystemRoles.HoldersOf(WorkspacePermissions.NodesManage)}, or their agent's key, sends it for any node: list-workspace-members names who holds which role." +
                (schemaName.Equals("onboard-node", StringComparison.OrdinalIgnoreCase) ? " For a machine of your own, give onboard-node another Name." : "");
     }

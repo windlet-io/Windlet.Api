@@ -125,7 +125,7 @@ only a stack's own layers, and so does an account's image built `FROM` that publ
 which, and `push-and-run-an-image` leads an account's agent to build on one.
 
 **The workflows a caller reads** are those it can take every step of. One it cannot drive only for where it stands or its
-role there, as a workspace's member who may not bring a machine on, is named in the route's entry (`GET /api/best/tenants/{account}`, its
+role there, as a workspace's member who may not change a node's settings, is named in the route's entry (`GET /api/best/tenants/{account}`, its
 `note`) with the words its command is refused with, and `GET /workflows/{id}` answers 403 with the same words (spec#337): the
 caller learns it exists and who drives it. The index itself keeps BEST's shape, which takes no other member. A recipe of
 another lane is not named.
@@ -332,8 +332,10 @@ invitation); `workspace`, on a workspace by anyone in it (inviting, leaving); `o
 opens it on a workspace instead (spec#292, Remundo's pattern): the keys and the roles that hold them, `owner`, `admin` and `member`, are
 code (`Services/WorkspacePermissions.cs`), the owner sets a member's role with `set-member-role`, it holds from their next request and for
 their agents' keys, `list-workspace-roles` is generated from the schemas, a refusal names the roles that hold the key, and a person's own
-account holds every key. An admin's are `onboard-node`, `open-node`, `close-node` and `retire-node`: on an account's route the node is that
-account's, the claim opens it, and `register-node` refuses a name that was onboarded. The edge writes who acted and every id from
+account holds every key. Anyone in a workspace holds `NodesBringOn`, which `onboard-node`, `open-node`, `close-node` and `retire-node` name:
+a member sends the last three, and `onboard-node` again for a name still onboarding, only for a node they brought on (`brought_on_by`, the
+Synchroniser's fold of the first onboard-node's sender), and the owner and admins, who also hold `NodesManage`, for any (spec#360). On an
+account's route the node is that account's, the claim opens it, and `register-node` refuses a name that was onboarded. The edge writes who acted and every id from
 the credential, whatever was sent, and refuses in words what Accounting would silently drop: at most 10 workspaces owned, 50 people,
 50 invitations waiting, 20 invitations a day per person and workspace; an invitation is answered only by the account holding the
 address it went to; a workspace does not close while an order of its is running. Each answers once what it changed reads so.

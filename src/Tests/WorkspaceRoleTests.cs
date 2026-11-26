@@ -131,7 +131,7 @@ public class WorkspaceRoleTests
         foreach (var (command, type) in new[] { ("close-node", "CloseNode"), ("retire-node", "RetireNode"), ("open-node", "OpenNode") })
         {
             var said = await Refused(await Lifecycle(_memberAgent, command, type), HttpStatusCode.Forbidden);
-            Assert.That(said, Does.Contain("lab-a").And.Contain("someone else").And.Contain("owner or admin").And.Contain("list-workspace-members"), command);
+            Assert.That(said, Does.StartWith("Node: node lab-a").And.Contain("someone else").And.Contain("owner or admin").And.Contain("list-workspace-members"), command);
             Assert.That(_factory.Market.SentOf(command), Is.Empty, $"{command}: nothing refused reaches the market");
         }
         Assert.That((await Read(_ownerAgent, _workspace, "get-node?node=lab-a")).GetProperty("node").GetProperty("status").GetString(), Is.EqualTo("open"));
@@ -142,7 +142,7 @@ public class WorkspaceRoleTests
     {
         var owners = await ScriptOf(await Onboard(_ownerAgent, _workspace, "lab-b"));
 
-        Assert.That(await Refused(await Onboard(_memberAgent, _workspace, "lab-b"), HttpStatusCode.Forbidden), Does.Contain("another Name"));
+        Assert.That(await Refused(await Onboard(_memberAgent, _workspace, "lab-b"), HttpStatusCode.Forbidden), Does.StartWith("Name: node lab-b").And.Contain("another Name"));
 
         Assert.That((await Claim(_workspace, "lab-b", owners)).StatusCode, Is.EqualTo(HttpStatusCode.OK), "the owner's script still works");
         var mine = await ScriptOf(await Onboard(_memberAgent, _workspace, "lab-c"));
