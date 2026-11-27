@@ -15,12 +15,11 @@ namespace Windlet.Services;
 /// the readings of the device each started order runs on to that order's account (the orders as the last menu read found them placed);
 /// the menu is read again (as get-menu reads it) after anything that may move it: a fact on the admin feed (an order placed or
 /// ended, a node up, lost, opened or closed, on any account) or a reading that changes what a node offers (its devices, their
-/// availability or memory, its host memory); told to the streams only when it differs. Every read waits
+/// availability or memory, its host memory, its free disk); told to the streams only when it differs. Every read waits
 /// <see cref="Gather"/>, so a burst is one read. A fact asks for the platform index to be refreshed before the read (taken
 /// atomically, so none is lost to a read already gathering): the Synchroniser told the fact once it had written it, but its write
 /// waits for no refresh. A reading asks for a read <see cref="Settle"/> later and once more after <see cref="Confirm"/>, since
-/// the telemetry index shows a write only after its refresh. Each reading is told to its node's own account as get-node shows it, and
-/// told again after a menu read whose sizes it moves (spec#280). Each order's logs read back off the logs exchange are told to its
+/// the telemetry index shows a write only after its refresh. Each reading is told to its node's own account as get-node shows it (spec#280). Each order's logs read back off the logs exchange are told to its
 /// account as they land (spec#281), and each agent key's use read back off the key uses exchange to its account, the key named as
 /// get-account names it, read only when a stream of the account listens here and the key's last was told a minute ago (spec#284). A read the store could not answer is never told, and is tried
 /// again after <see cref="Reopen"/>; so is a refresh that failed, by the next reads and at most <see cref="RefreshTries"/> times
@@ -46,8 +45,6 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     private volatile IReadOnlyDictionary<string, long> _held = new Dictionary<string, long>();
     private volatile IReadOnlyDictionary<string, IReadOnlyList<Order>> _running = new Dictionary<string, IReadOnlyList<Order>>();
 
-    /// <summary>The live orders placed on a node as the last menu read found them, whose images hold its image room (spec#287).</summary>
-    private volatile IReadOnlyList<Order> _placed = [];
     private readonly ConcurrentDictionary<string, NodeReadings> _nodes = new(StringComparer.Ordinal);
     private readonly Menu _shipped = menu;
 
@@ -79,10 +76,9 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                     {
                         _held = held;
                         _running = Running(placed);
-                        _placed = placed;
                         _menu = shown;
                         live.TellMenu(answer, clock.GetUtcNow().UtcDateTime, mine);
-                        RetellNodes(shown, clock.GetUtcNow().UtcDateTime);
+                        ForgetNodes(clock.GetUtcNow().UtcDateTime);
                     }
                     else
                     {
@@ -120,7 +116,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
             {
                 live.TellReadings(r, clock.GetUtcNow().UtcDateTime);
                 _nodes[r.NodeId] = r;
-                live.TellNodeReadings(r.TenantId, r.NodeId, Views.NodeReadingsView(r, _menu, _placed), r.ReceivedAt, clock.GetUtcNow().UtcDateTime);
+                live.TellNodeReadings(r.TenantId, r.NodeId, Views.NodeReadingsView(r), r.ReceivedAt, clock.GetUtcNow().UtcDateTime);
                 live.TellFetching(r, clock.GetUtcNow().UtcDateTime);
                 if (_running.TryGetValue(r.NodeId, out var running)) live.TellOrderReadings(r, running, clock.GetUtcNow().UtcDateTime);
                 if (!Offers(r)) continue;
@@ -181,19 +177,12 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         });
     }
 
-    /// <summary>Tells each node's latest readings again with the sizes of the menu just read, to its own account, wherever they moved
-    /// (spec#280); forgets the nodes not heard for <see cref="ForgetNode"/>.</summary>
-    private void RetellNodes(Menu shown, DateTime now)
+    /// <summary>Forgets the nodes not heard for <see cref="ForgetNode"/>, so a node gone takes no room in what the streams remember.</summary>
+    private void ForgetNodes(DateTime now)
     {
         foreach (var (id, r) in _nodes)
-        {
-            if (now - DateTime.SpecifyKind(r.ReceivedAt, DateTimeKind.Utc) > ForgetNode)
-            {
-                if (_nodes.TryRemove(new KeyValuePair<string, NodeReadings>(id, r))) live.ForgetNode(id);
-                continue;
-            }
-            live.TellNodeReadings(r.TenantId, id, Views.NodeReadingsView(r, shown, _placed), r.ReceivedAt, now, menuMoved: true);
-        }
+            if (now - DateTime.SpecifyKind(r.ReceivedAt, DateTimeKind.Utc) > ForgetNode && _nodes.TryRemove(new KeyValuePair<string, NodeReadings>(id, r)))
+                live.ForgetNode(id);
     }
 
     /// <summary>The started orders not yet ended, by the node they run on: whose device readings go to their account (spec#279).</summary>
@@ -214,28 +203,24 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         _ = Task.Delay(after, clock, ct).ContinueWith(_ => Moved(), ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
 
     /// <summary>
-    /// Whether a node's readings change what it offers since its last: what the menu is read from, and nothing a reading moves every
-    /// time, a device's name among it, since an offer matches a card by its name. Its free disk, the last and this one, counts as <see cref="Placement.Count"/> weighs it: by the jobs of each size and offer it
-    /// holds after the disk the node's orders hold now (as the last read of the menu saw them; a fact that moves them is read
-    /// anyway), and never more jobs than the node has devices, and by the steps <c>disk_most_bytes</c> is told in up to the most the
-    /// menu sells, with what is held and without, and by whether it holds each size's disk with nothing held (<c>short_of</c>'s <c>disk</c>), so a disk that hovers
-    /// where no count moves reads nothing again. Its room for images counts by the steps <c>image_most_bytes</c> is told in, for the same reason,
-    /// and with its link by whether it meets each node floor of what the menu sells (spec#287), an order running on it holding its image room.
+    /// Whether a node's readings change what its account's own_models says since its last (spec#291): what the menu is read from, and
+    /// nothing a reading moves every time, a device's name among it, since own_models lists a card by its name. Its free disk, the last
+    /// and this one, counts as <see cref="Placement.Count"/> weighs it: by the orders of market.own_disk_bytes it holds after the disk the
+    /// node's orders hold now (as the last read of the menu saw them; a fact that moves them is read anyway), never more than the node has
+    /// devices; by whether it holds one with nothing held (<c>short_of</c>'s <c>disk</c>); and by the steps of market.menu_step_bytes
+    /// <c>disk_most_bytes</c> moves by, up to the most run-job takes, so a disk that hovers within a step reads nothing again.
     /// </summary>
     private bool Offers(NodeReadings r)
     {
         var devices = r.Devices.Select(d => d is null ? "" : string.Join(",",
             d["id"]?.ToJsonString(), d["name"]?.ToJsonString(), d["availability"]?.ToJsonString(), d["memory"]?["total_bytes"]?.ToJsonString(), d["compute"]?.ToJsonString(), d["slicing"]?.ToJsonString()));
-        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.JobNetwork.ToString(), r.JobPort.ToString(), r.JobLand.ToString(), (Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes) is { } image ? _menu.Steps(image).ToString(CultureInfo.InvariantCulture) : null) ?? "", r.Draining.ToString(), r.Held.ToString(), .. devices]);
-        var most = Placement.ImageMost(r.ImageBoundBytes, r.ImageRoomBytes);
-        var running = _placed.Any(o => o.NodeId == r.NodeId);
-        var floors = string.Concat(_menu.AllFloors.Where(s => s.ImageRoomFloorBytes is > 0 || s.DownloadFloorBytesPerSecond is > 0)
-            .Select(s => Placement.HasImageRoom(most, running, s) && Placement.HasLink(r.DownloadBytesPerSecond, s) ? '+' : '-'));
-        offer = $"{offer}|{floors}";
+        var offer = string.Join("|", [r.HostMemoryBytes?.ToString() ?? "", r.JobNetwork.ToString(), r.JobPort.ToString(), r.JobLand.ToString(), r.Draining.ToString(), r.Held.ToString(), .. devices]);
         var held = _held.GetValueOrDefault(r.NodeId);
-        string Jobs(long? freeDisk) => string.Join("|", _menu.AllFloors.Where(s => s.DiskBytes is > 0).Select(s => freeDisk is { } free
-            ? $"{Math.Min(r.Devices.Count, Math.Max(0, free - held) / s.DiskBytes!.Value).ToString(CultureInfo.InvariantCulture)}{(free < s.DiskBytes ? "-" : "+")}" : "")
-            .Prepend(freeDisk is { } left ? $"{_menu.Steps(Math.Min(Math.Max(0, left - held), _menu.MaxDiskBytes ?? long.MaxValue))}/{_menu.Steps(Math.Min(left, _menu.MaxDiskBytes ?? long.MaxValue))}" : ""));
+        var own = _menu.OwnDiskBytes;
+        string Jobs(long? freeDisk) => freeDisk is { } free
+            ? string.Join("|", Math.Min(r.Devices.Count, Math.Max(0, free - held) / own).ToString(CultureInfo.InvariantCulture), free < own ? "-" : "+",
+                _menu.Steps(Math.Min(Math.Max(0, free - held), _menu.MaxDiskBytes ?? long.MaxValue)).ToString(CultureInfo.InvariantCulture))
+            : "";
         var same = _offers.TryGetValue(r.NodeId, out var was) && was.Offer == offer && Jobs(was.FreeDisk) == Jobs(r.FreeDiskBytes);
         _offers[r.NodeId] = (offer, r.FreeDiskBytes);
         return !same;

@@ -445,8 +445,7 @@ public class LiveStreamTests
             Assert.That(mine.GetProperty("node").GetString(), Is.EqualTo("lab-b"));
             Assert.That(mine.GetProperty("driver").GetString(), Is.EqualTo("580.95"));
             Assert.That(mine.GetProperty("devices")[0].GetProperty("name").GetString(), Is.EqualTo("NVIDIA GeForce RTX 5090"));
-            Assert.That(mine.GetProperty("sizes").GetArrayLength(), Is.EqualTo(mine.GetProperty("devices").GetArrayLength()), "what each device sells as, as get-node shows it");
-            Assert.That(mine.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("node_id", "account", "state", "status"),
+            Assert.That(mine.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("node_id", "account", "state", "status", "sizes", "floors"),
                 "get-node's shape, never the fleet's, and nothing a fact moves");
         });
         Assert.That((await others).Select(e => e.Type()), Has.None.EqualTo(LiveTelemetry.ReadingsType), "another account hears nothing of the node");
@@ -503,17 +502,17 @@ public class LiveStreamTests
     }
 
     [Test]
-    public void A_nodes_readings_go_to_its_own_account_alone_at_most_once_a_second_and_again_only_when_a_menu_moves_them()
+    public void A_nodes_readings_go_to_its_own_account_alone_at_most_once_a_second_and_never_older_than_the_last_told()
     {
         var live = new LiveTelemetry();
         using var mine = live.Listen(admin: false, account: "host");
         using var other = live.Listen(admin: false, account: "other");
         using var admin = live.Listen(admin: true);
         var at = DateTime.UtcNow;
-        JsonObject View(int use, string sells = "small") => new()
+        JsonObject View(int use) => new()
         {
             ["node"] = "lab-a", ["observed_at"] = at.AddSeconds(use).ToString("O"),
-            ["devices"] = new JsonArray(new JsonObject { ["utilisation_pct"] = use }), ["sizes"] = new JsonArray(new JsonObject { ["sells_as"] = sells })
+            ["devices"] = new JsonArray(new JsonObject { ["utilisation_pct"] = use })
         };
         List<JsonObject> Heard(ILiveListener l)
         {
@@ -534,19 +533,18 @@ public class LiveStreamTests
             Assert.That(BestEvents.Described, Does.Contain(LiveTelemetry.NodeReadingsDescribed));
         });
 
-        var later = at + LiveTelemetry.ReadingsEvery / 4;
-        Assert.That(live.TellNodeReadings("host", "n-1", View(1), at.AddSeconds(1), later, menuMoved: true), Is.False, "a menu that moves nothing of it tells nothing");
-        Assert.That(live.TellNodeReadings("host", "n-1", View(2), at.AddSeconds(2), later, menuMoved: true), Is.False, "nor one that moves only readings within the second: the readings keep their pace");
-        Assert.That(live.TellNodeReadings("host", "n-1", View(1, "medium"), at.AddSeconds(1), later, menuMoved: true), Is.True, "a menu that moves its sizes tells it at once");
-        Assert.That(live.TellNodeReadings("host", "n-1", View(0, "large"), at, later + LiveTelemetry.ReadingsEvery, menuMoved: true), Is.False, "never readings older than the last told");
-        Assert.That(Heard(mine).Select(e => e["data"]!["sizes"]![0]!["sells_as"]!.GetValue<string>()), Is.EqualTo(new[] { "medium" }));
+        var later = at + LiveTelemetry.ReadingsEvery * 2;
+        Assert.That(live.TellNodeReadings("host", "n-1", View(1), at.AddSeconds(1), later), Is.False, "the same readings tell nothing");
+        Assert.That(live.TellNodeReadings("host", "n-1", View(0), at, later), Is.False, "never readings older than the last told");
+        Assert.That(live.TellNodeReadings("host", "n-1", View(4), at.AddSeconds(4), later), Is.True, "past its second, new readings are told");
+        Assert.That(Heard(mine).Select(e => e["data"]!["devices"]![0]!["utilisation_pct"]!.GetValue<int>()), Is.EqualTo(new[] { 4 }));
 
         live.ForgetNode("n-1");
-        Assert.That(live.TellNodeReadings("host", "n-1", View(1, "medium"), at.AddSeconds(1), later, menuMoved: true), Is.True, "a node forgotten is told afresh");
+        Assert.That(live.TellNodeReadings("host", "n-1", View(4), at.AddSeconds(4), later), Is.True, "a node forgotten is told afresh");
     }
 
     [Test]
-    public void A_nodes_readings_view_is_get_nodes_node_with_those_readings_joined_in_and_its_sizes_by_the_menu()
+    public void A_nodes_readings_view_is_get_nodes_node_with_those_readings_joined_in()
     {
         const long GiB = 1024L * 1024 * 1024;
         var at = new DateTime(2026, 11, 7, 12, 0, 0, DateTimeKind.Utc);
@@ -555,28 +553,19 @@ public class LiveStreamTests
             ["id"] = "gpu-0", ["name"] = "NVIDIA A100 80GB PCIe", ["memory"] = new JsonObject { ["total_bytes"] = 80 * GiB, ["free_bytes"] = 75 * GiB },
             ["compute"] = new JsonArray(new JsonObject { ["api"] = "cuda", ["version"] = "12.4" }), ["utilisation_pct"] = 40
         }];
-        var menu = new Windlet.Services.Platform.Menu
-        {
-            Sizes =
-            [
-                new Windlet.Services.Platform.Size("small", null, 8 * GiB, new Windlet.Services.Platform.Compute("cuda", "12"), 16 * GiB, 1, 0.00004, null),
-                new Windlet.Services.Platform.Size("xlarge", null, 80 * GiB, new Windlet.Services.Platform.Compute("cuda", "12"), 128 * GiB, 1, 0.0006, null)
-            ]
-        };
         var r = new NodeReadings("host", "n-1", "lab-a", "580.95", devices, at, HostMemoryBytes: 64 * GiB, Build: "abc1234", FreeDiskBytes: 900 * GiB,
             Draining: true, Contract: 1, FailedBuild: "def5678", JobNetwork: true, JobPort: true);
-        var view = Windlet.Services.Platform.Views.NodeReadingsView(r, menu);
+        var view = Windlet.Services.Platform.Views.NodeReadingsView(r);
         var record = new Windlet.Contracts.Model.Platform.NodeRecord
         {
             Id = "n-1", Name = "lab-a", AccountId = "host", State = "up", Driver = r.Driver, ObservedAt = at, Devices = (JsonArray)devices.DeepClone(),
             HostMemoryBytes = r.HostMemoryBytes, Build = r.Build, FreeDiskBytes = r.FreeDiskBytes, Draining = true, JobNetwork = true, JobPort = true, Contract = 1, FailedBuild = "def5678"
         };
-        var node = JsonSerializer.SerializeToNode(Windlet.Services.Platform.Views.Node(record, menu))!.AsObject();
+        var node = JsonSerializer.SerializeToNode(Windlet.Services.Platform.Views.Node(record))!.AsObject();
         Assert.That(view["node"]!.GetValue<string>(), Is.EqualTo(node["name"]!.GetValue<string>()));
         foreach (var (key, value) in view.Where(p => p.Key != "node"))
             Assert.That(value?.ToJsonString(), Is.EqualTo(node[key]?.ToJsonString()), $"{key} as get-node shows it");
-        Assert.That(view.Select(p => p.Key), Is.EquivalentTo(new[] { "settings_said", "node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "image_bound_bytes", "image_room_bytes", "free_disk_bytes", "download_bytes_per_second", "download_measured_at", "sizes", "floors" }));
-        Assert.That(view["sizes"]![0]!["sells_as"]!.ToJsonString(), Does.Contain("small").And.Not.Contain("xlarge"), "by the menu given: 64 GiB of host memory is short of xlarge's");
+        Assert.That(view.Select(p => p.Key), Is.EquivalentTo(new[] { "settings_said", "node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "image_bound_bytes", "image_room_bytes", "free_disk_bytes", "download_bytes_per_second", "download_measured_at" }), "no sizes or floors: every card is the account's own (spec#373)");
     }
 
     [Test]

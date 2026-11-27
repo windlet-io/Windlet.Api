@@ -46,14 +46,12 @@ public static class FleetQueries
             "failed_build": { "type": ["string", "null"], "description": "The last build the node's installer put back because it did not come up with its readings accepted, as its latest readings said (spec#134); the node never upgrades itself to it again, though the install command run by hand does not ask, and it stays named once the node has moved on to a later build. Null: none." },
             "image_room_bytes": { "type": ["integer", "null"], "description": "The room left for images on the disk the node's container engine pulls to, as its latest readings said, once its disk floor is taken off: what an image may still grow into before the node gives its pull up. An image takes more unpacked than its layers. Null: the node did not say (one built before it did)." },
             "image_bound_bytes": { "type": ["integer", "null"], "description": "The most an order's image may take on the node, as its latest readings said (its WINDLET_IMAGE_BOUND): an order whose image's layers are larger is never placed on it, and a pull that grows past it on the node is given up. Null: the node set no bound, or did not say (one built before it did)." },
-            "sizes": {{AccountQueries.SizesSchema}},
-            "floors": {{AccountQueries.FloorsSchema}},
             "orders": { "type": "array", "items": {{OrderSchema}}, "description": "the orders placed on it and not ended" } } }
         """;
 
     private static QueryResult Unreadable() => QueryResult.Unavailable("UNAVAILABLE", "The fleet could not be read; try again in a moment.");
 
-    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader, AppSettings settings)
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-fleet",
@@ -70,14 +68,12 @@ public static class FleetQueries
             {
                 var (nodesRead, nodes) = await market.TryGetAllNodesAsync();
                 var (ordersRead, orders) = await market.TryGetLivePlacedOrdersAsync();
-                var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
-                if (!nodesRead || !ordersRead || !settingsRead) return Unreadable();
-                var sized = menu.SetBy(set);
+                if (!nodesRead || !ordersRead) return Unreadable();
                 var byNode = orders.GroupBy(o => o.NodeId!).ToDictionary(g => g.Key, g => g.AsEnumerable(), StringComparer.Ordinal);
                 return QueryResult.Ok(new
                 {
                     nodes = nodes.OrderBy(n => n.AccountId != settings.FleetTenantId).ThenBy(n => n.Name, StringComparer.Ordinal).ThenBy(n => n.Id, StringComparer.Ordinal)
-                        .Select(n => View(n, settings, sized, byNode.GetValueOrDefault(n.Id) ?? [])).ToArray()
+                        .Select(n => View(n, settings, byNode.GetValueOrDefault(n.Id) ?? [])).ToArray()
                 });
             },
             Scope: QueryLanes.Admin));
@@ -128,8 +124,7 @@ public static class FleetQueries
                 if (!read) return Unreadable();
                 if (node is null) return QueryResult.Missing("NODE_NOT_FOUND", $"No node '{name}' on account {account ?? settings.FleetTenantId}. get-fleet lists every node with its id and account.");
                 var (liveRead, live) = await market.TryGetLivePlacedOrdersAsync();
-                var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
-                if (!liveRead || !settingsRead) return Unreadable();
+                if (!liveRead) return Unreadable();
                 var onNode = live.Where(o => o.NodeId == node.Id).ToList();
                 var (recentRead, recent) = await market.TryGetOrdersOnNodeAsync(node.Id, RecentJobs + onNode.Count + 1);
                 if (!recentRead) return Unreadable();
@@ -137,7 +132,7 @@ public static class FleetQueries
                     .OrderByDescending(o => o.IsLive).ThenByDescending(o => o.QueuedAt).ThenBy(o => o.Id, StringComparer.Ordinal).ToList();
                 return QueryResult.Ok(new
                 {
-                    node = View(node, settings, menu.SetBy(set), onNode),
+                    node = View(node, settings, onNode),
                     orders = recent.Take(RecentJobs).Select(o => new
                     {
                         order = o.Id, account = o.AccountId, size = Views.SizeOf(o), asked = o.Asked, phase = o.Phase, device = o.Device, queued_at = o.QueuedAt, started_at = o.StartedAt,
@@ -151,7 +146,7 @@ public static class FleetQueries
             Scope: QueryLanes.Admin));
     }
 
-    private static object View(NodeRecord n, AppSettings settings, Menu menu, IEnumerable<Order> orders) => new
+    private static object View(NodeRecord n, AppSettings settings, IEnumerable<Order> orders) => new
     {
         node_id = n.Id,
         name = n.Name,
@@ -185,8 +180,6 @@ public static class FleetQueries
         contract = n.ObservedAt is null ? (int?)null : NodeContract.Of(n.Contract, n.Build),
         held = NodeContract.Why(n),
         failed_build = n.FailedBuild,
-        sizes = Views.Sizes(n, menu, [.. orders.Where(o => o.IsLive && o.NodeId == n.Id)]),
-        floors = Views.Floors(n, menu, [.. orders.Where(o => o.IsLive && o.NodeId == n.Id)]),
         orders = orders.OrderBy(o => o.QueuedAt).ThenBy(o => o.Id, StringComparer.Ordinal)
             .Select(o => new { order = o.Id, account = o.AccountId, size = Views.SizeOf(o), asked = o.Asked, phase = o.Phase, device = o.Device, started_at = o.StartedAt }).ToArray()
     };

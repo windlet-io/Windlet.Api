@@ -130,34 +130,28 @@ public class JobPortTests
     }
 
     [Test]
-    public async Task While_own_nodes_only_holds_an_order_waits_for_its_own_accounts_nodes_alone_and_its_menu_counts_only_them()
+    public async Task An_order_waits_for_its_own_accounts_nodes_alone_and_its_menu_counts_only_them()
     {
         const long GiB = 1024L * 1024 * 1024;
         using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
-        var set = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 1 }));
-        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
-        try
-        {
-            var (_, roomy) = await Node("roomy", true, freeDiskBytes: 400 * GiB);
-            _factory.Market.Up(_operator, roomy);
-            var refused = await RunJob(Guid.NewGuid().ToString(), new { Port = 11434, DiskBytes = Disk });
-            var said = await refused.Content.ReadAsStringAsync();
-            Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
-            Assert.That(said, Does.Contain("Model"), "the operator's free card is another account's (spec#290, spec#373)");
+        var retired = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 1 }));
+        Assert.That(retired.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "market.own_nodes_only is retired: nodes take their own account's orders alone, always (spec#373)");
 
-            static int Devices(JsonElement menu) => menu.GetProperty("own_models").EnumerateArray().Sum(m => m.GetProperty("devices").GetInt32());
-            var mine = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
-            Assert.That(mine.GetProperty("own_models").GetArrayLength(), Is.Zero, "the renter's menu lists only its own nodes' cards, and it has none");
-            using var owner = _factory.WithKey(await Testbed.KeyFor(_factory, _operator));
-            var theirs = await Testbed.Json(await owner.GetAsync($"/api/best/tenants/{_operator}/queries/get-menu"));
-            Assert.That(Devices(theirs), Is.EqualTo(1), "the operator's counts its own card");
-            var board = await Testbed.Json(await _factory.AsPlatform().GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
-            Assert.That(board.GetProperty("settings").GetProperty("market_own_nodes_only").GetBoolean(), Is.True, "market-pm places by it");
-        }
-        finally
-        {
-            await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 0 }));
-        }
+        var (_, roomy) = await Node("roomy", true, freeDiskBytes: 400 * GiB);
+        _factory.Market.Up(_operator, roomy);
+        var refused = await RunJob(Guid.NewGuid().ToString(), new { Port = 11434, DiskBytes = Disk });
+        var said = await refused.Content.ReadAsStringAsync();
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
+        Assert.That(said, Does.Contain("Model"), "the operator's free card is another account's (spec#290, spec#373)");
+
+        static int Devices(JsonElement menu) => menu.GetProperty("own_models").EnumerateArray().Sum(m => m.GetProperty("devices").GetInt32());
+        var mine = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
+        Assert.That(mine.GetProperty("own_models").GetArrayLength(), Is.Zero, "the renter's menu lists only its own nodes' cards, and it has none");
+        using var owner = _factory.WithKey(await Testbed.KeyFor(_factory, _operator));
+        var theirs = await Testbed.Json(await owner.GetAsync($"/api/best/tenants/{_operator}/queries/get-menu"));
+        Assert.That(Devices(theirs), Is.EqualTo(1), "the operator's counts its own card");
+        var board = await Testbed.Json(await _factory.AsPlatform().GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
+        Assert.That(board.GetProperty("settings").EnumerateObject().Select(p => p.Name), Has.None.EqualTo("market_own_nodes_only"), "market-pm places by no such setting");
     }
 
     [Test]

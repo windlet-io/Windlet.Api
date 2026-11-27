@@ -95,8 +95,8 @@ public static class Views
         holder = string.Equals(o.AccountId, viewerAccount, StringComparison.Ordinal) ? "self" : Opaque(o.AccountId)
     };
 
-    /// <summary>A node as its own account reads it; <paramref name="livePlaced"/> the live placed orders, those on it holding its image room with their images (spec#287).</summary>
-    public static object Node(NodeRecord n, Menu menu, IReadOnlyList<Order>? livePlaced = null) => new
+    /// <summary>A node as its own account reads it.</summary>
+    public static object Node(NodeRecord n) => new
     {
         name = n.Name,
         state = n.State,
@@ -121,38 +121,14 @@ public static class Views
         free_disk_bytes = n.FreeDiskBytes,
         download_bytes_per_second = n.DownloadBytesPerSecond,
         download_measured_at = n.DownloadMeasuredAt,
-        settings_said = NodeSettings.Told(n),
-        sizes = Sizes(n, menu, livePlaced),
-        floors = Floors(n, menu, livePlaced)
+        settings_said = NodeSettings.Told(n)
     };
 
-    /// <summary>Each size's node floors against the node's own figures (<see cref="Placement.Floors"/>, spec#287), on the host space.</summary>
-    public static object[] Floors(NodeRecord n, Menu menu, IReadOnlyList<Order>? livePlaced = null) => Placement.Floors(n, menu, livePlaced).Select(f => (object)new
-    {
-        size = f.Size,
-        met = f.Met,
-        floors = f.Floors.Select(x => new { floor = x.Floor, needs = x.Needs, has = x.Has, met = x.Met }).ToArray()
-    }).ToArray();
-
-    /// <summary>What each device of a node is sold as and what stops the next size (<see cref="Placement.Sizes"/>), on the host space and the fleet's.</summary>
-    public static object[] Sizes(NodeRecord n, Menu menu, IReadOnlyList<Order>? livePlaced = null) => Placement.Sizes(n, menu, livePlaced).Select(d => (object)new
-    {
-        device = d.Device,
-        device_name = d.Name,
-        offer = d.Offer,
-        sells_as = d.SellsAs,
-        next = d.Next is { } next ? new
-        {
-            size = next.Size,
-            stopped_by = next.StoppedBy.Select(s => new { floor = s.Floor, needs_bytes = s.NeedsBytes, has_bytes = s.HasBytes, needs_compute = s.NeedsCompute, has_compute = s.HasCompute }).ToArray()
-        } : null
-    }).ToArray();
-
     /// <summary>
-    /// What a node's readings give of get-node's node, as <see cref="Node"/> shows them with those readings joined in, the sizes by
-    /// <paramref name="menu"/>: told to the node's own account's streams (spec#280). Never its state or status, which facts move.
+    /// What a node's readings give of get-node's node, as <see cref="Node"/> shows them with those readings joined in: told to the node's
+    /// own account's streams (spec#280). Never its state or status, which facts move.
     /// </summary>
-    public static JsonObject NodeReadingsView(NodeReadings r, Menu menu, IReadOnlyList<Order>? livePlaced = null)
+    public static JsonObject NodeReadingsView(NodeReadings r)
     {
         var n = new NodeRecord
         {
@@ -197,9 +173,7 @@ public static class Views
             free_disk_bytes = n.FreeDiskBytes,
             download_bytes_per_second = n.DownloadBytesPerSecond,
             download_measured_at = n.DownloadMeasuredAt,
-            settings_said = NodeSettings.Told(n),
-            sizes = Sizes(n, menu, livePlaced),
-            floors = Floors(n, menu, livePlaced)
+            settings_said = NodeSettings.Told(n)
         })!;
     }
 

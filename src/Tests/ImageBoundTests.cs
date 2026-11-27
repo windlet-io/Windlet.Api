@@ -79,10 +79,6 @@ public class ImageBoundTests
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
         Assert.That(said, Does.Contain("this account's").And.Contain("8.0 GB").And.Not.Contain("30.0 GB"),
             "only the renter's own node counts (spec#290, spec#373), and the stranger's bound is never told");
-
-        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
-        var flag = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 2 }));
-        Assert.That(await flag.Content.ReadAsStringAsync(), Does.Contain("Value must be 1 (on) or 0 (off) for market.own_nodes_only"), "a flag's refusal says so in words");
     }
 
     [Test]

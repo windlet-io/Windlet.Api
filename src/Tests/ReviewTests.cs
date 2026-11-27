@@ -210,52 +210,6 @@ public class ReviewTests
     }
 
     [Test]
-    public void A_node_sells_every_size_it_meets_and_its_owner_reads_what_each_device_sells_as_and_what_stops_the_next()
-    {
-        const long GiB = 1024L * 1024 * 1024;
-        var small = new Size("small", null, 8 * GiB, new Compute("cuda", "12"), 16 * GiB, 1, 0.00004, null);
-        var medium = new Size("medium", null, 24 * GiB, new Compute("cuda", "12.8"), 24 * GiB, 1, 0.00011, null);
-        var large = new Size("large", null, 32 * GiB, new Compute("cuda", "12.8"), 28 * GiB, 1, 0.00019, null);
-        var xlarge = new Size("xlarge", null, 80 * GiB, new Compute("cuda", "12"), 128 * GiB, 1, 0.0006, null);
-        var menu = new Menu { Sizes = [small, medium, large, xlarge] };
-        JsonObject Device(string id, long bytes, string version = "13.0") => new()
-        {
-            ["id"] = id, ["memory"] = new JsonObject { ["total_bytes"] = bytes, ["free_bytes"] = bytes },
-            ["compute"] = new JsonArray(new JsonObject { ["api"] = "cuda", ["version"] = version })
-        };
-        var cam = new NodeRecord { Id = "n-1", Name = "cam-01", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 16 * GiB, Devices = [Device("gpu-0", 34190917632L)] };
-
-        var held = Placement.Sizes(cam, menu).Single();
-        Assert.That(held.SellsAs, Is.EqualTo(new[] { "small" }), "16 GiB of host memory holds the RTX 5090 to small");
-        Assert.That(held.Next!.Size, Is.EqualTo("medium"));
-        Assert.That(held.Next.StoppedBy.Single(), Is.EqualTo(new Stop("host_memory", NeedsBytes: 24 * GiB, HasBytes: 16 * GiB)), "its card meets medium; its host memory does not");
-
-        cam.HostMemoryBytes = 30 * GiB;
-        var raised = Placement.Sizes(cam, menu).Single();
-        Assert.That(raised.SellsAs, Is.EqualTo(new[] { "small", "medium", "large" }), "with the 30 GiB a 32 GB host gives, it is a large card, 0.5% short of 32 GiB");
-        Assert.That(raised.Next!.Size, Is.EqualTo("xlarge"));
-        Assert.That(raised.Next.StoppedBy.Select(st => st.Floor), Is.EqualTo(new[] { "device_memory", "host_memory" }));
-        Assert.That(raised.Next.StoppedBy[0].NeedsBytes, Is.EqualTo((80 * GiB * 97 + 99) / 100), "the floor less what a driver keeps, rounded up");
-
-        var disked = new Menu { Sizes = [small, medium, large with { DiskBytes = 100 * GiB }, xlarge with { DiskBytes = 200 * GiB }] };
-        cam.FreeDiskBytes = 60 * GiB;
-        var short_ = Placement.Sizes(cam, disked).Single();
-        Assert.That(short_.SellsAs, Is.EqualTo(new[] { "small", "medium", "large" }), "sold as get-menu offers it, by the floors that stand: a free disk comes and goes with the jobs");
-        Assert.That(Placement.Room(large with { DiskBytes = 100 * GiB }, disked, [cam], []).Offered, Is.True);
-        Assert.That(short_.Next!.StoppedBy.Select(st => st.Floor), Is.EqualTo(new[] { "device_memory", "host_memory", "disk" }));
-        Assert.That(short_.Next.StoppedBy[2], Is.EqualTo(new Stop("disk", NeedsBytes: 200 * GiB, HasBytes: 60 * GiB)), "the next size's disk against the node's latest free disk");
-        cam.FreeDiskBytes = null;
-        Assert.That(Placement.Sizes(cam, disked).Single().Next!.StoppedBy.Select(st => st.Floor), Is.EqualTo(new[] { "device_memory", "host_memory" }), "a node that says no free disk is not held to it");
-
-        Assert.That(Placement.Room(small, menu, [cam], []), Is.EqualTo((true, true)), "small is sold on the large card: no card is kept for a larger size");
-
-        var old = new NodeRecord { Id = "n-2", Name = "old", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 64 * GiB, Devices = [Device("gpu-0", 24 * GiB, "12.4")] };
-        var stopped = Placement.Sizes(old, menu).Single();
-        Assert.That(stopped.SellsAs, Is.EqualTo(new[] { "small" }));
-        Assert.That(stopped.Next!.StoppedBy.Single(), Is.EqualTo(new Stop("compute", NeedsCompute: "cuda 12.8", HasCompute: "cuda 12.4")), "medium's memory it has; its CUDA is too old");
-    }
-
-    [Test]
     public async Task The_bill_runs_on_the_platforms_clock_not_the_nodes()
     {
         var (a, agent, node, orderId) = await PlacedOnOwnNode("lab-a");

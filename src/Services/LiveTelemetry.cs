@@ -60,12 +60,12 @@ public sealed class LiveTelemetry
     private readonly List<Listener> _listeners = [];
     private readonly Dictionary<string, DateTime> _toldAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> _orderToldAt = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (DateTime At, string Text, string? Sizes, DateTime Observed)> _nodeTold = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (DateTime At, string Text, DateTime Observed)> _nodeTold = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTime At, HashSet<long> Seqs)> _logsTold = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Account, string Use), DateTime> _keyUseToldAt = new();
     private JsonObject? _menu;
     private string? _menuText;
-    /// <summary>Each account's own menu (spec#290, #291): the cards on its own nodes, and while market.own_nodes_only holds only its own nodes counted, from the latest read, and the last told to its streams.</summary>
+    /// <summary>Each account's own menu (spec#290, #291): the cards on its own nodes, from the latest read, and the last told to its streams.</summary>
     private Func<string, object>? _mine;
     private readonly Dictionary<string, (string Text, JsonObject Envelope)> _accountMenus = new(StringComparer.Ordinal);
 
@@ -201,18 +201,16 @@ public sealed class LiveTelemetry
 
     /// <summary>
     /// Tells one of an account's own nodes' readings, as get-node shows them (<see cref="Platform.Views.NodeReadingsView"/>), to that
-    /// account's streams alone (spec#280): a reading at most once every <see cref="ReadingsEvery"/> a node; a menu's moving its sizes
-    /// (<paramref name="menuMoved"/>) whenever they differ from the last told; never readings older than the last told. Never kept: a stream that opens later hears the next
-    /// reading, and get-node reads the node as it stands. Whether it was told.
+    /// account's streams alone (spec#280): a reading at most once every <see cref="ReadingsEvery"/> a node, never readings older than the
+    /// last told. Never kept: a stream that opens later hears the next reading, and get-node reads the node as it stands. Whether it was told.
     /// </summary>
-    public bool TellNodeReadings(string account, string nodeId, JsonObject view, DateTime observedAt, DateTime now, bool menuMoved = false)
+    public bool TellNodeReadings(string account, string nodeId, JsonObject view, DateTime observedAt, DateTime now)
     {
         var text = view.ToJsonString();
-        var sizes = view["sizes"]?.ToJsonString();
         lock (_gate)
         {
-            if (_nodeTold.TryGetValue(nodeId, out var last) && (last.Text == text || observedAt < last.Observed || (menuMoved ? last.Sizes == sizes : now - last.At < ReadingsEvery))) return false;
-            _nodeTold[nodeId] = (now, text, sizes, observedAt);
+            if (_nodeTold.TryGetValue(nodeId, out var last) && (last.Text == text || observedAt < last.Observed || now - last.At < ReadingsEvery)) return false;
+            _nodeTold[nodeId] = (now, text, observedAt);
             var envelope = Envelope(ReadingsType, view.DeepClone(), now);
             foreach (var l in _listeners.Where(l => !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal)))
                 l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());

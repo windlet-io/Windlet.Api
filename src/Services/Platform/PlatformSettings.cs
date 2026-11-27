@@ -87,7 +87,6 @@ public static partial class PlatformSettings
     public const string JobsRelayGibPerOrder = "jobs.relay_gib_per_order";
     public const string JobsLandedPerOrder = "jobs.landed_per_order";
     public const string JobsOrderTokenSeconds = "jobs.order_token_seconds";
-    public const string MarketOwnNodesOnly = "market.own_nodes_only";
     public const string MarketIdleNodeSeconds = "market.idle_node_seconds";
     public const string MarketMenuStepBytes = "market.menu_step_bytes";
     public const string MarketOwnDiskBytes = "market.own_disk_bytes";
@@ -142,12 +141,10 @@ public static partial class PlatformSettings
             "How much one order's port may carry through the gateway, both directions counted, read when the gateway routes a request: past it, its requests are refused in words, and one open is cut. The gateway counts afresh when it restarts, so this is a guard and not a meter. Not priced yet: the gateway's logs say what orders carry, so a price can be set from real figures.", null),
         new(JobsOrderTokenSeconds, "How long an order token lasts", "seconds", 300, 60, 3600,
             "How long a token issue-order-token answers reaches its order's port, read when it is issued: a token already issued keeps its own expiry. Nothing ends a token before then but its order ending, so this is how long a server that should no longer reach the port still can; an hour at most."),
-        new(MarketOwnNodesOnly, "Own nodes only", Flag, 0, 0, 1,
-            "1: every node takes only orders of the account it is registered on, a person's or a workspace's, and an account's get-menu, short_of and waits_for count only its own nodes (behavioralstate/spec#290, the private fleet). 0: an order is placed on any account's node that fits, the marketplace. An order already placed stays where it is."),
         new(MarketIdleNodeSeconds, "Idle node notice", "seconds", 1800, 0, 604800,
             "How long a node may be open and up with no order placed on it before the market says it is idle (behavioralstate/spec#333): get-nodes and get-node then give its idle_since, and its account's stream tells NodeChanged (event NodeIdled), once for the stretch, until an order is placed on it (NodeIdleEnded) or it is closed, retired or lost, each told as its own change. A rented machine left on is charged by its provider all that time. 0: no node is ever said idle. A node already said idle stays so until its stretch ends."),
         new(MarketMenuStepBytes, "Menu step", "bytes", 5 * GiB, 0, 100 * GiB,
-            "The step a node's free disk and image room move by before its readings read the menu again for its account's stream (Menu): a figure that hovers within a step reads nothing again. 0: every move reads it. get-menu tells the exact figures whatever this says. Applies to the streams from the next readings."),
+            "The step a node's free disk moves by before its readings read the menu again for its account's stream (Menu): a figure that hovers within a step reads nothing again. 0: every move reads it. get-menu tells the exact figures whatever this says. Applies to the streams from the next readings."),
         new(MarketOwnDiskBytes, "Own card disk", "bytes", 50 * GiB, GiB, 10240 * GiB,
             "The disk an order by one of the account's own cards (run-job's Model, behavioralstate/spec#291) takes when it names no DiskBytes, and the disk get-menu's own_models states and counts its free cards by (behavioralstate/spec#308). A freshly onboarded machine should hold it, since a size's disk is what the marketplace sells and not what a team's own machine has free. An order names less, or more up to get-menu's max_disk_bytes, with DiskBytes. Keep it at most max_disk_bytes: above it, an order that names no DiskBytes is refused, naming this setting. Applies to get-menu and to orders taken from the next read; an order taken keeps its disk."),
         new(MarketOwnJobMemoryBytes, "Own card job memory", "bytes", 4 * GiB, GiB, 1024 * GiB,
@@ -194,9 +191,6 @@ public static partial class PlatformSettings
 
     public static string Text(IReadOnlyList<PlatformSetting> set, string name) =>
         Find(name)!.TextOf(set.FirstOrDefault(s => s.Name == name));
-
-    /// <summary>Whether every node takes only its own account's orders (market.own_nodes_only, spec#290).</summary>
-    public static bool OwnNodesOnly(IReadOnlyList<PlatformSetting> set) => Value(set, MarketOwnNodesOnly) == 1;
 
     public static long Value(IReadOnlyList<PlatformSetting> set, string name) =>
         Find(name)!.ValueOf(set.FirstOrDefault(s => s.Name == name));

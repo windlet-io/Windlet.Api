@@ -8,8 +8,7 @@ namespace Windlet.Tests;
 
 /// <summary>
 /// An account's own cards (spec#291, the private fleet): get-menu lists the cards on the account's own nodes by model, run-job's Model orders
-/// one with no platform offer naming it, at no price, and the order waits for and is placed on the account's own nodes alone, whatever
-/// market.own_nodes_only says.
+/// one with no platform offer naming it, at no price, and the order waits for and is placed on the account's own nodes alone.
 /// </summary>
 [TestFixture]
 public class OwnCardTests
@@ -88,7 +87,7 @@ public class OwnCardTests
         var order = Guid.NewGuid().ToString();
         var sent = await RunJob(order, new { Model = "nvidia h100 80gb hbm3 " });
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
-        Assert.That(await WaitsFor(order), Is.EqualTo(new[] { Placement.ShortDown }), "only its own card serves it, and its node is not up: the stranger's free H100 never takes it, with market.own_nodes_only off");
+        Assert.That(await WaitsFor(order), Is.EqualTo(new[] { Placement.ShortDown }), "only its own card serves it, and its node is not up: the stranger's free H100 never takes it");
 
         await Node(_renter, "own-h100-2", Card(H100));
         h100 = (await OwnModels()).EnumerateArray().Single();
@@ -98,8 +97,9 @@ public class OwnCardTests
         var board = await Testbed.Json(await _factory.AsPlatform().GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
         var queued = board.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order);
         var accepted = queued.GetProperty("accepted").EnumerateArray().Single();
-        Assert.That((accepted.GetProperty("offer").GetString(), accepted.GetProperty("price_per_second").GetDouble(), accepted.GetProperty("device_names")[0].GetString()),
-            Is.EqualTo((Placement.OwnOffer, 0d, H100)), "market-pm places it by the card's name, on the account's own nodes, at no price");
+        Assert.That((accepted.GetProperty("offer").GetString(), accepted.GetProperty("device_names")[0].GetString()),
+            Is.EqualTo((Placement.OwnOffer, H100)), "market-pm places it by the card's name, on the account's own nodes");
+        Assert.That(accepted.TryGetProperty("price_per_second", out _), Is.False, "market-pm orders by no price (spec#373)");
         Assert.That(queued.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(80 * GiB), "the card's own device memory");
     }
 
@@ -248,7 +248,7 @@ public class OwnCardTests
     }
 
     [Test]
-    public async Task Onboarding_a_machine_on_an_account_says_first_what_any_of_its_own_cards_needs_whatever_the_model()
+    public async Task Onboarding_a_machine_on_an_account_says_what_any_of_its_own_cards_needs_whatever_the_model()
     {
         var sent = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "own-needs" }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
@@ -260,8 +260,9 @@ public class OwnCardTests
             Assert.That(own.GetProperty("disk_gib").GetInt64(), Is.EqualTo(50 + 25 + 50), "the system's, the 25 GiB image bound's images and the larger of the 50 GiB floor and market.own_disk_bytes");
             Assert.That((own.GetProperty("memory_gib").GetInt64(), own.GetProperty("job_memory_gib").GetInt64(), own.GetProperty("image_bound_gib").GetInt64()), Is.EqualTo((12L, 4L, 25L)),
                 "the host's 8 GiB and the 4 GiB a job holds when its order names no memory, as Windlet.Node's DEFAULT_JOB_MEMORY");
-            Assert.That(own.GetProperty("link_bytes_per_second").ValueKind, Is.EqualTo(JsonValueKind.Null));
-            Assert.That(answer.GetProperty("note").GetString(), Does.Contain("offer own with no model").And.Contain("image_bound_bytes").And.Contain("is no floor"));
+            Assert.That(own.TryGetProperty("link_bytes_per_second", out _), Is.False, "no link is asked");
+            Assert.That(answer.GetProperty("needs").GetArrayLength(), Is.EqualTo(1), "no entry per offer (spec#373)");
+            Assert.That(answer.GetProperty("note").GetString(), Does.Contain("offer own with no model").And.Contain("image_bound_bytes").And.Not.Contain("each offer"));
         });
     }
 
@@ -415,16 +416,11 @@ public class OwnCardTests
         Assert.That(open.TryGetProperty("own_models", out var none) ? none.ValueKind : JsonValueKind.Null, Is.EqualTo(JsonValueKind.Null));
     }
 
-    [TestCase(0)]
-    [TestCase(1)]
-    public async Task An_accounts_menu_says_no_order_is_charged_and_run_jobs_impact_is_the_jobs_alone_whatever_own_nodes_only_says(int ownOnly)
+    [Test]
+    public async Task An_accounts_menu_says_no_order_is_charged_and_run_jobs_impact_is_the_jobs_alone()
     {
         await Node(_renter, "own-h100", Card(H100));
-        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
         using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
-        var set = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = ownOnly }));
-        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
-        try
         {
             var mine = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
             var catalogue = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/commands"));
@@ -442,10 +438,6 @@ public class OwnCardTests
                     Assert.That(impact.GetProperty("warning").GetString(), Does.Contain("about the job, not money").And.Contain("pass --yes"), "an agent with no terminal is told what to do");
                 }
             });
-        }
-        finally
-        {
-            await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 0 }));
         }
     }
 

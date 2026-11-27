@@ -29,7 +29,7 @@ from e2e_support import API, ES, INDEX, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, fa
 
 last_ms = 0
 NODE = "e2e-order-live"
-NODE_VIEW = {"node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "settings_said", "sizes", "image_bound_bytes", "image_room_bytes", "download_bytes_per_second", "download_measured_at", "free_disk_bytes", "floors"}
+NODE_VIEW = {"node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "settings_said", "image_bound_bytes", "image_room_bytes", "download_bytes_per_second", "download_measured_at", "free_disk_bytes"}
 MODEL = "NVIDIA A100 80GB PCIe"
 DEVICE = "GPU-e2e-ol-0"
 POINT = {"order", "at", "utilisation_pct", "memory_used_bytes", "memory_total_bytes", "power_w", "temperature_c"}
@@ -233,7 +233,7 @@ s, detail = http("GET", f"{API}/api/best/tenants/{renter}/queries/get-node?node=
 if s != 200:
     fail(f"get-node answered {s}: {str(detail)[:300]}")
 last = own[-1][2]["data"]
-for key in ("driver", "build", "host_memory_bytes", "contract", "held", "failed_build", "sizes", "job_network", "job_port", "job_land", "draining"):
+for key in ("driver", "build", "host_memory_bytes", "contract", "held", "failed_build", "job_network", "job_port", "job_land", "draining"):
     if last[key] != detail["node"].get(key):
         fail(f"NodeReadings' {key} is {last[key]!r} where get-node shows {detail['node'].get(key)!r}")
 if outside.of("NodeReadings") or charts.of("NodeReadings"):

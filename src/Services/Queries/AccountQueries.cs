@@ -31,7 +31,7 @@ public static class AccountQueries
             "ended_at": { "type": ["string", "null"], "format": "date-time" },
             "outcome": { "type": ["string", "null"], "enum": ["finished", "failed", "stopped", "lost", null] },
             "reason": { "type": ["string", "null"] },
-            "waits_for": { "type": ["array", "null"], "items": { "type": "string", "enum": ["not_offered", "network", "port", "land", "image", "booked", "owner", "disk", "draining", "contract", "down"] }, "description": "While it waits for a node (queued and not placed), what it waits for, in get-menu's words, from the floors it was queued with, on the nodes it has not already tried (and, while market.own_nodes_only holds, only its own account's): not_offered, no such node on the market serves them; network, port, land or image, no node that serves them gives the network, port or landing it asked for or pulls its image; disk, none of those has its disk free; else short_of's reasons why they have no free card (booked, owner, draining, contract, down). Empty when a card could take it now, which happens within moments. Null once it is placed or ended, and on get-job-stats, which does not tell it. It waits until its deadline and then ends unplaced at no charge" },
+            "waits_for": { "type": ["array", "null"], "items": { "type": "string", "enum": ["not_offered", "network", "port", "land", "image", "booked", "owner", "disk", "draining", "contract", "down"] }, "description": "While it waits for a node (queued and not placed), what it waits for, in get-menu's words, from the floors it was queued with, on its own account's nodes it has not already tried: not_offered, no such node on the market serves them; network, port, land or image, no node that serves them gives the network, port or landing it asked for or pulls its image; disk, none of those has its disk free; else short_of's reasons why they have no free card (booked, owner, draining, contract, down). Empty when a card could take it now, which happens within moments. Null once it is placed or ended, and on get-job-stats, which does not tell it. It waits until its deadline and then ends unplaced at no charge" },
             "deadline_seconds": { "type": ["integer", "null"] },
             "land": { "type": "boolean", "description": "Whether what the order's job moves into /land reaches the account's storage as it runs" },
             "exit_code": { "type": ["integer", "null"], "description": "What its job exited with, once it finished: 0 is the job's own success, and any other number is the job's own failure, though outcome still says finished and it is billed as run (get-job-logs says why). Null for an order that did not finish, whose reason says why" },
@@ -65,45 +65,6 @@ public static class AccountQueries
         }
         """;
 
-    /// <summary>What each device of a node is sold as and what stops the next size, on the host space and the fleet's (<see cref="Views.Sizes"/>).</summary>
-    internal const string SizesSchema = """
-        {
-          "type": "array",
-          "description": "What each device is sold as, by its id: sells_as, every size on the menu it and its node meet, smallest first (an order is placed on the smallest device that holds it); next, the next size up and every floor that stops it, the node's latest free disk among them when it is under the size's disk (null when no size is larger). A device meets a device memory floor 3% short of it, which the driver keeps.",
-          "items": {
-            "type": "object",
-            "required": ["device", "sells_as", "next"],
-            "properties": {
-              "device": { "type": "string" },
-              "device_name": { "type": ["string", "null"], "description": "The name the node reports the card by" },
-              "offer": { "type": ["string", "null"], "description": "The offer whose device_names name the card, the one GPU model it sells as (get-menu's offers); null when no offer names it, so it sells as no offer until an administrator adds its name to one" },
-              "sells_as": { "type": "array", "items": { "type": "string" } },
-              "next": {
-                "type": ["object", "null"],
-                "required": ["size", "stopped_by"],
-                "properties": {
-                  "size": { "type": "string" },
-                  "stopped_by": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "required": ["floor"],
-                      "properties": {
-                        "floor": { "type": "string", "enum": ["device_memory", "compute", "host_memory", "disk", "image_room", "download"] },
-                        "needs_bytes": { "type": ["integer", "null"], "description": "device_memory: what the device must report (the floor less 3%); host_memory, disk and image_room: the size's floor; download: the size's floor in bytes a second." },
-                        "has_bytes": { "type": ["integer", "null"], "description": "What the device reports, the host memory the node's jobs share (null when it did not say), the node's latest free disk, the most image it pulls now (image_room: the lower of its image bound and its room, null when it said neither) or the speed its link measured (download, bytes a second, null when it measured none)." },
-                        "needs_compute": { "type": ["string", "null"], "description": "compute: the API and version the size takes, such as cuda 12.8." },
-                        "has_compute": { "type": ["string", "null"], "description": "compute: the device's own of that API, null when it offers none." }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-        """;
-
     private static string NodeSchema => $$"""
         {
           "type": "object",
@@ -119,7 +80,7 @@ public static class AccountQueries
             "observed_at": { "type": ["string", "null"], "format": "date-time" },
             "idle_since": { "type": ["string", "null"], "format": "date-time", "description": "Since when the node has been idle: open and up with no order placed on it for longer than the platform allows (market.idle_node_seconds, spec#333). Null while it is not. A machine rented from a provider is charged by that provider all this time: give it back by io.windlet.workflows.rent-a-machine-on-your-cloud's last steps, or close the node. NodeChanged tells its start (event NodeIdled). It ends when an order is placed on the node (NodeChanged, event NodeIdleEnded), when it is closed or retired (NodeChanged, NodeClosed or NodeRetired) or when it is lost (NodeStateChanged)." },
             "devices": { "type": "array", "items": {{DeviceSchema}} },
-            "host_memory_bytes": { "type": ["integer", "null"], "description": "The host memory the node's jobs share, as its latest readings said. Null: they said none, and it takes no size with a host memory floor (a build from before it said, which the platform holds: see held)." },
+            "host_memory_bytes": { "type": ["integer", "null"], "description": "The host memory the node's jobs share, as its latest readings said; each job of an order by one of the account's cards holds market.own_job_memory_bytes of it. Null: they said none, and it takes no such order (a build from before it said, which the platform holds: see held)." },
             "job_port": { "type": "boolean", "description": "Whether the node offers an order a port, as its latest readings said, which it says while it holds its tunnel to the gateway (its WINDLET_JOB_NETWORK, on a platform that serves ports): an order with Port goes only to a node that does" },
             "job_land": { "type": "boolean", "description": "Whether the node takes what a job moves into /land as it runs, as its latest readings said" },
             "job_network": { "type": "boolean", "description": "Whether the node offers an order a network, as its latest readings said (its WINDLET_JOB_NETWORK, on an engine that holds it closed): an order with Network sites goes only to a node that does, and its downloads leave through the node's connection" },
@@ -132,38 +93,7 @@ public static class AccountQueries
             "image_room_bytes": { "type": ["integer", "null"], "description": "The room for images on the disk its container engine pulls to, past its WINDLET_DISK_FLOOR, as its latest readings said; null: the engine did not say. While an order runs on it, that order's image is not in it" },
             "free_disk_bytes": { "type": ["integer", "null"], "description": "The free disk its orders' disks are made on, as its latest readings said, before what the orders placed on it hold; null: the node did not say. An order's disk (run-job's DiskBytes, or own_models' disk_bytes) waits, saying disk, while no node has it free" },
             "download_bytes_per_second": { "type": ["integer", "null"], "description": "The speed its link measured to the platform's registry when it started; null: it measured none" },
-            "download_measured_at": { "type": ["string", "null"], "format": "date-time" },
-            "sizes": {{SizesSchema}},
-            "floors": {{FloorsSchema}}
-          }
-        }
-        """;
-
-    /// <summary>The node floors get-node and get-nodes give each size (spec#287).</summary>
-    internal const string FloorsSchema = """
-        {
-          "type": "array",
-          "description": "Each size's node floors against this node's own figures (spec#287), smallest size first: the node is offered at a size only while it meets every one. host_memory is the host memory its jobs share (WINDLET_JOB_MEMORY); image_room the most image it pulls, the lower of image_bound_bytes (WINDLET_IMAGE_BOUND) and image_room_bytes (the engine disk's room past WINDLET_DISK_FLOOR: free disk where Docker keeps its images, or a lower WINDLET_DISK_FLOOR, raises it); download the speed its link measured, in bytes a second (a faster connection raises it; the node measures it when it starts). A floor the platform has not set is not listed. While an order runs on the node its image is not in the room it says, so image_room holds as it was until its orders end.",
-          "items": {
-            "type": "object",
-            "required": ["size", "met", "floors"],
-            "properties": {
-              "size": { "type": "string" },
-              "met": { "type": "boolean", "description": "Whether the node meets every floor of the size" },
-              "floors": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": ["floor", "needs", "met"],
-                  "properties": {
-                    "floor": { "type": "string", "enum": ["host_memory", "image_room", "download"] },
-                    "needs": { "type": "integer", "description": "The size's floor: bytes, or bytes a second for download" },
-                    "has": { "type": ["integer", "null"], "description": "The node's own figure; null when it said none, which meets no floor" },
-                    "met": { "type": "boolean" }
-                  }
-                }
-              }
-            }
+            "download_measured_at": { "type": ["string", "null"], "format": "date-time" }
           }
         }
         """;
@@ -208,14 +138,11 @@ public static class AccountQueries
     {
         var queued = orders.Where(Views.Waiting).ToList();
         if (queued.Count == 0) return new Dictionary<string, IReadOnlyList<string>>();
-        var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
-        if (!settingsRead) return null;
-        var ownOnly = PlatformSettings.OwnNodesOnly(set);
         var (nodesRead, nodes) = await market.TryGetKeyedNodesAsync();
         var (placedRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
         var (outputsRead, outputs) = placedRead ? await market.TryGetPendingOutputOrdersAsync() : (false, []);
         if (!outputsRead) return null;
-        return queued.ToDictionary(o => o.Id, o => Placement.WaitsFor(o, menu, Placement.For(o, nodes, ownOnly), placed, outputs), StringComparer.Ordinal);
+        return queued.ToDictionary(o => o.Id, o => Placement.WaitsFor(o, menu, Placement.Own(nodes, o.AccountId), placed, outputs), StringComparer.Ordinal);
     }
 
     /// <summary>The most jobs get-usage's team view reads of one node in its window; a node that ran as many reads null, so a shorter window is asked rather than a count cut short.</summary>
@@ -447,11 +374,8 @@ public static class AccountQueries
             Execute: async (tenant, _) =>
             {
                 var (read, nodes) = await market.TryGetNodesAsync(tenant, withReadings: true);
-                var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
-                var (placedRead, placed) = await market.TryGetLivePlacedOrdersAsync();
-                if (!read || !settingsRead || !placedRead) return Unreadable();
-                var sized = menu.SetBy(set);
-                return QueryResult.Ok(new { nodes = nodes.Select(n => Views.Node(n, sized, placed)).ToArray() });
+                if (!read) return Unreadable();
+                return QueryResult.Ok(new { nodes = nodes.Select(Views.Node).ToArray() });
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -477,10 +401,8 @@ public static class AccountQueries
                 if (!read) return Unreadable();
                 if (node is null) return QueryResult.Missing("NODE_NOT_FOUND", $"No node '{name}' on this account. get-nodes lists them.");
                 var (ordersRead, orders) = await market.TryGetOrdersOnNodeAsync(node.Id, 200);
-                var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
-                var (placedRead, placed) = await market.TryGetLivePlacedOrdersAsync();
-                if (!ordersRead || !settingsRead || !placedRead) return Unreadable();
-                return QueryResult.Ok(new { node = Views.Node(node, menu.SetBy(set), placed), workloads = orders.Select(o => Views.Workload(o, tenant)).ToArray() });
+                if (!ordersRead) return Unreadable();
+                return QueryResult.Ok(new { node = Views.Node(node), workloads = orders.Select(o => Views.Workload(o, tenant)).ToArray() });
             }));
     }
 }

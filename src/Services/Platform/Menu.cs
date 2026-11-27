@@ -10,9 +10,7 @@ public sealed record Compute(string Api, string? Version = null);
 /// <summary>
 /// One size on the menu (behavioralstate/spec#64): a name, its floors and a price. The fee is already in <c>price_per_second</c>: the
 /// menu shows one price. An offer's floors are a size too (<see cref="Offer.Floors"/>), with <paramref name="DeviceNames"/>: then only a
-/// device whose reported name is one of them serves it, whatever its memory (spec#249). <paramref name="ImageRoomFloorBytes"/> and
-/// <paramref name="DownloadFloorBytesPerSecond"/> are what its node must meet (spec#287): the least image it can pull and the least speed
-/// its link measured; menu.json's sizes carry none, and no setting sets them (spec#373).
+/// device whose reported name is one of them serves it, whatever its memory (spec#249).
 /// </summary>
 public sealed record Size(
     string Name,
@@ -23,9 +21,7 @@ public sealed record Size(
     double Share,
     double PricePerSecond,
     long? DiskBytes,
-    IReadOnlyList<string>? DeviceNames = null,
-    long? ImageRoomFloorBytes = null,
-    long? DownloadFloorBytesPerSecond = null);
+    IReadOnlyList<string>? DeviceNames = null);
 
 /// <summary>
 /// One offer on the menu (behavioralstate/spec#249, #251): a GPU model pooled across every host's cards of it. <paramref name="Id"/> is the
@@ -107,26 +103,16 @@ public sealed class Menu
     public Size FloorsOf(Filter filter)
     {
         var accepted = Accepts(filter);
-        var by = SizeFor(filter.MemoryBytes);
         return new Size(filter.Id, filter.Description, filter.MemoryBytes, filter.Compute, filter.HostMemoryBytes, 1,
-            accepted.Count == 0 ? 0 : accepted.Max(o => o.PricePerSecond), filter.DiskBytes, [.. accepted.SelectMany(o => o.DeviceNames)], by?.ImageRoomFloorBytes, by?.DownloadFloorBytesPerSecond);
+            accepted.Count == 0 ? 0 : accepted.Max(o => o.PricePerSecond), filter.DiskBytes, [.. accepted.SelectMany(o => o.DeviceNames)]);
     }
 
-    /// <summary>The size a device memory makes a card (spec#287): the largest whose memory floor it meets, as a card sells (<see cref="Placement.MeetsMemory"/>); null under the smallest.</summary>
-    public Size? SizeFor(long memoryBytes) => Sizes.Where(s => Placement.MeetsMemory(memoryBytes, s.MemoryBytes)).MaxBy(s => s.MemoryBytes);
-
-    /// <summary>Every set of floors a node's readings may move the room of: each size, each offer and what each filter's orders are placed by.</summary>
-    public IEnumerable<Size> AllFloors => Sizes.Concat(Offers.Select(o => o.Floors)).Concat(Filters.Select(FloorsOf));
-
     /// <summary>
-    /// What disk_most_bytes and image_most_bytes round down to (market.menu_step_bytes, spec#298): its default until the settings lay theirs
-    /// on (<see cref="SetBy"/>), never menu.json's. 0 is the exact figure.
+    /// The step the streams' feeder compares a node's free disk by (market.menu_step_bytes, spec#298): its default until the settings lay
+    /// theirs on (<see cref="SetBy"/>), never menu.json's. 0 compares the exact figure. get-menu tells the exact figures whatever it is.
     /// </summary>
     [JsonIgnore]
     public long StepBytes { get; init; } = PlatformSettings.Find(PlatformSettings.MarketMenuStepBytes)!.Default;
-
-    /// <summary>A figure in whole steps of <see cref="StepBytes"/>, or as it is when the step is 0.</summary>
-    public long Stepped(long bytes) => StepBytes > 0 ? bytes / StepBytes * StepBytes : bytes;
 
     /// <summary>How many steps a figure holds, or the figure itself when the step is 0: what the streams' feeder compares a node's readings by.</summary>
     public long Steps(long bytes) => StepBytes > 0 ? bytes / StepBytes : bytes;

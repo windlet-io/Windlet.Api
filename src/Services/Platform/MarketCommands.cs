@@ -223,20 +223,19 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <summary>
     /// An order by its account's own card (spec#291, the private fleet): Model, a device name a node of the account on the market reports, as
     /// get-menu's own_models lists them, whitespace and case aside. Its floors are that card's (<see cref="Placement.OwnCard"/>), with the disk
-    /// <see cref="Placement.OwnDisk"/> says unless DiskBytes names another. Placed only on the account's own nodes,
-    /// whatever market.own_nodes_only says, at no price. Refused, naming the account's own models, when none reports it; and, naming
+    /// <see cref="Placement.OwnDisk"/> says unless DiskBytes names another. Placed only on the account's own nodes, at no price. Refused, naming the account's own models, when none reports it; and, naming
     /// market.own_job_memory_bytes and the node setting that raises it, when every node with the card gives its jobs less memory than one holds (spec#312).
     /// </summary>
     private async Task<(Size Floors, string Label)> OwnCardAsync(Menu setMenu, string model, string tenantId)
     {
         var (read, nodes) = await market.TryGetKeyedNodesAsync();
         if (!read) throw new PlatformUnavailableException("The account's nodes could not be read; try again in a moment.");
-        var models = Placement.OwnModels(Placement.Own(nodes, tenantId, true));
+        var models = Placement.OwnModels(Placement.Own(nodes, tenantId));
         var card = models.FirstOrDefault(m => string.Equals(m.Name, model.Trim(), StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidPayloadException(models.Count == 0
                 ? $"Model: no node of this account reports a card, so none is named '{model}'. A node shows its card once it reports its readings (get-nodes), so a node already registered need only come up, and registering its name again replaces its key. A new machine comes on with onboard-node, which the account's owner, anyone in a workspace, or their agent sends, or with register-node, which its signed-in owner sends. Then read get-menu's own_models."
                 : $"Model: no node of this account reports a card named '{model}'. Its cards are {string.Join(", ", models.Select(m => m.Name))}: read get-menu's own_models and copy a model as it is.", new { field = "Model" });
-        var pools = Placement.Own(nodes, tenantId, true).Where(n => n.OnMarket && n.KeyHash is not null && n.Devices.OfType<JsonObject>().Any(d => Placement.Named(d, [card.Name]))).Select(n => n.HostMemoryBytes).ToList();
+        var pools = Placement.Own(nodes, tenantId).Where(n => n.OnMarket && n.KeyHash is not null && n.Devices.OfType<JsonObject>().Any(d => Placement.Named(d, [card.Name]))).Select(n => n.HostMemoryBytes).ToList();
         if (pools.Count > 0 && pools.All(p => p is { } pool && pool < setMenu.OwnJobMemoryBytes))
             throw new InvalidPayloadException($"Model: each job of an order by one of the account's own cards holds {Gib(setMenu.OwnJobMemoryBytes)} of its node's job memory (the platform's market.own_job_memory_bytes), and no node of this account with a card named '{card.Name}' gives its jobs that much: the most is {Gib(pools.Max()!.Value)}. Give a node's jobs more memory with set-node-setting's job_memory_bytes (io.windlet.workflows.change-a-node-setting), or have an administrator lower market.own_job_memory_bytes.",
                 new { field = "Model", job_memory_bytes = setMenu.OwnJobMemoryBytes, largest_job_memory_bytes = pools.Max() });
@@ -254,10 +253,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     private async Task HeldSomewhereAsync(Size floors, string label, long imageBytes, string tenantId)
     {
         var (read, all) = await market.TryGetKeyedNodesAsync();
-        var nodes = Placement.Own(all, tenantId, true);
+        var nodes = Placement.Own(all, tenantId);
         var (placedRead, placed) = read ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
         if (!read || !placedRead) return;
-        var serving = nodes.Where(n => Placement.Serves(n, floors, menu, placed)).ToList();
+        var serving = nodes.Where(n => Placement.Serves(n, floors)).ToList();
         if (serving.Count == 0 || serving.Any(n => Placement.HoldsImage(n, imageBytes))) return;
         var largest = serving.Max(n => n.ImageBoundBytes!.Value);
         throw new InvalidPayloadException($"Image: its layers are {Gigabytes(imageBytes)} as the registry holds them, and no node of this account's with a card of {label} pulls an image that large: the largest any takes is {Gigabytes(largest)}. Make the image smaller (build it on a runtime get-runtimes lists and keep only what the job needs), or order it again later.",
@@ -480,16 +479,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var said = request.Data as JsonObject ?? [];
         var jobMemory = Number(said, nameof(NodeOnboarding.OwnerSettings.JobMemoryGiB));
         var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
-        if (!settingsRead) throw new PlatformUnavailableException("The sizes' floors could not be read; try again in a moment.");
-        // A node is offered at a size only while its image bound meets the size's image room floor (spec#287): one under every size's sells none, and a size with no floor sells to any.
-        var imageBound = Number(said, nameof(NodeOnboarding.OwnerSettings.ImageBoundGiB)) ?? NodeOnboarding.DefaultImageBoundGiB;
-        var sizes = menu.SetBy(set).Sizes;
-        var smallestRoom = sizes.Any(s => s.ImageRoomFloorBytes is null) ? null : sizes.MinBy(s => s.ImageRoomFloorBytes);
-        if (imageBound * (1L << 30) < smallestRoom?.ImageRoomFloorBytes)
-            throw new InvalidPayloadException($"ImageBoundGiB: a node that pulls images of at most {imageBound} GiB{(said[nameof(NodeOnboarding.OwnerSettings.ImageBoundGiB)] is null ? " (the node's default)" : "")} sells no size, and the smallest, {smallestRoom!.Name}, needs a node that pulls {smallestRoom.ImageRoomFloorBytes / (1L << 30)} GiB. Give it that or more, on a disk with that much room past DiskFloorGiB.", new { field = "ImageBoundGiB" });
-        var smallest = menu.Sizes.Where(s => s.HostMemoryBytes is not null).MinBy(s => s.HostMemoryBytes);
-        if (jobMemory * (1L << 30) < smallest?.HostMemoryBytes)
-            throw new InvalidPayloadException($"JobMemoryGiB: a node with {jobMemory} GiB for its jobs sells no size, and the smallest, {smallest!.Name}, needs {smallest.HostMemoryBytes / (1L << 30)} GiB. Give it that or more, or leave it out for the machine's memory less {NodeOnboarding.ReservedGiB}.", new { field = "JobMemoryGiB" });
+        if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
         var token = Keys.Mint();
         var hash = Keys.Sha256Hex(token);
         var expiresAt = DateTime.UtcNow.AddMinutes(Math.Max(1, settings.NodeOnboardingMinutes));
@@ -502,7 +492,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new PlatformUnavailableException($"The onboarding is not confirmed yet: read {ReadNode} in a moment, and send onboard-node again for a new startup script if it shows no onboarding.");
         if (request.Data is JsonObject data) data["CorrelationId"] = nodeId;
         var owner = new NodeOnboarding.OwnerSettings(Number(said, nameof(NodeOnboarding.OwnerSettings.DiskFloorGiB)), Number(said, nameof(NodeOnboarding.OwnerSettings.ImageBoundGiB)), jobMemory);
-        answers.Put(request.Id, NodeOnboarding.Pending(account, name, token, expiresAt, owner, NodeOnboarding.NeedsOf(menu.SetBy(set), owner, opensOnClaim), opensOnClaim));
+        answers.Put(request.Id, NodeOnboarding.Pending(account, name, token, expiresAt, owner, NodeOnboarding.NeedsOf(menu.SetBy(set), owner), opensOnClaim));
     }
 
     /// <summary>How to read a node back, on either lane.</summary>

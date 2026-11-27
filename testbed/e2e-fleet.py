@@ -332,24 +332,24 @@ if reading[1].get("type") != "NodeReadings" or "id" in reading[1] or reading[1][
 print(f"ok: the node's reading arrived on the admin lane's stream {reading[0] - told:.2f} s after it was sent, with no id, showing its driver and device")
 
 # 3b. A node of an earlier release still names its owner's smallest size in its readings: they are taken and the size ignored
-# (spec#255), so its A100 is still sold as small and market-pm's board carries nothing of it.
+# (spec#255): get-fleet-node names no size (spec#373), and market-pm's board carries nothing of it.
 for smallest in ("xlarge", "huge"):
     if readings(key, smallest=smallest) != 201:
         fail(f"readings naming the smallest size {smallest} were refused")
-sells, on_board = None, None
+fleet_node, on_board = None, None
 for _ in range(30):
     s, fleet_read = http("GET", f"{LANE}/queries/get-fleet-node?node={NAME}", headers={"X-Api-Key": PLATFORM_KEY})
-    sells = next((d.get("sells_as") for d in (fleet_read or {}).get("node", {}).get("sizes", [])), None) if s == 200 else None
+    fleet_node = (fleet_read or {}).get("node") if s == 200 else None
     s, board = http("GET", f"{LANE}/queries/get-market-board", headers={"X-Api-Key": PLATFORM_KEY})
     on_board = next((n for n in (board or {}).get("nodes", []) if n.get("name") == NAME), None) if s == 200 else None
-    if sells and "small" in sells and on_board is not None:
+    if fleet_node and on_board is not None:
         break
     time.sleep(1)
-if not sells or "small" not in sells:
-    fail(f"get-fleet-node does not sell the A100 as small after readings naming xlarge as the smallest size: {sells}")
+if not fleet_node or any(k in fleet_node for k in ("sizes", "floors")):
+    fail(f"get-fleet-node is missing the node or still names its sizes or floors: {sorted(fleet_node or {})}")
 if on_board is None or any(k.startswith("smallest") for k in on_board):
     fail(f"get-market-board's node is missing or still carries a smallest size: {on_board}")
-print(f"ok: readings still naming a smallest size are taken and the size ignored: the A100 sells as {', '.join(sells)}, and market-pm's board names none")
+print("ok: readings still naming a smallest size are taken and the size ignored: get-fleet-node names no size or floor, and market-pm's board names none")
 
 # 3c. Its link (spec#165): the speed test's layer from the registry with get-speed-test's pull, the rate in its readings, on
 # get-fleet-node for the administrators.

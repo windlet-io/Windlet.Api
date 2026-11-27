@@ -44,7 +44,6 @@ public class OfferMenuTests
         Assert.That((floors.MemoryBytes, floors.HostMemoryBytes, floors.DiskBytes, floors.Compute), Is.EqualTo((cuda24.MemoryBytes, cuda24.HostMemoryBytes, cuda24.DiskBytes, cuda24.Compute)));
         Assert.That(floors.DeviceNames, Is.EquivalentTo(Shipped.Accepts(cuda24).SelectMany(o => o.DeviceNames)));
         Assert.That(floors.PricePerSecond, Is.EqualTo(Shipped.Accepts(cuda24).Max(o => o.PricePerSecond)), "held at the highest accepted price until placed, as run-job holds it");
-        Assert.That(Shipped.AllFloors.Select(f => f.Name), Is.SupersetOf(Shipped.Filters.Select(f => f.Id)), "spec#267: a filter's disk_most_bytes moves on its own disk floor");
     }
 
     [Test]

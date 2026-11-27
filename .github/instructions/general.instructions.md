@@ -50,13 +50,14 @@ holds every change to.
   stream. A node's facts are re-told verbatim. Nothing an account reads names a host, a node or a device; it may name the GPU model (get-menu's offers, spec#249), and an order names an offer, a filter or a size.
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from
   the environment or from the placeholders in `appsettings.Development.json`.
-- While the platform setting `market.own_nodes_only` holds (spec#290, the private fleet), a node takes only orders of the
-  account it is registered on, a person's or a workspace's: every reading of an account's own market goes through
-  `Placement.Own` (its `get-menu`, its stream's `Menu`, `short_of`, `job_port`, `job_network`, `job_land`, `waits_for` and
-  `run-job`'s image check), the same rule market-pm places by. The admin lane reads every node; the public surface's menu, query and stream, lists nothing while it holds (spec#295).
+- A node takes only orders of the account it is registered on, a person's or a workspace's (spec#290, #373; the setting
+  `market.own_nodes_only` is retired): every reading of an account's own market goes through `Placement.Own` (its `get-menu`,
+  its stream's `Menu`, `short_of`, `job_port`, `job_network`, `job_land`, `waits_for` and `run-job`'s image check), the same
+  rule market-pm places by. The admin lane reads every node; the public surface's menu, query and stream list nothing (spec#295).
+  No view names a size or a node floor (spec#373).
 - An order by an account's own card (spec#291: `run-job`'s `Model`, a card name `get-menu`'s `own_models` lists) is written
-  with the reserved accepted offer `own` (`Placement.OwnOffer`) at no price, and goes only to the account's own nodes whatever
-  `market.own_nodes_only` says (`Placement.For`, market-pm's `BoardOrder.ByOwnCard`); menu.json names no offer or filter
+  with the reserved accepted offer `own` (`Placement.OwnOffer`) at no price, and goes only to the account's own nodes
+  (`Placement.Own`, market-pm's `MarketDecisions`); menu.json names no offer or filter
   `own` (`OfferMenuTests`). Its disk is the `DiskBytes` it names, which may be less than the default and is at most
   `max_disk_bytes`, held against the node's free disk, or else `Placement.OwnDisk`, which `own_models` states and counts by.
 - A device meets a size's device memory floor 3% short of it at most (`Placement.MemoryTolerancePercent`), what the driver

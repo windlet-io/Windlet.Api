@@ -8,8 +8,8 @@ namespace Windlet.Services.Queries;
 /// <summary>The menu, an account's own (spec#373), and the public read of what a person should hear before they approve an agent.</summary>
 public static class MenuQueries
 {
-    /// <summary>get-menu's answer: what the streams push as the menu too (<see cref="LiveTelemetry"/>). With an account, while
-    /// market.own_nodes_only holds, of that account's own nodes alone (spec#290), and with the cards on its own nodes (spec#291).</summary>
+    /// <summary>get-menu's answer: what the streams push as the menu too (<see cref="LiveTelemetry"/>). With an account, of that
+    /// account's own nodes alone (spec#290), with the cards on its own nodes (spec#291).</summary>
     public static async Task<object> ReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, string? account = null) => (await TryReadAsync(menu, market, accounts, account)).Answer;
 
     /// <summary>The menu, and whether the store answered. A store that cannot answer leaves the menu readable for a query (nothing
@@ -34,10 +34,10 @@ public static class MenuQueries
         Func<string, object>? mine = read ? a => ViewOf(a) : null;
         return (read, ViewOf(account), held, shown, read ? placed : [], mine);
 
-        // The cards on the account's own nodes (spec#291), whatever market.own_nodes_only says, each counted by the floors run-job's Model holds an order of it to.
+        // The cards on the account's own nodes (spec#291), each counted by the floors run-job's Model holds an order of it to.
         IReadOnlyList<object> OwnModelsOf(string a)
         {
-            var own = Placement.Own(nodes, a, true);
+            var own = Placement.Own(nodes, a);
             return [.. Placement.OwnModels(own).Select(m =>
             {
                 var disk = Placement.OwnDisk(shown);
@@ -62,7 +62,7 @@ public static class MenuQueries
     /// </summary>
     internal static long? OwnDiskMostOf(Size card, Menu menu, IReadOnlyList<NodeRecord> own, IReadOnlyList<Order> placed, IReadOnlyList<Order> outputs)
     {
-        var can = own.Where(n => n.State == NodeStates.Up && !n.Draining && !NodeContract.Held(n) && Placement.Serves(n, card, menu, placed)).ToList();
+        var can = own.Where(n => n.State == NodeStates.Up && !n.Draining && !NodeContract.Held(n) && Placement.Serves(n, card)).ToList();
         if (can.Count == 0 || can.Any(n => n.FreeDiskBytes is null)) return null;
         var left = can.Max(n => Math.Max(0, n.FreeDiskBytes!.Value - Placement.HeldDisk(n.Id, placed, outputs)));
         return (menu.MaxDiskBytes ?? card.DiskBytes) is { } most ? Math.Min(left, most) : left;

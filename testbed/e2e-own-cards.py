@@ -1,6 +1,6 @@
 """OWN CARDS (spec#291, the private fleet): through the API, Windlet.Accounting, Windlet.Market, Windlet.Synchroniser and market-pm.
 
-An administrator sets market.own_nodes_only to 0, so that the rule under test is the order's own and not the setting's. Two throwaway accounts are keyed through the bus.
+market.own_nodes_only is no setting since spec#373: an account's orders go to its own nodes alone, always. Two throwaway accounts are keyed through the bus.
 1. A stranger brings up a node with a free H100. The first account, with no node, is refused an order by that model, told to register a machine with register-node.
 2. The account brings up its own node with the same card. Its get-menu lists it under own_models, up and free. The public surface serves no menu.
 3. Its order by the model, written in another case, goes to its own node, holding market.own_job_memory_bytes of its job memory (spec#312). The receipt says own at price 0, and the model shows taken on its menu.
@@ -8,11 +8,11 @@ An administrator sets market.own_nodes_only to 0, so that the rule under test is
 5. A model the account has none of is refused, naming the account's own, and so is a Model beside a Size.
 6. The first order runs to JobFinished and costs nothing, and get-usage names the agent key that sent it, by its id and label, on the job and in members (spec#311). The second is then placed on the account's own card.
 
-The setting is put back at exit to what the lane found. Free, about a minute. Run it alone: while it holds, the other lanes' orders see the setting this lane set.
+Free, about a minute.
 
     python Windlet.Api/testbed/e2e-own-cards.py
 
-THE RULE: the run cleans up after itself, whatever happens (atexit): the accounts, their nodes and their orders (`e2e_support.Cleanup`), and the setting as it was found.
+THE RULE: the run cleans up after itself, whatever happens (atexit): the accounts, their nodes and their orders (`e2e_support.Cleanup`).
 """
 import atexit
 import datetime
@@ -24,7 +24,7 @@ import uuid
 
 from e2e_support import API, ES, INDEX, MARKET_QUEUE, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
 
-SETTING = "market.own_nodes_only"
+RETIRED_SETTING = "market.own_nodes_only"
 AS_ADMIN = {"X-Api-Key": PLATFORM_KEY, "X-On-Behalf-Of": "admin:e2e-admin-testbed", "Content-Type": "application/cloudevents+json"}
 H100 = "NVIDIA H100 80GB HBM3"
 last_ms = 0
@@ -67,17 +67,10 @@ def search(tenant, *terms):
     return hits[0]["_source"] if hits else None
 
 
-def setting(value):
+def setting(name, value):
     envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-own-cards", "type": "SetPlatformSetting", "datacontenttype": "application/json",
-                "dataschema": "set-platform-setting/1.0", "data": {"Name": SETTING, "Value": value}}
+                "dataschema": "set-platform-setting/1.0", "data": {"Name": name, "Value": value}}
     return http("POST", f"{API}/api/best/tenants/{PLATFORM}/commands", envelope, headers=AS_ADMIN)
-
-
-def found_setting():
-    s, r = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/get-platform-settings", headers=AS_ADMIN)
-    if s != 200:
-        fail(f"get-platform-settings answered {s}")
-    return next(x["value"] for x in r["settings"] if x["name"] == SETTING)
 
 
 def platform_bytes(name):
@@ -89,12 +82,6 @@ def platform_bytes(name):
 
 def own_disk():
     return platform_bytes("market.own_disk_bytes")
-
-
-def put_back(value):
-    s, r = setting(value)
-    if s != 201:
-        print(f"WARNING: {SETTING} could not be put back to {value}: {s} {str(r)[:200]}; set it by hand", flush=True)
 
 
 def keyed_account():
@@ -182,12 +169,13 @@ def refused(what, answer, *words):
 
 require_consumer()
 sweep()
-found = found_setting()
-atexit.register(put_back, found)
-s, r = setting(0)
-if s != 201:
-    fail(f"set-platform-setting {SETTING} answered {s}: {str(r)[:300]}")
-print(f"ok: {SETTING} is 0 (it was {found}, and is put back at exit)", flush=True)
+s, r = setting(RETIRED_SETTING, 0)
+if s != 400:
+    fail(f"set-platform-setting {RETIRED_SETTING} answered {s}, wanting 400 since it is retired: {str(r)[:300]}")
+s, r = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/get-platform-settings", headers=AS_ADMIN)
+if s != 200 or any(x["name"] == RETIRED_SETTING for x in r["settings"]):
+    fail(f"get-platform-settings still lists {RETIRED_SETTING}: {s}")
+print(f"ok: {RETIRED_SETTING} is no setting: set-platform-setting refuses it and get-platform-settings lists it not", flush=True)
 
 renter, renter_key = keyed_account()
 stranger, stranger_key = keyed_account()
@@ -236,7 +224,7 @@ for _ in range(4):
     stranger_report()
     if placed := order_doc(renter, second).get("nodeId"):
         fail(f"{second} was placed on {placed} while the account's own card was taken; the stranger's is {strangers}")
-print(f"ok: with {SETTING} off and the stranger's H100 free, a second order waits 20 s for the account's own card", flush=True)
+print("ok: with the stranger's H100 free, a second order waits 20 s for the account's own card", flush=True)
 
 refused("an order by a model the account has none of", run_job(renter, renter_key, {"Model": "NVIDIA L40S"})[1], "Model", H100)
 refused("a Model beside a Size", run_job(renter, renter_key, {"Model": H100, "Size": "small"})[1], "Size")
