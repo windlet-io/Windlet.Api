@@ -48,7 +48,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     private readonly ConcurrentDictionary<string, NodeReadings> _nodes = new(StringComparer.Ordinal);
     private readonly Menu _shipped = menu;
 
-    /// <summary>How long a node's latest readings are kept to be told again: past it, the node is long lost.</summary>
+    /// <summary>How long the streams remember a node's latest readings: past it, the node is long lost.</summary>
     public static TimeSpan ForgetNode { get; set; } = TimeSpan.FromMinutes(10);
     private volatile Menu _menu = menu;
 
