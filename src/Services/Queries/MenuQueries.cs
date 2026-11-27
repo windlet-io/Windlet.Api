@@ -26,13 +26,11 @@ public static class MenuQueries
         var (outputsRead, outputs) = ordersRead ? await market.TryGetPendingOutputOrdersAsync() : (false, []);
         var read = pricesRead && nodesRead && ordersRead && outputsRead;
         var shown = pricesRead ? menu.SetBy(prices) : menu;
-        var ownOnly = pricesRead && PlatformSettings.OwnNodesOnly(prices);
         var held = read ? nodes.ToDictionary(n => n.Id, n => Placement.HeldDisk(n.Id, placed, outputs), StringComparer.Ordinal) : new Dictionary<string, long>();
         var sites = pricesRead ? PlatformSettings.Sites(prices) : PlatformSettings.DefaultSites.Split(',');
         var relay = PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.JobsRelayGibPerOrder);
         var inputSeconds = PlatformSettings.Value(pricesRead ? prices : [], PlatformSettings.StorageInputSeconds);
-        // Every order runs on its account's own nodes, and one there costs nothing (spec#293): no price is charged (spec#315).
-        object ViewOf(string? of) => Views.MenuView(shown, sites, relay, inputSeconds, of is null ? null : OwnModelsOf(of), !ownOnly);
+        object ViewOf(string? of) => Views.MenuView(shown, sites, relay, inputSeconds, of is null ? null : OwnModelsOf(of));
         Func<string, object>? mine = read ? a => ViewOf(a) : null;
         return (read, ViewOf(account), held, shown, read ? placed : [], mine);
 
@@ -75,7 +73,7 @@ public static class MenuQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-menu",
             Version: "1.0",
-            Description: "The account's own cards and what an order may ask of its box (spec#373). own_models lists the cards on the nodes registered on the account, a person's or a workspace's, one per model, which run-job's Model orders by: an order runs only on those nodes, at no price. With them, the most disk an order may ask for, the sites an order with Network may download from, how much one order's port may carry, and how long an order has to fetch its inputs. charged stays false while the platform's market.own_nodes_only holds: no order is charged and no price is told. It is told again as it changes, as Menu telemetry on the account's events stream; a page or an agent that watches it opens the stream rather than reading it again. The platform credential reads it with no own_models. Takes no parameters.",
+            Description: "The account's own cards and what an order may ask of its box (spec#373). own_models lists the cards on the nodes registered on the account, a person's or a workspace's, one per model, which run-job's Model orders by: an order runs only on those nodes, at no price. With them, the most disk an order may ask for, the sites an order with Network may download from, how much one order's port may carry, and how long an order has to fetch its inputs. charged is false: no order is charged and no price is told. It is told again as it changes, as Menu telemetry on the account's events stream; a page or an agent that watches it opens the stream rather than reading it again. The platform credential reads it with no own_models. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The account's own cards (own_models), and the windows and bounds an order is sized against. Each field below says what it means. Takes no parameters.",
@@ -85,7 +83,7 @@ public static class MenuQueries
                     "required": ["cloud", "charged", "currency", "own_models"],
                     "properties": {
                       "cloud": { "type": "string" },
-                      "charged": { "type": "boolean", "description": "Whether an order is charged. False while the platform's market.own_nodes_only holds: every order runs on the account's own nodes, at no price, so tell the person no price and quote none (spec#315)" },
+                      "charged": { "type": "boolean", "description": "Whether an order is charged: false, since every order runs on the account's own cards at no price, so tell the person no price and quote none (spec#315, #373)" },
                       "own_models": {
                         "type": ["array", "null"],
                         "description": "The cards on the nodes registered on the account, a person's or a workspace's, one per model as the nodes report it, up or not (spec#291, the private fleet); null for the platform credential. run-job's Model orders one by its model, placed only on those nodes and at no price. devices: how many of its cards are up on the account's nodes; devices_free: how many of them could start an order at once. Empty when the account has no node with a card: bring one on first (io.windlet.workflows.onboard-a-machine).",

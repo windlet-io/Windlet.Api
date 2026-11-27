@@ -29,7 +29,7 @@ from e2e_support import API, ES, INDEX, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, fa
 
 last_ms = 0
 NODE = "e2e-order-live"
-NODE_VIEW = {"node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "settings_said", "sizes", "image_bound_bytes", "image_room_bytes", "download_bytes_per_second", "download_measured_at", "floors"}
+NODE_VIEW = {"node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "settings_said", "sizes", "image_bound_bytes", "image_room_bytes", "download_bytes_per_second", "download_measured_at", "free_disk_bytes", "floors"}
 MODEL = "NVIDIA A100 80GB PCIe"
 DEVICE = "GPU-e2e-ol-0"
 POINT = {"order", "at", "utilisation_pct", "memory_used_bytes", "memory_total_bytes", "power_w", "temperature_c"}
@@ -157,7 +157,9 @@ time.sleep(1)
 node_id, node_key = keyed_node(renter, NODE)
 readings(renter, node_key)
 eventually(f"{NODE} up (is market-pm running?)", lambda: (d := search(renter, {"term": {"id.keyword": node_id}})) and d.get("state") == "up")
-print(f"ok: the team's and the stranger's streams open, and the team's own node up with an A100 80GB")
+eventually(f"get-menu listing the team's {MODEL}", lambda: (r := http("GET", f"{API}/api/best/tenants/{renter}/queries/get-menu", headers={"X-Api-Key": renter_key}))[0] == 200
+           and any(m.get("model") == MODEL for m in r[1].get("own_models") or []))
+print(f"ok: the team's and the stranger's streams open, and the team's own node up with an A100 80GB on its menu")
 
 order = str(uuid.uuid4())
 command(renter, "run-job", "RunJob", {"CorrelationId": order, "TenantId": renter, "Model": MODEL, "Image": "busybox:1.36", "DeadlineSeconds": 300}, renter_key)

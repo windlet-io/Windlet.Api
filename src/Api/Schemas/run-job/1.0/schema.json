@@ -21,8 +21,8 @@
   "x-source": "platform",
   "x-scope": "tenant",
   "impact": {
-    "categories": ["financial"],
+    "categories": ["operations"],
     "confirmation": "recommended",
-    "warning": "The order runs on one of the account's own cards until it ends or DeadlineSeconds passes, holding the card from start to end. Tell the person which card and for how long."
+    "warning": "Nothing is charged (get-menu's charged is false), so this asks the person about the job, not money: it runs their image on one of the account's own cards, or the workspace's on its route, holding the card until it ends, DeadlineSeconds passes or stop-job stops it. Tell the person which card and for how long, and send it once they have agreed to run it; with best-cli and no terminal, pass --yes."
   }
 }

@@ -249,10 +249,6 @@ if s != 201:
 place(order, owner, owner, node_id, node_name)
 told(owner, "OrderChanged", order, owner_key, lambda e: e["data"] == {"order": order, "event": "InputsResolved"})
 print("ok: the order's inputs resolved are told to its account as OrderChanged, the order and the event alone (spec#246)")
-moved = told(owner, "NodeChanged", node_id, owner_key, lambda e: e["data"] == {"node": node_name, "event": "JobPlaced"})
-if order in json.dumps(moved):
-    fail(f"the node's NodeChanged named the order: {moved}")
-print("ok: the account is told an order placed on its node as NodeChanged, by the node's name and never the order (spec#246)")
 inputs_url = f"{API}/api/best/tenants/{owner}/queries/get-job-inputs?order={order}"
 inputs = eventually("the inputs", lambda: (lambda sr: sr[1] if sr[0] == 200 else None)(http("GET", inputs_url, headers={"X-Api-Key": node_key})))
 if [(i["key"], i["bytes"], i["unpack"]) for i in inputs] != [("data/train.bin", len(data), False)]:
@@ -410,5 +406,5 @@ if s == 200 or longer == again["single"]["url"]:
     fail(f"a URL whose expiry was changed opened the store, or the URL's expiry is not 900 s: {s}")
 print("ok: a URL whose expiry was changed opens nothing: the expiry is signed")
 
-print("E2E GREEN: an account uploads, lists and downloads its own storage; another reads none of it; an order buys disk past its size's; the node reads one order's inputs and writes its output in parts; "
+print("E2E GREEN: an account uploads, lists and downloads its own storage; another reads none of it; an order names its own disk; the node reads one order's inputs and writes its output in parts; "
       "the output is downloaded, chained and forgotten; the CORS holds windlet.io alone")

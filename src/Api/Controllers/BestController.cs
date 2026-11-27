@@ -42,7 +42,6 @@ public class BestController(
     AppSettings settings,
     IDataReader dataReader,
     IMarketStore market,
-    IAccountStore accounts,
     CommandAnswers answers,
     ILogger<BestController> logger) : ControllerBase
 {
@@ -128,7 +127,6 @@ public class BestController(
     [HttpGet("commands")]
     public async Task<IActionResult> GetCommandCatalogue(string tenantId)
     {
-        var charged = await RunJobImpact.ChargedAsync(accounts);
         var linked = BestWorkflowCatalogue.WorkflowsBy("command", Drivable);
         var commands = VisibleCommands().SelectMany(s => s.Versions.Select(v =>
         {
@@ -141,7 +139,7 @@ public class BestController(
                 ["description"] = s.Description
             };
             if (linked.TryGetValue(s.Name, out var workflows)) entry["workflows"] = workflows;
-            if (RunJobImpact.For(s.Name, s.Impact, charged) is { } impact) entry["impact"] = impact;
+            if (s.Impact is { } impact) entry["impact"] = impact;
             return entry;
         })).ToArray();
         return Ok(new { commands });
@@ -156,8 +154,6 @@ public class BestController(
         try
         {
             var served = ServedSchema.Command(schemaProvider.GetSchema(schema, version), schema, BestWorkflowCatalogue.WorkflowsBy("command", Drivable));
-            if (string.Equals(schema, RunJobImpact.Schema, StringComparison.OrdinalIgnoreCase) && !await RunJobImpact.ChargedAsync(accounts))
-                served = RunJobImpact.Uncharge(served);
             return Content(served, "application/schema+json");
         }
         catch (FileNotFoundException)

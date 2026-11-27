@@ -17,7 +17,7 @@ public static class AccountQueries
             "order": { "type": "string" },
             "cloud": { "type": "string" },
             "size": { "type": ["string", "null"], "description": "The size an order by size names; null on an order by an offer or a filter, which names asked" },
-            "asked": { "type": ["string", "null"], "description": "The offer's or the filter's id an order by one asked for (get-menu's offers and filters); null on an order by size" },
+            "asked": { "type": ["string", "null"], "description": "The offer's or the filter's id an order taken before spec#373 asked for, or own for an order by Model; null on an order by size" },
             "image": { "type": ["string", "null"], "description": "The container image it runs, as run-job named it (spec#369); never its args. Null on an order that kept none" },
             "ordered_by": { "type": ["string", "null"], "description": "Who sent the order: a person's own account id, as list-workspace-members names them; null for an order taken before senders were recorded" },
             "ordered_by_kind": { "type": ["string", "null"], "enum": ["person", "agent", null], "description": "person on a page, or their agent" },

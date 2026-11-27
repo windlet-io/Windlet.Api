@@ -415,13 +415,13 @@ public static class Views
 
     /// <summary>
     /// The menu as get-menu answers it (spec#373): the account's own cards (own_models), what an order may ask of its box, how long its
-    /// inputs may take, and whether an order is charged, which stays false while market.own_nodes_only holds; the currency stays, for the
+    /// inputs may take, and that no order is charged, since every one runs on the account's own cards at no price; the currency stays, for the
     /// hidden cash.
     /// </summary>
-    public static object MenuView(Menu menu, IReadOnlyList<string> sites, long relayGibPerOrder, long? inputSeconds, IReadOnlyList<object>? ownModels, bool charged) => new
+    public static object MenuView(Menu menu, IReadOnlyList<string> sites, long relayGibPerOrder, long? inputSeconds, IReadOnlyList<object>? ownModels) => new
     {
         cloud = "windlet",
-        charged,
+        charged = false,
         own_models = ownModels,
         currency = menu.Currency,
         max_disk_bytes = menu.MaxDiskBytes,

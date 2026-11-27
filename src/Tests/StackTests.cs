@@ -943,7 +943,7 @@ public class StackTests
         Assert.That(recipe.GetProperty("description").GetString(), Does.Contain("no network").And.Contain("no inbound port"));
         var text = recipe.ToString();
         Assert.That(text, Does.Contain("an hour or more").And.Contain("progress_pct").And.Contain("while it rises, wait").And.Contain("stops moving").And.Contain("six hours"), "a first pull of a stack");
-        Assert.That(recipe.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("guidance").GetString()!.Contains("the stack's size")), Is.True, "a stack orders by its size");
+        Assert.That(recipe.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("guidance").GetString()!.Contains("the stack's memory_bytes")), Is.True, "a stack fits an own card by the device memory it needs");
     }
 
     [Test]

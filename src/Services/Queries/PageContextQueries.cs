@@ -194,7 +194,7 @@ public static class PageContextQueries
             "The person's overview: their live orders, the ones that ended, and the menu with the cards on the account's own machines and the form that places an order. \"This order\" is the one they name, or their only live one.",
             shows,
             [
-                Action("Orders", "run-job", "Order", [], "Places an order, on a card of the account's own machines by its model, or on what else the menu lists, with its image, arguments and deadline. An order placed on the account's own machines has no price, however it was ordered."),
+                Action("Orders", "run-job", "Order", [], "Places an order on a card of the account's own machines by its model, with its image, arguments and deadline, at no price."),
                 .. orders.Where(o => Text(o["order"]) is not null).Select(o => Stop(Text(o["order"])!))
             ],
             [],

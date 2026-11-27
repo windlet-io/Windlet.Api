@@ -415,55 +415,28 @@ public class OwnCardTests
         Assert.That(open.TryGetProperty("own_models", out var none) ? none.ValueKind : JsonValueKind.Null, Is.EqualTo(JsonValueKind.Null));
     }
 
-    [Test]
-    public async Task An_accounts_menu_says_no_order_is_charged_while_own_nodes_only_holds_and_charged_otherwise()
+    [TestCase(0)]
+    [TestCase(1)]
+    public async Task An_accounts_menu_says_no_order_is_charged_and_run_jobs_impact_is_the_jobs_alone_whatever_own_nodes_only_says(int ownOnly)
     {
         await Node(_renter, "own-h100", Card(H100));
         using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
         using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
-        var before = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
-        Assert.That(before.GetProperty("charged").GetBoolean(), Is.True, "the setting off: the hidden cash would charge an order");
-        var set = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 1 }));
+        var set = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = ownOnly }));
         Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
         try
         {
             var mine = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
+            var catalogue = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/commands"));
+            var entry = catalogue.GetProperty("commands").EnumerateArray().Single(c => c.GetProperty("schema").GetString() == "run-job").GetProperty("impact");
+            var schema = (await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/commands/run-job/1.0"))).GetProperty("impact");
             Assert.Multiple(() =>
             {
-                Assert.That(mine.GetProperty("charged").GetBoolean(), Is.False, "every order runs on the account's own nodes, at no price (spec#293)");
+                Assert.That(mine.GetProperty("charged").GetBoolean(), Is.False, "every order runs on the account's own cards, at no price (spec#293, #373)");
                 Assert.That(mine.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("sizes", "offers", "filters"), "no marketplace (spec#373)");
                 Assert.That(mine.GetProperty("own_models").GetArrayLength(), Is.EqualTo(1), "the account's own card");
                 Assert.That(mine.GetProperty("currency").ValueKind, Is.EqualTo(JsonValueKind.String), "the currency stays, for the hidden cash");
-            });
-        }
-        finally
-        {
-            await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 0 }));
-        }
-    }
-
-    [Test]
-    public async Task Run_jobs_impact_is_financial_only_while_an_order_is_charged()
-    {
-        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
-        using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
-        async Task<(JsonElement Entry, JsonElement Schema)> Impact()
-        {
-            var catalogue = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/commands"));
-            var entry = catalogue.GetProperty("commands").EnumerateArray().Single(c => c.GetProperty("schema").GetString() == "run-job").GetProperty("impact");
-            var schema = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/commands/run-job/1.0"));
-            return (entry, schema.GetProperty("impact"));
-        }
-        var charged = await Impact();
-        Assert.That(charged.Entry.GetProperty("categories").EnumerateArray().Select(c => c.GetString()), Does.Contain("financial"), "an order off the account's own machines is billed");
-        var set = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 1 }));
-        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
-        try
-        {
-            var free = await Impact();
-            Assert.Multiple(() =>
-            {
-                foreach (var impact in new[] { free.Entry, free.Schema })
+                foreach (var impact in new[] { entry, schema })
                 {
                     Assert.That(impact.GetProperty("categories").EnumerateArray().Select(c => c.GetString()), Is.EqualTo(new[] { "operations" }), "nothing is charged, so no client asks about money (spec#318)");
                     Assert.That(impact.GetProperty("warning").GetString(), Does.Contain("about the job, not money").And.Contain("pass --yes"), "an agent with no terminal is told what to do");

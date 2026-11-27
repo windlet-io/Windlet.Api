@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # fake-node.ps1 for Linux and macOS, the same lane: starts the API unless one answers, opens a throwaway account, registers a
 # node on it, runs its orders end to end and shows each order's end. `bash scripts/fake-node.sh` runs once and exits 0 when
-# both medium orders finished; `--keep` leaves the node running and the account standing. THE RULE (TESTBED.md): the account
+# every order finished; `--keep` leaves the node running and the account standing. THE RULE (TESTBED.md): the account
 # is cleaned up afterwards, whatever happened, and a cleanup that could not finish fails the run.
 set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -10,13 +10,13 @@ namespace Windlet.FakeNode;
 /// A fake node: what Windlet.Node will be, in the small. Started by scripts/fake-node.ps1 against a running API, it registers
 /// a node on an account with the platform's credential (the person's act, done by the operator's script here), signs in
 /// with the node's key, holds the account's event stream open filtered to itself, reports readings every few seconds (two
-/// devices: two whole 32 GiB cards and, listed after them, one 10 GiB MIG instance; their jobs share <see cref="JobsMemoryBytes"/> of
-/// host memory, as a node on a 48 GiB host does by default), and when
+/// devices: two whole 32 GiB cards and, listed after them, one 10 GiB MIG instance; their jobs share the job memory of one
+/// order by an own card, the platform's market.own_job_memory_bytes), and when
 /// an order is placed on it pulls, starts and finishes the job by reporting the facts a real node would tell. With --order it
-/// also orders, as the account, a large job (whose 28 GiB of host memory this node never has, so it must fail unplaced once its
-/// wait is over) and then two medium ones at once (24 GiB each: the pool holds one, so the second waits for the first to end
-/// though a device is free) and waits for both to end, then a small one, which the market places on the MIG instance, the
-/// smallest device that holds it, and not on a whole card listed before it, so one run proves the loop end to end. Before its
+/// also orders, as the account, two jobs at once by the whole cards' model (each holds that job memory: the pool holds one, so
+/// the second waits for the first to end though a card is free) and waits for both to end, then one by the MIG instance's
+/// model, which the market places on the MIG instance and not on a whole card listed before it, so one run proves the loop end
+/// to end on the account's own cards (spec#373). Before its
 /// first readings it measures its link as a node does (spec#165): get-speed-test's layer, downloaded from the registry within
 /// its bounds, the rate in every reading after; a link of 1000 Mbit/s, as a node's system would say.
 ///
@@ -29,10 +29,11 @@ public static class Program
     /// <summary>The schemas are PascalCase: no naming policy, and no nulls (a schema refuses them).</summary>
     private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
-    /// <summary>The host memory this node's jobs share: one medium's floor, under large's.</summary>
-    private const long JobsMemoryBytes = 24L * 1024 * 1024 * 1024;
-
     private const string MigDevice = "MIG-fake-1g.10gb";
+
+    private const string CardModel = "NVIDIA GeForce RTX 5090";
+
+    private const string MigModel = "NVIDIA A100-SXM4-80GB MIG 1g.10gb";
 
     private static readonly string[] Devices = ["gpu-0", "gpu-1", MigDevice];
 
@@ -50,6 +51,14 @@ public static class Program
 
         using var platform = new HttpClient { BaseAddress = new Uri(baseUrl) };
         platform.DefaultRequestHeaders.Add("X-Api-Key", platformKey);
+
+        // The job memory one order by an own card holds: this node's jobs share that much, so they run one at a time.
+        using var admin = new HttpClient { BaseAddress = new Uri(baseUrl) };
+        admin.DefaultRequestHeaders.Add("X-Api-Key", platformKey);
+        admin.DefaultRequestHeaders.Add("X-On-Behalf-Of", "admin:fake-node");
+        var settings = await admin.GetFromJsonAsync<JsonObject>($"{baseUrl}/api/best/tenants/platform-001/queries/get-platform-settings");
+        var jobsMemoryBytes = long.Parse(settings?["settings"]?.AsArray().OfType<JsonObject>().First(s => s["name"]?.GetValue<string>() == "market.own_job_memory_bytes")["value"]?.ToString()
+            ?? throw new InvalidOperationException("get-platform-settings names no market.own_job_memory_bytes"));
 
         // 1. The account exists (signing in creates it; the operator's script does it with the platform's credential).
         await Send(platform, surface, "onboard-individual", "OnboardIndividual", new { UserId = account, Email = email });
@@ -70,7 +79,7 @@ public static class Program
         var placedHere = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.Ordinal);
         var endings = new System.Collections.Concurrent.ConcurrentDictionary<string, TaskCompletionSource<string>>(StringComparer.Ordinal);
         TaskCompletionSource<string> Ending(string order) => endings.GetOrAdd(order, _ => new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously));
-        // Set when an order is placed here while another runs: two mediums at once are more than the pool holds.
+        // Set when an order is placed here while another runs: two at once are more than the pool holds.
         var overlapped = false;
 
         // 3. Its link, measured once as it starts; then readings every few seconds: the node is up while they come.
@@ -79,7 +88,7 @@ public static class Program
         {
             while (!stopping.IsCancellationRequested)
             {
-                await Send(node, surface, "report-readings", "ReportReadings", new { TenantId = account, Node = nodeName, Driver = "580.95", Build = "f4ce0000f4ce0000f4ce0000f4ce0000f4ce0000", Devices = Devices.Select(d => Device(d, placedHere.Any(p => p.Value == d && runs.ContainsKey(p.Key)))).ToArray(), HostMemoryBytes = JobsMemoryBytes,
+                await Send(node, surface, "report-readings", "ReportReadings", new { TenantId = account, Node = nodeName, Driver = "580.95", Build = "f4ce0000f4ce0000f4ce0000f4ce0000f4ce0000", Devices = Devices.Select(d => Device(d, placedHere.Any(p => p.Value == d && runs.ContainsKey(p.Key)))).ToArray(), HostMemoryBytes = jobsMemoryBytes,
                     DownloadBytesPerSecond = rate, DownloadMeasuredAt = measuredAt?.ToString("O"), LinkMbps = 1000 }, quiet: true);
                 try { await Task.Delay(TimeSpan.FromSeconds(5), stopping.Token); } catch (OperationCanceledException) { }
             }
@@ -187,32 +196,23 @@ public static class Program
 
         if (placeOrder)
         {
-            // 5. As the account (the platform acting for it), order a large job: its 28 GiB of host memory are more than this node's
-            // jobs share, so the market never places it here, and it fails once its wait of 10 s is over.
-            await Task.Delay(1500);
-            var largeId = Guid.NewGuid().ToString();
-            await Send(platform, surface, "run-job", "RunJob", new { CorrelationId = largeId, TenantId = account, Size = "large", Image = "ghcr.io/example/hello:1", DeadlineSeconds = 10 });
-            Console.WriteLine($"order {largeId}: large, placed by the account");
-            JsonObject? large = null;
-            for (var i = 0; i < 60 && large?["outcome"] is null; i++) { await Task.Delay(1000); large = await OrderOf(largeId); }
-            Console.WriteLine($"order {largeId}: phase {large?["phase"]} outcome {large?["outcome"]} ({large?["reason"]}), placed here: {placedHere.ContainsKey(largeId)}");
-            if (large?["outcome"]?.GetValue<string>() != "failed" || placedHere.ContainsKey(largeId))
+            // 5. As the account (the platform acting for it), once its menu lists the cards, two jobs at once by the whole cards' model,
+            // each holding the job memory this node's jobs share: the market places one here and the other only once the first has
+            // ended, though the second card is free all along.
+            for (var i = 0; i < 30; i++)
             {
-                Console.WriteLine("the large order was not refused for the host memory this node's jobs share");
-                stopping.Cancel();
-                return 1;
+                var menu = await platform.GetFromJsonAsync<JsonObject>($"{surface}/queries/get-menu");
+                if (menu?["own_models"]?.AsArray().OfType<JsonObject>().Count(m => m["model"]?.GetValue<string>() is CardModel or MigModel) == 2) break;
+                await Task.Delay(1000);
             }
-
-            // 6. Then two medium jobs at once, 24 GiB of host memory each: the pool holds one, so the market places one here and the
-            // other only once the first has ended, though the second device is free all along.
             var mediums = new[] { Guid.NewGuid().ToString(), Guid.NewGuid().ToString() };
             foreach (var id in mediums)
             {
-                await Send(platform, surface, "run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "medium", Image = "ghcr.io/example/hello:1", Args = new[] { "--once" }, DeadlineSeconds = 120 });
-                Console.WriteLine($"order {id}: medium, placed by the account");
+                if (await Send(platform, surface, "run-job", "RunJob", new { CorrelationId = id, TenantId = account, Model = CardModel, Image = "ghcr.io/example/hello:1", Args = new[] { "--once" }, DeadlineSeconds = 120 }) is null) { stopping.Cancel(); return 1; }
+                Console.WriteLine($"order {id}: {CardModel}, placed by the account");
             }
             var both = Task.WhenAll(mediums.Select(id => Ending(id).Task));
-            if (await Task.WhenAny(both, Task.Delay(TimeSpan.FromSeconds(90))) != both) { Console.WriteLine("the medium orders did not both end in time"); stopping.Cancel(); return 1; }
+            if (await Task.WhenAny(both, Task.Delay(TimeSpan.FromSeconds(90))) != both) { Console.WriteLine("the two orders did not both end in time"); stopping.Cancel(); return 1; }
             var finished = true;
             foreach (var id in mediums)
             {
@@ -233,19 +233,18 @@ public static class Program
                 Console.WriteLine($"order {id}: ran {stats?["run_seconds"]} s, {stats?["readings_kept"]} reading(s) of its device kept, utilisation max {stats?["summary"]?["utilisation_pct"]?["max"]}");
                 if (stats?["run_seconds"]?.GetValue<double>() is not > 0) { Console.WriteLine($"order {id}: its stats read no run"); finished = false; }
             }
-            if (overlapped) { Console.WriteLine("two medium orders ran at once on a node whose jobs share one medium's host memory"); finished = false; }
+            if (overlapped) { Console.WriteLine("two orders ran at once on a node whose jobs share one order's job memory"); finished = false; }
 
-            // 7. A small job: the market places it on the smallest free device that holds it, the MIG instance, though both cards are
-            // free and listed first.
+            // 6. A job by the MIG instance's model: the market places it on the MIG instance, though both cards are free and listed first.
             var smallId = Guid.NewGuid().ToString();
-            await Send(platform, surface, "run-job", "RunJob", new { CorrelationId = smallId, TenantId = account, Size = "small", Image = "ghcr.io/example/hello:1", Args = new[] { "--once" }, DeadlineSeconds = 120 });
-            Console.WriteLine($"order {smallId}: small, placed by the account");
+            if (await Send(platform, surface, "run-job", "RunJob", new { CorrelationId = smallId, TenantId = account, Model = MigModel, Image = "ghcr.io/example/hello:1", Args = new[] { "--once" }, DeadlineSeconds = 120 }) is null) { stopping.Cancel(); return 1; }
+            Console.WriteLine($"order {smallId}: {MigModel}, placed by the account");
             var smallEnd = Ending(smallId).Task;
-            if (await Task.WhenAny(smallEnd, Task.Delay(TimeSpan.FromSeconds(60))) != smallEnd) { Console.WriteLine("the small order did not end in time"); stopping.Cancel(); return 1; }
+            if (await Task.WhenAny(smallEnd, Task.Delay(TimeSpan.FromSeconds(60))) != smallEnd) { Console.WriteLine("the MIG order did not end in time"); stopping.Cancel(); return 1; }
             var small = await OrderOf(smallId);
             Console.WriteLine($"order {smallId}: phase {small?["phase"]} outcome {small?["outcome"]}, on {placedHere.GetValueOrDefault(smallId)}");
             if (small?["outcome"]?.GetValue<string>() != "finished") finished = false;
-            if (placedHere.GetValueOrDefault(smallId) != MigDevice) { Console.WriteLine($"the small order was not placed on {MigDevice}, the smallest device that holds it"); finished = false; }
+            if (placedHere.GetValueOrDefault(smallId) != MigDevice) { Console.WriteLine($"the MIG order was not placed on {MigDevice}, the one card of its model"); finished = false; }
             var detail = await platform.GetFromJsonAsync<JsonObject>($"{surface}/queries/get-node?node={nodeName}");
             Console.WriteLine($"node {nodeName}: state {detail?["node"]?["state"]}, {detail?["workloads"]?.AsArray().Count} workload(s) seen");
             if (once) { stopping.Cancel(); return finished ? 0 : 1; }
@@ -262,7 +261,7 @@ public static class Program
         var total = (mig ? 10L : 32L) * 1024 * 1024 * 1024;
         return new
         {
-            id, vendor = "nvidia", name = mig ? "NVIDIA A100-SXM4-80GB MIG 1g.10gb" : "NVIDIA GeForce RTX 5090",
+            id, vendor = "nvidia", name = mig ? MigModel : CardModel,
             memory = new { total_bytes = total, free_bytes = busy ? total / 4 : total },
             compute = new[] { new { api = "cuda", version = "13.0" } },
             temperature_c = mig ? (int?)null : busy ? 61 : 36, power_w = mig ? (int?)null : busy ? 310 : 24, utilisation_pct = mig ? (int?)null : busy ? 92 : 0,
