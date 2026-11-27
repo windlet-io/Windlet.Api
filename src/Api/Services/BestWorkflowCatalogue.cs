@@ -164,7 +164,7 @@ public static class BestWorkflowCatalogue
             ]),
         new("io.windlet.workflows.change-a-node-setting",
             "Change a node's setting",
-            "Use when the person who owns a node asks to change what it offers or how it behaves, such as the largest image it takes, the disk it keeps free, networks and ports for jobs, or the memory and cores for jobs. It needs no edit on the machine. Each node holds its own settings, and the account's person or their agent changes them.",
+            "Use when the person who owns a node asks to change how it runs jobs or behaves, such as the largest image it takes, the disk it keeps free, networks and ports for jobs, or the memory and cores for jobs. It needs no edit on the machine. Each node holds its own settings, and the account's person or their agent changes them.",
             [
                 new("query", "get-nodes", "Find the node's name, when the person did not say it.", Optional: true),
                 new("query", "get-node-settings", "node = the node's name. Find the setting by its label and description: value is what the node runs on now. Tell the person that and what the change will do. takes_settings false: the node's build takes none, and its owner upgrades it by running the install command. pinned true: the machine's owner kept it off the platform, and it is theirs to release."),
@@ -246,7 +246,7 @@ public static class BestWorkflowCatalogue
             [
                 new("command", "onboard-node", "Name = the node's name, one word of lowercase letters, digits and hyphens (for example verda-a100-1). DiskFloorGiB, ImageBoundGiB and JobMemoryGiB only for a machine the node's defaults do not fit, as each one's description says. The 201 answers once: answer.startup_script, answer.expires_at, answer.node. The script is a secret: save it where only the administrator can read it, never put it in a message or any output. The administrator gives it to the machine as its user-data, or runs it as root on the machine; it works once, before expires_at. It installs windlet-node and starts it as a service; the machine needs " + NodeOnboarding.Needs + ". The node is onboarding."),
                 new("query", "get-fleet-node", "node = the name. Read until status is onboarded: the machine claimed its onboarding with a key of its own, and once it reports its readings its devices show and state turns up. Still onboarding after expires_at: the machine never joined; send onboard-node again with the same name for a new script."),
-                new("command", "open-node", "Node = the name. Tell the administrator what the node reported and that renters' orders will run on it, and send this once they confirm. The node is open."),
+                new("command", "open-node", "Node = the name. Tell the administrator what the node reported and that orders will run on it, and send this once they confirm. The node is open."),
                 new("query", "get-fleet-node", "Confirm status is open and on_market is true; the orders placed on it show under orders.")
             ]),
         new("io.windlet.workflows.take-a-node-off-the-market",
