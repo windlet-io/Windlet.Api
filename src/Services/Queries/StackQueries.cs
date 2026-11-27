@@ -5,7 +5,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Services.Queries;
 
 /// <summary>
-/// The platform's stacks (spec#154): ready images with an open model baked in, listed to a signed-in account alone. A renter's
+/// The platform's stacks (spec#154): ready images with an open model baked in, listed to a signed-in account alone. An account's
 /// agent orders one by its image with run-job, like any image, and reads the answers from the job's logs.
 /// </summary>
 public static class StackQueries

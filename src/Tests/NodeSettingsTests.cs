@@ -65,7 +65,7 @@ public class NodeSettingsTests
     {
         var schema = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Schemas", "set-node-setting", "1.0", "schema.json")))!;
         Assert.That(schema["properties"]!["Name"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>()), Is.EqualTo(NodeSettings.All.Select(s => s.Name)));
-        Assert.That(NodeSettings.All, Has.Count.EqualTo(19));
+        Assert.That(NodeSettings.All, Has.Count.EqualTo(18));
         Assert.That(NodeSettings.All.Select(s => s.Env), Is.Unique.And.All.StartWith("WINDLET_"));
         Assert.That(NodeSettings.All.Select(s => s.Group).Distinct(), Is.EquivalentTo(NodeSettings.Groups));
         Assert.That(NodeSettings.All.Select(s => s.Env), Has.None.AnyOf("WINDLET_URL", "WINDLET_NODE_KEY", "WINDLET_REGISTRIES", "WINDLET_CLEARTEXT", "WINDLET_RELEASES", "WINDLET_RUNTIMES", "WINDLET_DISK_HELPER", "WINDLET_DATA"), "trust and bootstrap stay on the machine");

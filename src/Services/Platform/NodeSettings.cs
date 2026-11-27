@@ -35,13 +35,13 @@ public sealed record NodeSettingDefinition(string Name, string Env, string Group
 /// </summary>
 public static class NodeSettings
 {
-    public const string NetworkAndLink = "Network and link";
+    public const string Network = "Network";
     public const string Images = "Images";
     public const string JobResources = "Job resources";
     public const string SharingWithYourOwnUse = "Sharing with your own use";
     public const string ReportingAndUpdates = "Reporting and updates";
 
-    public static readonly string[] Groups = [NetworkAndLink, Images, JobResources, SharingWithYourOwnUse, ReportingAndUpdates];
+    public static readonly string[] Groups = [Network, Images, JobResources, SharingWithYourOwnUse, ReportingAndUpdates];
 
     private const string Flag = "flag";
     private const string Bytes = "bytes";
@@ -53,12 +53,10 @@ public static class NodeSettings
 
     public static readonly IReadOnlyList<NodeSettingDefinition> All =
     [
-        new("job_network", "WINDLET_JOB_NETWORK", NetworkAndLink, "Networks and ports for jobs", Flag, 0, 1,
-            "On (1) offers orders a network to the sites their placement names, and a port reached through the platform's gateway; what they download and serve goes over this machine's connection. Needs Docker 26 or later: get-node's job_network and job_port say whether the node offers them.", NodeSettingForm.Flag),
-        new("speed_test", "WINDLET_SPEED_TEST", NetworkAndLink, "Measure the link at start", Flag, 0, 1,
-            "On (1) has the node measure its link when it starts, by downloading up to 256 MiB. Off (0) stops that, and a size with a link floor is then not offered on it.", NodeSettingForm.Flag),
+        new("job_network", "WINDLET_JOB_NETWORK", Network, "Networks and ports for jobs", Flag, 0, 1,
+            "On (1) lets a job download from the sites its order names, and serve a port reached through the platform's gateway; what they download and serve goes over this machine's connection. Needs Docker 26 or later: get-node's job_network and job_port say whether the node offers them.", NodeSettingForm.Flag),
         new("image_bound_bytes", "WINDLET_IMAGE_BOUND", Images, "Largest image", Bytes, 0, MostBytes,
-            "The most an order's image may take on the engine's disk. An order whose image is larger is never placed on this node. 0 is no bound."),
+            "The most a job's image may take on the engine's disk. A job whose image is larger never runs on this node. 0 is no bound."),
         new("disk_floor_bytes", "WINDLET_DISK_FLOOR", Images, "Disk kept free", Bytes, 0, MostBytes,
             "What the node keeps free on the disk where the engine keeps its images. Lower it to leave more room for images, raise it to leave more for the machine's own use."),
         new("pull_bound_seconds", "WINDLET_PULL_BOUND", Images, "Longest wait for a pull credential", Seconds, 1, Year,
@@ -66,7 +64,7 @@ public static class NodeSettings
         new("pull_longest_seconds", "WINDLET_PULL_LONGEST", Images, "Longest pull", Seconds, 1, Year,
             "The longest an image's pull may take however it moves, so a trickle does not hold the device. Raise it for a slow link and large images.", NodeSettingForm.Span),
         new("images_kept_seconds", "WINDLET_IMAGES_KEPT_FOR", Images, "How long images are kept", Seconds, 0, Week,
-            "How long an image the node downloaded stays on the engine for a next order of it, while the disk has room. 0 removes each image when its order ends.", NodeSettingForm.Span),
+            "How long an image the node downloaded stays on the engine for a next job of it, while the disk has room. 0 removes each image when its job ends.", NodeSettingForm.Span),
         new("job_memory_bytes", "WINDLET_JOB_MEMORY", JobResources, "Memory for jobs", Bytes, 1L << 30, MostBytes,
             "The host memory the node's jobs share. It must leave the machine enough for itself: the node refuses a value past what the host can give."),
         new("cpus", "WINDLET_CPUS", JobResources, "Cores for a job", "cores", 1, 4096,
@@ -78,7 +76,7 @@ public static class NodeSettings
         new("log_bound_bytes", "WINDLET_LOG_BOUND", JobResources, "Output sent per run", Bytes, 1, MostBytes,
             "The most of a run's standard output and error the node sends the platform; past it the rest is dropped and said so."),
         new("busy", "WINDLET_BUSY", SharingWithYourOwnUse, "Watch your own use of the card", Flag, 0, 1,
-            "On (1) watches for the machine's owner using the card and takes no order while they do. Off (0) stops watching, so the card is offered whatever else uses it.", NodeSettingForm.Flag),
+            "On (1) watches for someone using the card outside Windlet and starts no job on it while they do. Off (0) stops watching, so jobs start on the card whatever else uses it.", NodeSettingForm.Flag),
         new("busy_memory_bytes", "WINDLET_BUSY_MEMORY", SharingWithYourOwnUse, "Device memory that counts as busy", Bytes, 0, MostBytes,
             "More device memory than this in processes not the node's makes the card busy, once it lasts as long as busy_after_seconds."),
         new("busy_utilisation_percent", "WINDLET_BUSY_UTILISATION", SharingWithYourOwnUse, "Compute that counts as busy", "percent", 0, 100,

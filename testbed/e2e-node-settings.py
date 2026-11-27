@@ -2,7 +2,7 @@
 
 An account's agent changes a setting of its own node with no edit on the machine, the node played by the lane:
 1. A node saying nothing of its settings reads takes_settings false, and set-node-setting says how to upgrade it.
-2. Once the node says what it runs on, get-node-settings lists all nineteen in their five groups, with value and no set.
+2. Once the node says what it runs on, get-node-settings lists all eighteen in their five groups, with value and no set.
 3. The account's agent, never a person, sets the image bound. The node's readings are answered with it, as its env file would hold it.
 4. The same value again appends nothing: the node's stream holds exactly one NodeSettingSetV1.
 5. The node says it runs on the new value: value and set agree. Refused and waiting are read as the node said them.
@@ -25,7 +25,7 @@ import uuid
 from e2e_support import API, ATOM, ES, INDEX, KURRENT, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer
 
 GIB = 1 << 30
-GROUPS = ["Network and link", "Images", "Job resources", "Sharing with your own use", "Reporting and updates"]
+GROUPS = ["Network", "Images", "Job resources", "Sharing with your own use", "Reporting and updates"]
 ENV = "WINDLET_IMAGE_BOUND"
 SETTING = "image_bound_bytes"
 NAME = "lab-settings"
@@ -140,11 +140,11 @@ answer = report(said({ENV: 8 * GIB, "WINDLET_CPUS": 4}))
 if answer.get("settings") != {}:
     fail(f"nothing set answers an empty object, got {answer.get('settings')}")
 listed = eventually("the node's settings read", lambda: (a := settings())["takes_settings"] and one(a, SETTING)["value"] == 8 * GIB and a)
-if len(listed["settings"]) != 19 or listed["groups"] != GROUPS or {x["group"] for x in listed["settings"]} != set(GROUPS):
-    fail(f"wanted nineteen settings in the five groups: {len(listed['settings'])}, {listed['groups']}")
+if len(listed["settings"]) != 18 or listed["groups"] != GROUPS or {x["group"] for x in listed["settings"]} != set(GROUPS):
+    fail(f"wanted eighteen settings in the five groups: {len(listed['settings'])}, {listed['groups']}")
 if one(listed, SETTING)["set"] is not None:
     fail("nothing is set yet")
-print("2. nineteen settings in five groups, with what the node runs on", flush=True)
+print("2. eighteen settings in five groups, with what the node runs on", flush=True)
 
 s, r = set_it(SETTING, 40 * GIB)
 if s != 201:

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "OpenNode",
-  "description": "Opens an onboarded or closed node to the market: from now orders are placed on it. On the administrators' lane tell the administrator first that renters' orders will run on the machine, and send it once they confirm. On an account's route, for a node closed there, its owner sends it; on a workspace's, its owner, an admin or their agent's key for any node, and a member or their agent's key for a node they brought on (get-nodes' brought_on_by). A node onboarded on an account's route opens by itself.",
+  "description": "Opens an onboarded or closed node: from now orders are placed on it. On the administrators' lane tell the administrator first that orders will run on the machine, and send it once they confirm. On an account's route, for a node closed there, its owner sends it; on a workspace's, its owner, an admin or their agent's key for any node, and a member or their agent's key for a node they brought on (get-nodes' brought_on_by). A node onboarded on an account's route opens by itself.",
   "type": "object",
   "properties": {
     "TenantId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "On an account's route: that account, which the platform writes when it is left out. On the administrators' lane, only for a node on an account: that account. Left out there, the node is the fleet's." },
