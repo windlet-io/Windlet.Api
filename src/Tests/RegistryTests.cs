@@ -327,58 +327,15 @@ public class RegistryTests
         Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("NOT_ON_REGISTRY"));
     }
 
-    private const string SpeedTest = "stacks/speed-test@sha256:5e2bf57d3f40c4b6df69daf1936cb766f832374b4fc0259a7cbff06e2f70f269";
-
     [Test]
-    public async Task A_node_is_given_the_layer_it_measures_its_link_by_and_a_pull_of_that_repository_alone()
+    public async Task No_node_is_given_a_layer_to_measure_its_link_by_since_the_speed_test_is_retired()
     {
         using var factory = new WindletServerFactory();
-        factory.Settings["Registry:SpeedTest"] = SpeedTest;
         using var http = factory.CreateClient();
         var @operator = Guid.NewGuid().ToString();
-        var (key, node, _) = await Testbed.NodeKeyFor(factory, @operator, "lab-a");
+        var (key, _, _) = await Testbed.NodeKeyFor(factory, @operator, "lab-a");
         using var nodeClient = factory.WithKey(key);
-
-        var answer = await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-speed-test");
-        Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK), await answer.Content.ReadAsStringAsync());
-        Assert.That(answer.Headers.CacheControl!.NoStore, Is.True, "a credential is kept by no cache");
-        var body = await Testbed.Json(answer);
-        Assert.That(body.GetProperty("url").GetString(), Is.EqualTo($"https://{WindletServerFactory.RegistryHost}/v2/stacks/speed-test/blobs/sha256:5e2bf57d3f40c4b6df69daf1936cb766f832374b4fc0259a7cbff06e2f70f269"));
-        Assert.That((body.GetProperty("seconds").GetInt32(), body.GetProperty("max_bytes").GetInt64()), Is.EqualTo((RegistryQueries.SpeedTestSeconds, RegistryQueries.SpeedTestBytes)));
-        var token = await Validated(body.GetProperty("token").GetString()!);
-        Assert.That(Access(token), Is.EquivalentTo(new[] { ("stacks/speed-test", new[] { "pull" }) }), "pull, never push, and that one repository");
-        Assert.That(token.Subject, Is.EqualTo($"node:{@operator}/{node}"));
-
-        var person = Guid.NewGuid().ToString();
-        using var agent = factory.WithKey(await Testbed.KeyFor(factory, person));
-        Assert.That((await agent.GetAsync($"/api/best/tenants/{person}/queries/get-speed-test")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "an account's key is given none");
-    }
-
-    [Test]
-    public async Task A_node_is_told_there_is_nothing_to_measure_when_no_layer_is_named_and_a_local_registry_is_plain_http()
-    {
-        using (var factory = new WindletServerFactory())
-        {
-            factory.Settings["Registry:SpeedTest"] = "";
-            using var http = factory.CreateClient();
-            var @operator = Guid.NewGuid().ToString();
-            var (key, _, _) = await Testbed.NodeKeyFor(factory, @operator, "lab-a");
-            using var nodeClient = factory.WithKey(key);
-            var none = await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-speed-test");
-            Assert.That(none.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
-            Assert.That(await none.Content.ReadAsStringAsync(), Does.Contain("NOTHING_TO_MEASURE"));
-        }
-        using (var factory = new WindletServerFactory())
-        {
-            factory.Settings["Registry:Host"] = "localhost:5187";
-            factory.Settings["Registry:SpeedTest"] = SpeedTest;
-            using var http = factory.CreateClient();
-            var @operator = Guid.NewGuid().ToString();
-            var (key, _, _) = await Testbed.NodeKeyFor(factory, @operator, "lab-a");
-            using var nodeClient = factory.WithKey(key);
-            var body = await Testbed.Json(await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-speed-test"));
-            Assert.That(body.GetProperty("url").GetString(), Does.StartWith("http://localhost:5187/v2/stacks/speed-test/blobs/"), "the testbed's registry, as Docker speaks to it");
-        }
+        Assert.That((await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-speed-test")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "no such query (spec#373)");
     }
 
     [Test]

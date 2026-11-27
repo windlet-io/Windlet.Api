@@ -16,9 +16,8 @@ namespace Windlet.FakeNode;
 /// also orders, as the account, two jobs at once by the whole cards' model (each holds that job memory: the pool holds one, so
 /// the second waits for the first to end though a card is free) and waits for both to end, then one by the MIG instance's
 /// model, which the market places on the MIG instance and not on a whole card listed before it, so one run proves the loop end
-/// to end on the account's own cards (spec#373). Before its
-/// first readings it measures its link as a node does (spec#165): get-speed-test's layer, downloaded from the registry within
-/// its bounds, the rate in every reading after; a link of 1000 Mbit/s, as a node's system would say.
+/// to end on the account's own cards (spec#373). Its readings say a link of 1000 Mbit/s, as a node's system would, and no
+/// download speed, as a current node sends none (spec#373).
 ///
 /// Settings, by environment: WINDLET_URL (http://localhost:5180), WINDLET_PLATFORM_KEY (the dev key), WINDLET_ACCOUNT (the
 /// account, opened in Windlet.Accounting: scripts/fake-node.ps1 makes an e2e- one and cleans it up), WINDLET_EMAIL (its
@@ -82,14 +81,13 @@ public static class Program
         // Set when an order is placed here while another runs: two at once are more than the pool holds.
         var overlapped = false;
 
-        // 3. Its link, measured once as it starts; then readings every few seconds: the node is up while they come.
-        var (rate, measuredAt) = await SpeedTest(node, surface, stopping.Token);
+        // 3. Readings every few seconds: the node is up while they come.
         var readings = Task.Run(async () =>
         {
             while (!stopping.IsCancellationRequested)
             {
                 await Send(node, surface, "report-readings", "ReportReadings", new { TenantId = account, Node = nodeName, Driver = "580.95", Build = "f4ce0000f4ce0000f4ce0000f4ce0000f4ce0000", Devices = Devices.Select(d => Device(d, placedHere.Any(p => p.Value == d && runs.ContainsKey(p.Key)))).ToArray(), HostMemoryBytes = jobsMemoryBytes,
-                    DownloadBytesPerSecond = rate, DownloadMeasuredAt = measuredAt?.ToString("O"), LinkMbps = 1000 }, quiet: true);
+                    LinkMbps = 1000 }, quiet: true);
                 try { await Task.Delay(TimeSpan.FromSeconds(5), stopping.Token); } catch (OperationCanceledException) { }
             }
         });
@@ -288,45 +286,5 @@ public static class Program
         }
         if (!quiet) Console.WriteLine($"{schema}: {(int)response.StatusCode}");
         return JsonNode.Parse(body) as JsonObject;
-    }
-
-    /// <summary>
-    /// get-speed-test's layer read as a node reads it: the token as a bearer token (dropped on a redirect), for its seconds or its
-    /// bytes at most; the bytes over the seconds. Nothing to measure, or a download that failed, is no rate.
-    /// </summary>
-    private static async Task<(long? Rate, DateTime? At)> SpeedTest(HttpClient node, string surface, CancellationToken ct)
-    {
-        try
-        {
-            using var asked = await node.GetAsync($"{surface}/queries/get-speed-test", ct);
-            if (!asked.IsSuccessStatusCode) { Console.WriteLine($"speed test: none ({(int)asked.StatusCode})"); return (null, null); }
-            var test = (await asked.Content.ReadFromJsonAsync<JsonObject>(ct))!;
-            using var registry = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-            using var request = new HttpRequestMessage(HttpMethod.Get, test["url"]!.GetValue<string>());
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", test["token"]!.GetValue<string>());
-            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            bounded.CancelAfter(TimeSpan.FromSeconds(test["seconds"]!.GetValue<int>()));
-            var started = System.Diagnostics.Stopwatch.StartNew();
-            using var response = await registry.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, bounded.Token);
-            if (!response.IsSuccessStatusCode) { Console.WriteLine($"speed test: the registry answered {(int)response.StatusCode}"); return (null, null); }
-            await using var body = await response.Content.ReadAsStreamAsync(bounded.Token);
-            var most = test["max_bytes"]!.GetValue<long>();
-            var buffer = new byte[1 << 16];
-            long read = 0;
-            try
-            {
-                while (read < most && await body.ReadAsync(buffer, bounded.Token) is var n and > 0) read += n;
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
-            var seconds = Math.Max(started.Elapsed.TotalSeconds, 0.001);
-            var rate = (long)(read / seconds);
-            Console.WriteLine($"speed test: {read} bytes in {seconds:0.00} s, {rate / 1e6:0.0} MB/s");
-            return (rate, DateTime.UtcNow);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
-        {
-            Console.WriteLine($"speed test: failed ({ex.GetType().Name})");
-            return (null, null);
-        }
     }
 }

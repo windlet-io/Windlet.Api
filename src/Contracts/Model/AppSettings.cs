@@ -189,12 +189,6 @@ public class RegistrySettings
     public int NodePullTokenSeconds { get; set; } = 6 * 60 * 60;
     /// <summary>When the registry deletes the untagged images and the layers no tagged image uses, said to accounts as it reads.</summary>
     public string CleanUp { get; set; } = "every Sunday from 03:30 UTC, for a few minutes";
-    /// <summary>
-    /// The layer a node downloads to measure its link when it starts (spec#165), as <c>&lt;repository&gt;@sha256:&lt;digest&gt;</c> on this
-    /// registry: one incompressible layer of an image an administrator keeps tagged in the stacks namespace, which no catalogue
-    /// lists, put there by <c>testbed/speed_test_layer.py</c>, whose fixed bytes give it this digest on every registry. Empty = no speed test.
-    /// </summary>
-    public string SpeedTest { get; set; } = "stacks/speed-test@sha256:5c79b3b55ffbc9f9f0e58928824f43517061d6dac0b462f45f4141bcdd163fc1";
 
     public bool Enabled => !string.IsNullOrWhiteSpace(SigningKeyFile);
 }

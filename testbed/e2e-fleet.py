@@ -3,9 +3,8 @@ opened, closed and retired from the admin lane, over Windlet.Market, Windlet.Syn
 
 The administrator's commands are sent with the platform's dev credential, the one thing here that stands in for them. The lane
 plays the machine: it claims the onboarding with the startup script's token and the hash of a key it made, as windlet-node
-does, reports one reading with that key (market-pm marks it up), hears its next reading on the admin lane's stream under an administrator's own key, since the dev credential opens no stream (spec#151), measures its link by get-speed-test's layer as a node does
-when it starts (spec#165; e2e-admin.py puts the layer on the testbed's registry) and reports the rate, which get-fleet-node
-shows with its free disk and its image bound (spec#191, spec#163: both kept by the telemetry and read back from its index), and is refused once the node is retired (market-pm marks it
+does, reports one reading with that key (market-pm marks it up), hears its next reading on the admin lane's stream under an administrator's own key, since the dev credential opens no stream (spec#151), finds no get-speed-test (spec#373) and reports its link's
+speed and a download rate as an older build still sends it, which get-fleet-node shows with its free disk and its image bound (spec#191, spec#163: both kept by the telemetry and read back from its index), and is refused once the node is retired (market-pm marks it
 lost at once, since it holds no key). Every answer comes from the stores, never
 the API's memory. Free, seconds.
 
@@ -113,30 +112,6 @@ def readings(key, smallest=None, link=None):
     ANSWERED.clear()
     ANSWERED.update(r.get("answer", {}) if s == 201 and isinstance(r, dict) else {})
     return s
-
-
-def speed_test(key):
-    """get-speed-test's layer downloaded as a node does: the token as a bearer token, for its seconds or its bytes at most. Answers
-    the bytes a second, having checked that what was read is the layer the url names."""
-    s, test = http("GET", f"{SURFACE}/queries/get-speed-test", headers={"X-Api-Key": key})
-    if s != 200 or not {"url", "token", "seconds", "max_bytes"} <= set(test):
-        fail(f"get-speed-test answered {s}: {str(test)[:200] if s != 200 else sorted(test)}")
-    request = urllib.request.Request(test["url"], headers={"Authorization": f"Bearer {test['token']}"})
-    started, read, sha = time.monotonic(), 0, hashlib.sha256()
-    try:
-        with urllib.request.urlopen(request, timeout=test["seconds"]) as r:
-            while read < test["max_bytes"] and time.monotonic() - started < test["seconds"]:
-                chunk = r.read(1 << 20)
-                if not chunk:
-                    break
-                read += len(chunk)
-                sha.update(chunk)
-    except urllib.error.HTTPError as e:
-        fail(f"the registry answered the speed test's layer with {e.code}: run e2e-admin.py, which puts it on the testbed's registry")
-    seconds = max(time.monotonic() - started, 0.001)
-    if read == test["max_bytes"] and not test["url"].endswith(sha.hexdigest()):
-        fail("what the speed test read is not the layer its url names")
-    return int(read / seconds), read, seconds
 
 
 def delete_node(node_id):
@@ -351,10 +326,12 @@ if on_board is None or any(k.startswith("smallest") for k in on_board):
     fail(f"get-market-board's node is missing or still carries a smallest size: {on_board}")
 print("ok: readings still naming a smallest size are taken and the size ignored: get-fleet-node names no size or floor, and market-pm's board names none")
 
-# 3c. Its link (spec#165): the speed test's layer from the registry with get-speed-test's pull, the rate in its readings, on
-# get-fleet-node for the administrators.
-rate, read, seconds = speed_test(key)
-print(f"ok: the speed test read {read >> 20} MiB of the layer get-speed-test names in {seconds:.2f} s, {rate / 1e6:.0f} MB/s")
+# 3c. Its link: no get-speed-test since spec#373, and the rate an older build still measured, in its readings, on get-fleet-node.
+s, _ = http("GET", f"{SURFACE}/queries/get-speed-test", headers={"X-Api-Key": key})
+if s != 404:
+    fail(f"get-speed-test answered {s}, wanting 404 since the speed test is retired")
+print("ok: a node is given no layer to measure its link by")
+rate = 60_000_000
 measured = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
 if readings(key, link={"DownloadBytesPerSecond": rate, "DownloadMeasuredAt": measured, "LinkMbps": 1000, "FreeDiskBytes": 125_000_000_000, "ImageRoomBytes": 5 << 30, "ImageBoundBytes": 25 << 30}) != 201:
     fail("readings with the node's link were refused")

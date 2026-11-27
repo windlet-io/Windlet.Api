@@ -5,8 +5,7 @@ An agent registers at the admin device endpoint; the registration is approved fo
 (`e2e-admin-testbed`); the token endpoint hands the agent its admin
 key, which opens the admin lane on the platform tenant's route and no account's; the agent cannot approve an agent, sets the
 platform's registry quota (spec#148), pushes to the registry's stacks namespace and to no account's (spec#154), and revokes
-its own key. It also puts the speed test's layer on the testbed's registry (spec#165), which nodes download when they
-start; it stays, as the testbed's own, and putting it again changes nothing. The administrator's approval is sent with the platform's dev credential, the one thing here that
+its own key. The administrator's approval is sent with the platform's dev credential, the one thing here that
 stands in for them. Every answer comes from Accounting's store, never the API's memory. Free, seconds.
 
     python Windlet.Api/testbed/e2e-admin.py           (KEEP=1 leaves the registration standing)
@@ -24,7 +23,6 @@ import time
 import urllib.parse
 import uuid
 
-import speed_test_layer
 from e2e_support import API, ATOM, ES, INDEX, KURRENT, PLATFORM, PLATFORM_KEY, REGISTRY, Docker, fail, http, remove_repositories, require_consumer, tombstoned
 
 ADMIN = "e2e-admin-testbed"
@@ -279,12 +277,6 @@ code, out = docker("push", stack)
 if code != 0:
     fail(f"the admin key could not push to {STACK}: {out}")
 print(f"ok: the admin key pushed {STACK}")
-# 6c. The speed test's layer (spec#165), put by the admin key as an administrator puts it on registry.windlet.io.
-try:
-    layer, pushed = speed_test_layer.put(REGISTRY, key, PLATFORM)
-except RuntimeError as e:
-    fail(f"the speed test's layer could not be put on the registry: {e}")
-print(f"ok: {'put' if pushed else 'found'} the speed test's layer, {layer}")
 accounts = f"{REGISTRY}/{uuid.uuid4()}/planted:1"
 docker.tag("busybox:1.36", accounts)
 code, out = docker("push", accounts)
