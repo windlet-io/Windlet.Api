@@ -265,6 +265,8 @@ disk = min(20 << 30, menu.get("max_disk_bytes") or 20 << 30)
 
 closed_id, closed_key = keyed_node(owner, "e2e-port-none")
 up(owner, "e2e-port-none", closed_id, closed_key, False)
+# The market marks the node up before the telemetry index serves the card its readings report, which run-job's Model is checked against.
+eventually("the node's card in get-menu's own_models", lambda: any(m.get("model") == "NVIDIA A100 80GB PCIe" for m in (query(owner, "get-menu", owner_key)[1] or {}).get("own_models", [])))
 print("ok: a node up that offers a network and no port")
 
 refused(owner, owner_key, "Port", Port=80, DiskBytes=disk)

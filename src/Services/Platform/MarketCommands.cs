@@ -254,8 +254,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     {
         var (read, all) = await market.TryGetKeyedNodesAsync();
         var nodes = Placement.Own(all, tenantId);
-        var (placedRead, placed) = read ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
-        if (!read || !placedRead) return;
+        if (!read) return;
         var serving = nodes.Where(n => Placement.Serves(n, floors)).ToList();
         if (serving.Count == 0 || serving.Any(n => Placement.HoldsImage(n, imageBytes))) return;
         var largest = serving.Max(n => n.ImageBoundBytes!.Value);

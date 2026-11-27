@@ -12,7 +12,7 @@ namespace Windlet.Services.Queries;
 /// </summary>
 public static class MarketBoardQueries
 {
-    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader)
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, IDataReader reader)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-market-board",

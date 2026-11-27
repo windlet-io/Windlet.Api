@@ -134,7 +134,7 @@ public static class AccountQueries
     /// What each queued order waits for (spec#272, <see cref="Placement.WaitsFor"/>), by its id; the market read only when one is queued.
     /// Null when the market could not be read.
     /// </summary>
-    private static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>?> WaitsAsync(IMarketStore market, IDataReader reader, Menu menu, IReadOnlyList<Order> orders)
+    private static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>?> WaitsAsync(IMarketStore market, Menu menu, IReadOnlyList<Order> orders)
     {
         var queued = orders.Where(Views.Waiting).ToList();
         if (queued.Count == 0) return new Dictionary<string, IReadOnlyList<string>>();
@@ -239,7 +239,7 @@ public static class AccountQueries
                 var limit = QueryParameters.GetInt(p, "limit", 100);
                 var (read, orders) = await market.TryGetOrdersAsync(tenant, phase, liveOnly: false, limit);
                 if (!read) return Unreadable();
-                var waits = await WaitsAsync(market, reader, menu, orders);
+                var waits = await WaitsAsync(market, menu, orders);
                 return waits is null ? Unreadable() : QueryResult.Ok(new { orders = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id))).ToArray() });
             }));
 
@@ -262,7 +262,7 @@ public static class AccountQueries
                 if (!read) return Unreadable();
                 if (order is null || !string.Equals(order.AccountId, tenant, StringComparison.Ordinal))
                     return QueryResult.Missing("ORDER_NOT_FOUND", $"order: no order {id} on this account. get-orders lists them.");
-                var waits = await WaitsAsync(market, reader, menu, [order]);
+                var waits = await WaitsAsync(market, menu, [order]);
                 return waits is null ? Unreadable() : QueryResult.Ok(new { order = Views.Order(order, waits.GetValueOrDefault(order.Id)) });
             }));
 
@@ -281,7 +281,7 @@ public static class AccountQueries
             {
                 var (read, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: true, 500);
                 if (!read) return Unreadable();
-                var waits = await WaitsAsync(market, reader, menu, orders);
+                var waits = await WaitsAsync(market, menu, orders);
                 return waits is null ? Unreadable() : QueryResult.Ok(new { workloads = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id))).ToArray() });
             }));
 

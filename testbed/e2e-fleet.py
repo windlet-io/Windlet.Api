@@ -311,17 +311,17 @@ print(f"ok: the node's reading arrived on the admin lane's stream {reading[0] - 
 for smallest in ("xlarge", "huge"):
     if readings(key, smallest=smallest) != 201:
         fail(f"readings naming the smallest size {smallest} were refused")
-fleet_node, on_board = None, None
+fleet_seen, on_board = None, None
 for _ in range(30):
     s, fleet_read = http("GET", f"{LANE}/queries/get-fleet-node?node={NAME}", headers={"X-Api-Key": PLATFORM_KEY})
-    fleet_node = (fleet_read or {}).get("node") if s == 200 else None
+    fleet_seen = (fleet_read or {}).get("node") if s == 200 else None
     s, board = http("GET", f"{LANE}/queries/get-market-board", headers={"X-Api-Key": PLATFORM_KEY})
     on_board = next((n for n in (board or {}).get("nodes", []) if n.get("name") == NAME), None) if s == 200 else None
-    if fleet_node and on_board is not None:
+    if fleet_seen and on_board is not None:
         break
     time.sleep(1)
-if not fleet_node or any(k in fleet_node for k in ("sizes", "floors")):
-    fail(f"get-fleet-node is missing the node or still names its sizes or floors: {sorted(fleet_node or {})}")
+if not fleet_seen or any(k in fleet_seen for k in ("sizes", "floors")):
+    fail(f"get-fleet-node is missing the node or still names its sizes or floors: {sorted(fleet_seen or {})}")
 if on_board is None or any(k.startswith("smallest") for k in on_board):
     fail(f"get-market-board's node is missing or still carries a smallest size: {on_board}")
 print("ok: readings still naming a smallest size are taken and the size ignored: get-fleet-node names no size or floor, and market-pm's board names none")

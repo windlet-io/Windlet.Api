@@ -746,20 +746,6 @@ public class StorageTests
     }
 
     [Test]
-    public async Task A_sizes_disk_is_offered_only_where_the_nodes_free_disk_less_what_it_keeps_holds_it()
-    {
-        var menu = _factory.Services.GetService(typeof(Windlet.Services.Platform.Menu)) as Windlet.Services.Platform.Menu;
-        var small = menu!.Find("small")!;
-        var node = new NodeRecord { Id = "n", Name = "n", AccountId = "a", FreeDiskBytes = 30 * GiB };
-        var kept = new Order { Id = "o", AccountId = "a", Size = "small", DiskBytes = 15 * GiB, NodeId = "n" };
-        Assert.That(Windlet.Services.Platform.Placement.HasDisk(node, small, [], []), Is.True);
-        Assert.That(Windlet.Services.Platform.Placement.HasDisk(node, small, [kept], []), Is.False);
-        Assert.That(Windlet.Services.Platform.Placement.HasDisk(node, small, [], [kept]), Is.False, "a pending output keeps its disk");
-        Assert.That(Windlet.Services.Platform.Placement.HasDisk(new NodeRecord { Id = "n", Name = "n", AccountId = "a" }, small, [kept], []), Is.True, "a node that says none is not checked");
-        await Task.CompletedTask;
-    }
-
-    [Test]
     public void The_storage_settings_are_in_the_catalogue_with_the_defaults_the_contract_names()
     {
         var all = Windlet.Services.Platform.PlatformSettings.All.ToDictionary(d => d.Name, d => d.Default);

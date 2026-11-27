@@ -71,10 +71,6 @@ public static class Placement
         return (devices, free);
     }
 
-    /// <summary>Whether a node that serves a size could start one of it at once: what <see cref="Count"/> counts of it.</summary>
-    public static bool StartsNow(NodeRecord node, Size size, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null) =>
-        FreeOn(node, [.. node.Devices.OfType<JsonObject>().Where(d => Fits(d, size) && BestEvents.Text(d, "id") is not null)], size, livePlaced, pendingOutputs ?? []) > 0;
-
     private static int FreeOn(NodeRecord node, IReadOnlyList<JsonObject> serving, Size size, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order> pendingOutputs)
     {
         if (node.Draining || NodeContract.Held(node)) return 0;
@@ -211,7 +207,7 @@ public static class Placement
     public const string ShortDown = "down";
 
     /// <summary>
-    /// How many more jobs of a size a node's host memory and disk hold after its live orders (<see cref="HasDisk"/>, counted). An order
+    /// How many more jobs of a size a node's host memory and disk hold after its live orders (<see cref="HeldDisk"/>). An order
     /// queued before the floors holds no host memory here, and a node that names no host memory or disk counts nothing (<see cref="Gives"/>).
     /// </summary>
     private static long JobsLeft(NodeRecord node, Size size, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order> pendingOutputs)
@@ -233,16 +229,9 @@ public static class Placement
         size.HostMemoryBytes is not > 0 || node.HostMemoryBytes is { } pool && pool >= size.HostMemoryBytes;
 
     /// <summary>
-    /// Whether the free disk a node's latest readings said, less the disks of the orders placed on it (those running and those whose
-    /// output is not yet stored or failed: the device is freed at the end while the upload still holds the disk), still holds the
-    /// size's disk. A node that said none, or a size with none, is not checked. The same as market-pm's Fit.
+    /// The disk a node's orders hold of its free disk: those running and those whose output is not yet stored or failed (the device is
+    /// freed at the end while the upload still holds the disk). The same as market-pm's Fit.
     /// </summary>
-    public static bool HasDisk(NodeRecord node, Size size, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order> pendingOutputs) =>
-        size.DiskBytes is not > 0
-        || node.FreeDiskBytes is not { } free
-        || free - HeldDisk(node.Id, livePlaced, pendingOutputs) >= size.DiskBytes;
-
-    /// <summary>The disk a node's orders hold of its free disk: those running and those whose output is not yet stored or failed.</summary>
     public static long HeldDisk(string nodeId, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order> pendingOutputs) =>
         livePlaced.Where(o => o.NodeId == nodeId).Sum(o => o.DiskBytes ?? 0) + pendingOutputs.Where(o => o.NodeId == nodeId).Sum(o => o.DiskBytes ?? 0);
 
@@ -258,7 +247,7 @@ public static class Placement
 
     /// <summary>
     /// Whether a reported device meets the size's floors a device is held to: its memory (<see cref="MeetsMemory"/>), and the compute
-    /// API at the size's version or newer. The host memory and the disk are the node's (<see cref="Gives"/>, <see cref="HasDisk"/>). An
+    /// API at the size's version or newer. The host memory and the disk are the node's (<see cref="Gives"/>, <see cref="HeldDisk"/>). An
     /// offer's floors also hold the device to its name: one the offer names, whitespace and case aside (<see cref="Named"/>).
     /// </summary>
     public static bool Fits(JsonObject device, Size size)

@@ -20,8 +20,8 @@ public interface IReadingsBus
 
 /// <summary>
 /// One report of a node's, as the edge received it: the node (its account, id and name), its driver and devices verbatim, when the
-/// edge took it, the host memory the node's jobs share (null when it said none), the build it runs (null when it said none); and its link (spec#165): how fast it downloaded from the platform's registry at its
-/// last speed test and when, and its network interface's nominal speed (each null when it said none); its free disk, and the most an
+/// edge took it, the host memory the node's jobs share (null when it said none), the build it runs (null when it said none); and its link (spec#165): its network interface's nominal speed, and how fast it
+/// downloaded from the platform's registry and when, which only an older build measured (each null when it said none); its free disk, and the most an
 /// order's image may take on it (spec#163), each null when it said none; whether it drains to upgrade itself; the node's contract it
 /// speaks, as the edge read it, whether the edge holds it from placement for it (spec#134: market-pm places by that, never by the
 /// contract), the last build its installer put back (null when it said none), and whether it offers an order a network and a port (spec#211).

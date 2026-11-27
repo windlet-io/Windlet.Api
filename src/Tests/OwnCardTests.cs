@@ -421,24 +421,22 @@ public class OwnCardTests
     {
         await Node(_renter, "own-h100", Card(H100));
         using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
+        var mine = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
+        var catalogue = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/commands"));
+        var entry = catalogue.GetProperty("commands").EnumerateArray().Single(c => c.GetProperty("schema").GetString() == "run-job").GetProperty("impact");
+        var schema = (await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/commands/run-job/1.0"))).GetProperty("impact");
+        Assert.Multiple(() =>
         {
-            var mine = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
-            var catalogue = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/commands"));
-            var entry = catalogue.GetProperty("commands").EnumerateArray().Single(c => c.GetProperty("schema").GetString() == "run-job").GetProperty("impact");
-            var schema = (await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/commands/run-job/1.0"))).GetProperty("impact");
-            Assert.Multiple(() =>
+            Assert.That(mine.GetProperty("charged").GetBoolean(), Is.False, "every order runs on the account's own cards, at no price (spec#293, #373)");
+            Assert.That(mine.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("sizes", "offers", "filters"), "no marketplace (spec#373)");
+            Assert.That(mine.GetProperty("own_models").GetArrayLength(), Is.EqualTo(1), "the account's own card");
+            Assert.That(mine.GetProperty("currency").ValueKind, Is.EqualTo(JsonValueKind.String), "the currency stays, for the hidden cash");
+            foreach (var impact in new[] { entry, schema })
             {
-                Assert.That(mine.GetProperty("charged").GetBoolean(), Is.False, "every order runs on the account's own cards, at no price (spec#293, #373)");
-                Assert.That(mine.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("sizes", "offers", "filters"), "no marketplace (spec#373)");
-                Assert.That(mine.GetProperty("own_models").GetArrayLength(), Is.EqualTo(1), "the account's own card");
-                Assert.That(mine.GetProperty("currency").ValueKind, Is.EqualTo(JsonValueKind.String), "the currency stays, for the hidden cash");
-                foreach (var impact in new[] { entry, schema })
-                {
-                    Assert.That(impact.GetProperty("categories").EnumerateArray().Select(c => c.GetString()), Is.EqualTo(new[] { "operations" }), "nothing is charged, so no client asks about money (spec#318)");
-                    Assert.That(impact.GetProperty("warning").GetString(), Does.Contain("about the job, not money").And.Contain("pass --yes"), "an agent with no terminal is told what to do");
-                }
-            });
-        }
+                Assert.That(impact.GetProperty("categories").EnumerateArray().Select(c => c.GetString()), Is.EqualTo(new[] { "operations" }), "nothing is charged, so no client asks about money (spec#318)");
+                Assert.That(impact.GetProperty("warning").GetString(), Does.Contain("about the job, not money").And.Contain("pass --yes"), "an agent with no terminal is told what to do");
+            }
+        });
     }
 
     [Test]

@@ -94,9 +94,9 @@ public sealed class NodeRecord
     public long? HostMemoryBytes { get; set; }
     /// <summary>The commit the node was built from, as its latest readings said (Windlet.Telemetry's). Null: they said none.</summary>
     public string? Build { get; set; }
-    /// <summary>How fast the node downloaded from the platform's registry at its last speed test, in bytes a second, as its latest readings said (Windlet.Telemetry's). Null: they said none. The administrators' alone.</summary>
+    /// <summary>How fast the node downloaded from the platform's registry when it started, as only an older build measured it, in bytes a second, as its latest readings said (Windlet.Telemetry's). Null: they said none. The administrators' alone.</summary>
     public long? DownloadBytesPerSecond { get; set; }
-    /// <summary>When that speed test ended. Null with it.</summary>
+    /// <summary>When that download ended. Null with it.</summary>
     public DateTime? DownloadMeasuredAt { get; set; }
     /// <summary>The nominal speed of the node's network interface, in megabits a second, as its latest readings said. Null: they said none. The administrators' alone.</summary>
     public long? LinkMbps { get; set; }

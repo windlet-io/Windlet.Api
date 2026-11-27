@@ -47,8 +47,6 @@ public sealed partial record PlatformSettingDefinition(string Name, string Label
             JsonValue v when v.TryGetValue<string>(out var s) => s.Trim(),
             _ => null
         };
-        if (Unit == PlatformSettings.Flag)
-            return text is "0" or "1" ? (text, null) : (null, $"Value must be 1 (on) or 0 (off) for {Name}, as a digit or a JSON integer.");
         var bounds = $"between {Minimum} and {Maximum} {Unit} for {Name} ({PlatformSettings.Show(this, Minimum)} to {PlatformSettings.Show(this, Maximum)})";
         if (text is null || !WholeNumber().IsMatch(text))
             return (null, $"Value must be a whole number of {Unit}, as digits or a JSON integer, {bounds}.");
@@ -101,8 +99,6 @@ public static partial class PlatformSettings
     public const int MostSites = 64;
     private const int MostSitesLength = 4096;
 
-    /// <summary>The unit of a setting that is on (1) or off (0): its refusal and its value say so in words.</summary>
-    public const string Flag = "flag";
     private const string Millionths = "millionths";
     /// <summary>The most one charge can hold at the payment provider, 999999.99, in millionths: past it the page could not open.</summary>
     private const long MostOneCharge = 999_999_990_000;
@@ -199,6 +195,5 @@ public static partial class PlatformSettings
 
     public static string Show(PlatformSettingDefinition definition, long value) =>
         definition.Unit == "bytes" && value % GiB == 0 ? $"{value / GiB} GiB"
-        : definition.Unit == Flag ? (value == 1 ? "on" : "off")
         : $"{value} {definition.Unit}";
 }
