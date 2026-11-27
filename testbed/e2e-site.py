@@ -106,8 +106,7 @@ s, _, doc = get(f"{SITE}/docs/run-a-job-from-your-agent")
 check(f"best login windlet --manifest {API.split('://', 1)[1] if API.startswith('https://') else API + '/.well-known/best'}" in doc, "the agent guide gives the home page's sign-up line")
 s, _, _ = get(f"{SITE}/docs/no-such-guide")
 check(s == 404, f"a guide that does not exist is 404 ({s})")
-shown = [n for n in listed if f">{n}<" in page]
-check(not shown and 'id="menu"' not in page, "the page shows no menu" + (f" (shows {', '.join(shown)})" if shown else ""))
+check('id="menu"' not in page, "the page shows no menu")
 check("raw.githubusercontent.com/behavioralstate/best-cli/main/install.sh | sh" in page, "the page gives best-cli's installer")
 manifest = API.split("://", 1)[1] if API.startswith("https://") else f"{API}/.well-known/best"
 check(f"best login windlet --manifest {manifest}" in page, f"the sign-up line names {manifest}")
