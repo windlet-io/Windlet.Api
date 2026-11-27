@@ -12,7 +12,7 @@ namespace Windlet.Services.Platform;
 /// Where a validated command of the MARKET goes: to Windlet.Market's queue, as the component's own command (behavioralstate/spec#127).
 /// The envelope is the component's (source <c>market</c>, the schema's dataschema, the platform's clock as its <c>time</c>) and
 /// the payload only the fields the component's schema declares. The edge writes what it alone knows after validation: an
-/// order's floors and price from the menu, who sent it, a node key's hash (the key is minted here and shown once). The market
+/// own card's floors at no price, who sent it, a node key's hash (the key is minted here and shown once). The market
 /// refuses silently, so the edge refuses in words first, reading the orders and the nodes from the index. A command a person
 /// or an agent reads back at once (an order, a stop, a node's key) answers once its effect shows in the index; a node's own
 /// reports do not wait, nor do the market's process manager's decisions (platform-scope: its next tick reads the board again).
@@ -136,7 +136,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     private async Task RunJobAsync(CloudEventRequest request, JsonObject data, JsonObject payload)
     {
-        // What an order accepts and at what prices is the edge's to write from its menu, never the sender's.
+        // What an order accepts, the reserved offer own at no price, is the edge's to write, never the sender's.
         payload.Remove("Asked");
         payload.Remove("Accepted");
         var id = Text(payload, "CorrelationId")!;
@@ -298,7 +298,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>
     /// The disk an order by an own card names (spec#291): any amount up to the menu's most, or up to the disk it would take when the menu names no
-    /// most, since a node's disk helper makes none larger than the menu sells. Less than it would take is its own to ask: nothing is sold.
+    /// most, since a node's disk helper makes none larger than the menu allows. Less than it would take is its own to ask: nothing is held to a price.
     /// </summary>
     public static long OwnCardDisk(long bytes, long disk, long? most, string label)
     {
@@ -335,7 +335,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             return;
         }
         if (disk is not > 0)
-            throw new InvalidPayloadException($"Inputs: {label} has no disk for them. Order one whose disk holds the inputs (get-menu lists disk_bytes), or ask for one with DiskBytes.", new { field = "Inputs" });
+            throw new InvalidPayloadException($"Inputs: {label} has no disk for them. Ask for a disk that holds the inputs with DiskBytes (get-menu's max_disk_bytes is the most).", new { field = "Inputs" });
         var resolved = new List<InputObject>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         void Add(string key, long bytes)
