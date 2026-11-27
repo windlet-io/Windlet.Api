@@ -103,6 +103,9 @@ public class OfferOrderTests
         async Task<HttpResponseMessage> Place(string? offer) => await _factory.AsPlatform().PostAsync($"/api/best/tenants/{_person}/commands", Testbed.Envelope("place-job", "PlaceJob",
             new { CorrelationId = id, TenantId = _person, NodeId = nodeId, Node = _card.Node, NodeTenantId = _person, Device = "GPU-lab-0", Offer = offer }));
 
+        var unnamed = await Place(null);
+        Assert.That(unnamed.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the edge refuses a placement that names no offer");
+        Assert.That(await unnamed.Content.ReadAsStringAsync(), Does.Contain("Offer"));
         Assert.That((await Place("rtx-3090")).StatusCode, Is.EqualTo(HttpStatusCode.Created), "taken, and a silent no-op in the market");
         Assert.That((await OrderView(id)).GetProperty("phase").GetString(), Is.EqualTo("queued"), "never placed as an offer it does not accept");
         Assert.That((await Place(Placement.OwnOffer)).StatusCode, Is.EqualTo(HttpStatusCode.Created));

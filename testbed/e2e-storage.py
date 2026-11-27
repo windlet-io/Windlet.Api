@@ -176,7 +176,7 @@ def run_order(owner, owner_key, node_tenant, node_id, node_name, **extra):
 def place(order, owner, node_tenant, node_id, node_name):
     """Places the order on the account's own node, as market-pm would; market-pm may have placed it there first."""
     s, r = command(owner, "place-job", "PlaceJob", {"CorrelationId": order, "TenantId": owner, "NodeId": node_id, "Node": node_name,
-                                                  "NodeTenantId": node_tenant, "Device": "gpu-0"}, PLATFORM_KEY)
+                                                  "NodeTenantId": node_tenant, "Device": "gpu-0", "Offer": "own"}, PLATFORM_KEY)
     if s != 201 and not eventually(f"order {order} placed", lambda: next((o for o in query(owner, "get-orders", owner_key)[1].get("orders", [])
                                                                            if o["order"] == order and o["phase"] != "queued"), None)):
         fail(f"place-job was refused: {s} {r}")

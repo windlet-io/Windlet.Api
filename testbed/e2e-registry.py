@@ -304,7 +304,7 @@ if s != 201:
     fail(f"run-job refused the account's own image: {s} {r}")
 print(f"ok: ordered {image}")
 s, r = command(owner, "place-job", "PlaceJob", {"CorrelationId": order, "TenantId": owner, "NodeId": node_id, "Node": node_name,
-                                               "NodeTenantId": owner, "Device": "gpu-0"}, PLATFORM_KEY)
+                                               "NodeTenantId": owner, "Device": "gpu-0", "Offer": "own"}, PLATFORM_KEY)
 if s != 201 and not placed_on(owner, order, node_id):
     fail(f"place-job was refused and the order is not on the node: {s} {r}")
 
