@@ -15,7 +15,7 @@ holds every change to.
   `appsettings.json`), the component that takes it and a test: an account's command is Windlet.Accounting's, its
   fields listed in `AccountingCommands.Fields` as the component's own schema declares them (the component refuses any
   other); a market's command is Windlet.Market's, its fields in `MarketCommands.Fields`, the edge writing what it alone
-  knows (the menu's floors and price, a node key's hash). Every command either component is sent also carries its sender,
+  knows (the own card's floors at no price, a node key's hash). Every command either component is sent also carries its sender,
   `SenderId` and `SenderKind` from the credential (`CommandSender.Carry`), which no schema declares: the component lifts
   them into its facts' metadata as `sender-id` and `sender-kind` (behavioralstate/spec#149), the one record of who did
   it, never an event's field; an agent's also carries the key it was sent with, `SenderKey` and `SenderKeyLabel` (its id and

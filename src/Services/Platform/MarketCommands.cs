@@ -379,7 +379,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         }
         var total = resolved.Sum(r => r.Bytes);
         if (disk is { } limit && total > limit)
-            throw new InvalidPayloadException($"Inputs: they take {total} bytes and the order's disk is {limit}. Ask for more with DiskBytes (get-menu's max_disk_bytes is the most), order a larger size, or name less.", new { field = "Inputs", bytes = total, disk_bytes = limit });
+            throw new InvalidPayloadException($"Inputs: they take {total} bytes and the order's disk is {limit}. Ask for more with DiskBytes (get-menu's max_disk_bytes is the most), or name less.", new { field = "Inputs", bytes = total, disk_bytes = limit });
         payload["ResolvedInputs"] = new JsonArray(resolved.Select(r => (JsonNode)new JsonObject { ["Key"] = r.Key, ["Bytes"] = r.Bytes }).ToArray());
     }
 
