@@ -5,7 +5,7 @@ own node, played by the lane, comes up with an A100 80GB; the team's order by th
 hears JobPlaced, then JobStarted, as the node tells them, each with the order as its correlation id and with no read again. While the job
 runs the node reports its readings, and the team hears OrderReadings: telemetry with no id, naming the order and the device's point as
 get-job-stats charts it (utilisation, memory used of its total, power, temperature), never the node or the device, at most once a second.
-It hears its own node's NodeReadings too, as get-node shows its node (driver, build, devices, contract, held, sizes and the rest of what
+It hears its own node's NodeReadings too, as get-node shows its node (driver, build, devices, contract, held, free_disk_bytes and the rest of what
 readings give, never its state or status), following the readings at most once a second. The node sends what the job wrote (report-logs),
 and the team hears each report's new lines as OrderLogs, telemetry with no id, in seq order as get-job-logs reads them, the last one saying
 so, never naming the node. The stranger hears none of it. Once the job ends, the node's readings tell the team no OrderReadings more.

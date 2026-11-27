@@ -96,7 +96,7 @@ its order was live outlives the order by as long, pulling that one repository al
 on `Registry:Host` only under the ordering account's id (the testbed's registry on localhost is the platform's, not a
 local one). It sizes such an image from its manifest first (`IImageSizes`, `RegistryImageSizes`: a pull of that repository signed
 for the API itself, the layers summed, an index read through its linux/amd64 manifest; spec#163), records it on the order
-(`ImageBytes`) and refuses one no node on the market that serves the size pulls, naming both sizes; the node the order is placed on asks `get-pull-credential` for a pull of that repository alone, while the
+(`ImageBytes`) and refuses one no node of the account's with the card pulls, naming the image's size and the largest a node takes; the node the order is placed on asks `get-pull-credential` for a pull of that repository alone, while the
 order is live; the recipe `push-and-run-an-image` leads an agent from the login to the job's logs.
 
 **The stacks** (spec#154): ready images, each a runner with an open model baked in, kept by the platform under

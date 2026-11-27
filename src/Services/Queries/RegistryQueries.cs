@@ -8,8 +8,7 @@ namespace Windlet.Services.Queries;
 /// <summary>
 /// The account's image registry (spec#144): how to push to it, what it may keep there, and what is cleaned up; and the pull
 /// the node an order is placed on is given of that order's image, for that one repository alone: the account's own, or the
-/// stack the order names when the catalogue lists it (spec#154), or a runtime the nodes keep (spec#161); and the layer a node
-/// downloads to measure its link (spec#165).
+/// stack the order names when the catalogue lists it (spec#154), or a runtime the nodes keep (spec#161).
 /// </summary>
 public static class RegistryQueries
 {
