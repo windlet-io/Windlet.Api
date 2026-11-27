@@ -36,7 +36,7 @@ public sealed record Stack(
 public sealed record Runtime(string Name, string Description, string From, string Image);
 
 /// <summary>
-/// A ready starting point for an order: what it runs and how long it may take, on one of the account's own cards whose device memory holds its memory_bytes. <c>Contract</c> is the
+/// A ready starting point for an order: what it runs and how long it may take, on any of the account's own cards (get-menu's own_models). <c>Contract</c> is the
 /// version of the image contract it meets (<see cref="TemplateContract"/>), and <c>Resume</c>, when it can continue from an earlier
 /// run, the args to add to its own with <c>{dir}</c> once, filled with the folder that run's output unpacks to, and <c>ResumeFile</c>
 /// the file that output must hold for it to be continued, as get-storage's files_named finds it.
