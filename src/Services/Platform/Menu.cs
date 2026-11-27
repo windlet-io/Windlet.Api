@@ -47,7 +47,7 @@ public sealed record Offer(
     long? DiskBytes,
     double PricePerSecond)
 {
-    /// <summary>The floors a node must meet to be given an order of it (spec#287): those of the size its device memory makes it, laid on by <see cref="Menu.SetBy"/>.</summary>
+    /// <summary>The floors a node must meet to be given an order of it (spec#287): none, since no setting lays a size's on it (spec#373).</summary>
     [JsonIgnore]
     public long? ImageRoomFloorBytes { get; init; }
 

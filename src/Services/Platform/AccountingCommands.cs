@@ -15,7 +15,7 @@ namespace Windlet.Services.Platform;
 /// Accounting answers nothing and refuses silently (a malformed message it dead-letters), so the edge has refused in words already; a key is minted here and only
 /// its hash leaves. A command a person waits on (a key, a decision) answers once its effect shows in the store.
 /// </summary>
-public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, NodeUpgradeModes upgrades, CommandAnswers answers, AppSettings settings, Menu menu, ILogger<AccountingCommands> logger) : IMessageSender
+public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, NodeUpgradeModes upgrades, CommandAnswers answers, AppSettings settings, ILogger<AccountingCommands> logger) : IMessageSender
 {
     /// <summary>The commands Accounting takes, each with the fields its schema declares.</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)

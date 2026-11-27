@@ -217,7 +217,7 @@ public static class Placement
 
     /// <summary>
     /// The accepted offer an order by its account's own card is written with (spec#291, the private fleet): run-job's Model, a card a node of the
-    /// account reports, at no price, since own cards are paid by the month. No menu offer or filter is ever named so (<see cref="Menu.Problems"/>),
+    /// account reports, at no price, since own cards are paid by the month. menu.json names no offer or filter so,
     /// and an order that accepts it is placed only on a node of its own account, whatever market.own_nodes_only says (<see cref="For"/>), as
     /// market-pm places it.
     /// </summary>

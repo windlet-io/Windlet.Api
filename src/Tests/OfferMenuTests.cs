@@ -48,8 +48,11 @@ public class OfferMenuTests
     }
 
     [Test]
-    public void Each_filter_of_the_shipped_menu_accepts_its_offers_cheapest_first()
+    public void The_shipped_menu_names_each_card_once_and_no_offer_own_and_each_filter_accepts_its_offers_cheapest_first()
     {
+        var ids = Shipped.Offers.Select(o => o.Id).Concat(Shipped.Filters.Select(f => f.Id)).ToList();
+        Assert.That(ids, Is.Unique.And.None.EqualTo(Placement.OwnOffer), "no offer or filter is named as an own-card order is taken (spec#291)");
+        Assert.That(Shipped.Offers.SelectMany(o => o.DeviceNames.Select(n => n.Trim().ToLowerInvariant())), Is.Unique, "a card sells as the one offer that names it");
         Assert.That(Shipped.Accepts(Shipped.Filters.Single(f => f.Id == "cuda-24gb")).Select(o => o.Id), Is.EqualTo(new[] { "rtx-3090", "rtx-4090", "rtx-5090", "a100-80gb" }));
         Assert.That(Shipped.Accepts(Shipped.Filters.Single(f => f.Id == "cuda-32gb")).Select(o => o.Id), Is.EqualTo(new[] { "rtx-5090", "a100-80gb" }));
         Assert.That(Shipped.Accepts(Shipped.Filters.Single(f => f.Id == "cuda-80gb")).Select(o => o.Id), Is.EqualTo(new[] { "a100-80gb" }));

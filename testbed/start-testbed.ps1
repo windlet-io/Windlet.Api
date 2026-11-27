@@ -29,8 +29,4 @@ foreach ($name in $Started) { Start-Component $name }
 $down = @($Started | Where-Object { -not (Wait-Component $_) })
 if ($down.Count -gt 0) { Write-Host "STOP: $($down -join ', ') did not come up; its log is in testbed\logs"; exit 1 }
 
-# 3. No node floors on the testbed (spec#287), as no-floors.ps1 says.
-& "$PSScriptRoot\no-floors.ps1"
-if ($LASTEXITCODE -ne 0) { exit 1 }
-
 Write-Host 'Launched. Verify with check-testbed.ps1: sbq-windlet-accounting and sbq-windlet-market consumers=1, the manifest on :5180, the site on :5182.'
