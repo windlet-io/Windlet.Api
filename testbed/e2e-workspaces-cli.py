@@ -353,7 +353,7 @@ def keep_reporting():
 
 threading.Thread(target=keep_reporting, daemon=True).start()
 order = str(uuid.uuid4())
-send("e2e-maria", "run-job", {"CorrelationId": order, "TenantId": workspace, "Size": "small", "Image": image, "Inputs": ["data/train.bin"], "DeadlineSeconds": 600}, tenant=workspace)
+send("e2e-maria", "run-job", {"CorrelationId": order, "TenantId": workspace, "Model": "NVIDIA A100 80GB PCIe", "Image": image, "Inputs": ["data/train.bin"], "DeadlineSeconds": 600}, tenant=workspace)
 
 
 def the_order(person, tenant=None):

@@ -20,10 +20,12 @@ public class NodeTests
     private HttpClient _agent = null!;
     private HttpClient _node = null!;
     private string _nodeName = null!;
+    private const string Card = "NVIDIA GeForce RTX 5090";
+    private const long GiB = 1024L * 1024 * 1024;
 
     private static readonly object Rtx = new
     {
-        id = "gpu-0", vendor = "nvidia", name = "NVIDIA GeForce RTX 5090",
+        id = "gpu-0", vendor = "nvidia", name = Card,
         memory = new { total_bytes = 32L * 1024 * 1024 * 1024, free_bytes = 32L * 1024 * 1024 * 1024 },
         compute = new[] { new { api = "cuda", version = "13.0" } },
         temperature_c = 36, power_w = 24, utilisation_pct = 0, slicing = "none", isolation = "user-namespace",
@@ -74,7 +76,7 @@ public class NodeTests
         Assert.That(catalogue, Is.EquivalentTo(new[] { "report-readings", "report-logs", "report-node-logs", "report-facts", "begin-job-output", "complete-job-output", "fail-job-output", "begin-job-landing", "complete-job-landing" }));
 
         var order = await _node.PostAsync($"{Surface}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "x" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Card, Image = "x" }));
         Assert.That(order.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a node sends no order: the command does not exist for it");
 
         var queries = (await Testbed.Json(await _node.GetAsync($"{Surface}/queries"))).GetProperty("queries").EnumerateArray().Select(q => q.GetProperty("schema").GetString()).ToList();
@@ -168,6 +170,7 @@ public class NodeTests
     [Test]
     public async Task A_name_or_an_image_the_market_would_refuse_is_refused_at_the_edge_in_words()
     {
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         using var person = _factory.WithSession(_account);
         var name = await person.PostAsync($"{Surface}/commands",
             Testbed.Envelope("register-node", "RegisterNode", new { TenantId = _account, Name = "lab-a\n" }));
@@ -175,20 +178,20 @@ public class NodeTests
         Assert.That(await name.Content.ReadAsStringAsync(), Does.Contain("Name"));
 
         var image = await _agent.PostAsync($"{Surface}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "   " }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Card, Image = "   " }));
         Assert.That(image.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "blanks name no image");
         Assert.That(await image.Content.ReadAsStringAsync(), Does.Contain("Image"));
 
         foreach (var blank in new[] { 0xA0, 0x3000, 0x01 }.Select(c => new string((char)c, 2)))
         {
             var unicode = await _agent.PostAsync($"{Surface}/commands",
-                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = blank }));
+                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Card, Image = blank }));
             Assert.That(unicode.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), $"what the market strips leaves no image: {(int)blank[0]:x4}");
             Assert.That(await unicode.Content.ReadAsStringAsync(), Does.Contain("Image"));
         }
 
         var empty = await _agent.PostAsync($"{Surface}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.Empty.ToString(), TenantId = _account, Size = "small", Image = "x" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.Empty.ToString(), TenantId = _account, Model = Card, Image = "x" }));
         Assert.That(empty.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the empty UUID is no order's id");
         Assert.That(await empty.Content.ReadAsStringAsync(), Does.Contain("CorrelationId"));
         Assert.That(_factory.Market.SentOf("run-job"), Is.Empty, "nothing the market would drop is sent to it");
@@ -197,10 +200,11 @@ public class NodeTests
     [Test]
     public async Task An_image_from_a_registry_on_localhost_or_a_local_address_is_refused_at_the_edge_naming_the_field_and_the_fix()
     {
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         foreach (var image in new[] { "localhost:5000/x", "registry.localhost/x", "[::1]:5000/x", "127.0.0.1:5000/x", "10.0.0.5/x:1", "169.254.169.254/x", "100.64.0.1/x", "[::ffff:c0a8:101]/x" })
         {
             var sent = await _agent.PostAsync($"{Surface}/commands",
-                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = image }));
+                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Card, Image = image }));
             Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), image);
             var error = (await Testbed.Json(sent)).GetProperty("error");
             Assert.That(error.GetProperty("details").GetProperty("field").GetString(), Is.EqualTo("Image"), image);
@@ -209,7 +213,7 @@ public class NodeTests
         foreach (var image in new[] { "localhost.:5000/x", "127.0.0.1.:5000/x", "ghcr.io./x", "Busybox", "a b", "ghcr.io/x:tag:more" })
         {
             var sent = await _agent.PostAsync($"{Surface}/commands",
-                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = image }));
+                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Card, Image = image }));
             Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), image);
             var error = (await Testbed.Json(sent)).GetProperty("error");
             Assert.That(error.GetProperty("details").GetProperty("field").GetString(), Is.EqualTo("Image"), image);
@@ -220,7 +224,7 @@ public class NodeTests
         foreach (var image in new[] { "localhost-tools/x:1", "registry.example:5000/x", "203.0.113.10:5000/x" })
         {
             var sent = await _agent.PostAsync($"{Surface}/commands",
-                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = image }));
+                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Card, Image = image }));
             Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), $"{image}: {await sent.Content.ReadAsStringAsync()}");
         }
     }
@@ -228,10 +232,11 @@ public class NodeTests
     [Test]
     public async Task Args_past_their_bound_are_refused_at_the_edge_naming_the_field_and_the_limit()
     {
+        Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         async Task<JsonElement> Refused(object args, string because)
         {
             var sent = await _agent.PostAsync($"{Surface}/commands",
-                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1", Args = args }));
+                Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Card, Image = "ghcr.io/example/train:1", Args = args }));
             Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), because);
             var error = (await Testbed.Json(sent)).GetProperty("error");
             Assert.That(error.GetProperty("message").GetString(), Does.Contain("Args"), because);
@@ -262,7 +267,7 @@ public class NodeTests
         var image = "ghcr.io/" + new string('a', 247) + ":" + new string('t', 128) + "@sha256:" + new string('f', 120);
         var args = Enumerable.Repeat(new string('<', 170), 64).ToArray();
         var sent = await _agent.PostAsync($"{Surface}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "medium", Image = image, Args = args, DeadlineSeconds = 604800 }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Model = Card, Image = image, Args = args, DeadlineSeconds = 604800 }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         _factory.Market.Place(orderId, _account, _nodeName);
 
@@ -277,7 +282,7 @@ public class NodeTests
         Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var orderId = Guid.NewGuid().ToString();
         var sent = await _agent.PostAsync($"{Surface}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "medium", Image = "ghcr.io/example/train:1" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Model = Card, Image = "ghcr.io/example/train:1" }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         _factory.Market.Place(orderId, _account, _nodeName);
 
@@ -302,7 +307,7 @@ public class NodeTests
         await Task.Delay(150);
         var orderId = Guid.NewGuid().ToString();
         var sent = await _agent.PostAsync($"{Surface}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "medium", Image = "ghcr.io/example/train:1" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Model = Card, Image = "ghcr.io/example/train:1" }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         _factory.Market.Place(orderId, _account, _nodeName);
 
@@ -314,7 +319,7 @@ public class NodeTests
         Assert.That(what.GetProperty("peer").GetString(), Is.EqualTo(_nodeName));
         Assert.That(what.GetProperty("device").GetString(), Is.EqualTo("gpu-0"));
         Assert.That(what.GetProperty("image").GetString(), Is.EqualTo("ghcr.io/example/train:1"));
-        Assert.That(what.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(24L * 1024 * 1024 * 1024));
+        Assert.That(what.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(32 * GiB), "the own card's device memory");
 
         var accountStream = Testbed.ReadStreamAsync(_agent, $"{Surface}/events/stream?correlationId={orderId}", events => events.Any(e => e.Type() == "JobFinished"), TimeSpan.FromSeconds(8), lastEventId: "0");
         var told = await Facts(
@@ -358,9 +363,10 @@ public class NodeTests
         Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var other = Guid.NewGuid().ToString();
         using var otherAgent = _factory.WithKey(await Testbed.KeyFor(_factory, other));
+        var theirCard = await Testbed.OwnCardFor(_factory, other, "their-node");
         var orderId = Guid.NewGuid().ToString();
         var sent = await otherAgent.PostAsync($"/api/best/tenants/{other}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = other, Size = "large", Image = "x" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = other, Model = theirCard.Model, Image = "x" }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created));
         _factory.Market.Place(orderId, _account, _nodeName);
         Assert.That(await Testbed.Eventually(async () =>
@@ -381,10 +387,10 @@ public class NodeTests
         using var pm = _factory.AsPlatform();
         Assert.That((await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-up", "MarkNodeUp", new { TenantId = _account, Node = _nodeName }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var orderId = Guid.NewGuid().ToString();
-        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "small", Image = "x" }));
+        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Model = Card, Image = "x" }));
         var nodeId = _factory.Market.Node(_account, _nodeName)!.Id;
         var placed = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("place-job", "PlaceJob",
-            new { CorrelationId = orderId, TenantId = _account, NodeId = nodeId, Node = _nodeName, NodeTenantId = _account, Device = "gpu-0" }));
+            new { CorrelationId = orderId, TenantId = _account, NodeId = nodeId, Node = _nodeName, NodeTenantId = _account, Device = "gpu-0", Offer = Placement.OwnOffer }));
         Assert.That(placed.StatusCode, Is.EqualTo(HttpStatusCode.Created), await placed.Content.ReadAsStringAsync());
         await Facts(Fact("JobStarted", orderId, new { job = orderId, order = orderId, peer = _nodeName, device = "gpu-0" }));
 
@@ -453,7 +459,7 @@ public class NodeTests
     {
         Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var orderId = Guid.NewGuid().ToString();
-        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "small", Image = "x" }));
+        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Model = Card, Image = "x" }));
         foreach (var caller in new[] { _agent, _node })
         {
             var refused = await caller.PostAsync($"{Surface}/commands", Testbed.Envelope("fail-job", "FailJob", new { CorrelationId = orderId, TenantId = _account, Why = "no-node-in-time" }));
@@ -467,22 +473,23 @@ public class NodeTests
         var board = await Testbed.Json(await pm.GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
         var order = board.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == orderId);
         Assert.That((order.GetProperty("tenant_id").GetString(), order.GetProperty("memory_bytes").GetInt64(), order.GetProperty("compute_api").GetString()),
-            Is.EqualTo((_account, 8L * 1024 * 1024 * 1024, "cuda")), "the floors it was taken with");
+            Is.EqualTo((_account, 32 * GiB, "cuda")), "the floors it was taken with: the own card's");
         var node = board.GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == _nodeName);
         Assert.That((node.GetProperty("state").GetString(), node.GetProperty("holds_key").GetBoolean()), Is.EqualTo(("registered", true)));
         Assert.That(node.GetProperty("heard_at").ValueKind, Is.EqualTo(JsonValueKind.String));
         Assert.That(node.GetProperty("devices").EnumerateArray().Single().GetProperty("id").GetString(), Is.EqualTo("gpu-0"));
         Assert.That(node.GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(31586676736L), "the host memory its jobs share");
         Assert.That(node.GetProperty("build").GetString(), Is.EqualTo(Build), "the build it runs");
-        Assert.That(order.GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(16L * 1024 * 1024 * 1024), "small's host floor");
+        Assert.That(order.GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(4 * GiB), "market.own_job_memory_bytes");
         Assert.That(board.GetProperty("telemetry").GetProperty("caught_up").GetBoolean(), Is.True);
 
+        _factory.Accounting.HoldPlatformSetting(PlatformSettings.MarketOwnJobMemoryBytes, (8 * GiB).ToString());
         var large = Guid.NewGuid().ToString();
-        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = large, TenantId = _account, Size = "large", Image = "x" }));
-        Assert.That(_factory.Market.SentOf("run-job").Last()["HostMemoryBytes"]!.GetValue<long>(), Is.EqualTo(28L * 1024 * 1024 * 1024), "the menu's floor, written at the edge");
+        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = large, TenantId = _account, Model = Card, Image = "x" }));
+        Assert.That(_factory.Market.SentOf("run-job").Last()["HostMemoryBytes"]!.GetValue<long>(), Is.EqualTo(8 * GiB), "the platform's setting, written at the edge");
         var boardAgain = await Testbed.Json(await pm.GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
         Assert.That(boardAgain.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == large).GetProperty("host_memory_bytes").GetInt64(),
-            Is.EqualTo(28L * 1024 * 1024 * 1024));
+            Is.EqualTo(8 * GiB));
 
         var failed = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("fail-job", "FailJob", new { CorrelationId = orderId, TenantId = _account, Why = "no-node-in-time" }));
         Assert.That(failed.StatusCode, Is.EqualTo(HttpStatusCode.Created), await failed.Content.ReadAsStringAsync());
@@ -494,7 +501,7 @@ public class NodeTests
     {
         Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var orderId = Guid.NewGuid().ToString();
-        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "small", Image = "x" }));
+        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Model = Card, Image = "x" }));
         _factory.Market.Place(orderId, _account, _nodeName);
         _factory.Market.Requeue(orderId, "the node that ran it was stopped by its owner");
 
@@ -527,7 +534,7 @@ public class NodeTests
     {
         Assert.That((await Readings()).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var orderId = Guid.NewGuid().ToString();
-        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Size = "small", Image = "x" }));
+        await _agent.PostAsync($"{Surface}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Model = Card, Image = "x" }));
         _factory.Accounting.Close(_account);
 
         using var pm = _factory.AsPlatform();
@@ -540,7 +547,7 @@ public class NodeTests
         var nodeId = _factory.Market.Node(_account, _nodeName)!.Id;
         foreach (var (schema, type, data) in new (string, string, object)[]
         {
-            ("place-job", "PlaceJob", new { CorrelationId = orderId, TenantId = _account, NodeId = nodeId, Node = _nodeName, NodeTenantId = _account, Device = "gpu-0" }),
+            ("place-job", "PlaceJob", new { CorrelationId = orderId, TenantId = _account, NodeId = nodeId, Node = _nodeName, NodeTenantId = _account, Device = "gpu-0", Offer = Placement.OwnOffer }),
             ("stop-overdue-job", "StopOverdueJob", new { CorrelationId = orderId, TenantId = _account }),
             ("end-unconfirmed-stop", "EndUnconfirmedStop", new { CorrelationId = orderId, TenantId = _account }),
             ("mark-node-up", "MarkNodeUp", new { TenantId = _account, Node = _nodeName })

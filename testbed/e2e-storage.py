@@ -1,10 +1,10 @@
 """THE ACCOUNT'S STORAGE (spec#150): the testbed's S3 store on :5189, the API its only holder of the credential.
 
-Two throwaway accounts are onboarded and keyed through the bus (as e2e-registry.py does), and a node of the second's is
+Two throwaway accounts are onboarded and keyed through the bus (as e2e-registry.py does), and a node of each is
 registered and brought up. The first uploads an object (one presigned PUT, completed, listed from its facts); the second reads
 none of it and cannot complete its upload, and keeps an object of its own under the same prefix, which the first's listing,
 paging, inputs, usage and deletion never reach. The first orders a run with that object as its Input, the second's order naming it is
-refused by field, the order is placed on the node (with the platform's credential, as market-pm would place it) and the node,
+refused by field, the order is placed on the first's node (with the platform's credential, as market-pm would place it) and the node,
 which this lane plays with its own key, reads the inputs through get-job-inputs and downloads them from the store; a URL for
 another key opens nothing. It tells JobStarted and JobFinished, begins the output (a multipart upload), asks for each part when it is
 due, PUTs two parts, completes it with a listing, and the first account reads get-job-output and downloads the archive. A second order
@@ -168,15 +168,17 @@ def told(tenant, kind, correlation, key, matching):
 
 def run_order(owner, owner_key, node_tenant, node_id, node_name, **extra):
     order = str(uuid.uuid4())
-    s, r = command(owner, "run-job", "RunJob", {"CorrelationId": order, "TenantId": owner, "Size": "small", "Image": "ghcr.io/example/train:1.2",
+    s, r = command(owner, "run-job", "RunJob", {"CorrelationId": order, "TenantId": owner, "Model": "NVIDIA A100 80GB PCIe", "Image": "ghcr.io/example/train:1.2",
                                                  "DeadlineSeconds": 600, **extra}, owner_key)
     return order, s, r
 
 
 def place(order, owner, node_tenant, node_id, node_name):
+    """Places the order on the account's own node, as market-pm would; market-pm may have placed it there first."""
     s, r = command(owner, "place-job", "PlaceJob", {"CorrelationId": order, "TenantId": owner, "NodeId": node_id, "Node": node_name,
                                                   "NodeTenantId": node_tenant, "Device": "gpu-0"}, PLATFORM_KEY)
-    if s != 201:
+    if s != 201 and not eventually(f"order {order} placed", lambda: next((o for o in query(owner, "get-orders", owner_key)[1].get("orders", [])
+                                                                           if o["order"] == order and o["phase"] != "queued"), None)):
         fail(f"place-job was refused: {s} {r}")
 
 
@@ -186,9 +188,12 @@ ensure_bucket()
 owner, owner_key = keyed_account()
 stranger, stranger_key = keyed_account()
 node_name = "e2e-out"
-node_id, node_key = keyed_node(stranger, node_name)
-up(stranger, node_name, node_id, node_key)
-print(f"node {stranger}/{node_name}: up")
+node_id, node_key = keyed_node(owner, node_name)
+up(owner, node_name, node_id, node_key)
+print(f"node {owner}/{node_name}: up")
+theirs_id, theirs_key = keyed_node(stranger, "e2e-out-theirs")
+up(stranger, "e2e-out-theirs", theirs_id, theirs_key)
+print(f"node {stranger}/e2e-out-theirs: up")
 
 data = os.urandom(300_000)
 answer = ok(owner, "request-upload", "RequestUpload", {"TenantId": owner, "Key": "data/train.bin", "Bytes": len(data)}, owner_key)["answer"]
@@ -221,7 +226,7 @@ if s != 400 or "Upload" not in json.dumps(r):
 s, r = query(stranger, "get-object-url?key=data/train.bin", stranger_key)
 if s != 404:
     fail(f"another account was given a URL for the first's object: {s} {r}")
-order_theirs, s, r = run_order(stranger, stranger_key, stranger, node_id, node_name, Inputs=["data/train.bin"])
+order_theirs, s, r = run_order(stranger, stranger_key, stranger, theirs_id, "e2e-out-theirs", Inputs=["data/train.bin"])
 if s != 400 or "Inputs" not in json.dumps(r):
     fail(f"run-job took another account's key as an input: {s} {r}")
 print("ok: another account reads none of it, completes nothing of it and is refused naming it as an input, by field")
@@ -238,17 +243,17 @@ for path, who, key, expected in (("get-storage?prefix=data/", owner, owner_key, 
         fail(f"{path} lists another account's objects: {s} {listed}")
 print("ok: with a second account's object under the same prefix, a listing by prefix or after reads the account's own alone")
 
-order, s, r = run_order(owner, owner_key, stranger, node_id, node_name, Inputs=["data/"])
+order, s, r = run_order(owner, owner_key, owner, node_id, node_name, Inputs=["data/"])
 if s != 201:
     fail(f"run-job refused the account's own input: {s} {r}")
-place(order, owner, stranger, node_id, node_name)
+place(order, owner, owner, node_id, node_name)
 told(owner, "OrderChanged", order, owner_key, lambda e: e["data"] == {"order": order, "event": "InputsResolved"})
 print("ok: the order's inputs resolved are told to its account as OrderChanged, the order and the event alone (spec#246)")
-moved = told(stranger, "NodeChanged", node_id, stranger_key, lambda e: e["data"] == {"node": node_name, "event": "JobPlaced"})
-if order in json.dumps(moved) or owner in json.dumps(moved):
-    fail(f"the node's operator was told the order or its account: {moved}")
-print("ok: the node's operator is told another account's order placed on it as NodeChanged, never the order (spec#246)")
-inputs_url = f"{API}/api/best/tenants/{stranger}/queries/get-job-inputs?order={order}"
+moved = told(owner, "NodeChanged", node_id, owner_key, lambda e: e["data"] == {"node": node_name, "event": "JobPlaced"})
+if order in json.dumps(moved):
+    fail(f"the node's NodeChanged named the order: {moved}")
+print("ok: the account is told an order placed on its node as NodeChanged, by the node's name and never the order (spec#246)")
+inputs_url = f"{API}/api/best/tenants/{owner}/queries/get-job-inputs?order={order}"
 inputs = eventually("the inputs", lambda: (lambda sr: sr[1] if sr[0] == 200 else None)(http("GET", inputs_url, headers={"X-Api-Key": node_key})))
 if [(i["key"], i["bytes"], i["unpack"]) for i in inputs] != [("data/train.bin", len(data), False)]:
     fail(f"the node reads other inputs than the order's: {inputs}")
@@ -262,45 +267,43 @@ if s not in (403, 404):
     fail(f"a URL for another key opened something: {s}")
 s, r = http("GET", inputs_url, headers={"X-Api-Key": owner_key})
 if s == 200:
-    fail("the renter's key read the node's surface")
-print("ok: a URL for another key opens nothing, and the renter's key reads no node surface")
+    fail("the account's own key read the node's surface")
+print("ok: a URL for another key opens nothing, and the account's own key reads no node surface")
 
-s, menu = http("GET", f"{API}/api/best/public/queries/get-menu")
-small = next(z for z in menu["sizes"] if z["name"] == "small") if s == 200 else None
-if not small or not menu.get("max_disk_bytes") or not menu.get("extra_disk_price_per_gib_second"):
-    fail(f"get-menu sells no disk past a size's: {s} {menu}")
-bigger, s, r = run_order(owner, owner_key, stranger, node_id, node_name, DiskBytes=small["disk_bytes"] + (5 << 30))
+s, menu = query(owner, "get-menu", owner_key)
+own = next((m for m in menu.get("own_models") or [] if m["model"] == "NVIDIA A100 80GB PCIe"), None) if s == 200 else None
+if not own or not own.get("disk_bytes") or not menu.get("max_disk_bytes"):
+    fail(f"get-menu does not list the account's card with its disk and the most an order may name: {s} {str(menu)[:400]}")
+smaller, s, r = run_order(owner, owner_key, owner, node_id, node_name, DiskBytes=own["disk_bytes"] // 2)
 if s != 201:
-    fail(f"run-job refused more disk than the size's: {s} {r}")
+    fail(f"run-job refused less disk than the card's: {s} {r}")
 s, orders = query(owner, "get-orders", owner_key)
-receipt = next((o["receipt"] for o in orders.get("orders", []) if o["order"] == bigger), None) if s == 200 else None
-priced = small["price_per_second"] + 5 * menu["extra_disk_price_per_gib_second"]
-if not receipt or receipt.get("disk_bytes") != small["disk_bytes"] + (5 << 30) or abs(receipt["price_per_second"] - priced) > 1e-12:
-    fail(f"the receipt does not carry the order's disk and its price: {receipt}, priced {priced}")
-s, r = command(owner, "stop-job", "StopJob", {"CorrelationId": bigger, "TenantId": owner}, owner_key)
-for asked in (small["disk_bytes"] - 1, menu["max_disk_bytes"] + 1):
-    _, s, r = run_order(owner, owner_key, stranger, node_id, node_name, DiskBytes=asked)
-    if s != 400 or "DiskBytes" not in json.dumps(r):
-        fail(f"run-job took a disk of {asked} bytes: {s} {r}")
-print(f"ok: an order buys 5 GiB past the size's disk at {priced} a second, and one under the size's or past the most is refused by DiskBytes")
+receipt = next((o["receipt"] for o in orders.get("orders", []) if o["order"] == smaller), None) if s == 200 else None
+if not receipt or receipt.get("disk_bytes") != own["disk_bytes"] // 2 or receipt.get("price_per_second"):
+    fail(f"the receipt does not carry the order's disk at no price: {receipt}")
+command(owner, "stop-job", "StopJob", {"CorrelationId": smaller, "TenantId": owner}, owner_key)
+_, s, r = run_order(owner, owner_key, owner, node_id, node_name, DiskBytes=menu["max_disk_bytes"] + 1)
+if s != 400 or "DiskBytes" not in json.dumps(r):
+    fail(f"run-job took a disk past the most: {s} {r}")
+print("ok: an order on the account's own card may name less disk than the card's, at no price, and one past the most is refused by DiskBytes")
 
-ok(stranger, "report-facts", "ReportFacts", {"TenantId": stranger, "Node": node_name, "Facts": [
+ok(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": node_name, "Facts": [
     fact("InputsFetched", order, {"job": order, "objects": 1, "bytes": len(data), "seconds": 1}), fact("JobStarted", order), fact("JobFinished", order)]}, node_key)
 eventually("the output pending", lambda: query(owner, f"get-job-output?order={order}", owner_key)[1].get("state") == "pending")
 print("ok: a run that started and ended has an output pending")
 
-begun = ok(stranger, "begin-job-output", "BeginJobOutput", {"TenantId": stranger, "Order": order}, node_key)["answer"]
+begun = ok(owner, "begin-job-output", "BeginJobOutput", {"TenantId": owner, "Order": order}, node_key)["answer"]
 part_one, part_two = os.urandom(5 * 1024 * 1024), os.urandom(1000)
 etags = []
 for number, body in ((1, part_one), (2, part_two)):
-    s, part = query(stranger, f"get-job-output-part?order={order}&part={number}", node_key)
+    s, part = query(owner, f"get-job-output-part?order={order}&part={number}", node_key)
     if s != 200:
         fail(f"get-job-output-part answered {s}: {part}")
     s, _, headers = raw("PUT", part["url"], body)
     if s != 200 or "ETag" not in headers:
         fail(f"the store refused part {number}: {s} {headers}")
     etags.append({"Number": number, "ETag": headers["ETag"]})
-s, r = command(stranger, "complete-job-output", "CompleteJobOutput", {"TenantId": stranger, "Order": order, "Parts": etags,
+s, r = command(owner, "complete-job-output", "CompleteJobOutput", {"TenantId": owner, "Order": order, "Parts": etags,
                                                                        "Files": [{"Path": "checkpoint.pt", "Bytes": len(part_one) + len(part_two)}], "FilesTruncated": False, "Seconds": 2}, node_key)
 if s != 201:
     fail(f"complete-job-output answered {s}: {str(r)[:300]}")
@@ -324,28 +327,28 @@ if s != 200 or named.get("outputs") != [{"order": order, "bytes": output["bytes"
     fail(f"get-storage with files_named does not list the output's files of those names (spec#357): {s} {named.get('outputs')}")
 print("ok: another account reads none of it, and the output counts toward the storage, listed by its order (spec#344) with its files of the names asked (spec#357)")
 
-failed, s, r = run_order(owner, owner_key, stranger, node_id, node_name, DiskBytes=small["disk_bytes"])
+failed, s, r = run_order(owner, owner_key, owner, node_id, node_name, DiskBytes=own["disk_bytes"])
 if s != 201:
-    fail(f"run-job refused an order with its size's disk: {s} {r}")
-place(failed, owner, stranger, node_id, node_name)
-ok(stranger, "report-facts", "ReportFacts", {"TenantId": stranger, "Node": node_name, "Facts": [
+    fail(f"run-job refused an order with its card's disk: {s} {r}")
+place(failed, owner, owner, node_id, node_name)
+ok(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": node_name, "Facts": [
     fact("JobStarted", failed), fact("JobFailed", failed, {"job": failed, "reason": "the container engine says its container failed", "output_follows": True})]}, node_key)
 eventually("a failed job's output pending", lambda: query(owner, f"get-job-output?order={failed}", owner_key)[1].get("state") == "pending")
-ok(stranger, "begin-job-output", "BeginJobOutput", {"TenantId": stranger, "Order": failed}, node_key)
-s, part = query(stranger, f"get-job-output-part?order={failed}&part=1", node_key)
+ok(owner, "begin-job-output", "BeginJobOutput", {"TenantId": owner, "Order": failed}, node_key)
+s, part = query(owner, f"get-job-output-part?order={failed}&part=1", node_key)
 if s != 200:
     fail(f"get-job-output-part answered {s} for a failed job's output: {part}")
 s, _, headers = raw("PUT", part["url"], b"what the job left")
 if s != 200 or "ETag" not in headers:
     fail(f"the store refused a failed job's output: {s} {headers}")
-ok(stranger, "complete-job-output", "CompleteJobOutput", {"TenantId": stranger, "Order": failed, "Parts": [{"Number": 1, "ETag": headers["ETag"]}],
+ok(owner, "complete-job-output", "CompleteJobOutput", {"TenantId": owner, "Order": failed, "Parts": [{"Number": 1, "ETag": headers["ETag"]}],
                                                           "Files": [{"Path": "left.txt", "Bytes": 17}], "FilesTruncated": False, "Seconds": 1}, node_key)
 eventually("a failed job's output stored", lambda: query(owner, f"get-job-output?order={failed}", owner_key)[1].get("state") == "stored")
-silent, s, r = run_order(owner, owner_key, stranger, node_id, node_name, DiskBytes=small["disk_bytes"])
+silent, s, r = run_order(owner, owner_key, owner, node_id, node_name, DiskBytes=own["disk_bytes"])
 if s != 201:
-    fail(f"run-job refused an order with its size's disk: {s} {r}")
-place(silent, owner, stranger, node_id, node_name)
-ok(stranger, "report-facts", "ReportFacts", {"TenantId": stranger, "Node": node_name, "Facts": [
+    fail(f"run-job refused an order with its card's disk: {s} {r}")
+place(silent, owner, owner, node_id, node_name)
+ok(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": node_name, "Facts": [
     fact("JobStarted", silent), fact("JobFailed", silent, {"job": silent, "reason": "the node that ran it was stopped by its owner"})]}, node_key)
 eventually("the failure folded", lambda: next((o for o in query(owner, "get-orders", owner_key)[1].get("orders", []) if o["order"] == silent and o["phase"] == "ended"), None))
 if query(owner, f"get-job-output?order={silent}", owner_key)[1].get("state") != "none":
@@ -356,12 +359,12 @@ if theirs["used_bytes"] != len(theirs_data):
     fail(f"another account's stored output counts toward this one's storage: {theirs}")
 print("ok: the output counts toward its own account's storage alone")
 
-second, s, r = run_order(owner, owner_key, stranger, node_id, node_name, Inputs=[f"orders/{order}/"])
+second, s, r = run_order(owner, owner_key, owner, node_id, node_name, Inputs=[f"orders/{order}/"])
 if s != 201:
     fail(f"run-job refused an earlier output as an input: {s} {r}")
-place(second, owner, stranger, node_id, node_name)
+place(second, owner, owner, node_id, node_name)
 chained = eventually("the chained inputs", lambda: (lambda sr: sr[1] if sr[0] == 200 else None)(
-    http("GET", f"{API}/api/best/tenants/{stranger}/queries/get-job-inputs?order={second}", headers={"X-Api-Key": node_key})))
+    http("GET", f"{API}/api/best/tenants/{owner}/queries/get-job-inputs?order={second}", headers={"X-Api-Key": node_key})))
 if [(i["key"], i["unpack"]) for i in chained] != [(f"orders/{order}/output.tar.gz", True)]:
     fail(f"the resumed order reads {chained}")
 print("ok: an order resumes from an earlier order's output, the node told to unpack it")

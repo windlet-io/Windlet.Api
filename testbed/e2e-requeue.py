@@ -122,7 +122,7 @@ for node_id, (name, key) in nodes.items():
 print(f"account {owner}: two nodes up")
 
 order = str(uuid.uuid4())
-command(owner, "run-job", "RunJob", {"CorrelationId": order, "TenantId": owner, "Size": "small", "Image": "ghcr.io/example/train:1.2", "DeadlineSeconds": 600}, owner_key)
+command(owner, "run-job", "RunJob", {"CorrelationId": order, "TenantId": owner, "Model": "NVIDIA A100 80GB PCIe", "Image": "ghcr.io/example/train:1.2", "DeadlineSeconds": 600}, owner_key)
 first = eventually("market-pm placing the order", lambda: (d := order_doc(owner, order)) and d.get("nodeId"))
 first_name, first_key = nodes[first]
 print(f"ok: market-pm placed it on {first_name}")

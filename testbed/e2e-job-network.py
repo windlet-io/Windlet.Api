@@ -3,7 +3,7 @@
 A throwaway account is onboarded and keyed through the bus, and a node of its own that offers no network is brought up, which this
 lane plays with its key. run-job refuses Network sites without a DiskBytes, a Network that is not one and a list of the account's
 own, each naming the field. An order for sites is left queued by market-pm on that node, get-orders saying it waits for a network
-(waits_for, spec#272), and ends unplaced at its deadline with nothing billed. A second node comes up saying JobNetwork: get-menu names the size a node offering it serves, the next order for
+(waits_for, spec#272), and ends unplaced at its deadline with nothing billed. A second node comes up saying JobNetwork: get-nodes says it gives one, the next order for
 sites is placed on that node alone, and the JobPlaced its node hears carries the sites the platform listed when it was taken. An
 order that says nothing goes anywhere, reads back as network none and carries no sites. What a job can reach is the node's and the
 engine's, proven on a GPU host (Windlet.Node/acceptance/job-network.md). Free, about two minutes.
@@ -120,7 +120,7 @@ def order_read(tenant, order, key):
 
 
 def refused(tenant, key, field, **fields):
-    data = {"CorrelationId": str(uuid.uuid4()), "TenantId": tenant, "Size": "small", "Image": "ghcr.io/example/fetch:1", "DeadlineSeconds": 600, **fields}
+    data = {"CorrelationId": str(uuid.uuid4()), "TenantId": tenant, "Model": "NVIDIA A100 80GB PCIe", "Image": "ghcr.io/example/fetch:1", "DeadlineSeconds": 600, **fields}
     s, r = send(tenant, "run-job", "RunJob", data, key)
     if s != 400 or field not in json.dumps(r):
         fail(f"run-job with {fields} answered {s}, not a refusal naming {field}: {str(r)[:400]}")
@@ -143,20 +143,20 @@ owner, owner_key = keyed_account()
 s, menu = query(owner, "get-menu", owner_key)
 if s != 200 or "pypi.org" not in menu["job_network"]["sites"]:
     fail(f"get-menu does not say what Network sites reaches: {s} {str(menu)[:400]}")
-small_disk = next(m["disk_bytes"] for m in menu["sizes"] if m["name"] == "small")
+disk = min(20 << 30, menu.get("max_disk_bytes") or 20 << 30)
 print(f"ok: get-menu lists {len(menu['job_network']['sites'])} sites an order may reach")
-
-refused(owner, owner_key, "DiskBytes", Network="sites")
-refused(owner, owner_key, "Network", Network="open", DiskBytes=small_disk)
-refused(owner, owner_key, "Sites", Network="sites", DiskBytes=small_disk, Sites=["ifconfig.me"])
 
 closed_id, closed_key = keyed_node(owner, "e2e-network-none")
 up(owner, "e2e-network-none", closed_id, closed_key, False)
 print("ok: a node up that offers no network")
 
+refused(owner, owner_key, "DiskBytes", Network="sites")
+refused(owner, owner_key, "Network", Network="open", DiskBytes=disk)
+refused(owner, owner_key, "Sites", Network="sites", DiskBytes=disk, Sites=["ifconfig.me"])
+
 unplaced = str(uuid.uuid4())
-command(owner, "run-job", "RunJob", {"CorrelationId": unplaced, "TenantId": owner, "Size": "small", "Image": "ghcr.io/example/fetch:1", "DeadlineSeconds": EXPIRES_IN,
-                                     "Network": "sites", "DiskBytes": small_disk}, owner_key)
+command(owner, "run-job", "RunJob", {"CorrelationId": unplaced, "TenantId": owner, "Model": "NVIDIA A100 80GB PCIe", "Image": "ghcr.io/example/fetch:1", "DeadlineSeconds": EXPIRES_IN,
+                                     "Network": "sites", "DiskBytes": disk}, owner_key)
 waiting = eventually("get-orders saying the queued order waits for a network", lambda: (o := order_read(owner, unplaced, owner_key)) and o.get("waits_for") == ["network"] and o)
 print(f"ok: while it is queued, get-orders says it waits for {waiting['waits_for']}, in get-menu's words (spec#272)")
 ended = eventually("the order nothing can take ending at its deadline", lambda: (o := order_read(owner, unplaced, owner_key)) and o["phase"] == "ended" and o, seconds=EXPIRES_IN + 60)
@@ -169,12 +169,12 @@ print("ok: an order for sites on a market with no such node ended unplaced at no
 
 open_id, open_key = keyed_node(owner, "e2e-network-sites")
 up(owner, "e2e-network-sites", open_id, open_key, True)
-eventually("get-menu naming the size that node serves", lambda: "small" in query(owner, "get-menu", owner_key)[1]["job_network"]["sizes"])
-print("ok: get-menu names the size a node offering a network serves")
+eventually("get-nodes saying e2e-network-sites gives it", lambda: any(n["name"] == "e2e-network-sites" and n.get("job_network") for n in query(owner, "get-nodes", owner_key)[1].get("nodes", [])))
+print("ok: get-nodes says the second node offers a network")
 
 sited = str(uuid.uuid4())
-command(owner, "run-job", "RunJob", {"CorrelationId": sited, "TenantId": owner, "Size": "small", "Image": "ghcr.io/example/fetch:1", "DeadlineSeconds": 600,
-                                     "Network": "sites", "DiskBytes": small_disk}, owner_key)
+command(owner, "run-job", "RunJob", {"CorrelationId": sited, "TenantId": owner, "Model": "NVIDIA A100 80GB PCIe", "Image": "ghcr.io/example/fetch:1", "DeadlineSeconds": 600,
+                                     "Network": "sites", "DiskBytes": disk}, owner_key)
 placed_on = eventually("market-pm placing the order for sites", lambda: (d := order_doc(owner, sited)) and d.get("nodeId"))
 if placed_on != open_id:
     fail("an order for sites went to the node that offers no network")
@@ -190,7 +190,7 @@ command(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": "e2e-n
     fact("JobStarted", sited, "e2e-network-sites"), fact("JobFinished", sited, "e2e-network-sites", {"exit_code": 0})]}, open_key)
 
 plain = str(uuid.uuid4())
-command(owner, "run-job", "RunJob", {"CorrelationId": plain, "TenantId": owner, "Size": "small", "Image": "ghcr.io/example/train:1", "DeadlineSeconds": 600}, owner_key)
+command(owner, "run-job", "RunJob", {"CorrelationId": plain, "TenantId": owner, "Model": "NVIDIA A100 80GB PCIe", "Image": "ghcr.io/example/train:1", "DeadlineSeconds": 600}, owner_key)
 node = eventually("market-pm placing the order that asked for nothing", lambda: (d := order_doc(owner, plain)) and d.get("nodeId"))
 key = closed_key if node == closed_id else open_key
 told = eventually("the node told JobPlaced", lambda: placed_event(owner, plain, key))

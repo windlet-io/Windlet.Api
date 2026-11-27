@@ -42,8 +42,9 @@ public class AccountingRouteTests
         });
 
         using var person1 = _factory.WithSession(person);
+        await Testbed.OwnCardFor(_factory, person);
         var ran = await person1.PostAsync($"/api/best/tenants/{person}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = person, Size = "small", Image = "ghcr.io/example/hello:1" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = person, Model = Testbed.OwnModel, Image = "ghcr.io/example/hello:1" }));
         Assert.That(ran.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ran.Content.ReadAsStringAsync());
         Assert.That(_factory.Accounting.Sent, Has.Count.EqualTo(2), "an order is the market's, not Accounting's");
 
@@ -64,7 +65,7 @@ public class AccountingRouteTests
         Assert.That((await agent.GetAsync($"/api/best/tenants/{person}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
         using var session = _factory.WithSession(person);
         var order = await session.PostAsync($"/api/best/tenants/{person}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = person, Size = "small", Image = "x" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = person, Model = Testbed.OwnModel, Image = "x" }));
         Assert.That(order.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), await order.Content.ReadAsStringAsync());
         Assert.That(await order.Content.ReadAsStringAsync(), Does.Contain("closed"));
         var newKey = await session.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("generate-api-key", "GenerateApiKey", new { TenantId = person }));

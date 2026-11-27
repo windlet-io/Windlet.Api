@@ -1,6 +1,6 @@
 """THE MENU'S STEP (spec#298): through the API, Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry and market-pm.
 
-An administrator (the platform's dev credential on behalf of the testbed's administrator, as e2e-node-floors) sets market.menu_step_bytes
+An administrator (the platform's dev credential on behalf of the testbed's administrator) sets market.menu_step_bytes
 to 5 GiB and get-platform-settings reads it back. A throwaway account's node, played by this lane with its key, comes up with an A100
 80GB, an 8 GiB image bound and 73.5 GiB of free disk: the account's get-menu reads small's image_most_bytes as 5 GiB and its
 disk_most_bytes as 70 GiB, whole steps. The administrator sets the step to 0: get-menu reads 8 GiB and 73.5 GiB, and the account's stream,

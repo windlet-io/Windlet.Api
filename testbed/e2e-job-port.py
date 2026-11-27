@@ -4,7 +4,7 @@ A throwaway account is onboarded and keyed through the bus, and a node of its ow
 plays with its key. run-job refuses a Port a job cannot bind, a Port with no DiskBytes, an Endpoint of the caller's and an id in capitals,
 each naming the field. An order with a port is left queued by market-pm on that node, and ends unplaced at its deadline with nothing
 billed. A second node holds a tunnel to the real gateway (the lane speaks its yamux itself, as Windlet.Node does) at the address the
-readings' answer names, and says JobPort: get-menu names the size it serves, the next order with a port is placed on it alone, and the
+readings' answer names, and says JobPort: get-nodes says it gives one, the next order with a port is placed on it alone, and the
 JobPlaced it hears carries the port and never the address. JobStarted, then JobListening told by the node: the account hears the endpoint
 on its stream and reads it on get-orders. A caller then reaches the job through the gateway: the answer streams, and the key never
 reaches the node. No key, another account's key and a revoked key are refused, and the address stops when the order ends. What the door
@@ -152,7 +152,7 @@ def told(tenant, kind, order, key):
 
 
 def refused(tenant, key, field, order=None, **fields):
-    data = {"CorrelationId": order or str(uuid.uuid4()), "TenantId": tenant, "Size": "small", "Image": "ollama/ollama", "DeadlineSeconds": 600, **fields}
+    data = {"CorrelationId": order or str(uuid.uuid4()), "TenantId": tenant, "Model": "NVIDIA A100 80GB PCIe", "Image": "ollama/ollama", "DeadlineSeconds": 600, **fields}
     s, r = send(tenant, "run-job", "RunJob", data, key)
     if s != 400 or field not in json.dumps(r):
         fail(f"run-job with {fields} answered {s}, not a refusal naming {field}: {str(r)[:400]}")
@@ -261,20 +261,20 @@ owner, owner_key = keyed_account()
 s, menu = query(owner, "get-menu", owner_key)
 if s != 200 or "job_port" not in menu or not menu["job_port"].get("relay_gib_per_order"):
     fail(f"get-menu does not say what Port gives: {s} {str(menu)[:400]}")
-small_disk = next(m["disk_bytes"] for m in menu["sizes"] if m["name"] == "small")
-
-refused(owner, owner_key, "Port", Port=80, DiskBytes=small_disk)
-refused(owner, owner_key, "Port", Port=65536, DiskBytes=small_disk)
-refused(owner, owner_key, "DiskBytes", Port=8080)
-refused(owner, owner_key, "Endpoint", Port=8080, DiskBytes=small_disk, Endpoint="https://elsewhere.example")
-refused(owner, owner_key, "CorrelationId", order=str(uuid.uuid4()).upper(), Port=8080, DiskBytes=small_disk)
+disk = min(20 << 30, menu.get("max_disk_bytes") or 20 << 30)
 
 closed_id, closed_key = keyed_node(owner, "e2e-port-none")
 up(owner, "e2e-port-none", closed_id, closed_key, False)
 print("ok: a node up that offers a network and no port")
 
+refused(owner, owner_key, "Port", Port=80, DiskBytes=disk)
+refused(owner, owner_key, "Port", Port=65536, DiskBytes=disk)
+refused(owner, owner_key, "DiskBytes", Port=8080)
+refused(owner, owner_key, "Endpoint", Port=8080, DiskBytes=disk, Endpoint="https://elsewhere.example")
+refused(owner, owner_key, "CorrelationId", order=str(uuid.uuid4()).upper(), Port=8080, DiskBytes=disk)
+
 unplaced = str(uuid.uuid4())
-command(owner, "run-job", "RunJob", {"CorrelationId": unplaced, "TenantId": owner, "Size": "small", "Image": "ollama/ollama", "DeadlineSeconds": EXPIRES_IN, "Port": 11434, "DiskBytes": small_disk}, owner_key)
+command(owner, "run-job", "RunJob", {"CorrelationId": unplaced, "TenantId": owner, "Model": "NVIDIA A100 80GB PCIe", "Image": "ollama/ollama", "DeadlineSeconds": EXPIRES_IN, "Port": 11434, "DiskBytes": disk}, owner_key)
 ended = eventually("the order nothing can take ending at its deadline", lambda: (o := order_read(owner, unplaced, owner_key)) and o["phase"] == "ended" and o, seconds=EXPIRES_IN + 60)
 s, usage = query(owner, "get-usage", owner_key)
 if ended["outcome"] != "failed" or ended.get("started_at") or s != 200 or unplaced in json.dumps(usage):
@@ -291,11 +291,11 @@ tunnel = Tunnel(open_key)
 atexit.register(tunnel.close)
 print("ok: the readings' answer names the tunnel, and the gateway let the node's key hold it")
 up(owner, "e2e-port-open", open_id, open_key, True)
-eventually("get-menu naming the size that node serves", lambda: "small" in query(owner, "get-menu", owner_key)[1]["job_port"]["sizes"])
-print("ok: get-menu names the size a node offering ports serves")
+eventually("get-nodes saying e2e-port-open gives it", lambda: any(n["name"] == "e2e-port-open" and n.get("job_port") for n in query(owner, "get-nodes", owner_key)[1].get("nodes", [])))
+print("ok: get-nodes says the second node offers ports")
 
 order = str(uuid.uuid4())
-command(owner, "run-job", "RunJob", {"CorrelationId": order, "TenantId": owner, "Size": "small", "Image": "ollama/ollama", "DeadlineSeconds": 600, "Port": 11434, "DiskBytes": small_disk}, owner_key)
+command(owner, "run-job", "RunJob", {"CorrelationId": order, "TenantId": owner, "Model": "NVIDIA A100 80GB PCIe", "Image": "ollama/ollama", "DeadlineSeconds": 600, "Port": 11434, "DiskBytes": disk}, owner_key)
 placed_on = eventually("market-pm placing the order with a port", lambda: (d := order_doc(owner, order)) and d.get("nodeId"))
 if placed_on != open_id:
     fail("an order with a port went to the node that offers none")

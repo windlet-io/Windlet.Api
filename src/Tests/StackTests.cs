@@ -137,7 +137,7 @@ public class StackTests
 
     private static Task<HttpResponseMessage> RunJob(HttpClient agent, string tenant, string image, string? order = null) =>
         agent.PostAsync($"/api/best/tenants/{tenant}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = order ?? Guid.NewGuid().ToString(), TenantId = tenant, Size = "small", Image = image, Args = new[] { "Write a test." } }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = order ?? Guid.NewGuid().ToString(), TenantId = tenant, Model = Testbed.OwnModel, Image = image, Args = new[] { "Write a test." } }));
 
     [Test]
     public async Task A_stacks_price_is_the_one_its_sizes_set_amounts_make()
@@ -667,6 +667,7 @@ public class StackTests
     {
         var person = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+        await Testbed.OwnCardFor(_factory, person);
         var host = WindletServerFactory.RegistryHost;
 
         var taken = await RunJob(agent, person, Image);
@@ -692,26 +693,25 @@ public class StackTests
     public async Task The_node_a_stacks_order_is_placed_on_pulls_that_stack_alone_and_nobody_else_pulls_it()
     {
         var renter = Guid.NewGuid().ToString();
-        var @operator = Guid.NewGuid().ToString();
         var renterKey = await Testbed.KeyFor(_factory, renter);
         using var agent = _factory.WithKey(renterKey);
-        var (nodeKey, node, _) = await Testbed.NodeKeyFor(_factory, @operator, "lab-a");
+        var (nodeKey, node, _) = await Testbed.OwnCardFor(_factory, renter, "lab-a");
         var order = Guid.NewGuid().ToString();
         Assert.That((await RunJob(agent, renter, Image, order)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
-        _factory.Market.Place(order, @operator, node);
+        _factory.Market.Place(order, renter, node);
 
         using var nodeClient = _factory.WithKey(nodeKey);
-        var answer = await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-pull-credential?order={order}");
+        var answer = await nodeClient.GetAsync($"/api/best/tenants/{renter}/queries/get-pull-credential?order={order}");
         Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK), await answer.Content.ReadAsStringAsync());
         var token = await Verified(answer);
         Assert.That(Access(token), Is.EquivalentTo(new[] { ("stacks/qwen2.5-coder-7b", new[] { "pull" }) }), "pull, never push, and that one stack");
-        Assert.That(token.Subject, Is.EqualTo($"node:{@operator}/{node}"));
+        Assert.That(token.Subject, Is.EqualTo($"node:{renter}/{node}"));
 
         var renters = await Verified(await Login(renter, renterKey, "repository:stacks/qwen2.5-coder-7b:pull", "repository:stacks/qwen2.5-coder-7b:push"));
         Assert.That(Access(renters), Is.Empty, "an account's own login is granted nothing of the stacks: the weights are never downloadable");
 
         _factory.Market.End(order, "finished", "exit 0");
-        Assert.That((await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-pull-credential?order={order}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "an ended order pulls nothing");
+        Assert.That((await nodeClient.GetAsync($"/api/best/tenants/{renter}/queries/get-pull-credential?order={order}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "an ended order pulls nothing");
     }
 
     [Test]
@@ -792,6 +792,7 @@ public class StackTests
     {
         var person = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+        await Testbed.OwnCardFor(_factory, person);
         var host = WindletServerFactory.RegistryHost;
 
         var taken = await RunJob(agent, person, ServerImage);
@@ -831,15 +832,14 @@ public class StackTests
     public async Task The_node_a_playground_order_is_placed_on_pulls_that_image_alone()
     {
         var renter = Guid.NewGuid().ToString();
-        var @operator = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, renter));
-        var (nodeKey, node, _) = await Testbed.NodeKeyFor(_factory, @operator, "lab-a");
+        var (nodeKey, node, _) = await Testbed.OwnCardFor(_factory, renter, "lab-a");
         var order = Guid.NewGuid().ToString();
         Assert.That((await RunJob(agent, renter, ServerImage, order)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
-        _factory.Market.Place(order, @operator, node);
+        _factory.Market.Place(order, renter, node);
 
         using var nodeClient = _factory.WithKey(nodeKey);
-        var answer = await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-pull-credential?order={order}");
+        var answer = await nodeClient.GetAsync($"/api/best/tenants/{renter}/queries/get-pull-credential?order={order}");
         Assert.That(Access(await Verified(answer)), Is.EquivalentTo(new[] { ("playground/gpt-serve", new[] { "pull" }) }), "pull, never push, and that one repository");
     }
 

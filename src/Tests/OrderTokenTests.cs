@@ -15,21 +15,13 @@ public class OrderTokenTests
     private string _renter = null!;
     private string _renterKey = null!;
     private HttpClient _agent = null!;
-    private string _operator = null!;
-
-    private static readonly object A100 = new
-    {
-        id = "GPU-a100", vendor = "nvidia", name = "NVIDIA A100 80GB PCIe",
-        memory = new { total_bytes = 80L * 1024 * 1024 * 1024, free_bytes = 80L * 1024 * 1024 * 1024 },
-        compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
-    };
+    private const long Disk = 20L * 1024 * 1024 * 1024;
 
     [SetUp]
     public async Task SetUp()
     {
         _factory = new WindletServerFactory();
         _renter = Guid.NewGuid().ToString();
-        _operator = Guid.NewGuid().ToString();
         _renterKey = await Testbed.KeyFor(_factory, _renter);
         _agent = _factory.WithKey(_renterKey);
     }
@@ -40,10 +32,6 @@ public class OrderTokenTests
         _agent.Dispose();
         _factory.Dispose();
     }
-
-    private async Task<long> DiskOfSmall() =>
-        (await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"))).GetProperty("sizes").EnumerateArray()
-            .Single(s => s.GetProperty("name").GetString() == "small").GetProperty("disk_bytes").GetInt64();
 
     private async Task Restart(string setting, string value)
     {
@@ -57,27 +45,21 @@ public class OrderTokenTests
 
     private async Task<(string Order, string NodeId, Func<string, object, Task> Tell)> Running(string tenant, HttpClient orderer, string name = "ports")
     {
-        var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, name);
-        using (var peer = _factory.WithKey(key))
-        {
-            var read = await peer.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-readings", "ReportReadings",
-                new { TenantId = _operator, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024, JobPort = true }));
-            Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.Created), await read.Content.ReadAsStringAsync());
-        }
+        var (key, node, model) = await Testbed.OwnCardFor(_factory, tenant, name, port: true, deviceId: "GPU-a100");
         var order = Guid.NewGuid().ToString();
         var sent = await orderer.PostAsync($"/api/best/tenants/{tenant}/commands", Testbed.Envelope("run-job", "RunJob",
-            new { CorrelationId = order, TenantId = tenant, Size = "small", Image = "ollama/ollama", DeadlineSeconds = 600, Port = 11434, DiskBytes = await DiskOfSmall() }));
+            new { CorrelationId = order, TenantId = tenant, Model = model, Image = "ollama/ollama", DeadlineSeconds = 600, Port = 11434, DiskBytes = Disk }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
-        var nodeId = _factory.Market.Node(_operator, node)!.Id;
+        var nodeId = _factory.Market.Node(tenant, node)!.Id;
         var placed = await _factory.AsPlatform().PostAsync($"/api/best/tenants/{tenant}/commands", Testbed.Envelope("place-job", "PlaceJob",
-            new { CorrelationId = order, TenantId = tenant, NodeId = nodeId, Node = node, NodeTenantId = _operator, Device = "GPU-a100" }));
+            new { CorrelationId = order, TenantId = tenant, NodeId = nodeId, Node = node, NodeTenantId = tenant, Device = "GPU-a100", Offer = Placement.OwnOffer }));
         Assert.That(placed.StatusCode, Is.EqualTo(HttpStatusCode.Created), await placed.Content.ReadAsStringAsync());
         async Task Tell(string type, object data)
         {
             using var peer = _factory.WithKey(key);
-            var told = await peer.PostAsync($"/api/best/tenants/{_operator}/commands", Testbed.Envelope("report-facts", "ReportFacts", new
+            var told = await peer.PostAsync($"/api/best/tenants/{tenant}/commands", Testbed.Envelope("report-facts", "ReportFacts", new
             {
-                TenantId = _operator, Node = node,
+                TenantId = tenant, Node = node,
                 Facts = new[] { new { specversion = "1.0", id = Guid.NewGuid().ToString(), source = $"best-peer/{node}", type, time = DateTime.UtcNow.ToString("O"), correlationid = order, data } }
             }));
             Assert.That(told.StatusCode, Is.EqualTo(HttpStatusCode.Created), await told.Content.ReadAsStringAsync());
@@ -169,9 +151,10 @@ public class OrderTokenTests
     [Test]
     public async Task An_order_with_no_port_is_refused_by_name_since_no_token_could_reach_it()
     {
+        await Testbed.OwnCardFor(_factory, _renter);
         var order = Guid.NewGuid().ToString();
         var sent = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob",
-            new { CorrelationId = order, Size = "small", Image = "ollama/ollama", DeadlineSeconds = 600, DiskBytes = await DiskOfSmall() }));
+            new { CorrelationId = order, Model = Testbed.OwnModel, Image = "ollama/ollama", DeadlineSeconds = 600, DiskBytes = Disk }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
 
         var refused = await Issue(_agent, _renter, order);
@@ -183,9 +166,10 @@ public class OrderTokenTests
     [Test]
     public async Task A_queued_order_has_one_and_it_routes_only_once_the_order_runs()
     {
+        await Testbed.OwnCardFor(_factory, _renter, port: true);
         var order = Guid.NewGuid().ToString();
         var sent = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob",
-            new { CorrelationId = order, Size = "small", Image = "ollama/ollama", DeadlineSeconds = 600, Port = 11434, DiskBytes = await DiskOfSmall() }));
+            new { CorrelationId = order, Model = Testbed.OwnModel, Image = "ollama/ollama", DeadlineSeconds = 600, Port = 11434, DiskBytes = Disk }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
 
         var (token, _) = await Issued(_agent, _renter, order);

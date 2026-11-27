@@ -104,7 +104,7 @@ public class OwnCardTests
     }
 
     [Test]
-    public async Task A_model_the_account_has_no_card_of_or_named_beside_a_size_is_refused_in_words()
+    public async Task A_model_the_account_has_no_card_of_is_refused_in_words_and_one_named_beside_a_size_is_refused()
     {
         await Node(_renter, "own-l40s", Card("NVIDIA L40S", 48 * GiB));
         var refused = await RunJob(Guid.NewGuid().ToString(), new { Model = H100 });
@@ -113,8 +113,7 @@ public class OwnCardTests
         Assert.That(said, Does.Contain("NVIDIA L40S").And.Contain("own_models"), "names the account's own cards");
 
         var both = await RunJob(Guid.NewGuid().ToString(), new { Model = "NVIDIA L40S", Size = "small" });
-        Assert.That(both.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
-        Assert.That(await both.Content.ReadAsStringAsync(), Does.Contain("one of Model, Offer, Filter or Size"));
+        Assert.That(both.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "run-job takes no Size (spec#373)");
     }
 
     [Test]
@@ -527,7 +526,7 @@ public class OwnCardTests
     }
 
     [Test]
-    public void Every_renter_recipe_that_speaks_of_a_price_or_a_bill_says_first_it_holds_only_while_get_menu_says_charged()
+    public void No_recipe_for_a_teams_jobs_speaks_of_a_price_or_a_bill()
     {
         // Not the platform's charge: the administrators' lane, the hidden cash and invoices, and a model or cloud provider's own bill.
         string[] apart = ["rent-a-machine-on-your-cloud", "see-your-cash", "buy-cash", "see-your-invoices", "set-who-your-invoices-name", "use-your-own-model-key", "approve-an-admin-agent", "onboard-a-node",
@@ -535,12 +534,11 @@ public class OwnCardTests
         var money = new System.Text.RegularExpressions.Regex(@"(?i)\b(bill|billed|billing|price|prices|cost|costs|pay|pays|paid)\b");
         var recipes = BestWorkflowCatalogue.Names().Keys.Where(id => !apart.Any(a => id.EndsWith("." + a, StringComparison.Ordinal)))
             .Select(id => (id, recipe: JsonSerializer.SerializeToElement(BestWorkflowCatalogue.BuildRecipe(id, "https://h")!, JsonSerializerOptions.Web))).ToList();
-        var unqualified = recipes.Where(r => money.IsMatch(r.recipe.GetRawText()) && !r.recipe.GetProperty("description").GetString()!.Contains(BestWorkflowCatalogue.WhileCharged, StringComparison.Ordinal))
-            .Select(r => r.id).ToList();
+        var priced = recipes.Where(r => money.IsMatch(r.recipe.GetRawText())).Select(r => (r.id, said: money.Match(r.recipe.GetRawText()).Value)).ToList();
         Assert.Multiple(() =>
         {
             Assert.That(recipes.Select(r => r.id), Does.Contain("io.windlet.workflows.serve-a-model"));
-            Assert.That(unqualified, Is.Empty, "while market.own_nodes_only holds no order is charged, and an agent quotes no price or bill (spec#315)");
+            Assert.That(priced, Is.Empty, "a team's own cards carry no price, so an agent quotes no price or bill (spec#373)");
         });
     }
 

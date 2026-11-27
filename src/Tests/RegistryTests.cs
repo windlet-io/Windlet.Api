@@ -200,7 +200,7 @@ public class RegistryTests
 
     private static Task<HttpResponseMessage> RunJob(HttpClient agent, string tenant, string image, string? order = null) =>
         agent.PostAsync($"/api/best/tenants/{tenant}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = order ?? Guid.NewGuid().ToString(), TenantId = tenant, Size = "small", Image = image, Args = Array.Empty<string>() }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = order ?? Guid.NewGuid().ToString(), TenantId = tenant, Model = Testbed.OwnModel, Image = image, Args = Array.Empty<string>() }));
 
     [Test]
     public async Task An_order_runs_an_image_of_the_registry_only_from_its_own_accounts_namespace()
@@ -208,6 +208,7 @@ public class RegistryTests
         var person = Guid.NewGuid().ToString();
         var other = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+        await Testbed.OwnCardFor(_factory, person);
         var host = WindletServerFactory.RegistryHost;
 
         foreach (var image in new[] { $"{host}/{person}/qwen-coder:1", $"{host}/{person}/tools/train@sha256:{new string('a', 64)}", $"{host.ToUpperInvariant()}/{person}/x:1" })
@@ -232,24 +233,24 @@ public class RegistryTests
         using var http = factory.CreateClient();
         var person = Guid.NewGuid().ToString();
         using var agent = factory.WithKey(await Testbed.KeyFor(factory, person));
+        await Testbed.OwnCardFor(factory, person);
 
         var taken = await RunJob(agent, person, $"localhost:5187/{person}/smoke:1");
         Assert.That(taken.StatusCode, Is.EqualTo(HttpStatusCode.Created), await taken.Content.ReadAsStringAsync());
         Assert.That((await RunJob(agent, person, $"localhost:5188/{person}/smoke:1")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "another local registry is still refused");
     }
 
-    /// <summary>An order of a fresh account's, placed on lab-a of a fresh operator's; its image from <paramref name="image"/>, given the renter's id.</summary>
-    private async Task<(string Renter, string Operator, string Node, string NodeKey, string Order)> PlacedOrder(Func<string, string> image)
+    /// <summary>An order of a fresh account's, placed on lab-a, a node of its own (spec#373); its image from <paramref name="image"/>, given the renter's id.</summary>
+    private async Task<(string Renter, string Node, string NodeKey, string Order)> PlacedOrder(Func<string, string> image)
     {
         var renter = Guid.NewGuid().ToString();
-        var @operator = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, renter));
-        var (key, node, _) = await Testbed.NodeKeyFor(_factory, @operator, "lab-a");
+        var (key, node, _) = await Testbed.OwnCardFor(_factory, renter, "lab-a");
         var order = Guid.NewGuid().ToString();
         var ordered = await RunJob(agent, renter, image(renter), order);
         Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
-        _factory.Market.Place(order, @operator, node);
-        return (renter, @operator, node, key, order);
+        _factory.Market.Place(order, renter, node);
+        return (renter, node, key, order);
     }
 
     private static Task<HttpResponseMessage> PullCredential(HttpClient who, string tenant, string order) =>
@@ -258,10 +259,10 @@ public class RegistryTests
     [Test]
     public async Task The_node_an_order_is_placed_on_is_given_a_pull_of_that_orders_repository_alone()
     {
-        var (renter, @operator, node, key, order) = await PlacedOrder(renter => $"{WindletServerFactory.RegistryHost}/{renter}/qwen-coder:1");
+        var (renter, node, key, order) = await PlacedOrder(renter => $"{WindletServerFactory.RegistryHost}/{renter}/qwen-coder:1");
         using var nodeClient = _factory.WithKey(key);
 
-        var answer = await PullCredential(nodeClient, @operator, order);
+        var answer = await PullCredential(nodeClient, renter, order);
         Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK), await answer.Content.ReadAsStringAsync());
         Assert.That(answer.Headers.CacheControl!.NoStore, Is.True, "a credential is kept by no cache");
         var body = await Testbed.Json(answer);
@@ -270,9 +271,9 @@ public class RegistryTests
         Assert.That(body.GetProperty("expires_in").GetInt32(), Is.EqualTo(6 * 60 * 60), "as long as a node allows a pull to run, since the engine cannot ask for another partway");
         Assert.That(token.ValidTo, Is.EqualTo(DateTime.UtcNow.AddHours(6)).Within(TimeSpan.FromMinutes(1)));
         Assert.That(Access(token), Is.EquivalentTo(new[] { ($"{renter}/qwen-coder", new[] { "pull" }) }), "pull, never push, and that one repository");
-        Assert.That(token.Subject, Is.EqualTo($"node:{@operator}/{node}"));
+        Assert.That(token.Subject, Is.EqualTo($"node:{renter}/{node}"));
 
-        var catalogue = await Testbed.Json(await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries"));
+        var catalogue = await Testbed.Json(await nodeClient.GetAsync($"/api/best/tenants/{renter}/queries"));
         Assert.That(catalogue.ToString(), Does.Contain("get-pull-credential"));
     }
 
@@ -280,17 +281,16 @@ public class RegistryTests
     public async Task A_node_that_asks_before_its_order_reads_as_placed_is_answered_once_it_does()
     {
         var renter = Guid.NewGuid().ToString();
-        var @operator = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, renter));
-        var (key, node, _) = await Testbed.NodeKeyFor(_factory, @operator, "lab-a");
+        var (key, node, _) = await Testbed.OwnCardFor(_factory, renter, "lab-a");
         using var nodeClient = _factory.WithKey(key);
         var order = Guid.NewGuid().ToString();
         var ordered = await RunJob(agent, renter, $"{WindletServerFactory.RegistryHost}/{renter}/qwen-coder:1", order);
         Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
 
-        var asked = PullCredential(nodeClient, @operator, order);
+        var asked = PullCredential(nodeClient, renter, order);
         await Task.Delay(500);
-        _factory.Market.Place(order, @operator, node);
+        _factory.Market.Place(order, renter, node);
         var answer = await asked;
         Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK), await answer.Content.ReadAsStringAsync());
     }
@@ -298,31 +298,31 @@ public class RegistryTests
     [Test]
     public async Task No_other_node_nor_the_account_nor_an_ended_order_is_given_one()
     {
-        var (renter, @operator, _, key, order) = await PlacedOrder(renter => $"{WindletServerFactory.RegistryHost}/{renter}/qwen-coder:1");
+        var (renter, _, key, order) = await PlacedOrder(renter => $"{WindletServerFactory.RegistryHost}/{renter}/qwen-coder:1");
         using var nodeClient = _factory.WithKey(key);
-        var (otherKey, _, _) = await Testbed.NodeKeyFor(_factory, @operator, "lab-b");
+        var (otherKey, _, _) = await Testbed.NodeKeyFor(_factory, renter, "lab-b");
         using var otherNode = _factory.WithKey(otherKey);
         var (strangerKey, _, _) = await Testbed.NodeKeyFor(_factory, Guid.NewGuid().ToString(), "lab-a");
         using var stranger = _factory.WithKey(strangerKey);
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, renter));
 
-        Assert.That((await PullCredential(otherNode, @operator, order)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "another node of the same operator");
-        Assert.That((await PullCredential(nodeClient, @operator, Guid.NewGuid().ToString())).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "an order that is not there");
+        Assert.That((await PullCredential(otherNode, renter, order)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "another node of the same operator");
+        Assert.That((await PullCredential(nodeClient, renter, Guid.NewGuid().ToString())).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "an order that is not there");
         Assert.That((await PullCredential(agent, renter, order)).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK), "the account pulls with its own login, not this");
-        var strangers = await stranger.GetAsync($"/api/best/tenants/{@operator}/queries/get-pull-credential?order={order}");
+        var strangers = await stranger.GetAsync($"/api/best/tenants/{renter}/queries/get-pull-credential?order={order}");
         Assert.That(strangers.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "a node's key opens its own account's route only");
 
         _factory.Market.End(order, "finished", "exit 0");
-        Assert.That((await PullCredential(nodeClient, @operator, order)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "an ended order pulls nothing");
+        Assert.That((await PullCredential(nodeClient, renter, order)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "an ended order pulls nothing");
     }
 
     [Test]
     public async Task An_order_whose_image_is_not_on_the_registry_needs_no_credential()
     {
-        var (_, @operator, _, key, order) = await PlacedOrder(_ => "nvidia/cuda:13.0-base");
+        var (renter, _, key, order) = await PlacedOrder(_ => "nvidia/cuda:13.0-base");
         using var nodeClient = _factory.WithKey(key);
 
-        var refused = await PullCredential(nodeClient, @operator, order);
+        var refused = await PullCredential(nodeClient, renter, order);
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("NOT_ON_REGISTRY"));
     }

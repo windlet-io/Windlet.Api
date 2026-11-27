@@ -186,8 +186,9 @@ public class FleetTests
         await Admin("open-node", "OpenNode", new { Node = "verda-a100-1" });
         var account = Guid.NewGuid().ToString();
         using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        await Testbed.OwnCardFor(_factory, account);
         var order = Guid.NewGuid().ToString();
-        var ran = await renter.PostAsync($"/api/best/tenants/{account}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = order, TenantId = account, Size = "small", Image = "ghcr.io/acme/train:1" }));
+        var ran = await renter.PostAsync($"/api/best/tenants/{account}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = order, TenantId = account, Model = Testbed.OwnModel, Image = "ghcr.io/acme/train:1" }));
         Assert.That(ran.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ran.Content.ReadAsStringAsync());
         _factory.Market.Place(order, Fleet, "verda-a100-1");
         await Admin("close-node", "CloseNode", new { Node = "verda-a100-1" });

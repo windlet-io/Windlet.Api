@@ -188,41 +188,6 @@ public class SetOffersTests
     }
 
     [Test]
-    public async Task A_price_set_after_orders_were_queued_leaves_their_accepted_prices_and_prices_the_next()
-    {
-        var person = Guid.NewGuid().ToString();
-        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
-        async Task<string> Order(object what)
-        {
-            var id = Guid.NewGuid().ToString();
-            var data = JsonSerializer.SerializeToNode(what)!.AsObject();
-            data["CorrelationId"] = id; data["TenantId"] = person; data["Image"] = "ghcr.io/example/train:1.2";
-            var taken = await agent.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("run-job", "RunJob", data));
-            Assert.That(taken.StatusCode, Is.EqualTo(HttpStatusCode.Created), await taken.Content.ReadAsStringAsync());
-            return id;
-        }
-        async Task<JsonElement> Receipt(string id) =>
-            (await Read(agent, $"/api/best/tenants/{person}/queries/get-orders")).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == id).GetProperty("receipt");
-
-        var byOffer = await Order(new { Offer = "rtx-3090" });
-        var byFilter = await Order(new { Filter = "cuda-24gb" });
-        var before = (await Receipt(byOffer)).GetRawText();
-        var filterBefore = (await Receipt(byFilter)).GetRawText();
-
-        var dearer = _menu.Offers.Select(o => Wire(o.Id == "rtx-3090" ? o with { PricePerSecond = 0.0001 } : o)).ToArray();
-        var set = await SetOffers(new { Offers = dearer });
-        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
-
-        var after = await Order(new { Offer = "rtx-3090" });
-        Assert.Multiple(async () =>
-        {
-            Assert.That((await Receipt(byOffer)).GetRawText(), Is.EqualTo(before));
-            Assert.That((await Receipt(byFilter)).GetRawText(), Is.EqualTo(filterBefore));
-            Assert.That((await Receipt(after)).GetProperty("price_per_second").GetDouble(), Is.EqualTo(0.0001), "the next order takes the price as set");
-        });
-    }
-
-    [Test]
     public async Task A_card_no_offer_names_is_unsold_and_sells_as_nothing_until_its_name_is_added_to_an_offer()
     {
         var host = Guid.NewGuid().ToString();

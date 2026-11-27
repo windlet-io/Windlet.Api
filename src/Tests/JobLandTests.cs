@@ -25,10 +25,9 @@ public class JobLandTests
     {
         _factory = new WindletServerFactory();
         _renter = Guid.NewGuid().ToString();
-        _host = Guid.NewGuid().ToString();
+        _host = _renter;
         _agent = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
-        var (key, _, _) = await Testbed.NodeKeyFor(_factory, _host, "lab-a");
-        _node = _factory.WithKey(key);
+        _node = _factory.WithKey((await Testbed.OwnCardFor(_factory, _host, "lab-a", up: false)).Key);
     }
 
     [TearDown]
@@ -69,7 +68,7 @@ public class JobLandTests
     private async Task<string> Placed(bool land = true, string node = "lab-a")
     {
         var order = Guid.NewGuid().ToString();
-        var data = new Dictionary<string, object?> { ["CorrelationId"] = order, ["TenantId"] = _renter, ["Size"] = "small", ["Image"] = "ghcr.io/example/train:1.2", ["DeadlineSeconds"] = 600 };
+        var data = new Dictionary<string, object?> { ["CorrelationId"] = order, ["TenantId"] = _renter, ["Model"] = Testbed.OwnModel, ["Image"] = "ghcr.io/example/train:1.2", ["DeadlineSeconds"] = 600 };
         if (land) data["Land"] = true;
         await Ok(Send(_agent, _renter, "run-job", data));
         _factory.Market.Up(_host, node);
@@ -247,7 +246,7 @@ public class JobLandTests
         using var bare = _factory.WithWebHostBuilder(b => b.UseSetting("Storage:Endpoint", ""));
         using var agent = bare.CreateClient();
         agent.DefaultRequestHeaders.Add(AuthConstants.ApiKeyHeaderName, await Testbed.KeyFor(_factory, _renter));
-        var message = await Refused(agent.PostAsync($"{Surface(_renter)}/commands", Testbed.Envelope("run-job", "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _renter, Size = "small", Image = "ghcr.io/example/train:1.2", DeadlineSeconds = 600, Land = true })));
+        var message = await Refused(agent.PostAsync($"{Surface(_renter)}/commands", Testbed.Envelope("run-job", "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _renter, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", DeadlineSeconds = 600, Land = true })));
         Assert.That(message, Does.Contain("lands nothing here"));
     }
 

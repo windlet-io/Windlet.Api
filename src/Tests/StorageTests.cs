@@ -27,11 +27,10 @@ public class StorageTests
         _factory = new WindletServerFactory();
         _account = Guid.NewGuid().ToString();
         _other = Guid.NewGuid().ToString();
-        _host = Guid.NewGuid().ToString();
+        _host = _account;
         _agent = _factory.WithKey(await Testbed.KeyFor(_factory, _account));
         _otherAgent = _factory.WithKey(await Testbed.KeyFor(_factory, _other));
-        var (key, _, _) = await Testbed.NodeKeyFor(_factory, _host, "lab-a");
-        _node = _factory.WithKey(key);
+        _node = _factory.WithKey((await Testbed.OwnCardFor(_factory, _host, "lab-a", up: false)).Key);
         _platform = _factory.AsPlatform();
     }
 
@@ -81,12 +80,12 @@ public class StorageTests
         await Ok(Send(client, account, "complete-upload", new { TenantId = account, Upload = answer.GetProperty("upload").GetString() }));
     }
 
-    private async Task<string> Order(HttpClient client, string account, object? inputs = null, string size = "small")
+    private async Task<string> Order(HttpClient client, string account, object? inputs = null)
     {
         var id = Guid.NewGuid().ToString();
         var data = new Dictionary<string, object?>
         {
-            ["CorrelationId"] = id, ["TenantId"] = account, ["Size"] = size, ["Image"] = "ghcr.io/example/train:1.2", ["DeadlineSeconds"] = 600
+            ["CorrelationId"] = id, ["TenantId"] = account, ["Model"] = Testbed.OwnModel, ["Image"] = "ghcr.io/example/train:1.2", ["DeadlineSeconds"] = 600
         };
         if (inputs is not null) data["Inputs"] = inputs;
         await Ok(Send(client, account, "run-job", data));
@@ -416,7 +415,7 @@ public class StorageTests
         _factory.Accounting.Seed(_account, "held2.bin", GiB / 2);
         var full = await Refused(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "x.bin", Bytes = 1 }));
         Assert.That((full.Status, full.Code), Is.EqualTo((HttpStatusCode.BadRequest, "QUOTA_EXCEEDED")));
-        var order = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2" }));
+        var order = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2" }));
         Assert.That(order.Code, Is.EqualTo("QUOTA_EXCEEDED"));
         Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("over_quota").GetBoolean(), Is.True);
     }
@@ -450,7 +449,7 @@ public class StorageTests
         {
             Assert.That(order.Inputs, Is.EqualTo(new[] { "data/", "model.pt", "data/a.csv" }));
             Assert.That(order.ResolvedInputs.Select(i => (i.Key, i.Bytes)), Is.EqualTo(new[] { ("data/a.csv", 10L), ("data/b.csv", 20L), ("model.pt", 30L) }));
-            Assert.That(order.DiskBytes, Is.EqualTo(21474836480L));
+            Assert.That(order.DiskBytes, Is.EqualTo(50 * GiB), "an own card's disk, market.own_disk_bytes");
         });
     }
 
@@ -459,14 +458,15 @@ public class StorageTests
     {
         await Store1(_account, _agent, "data/a.csv", 10);
         await Store1(_other, _otherAgent, "theirs.csv", 10);
+        await Testbed.OwnCardFor(_factory, _other, "their-node");
         var otherOrder = await Order(_otherAgent, _other);
         foreach (var bad in new[] { "missing.csv", "empty/", "theirs.csv", "../x", "orders/", "orders/nope/", $"orders/{otherOrder}/", $"orders/{Guid.NewGuid()}/" })
         {
-            var r = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", Inputs = new[] { bad } }));
+            var r = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", Inputs = new[] { bad } }));
             Assert.That((r.Status, r.Code, r.Message), Is.EqualTo((HttpStatusCode.BadRequest, "INVALID_PAYLOAD", r.Message)), bad);
             Assert.That(r.Message, Does.StartWith("Inputs:"), bad);
         }
-        var tooMany = await Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", Inputs = Enumerable.Range(0, 101).Select(i => $"k{i}").ToArray() });
+        var tooMany = await Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", Inputs = Enumerable.Range(0, 101).Select(i => $"k{i}").ToArray() });
         Assert.That(tooMany.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
     }
 
@@ -474,45 +474,37 @@ public class StorageTests
     public async Task Inputs_past_the_disk_or_a_thousand_objects_are_refused()
     {
         _factory.Accounting.Seed(_account, "huge.bin", 30 * GiB);
-        var r = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", Inputs = new[] { "huge.bin" } }));
+        var r = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", Inputs = new[] { "huge.bin" }, DiskBytes = 20 * GiB }));
         Assert.That(r.Message, Does.StartWith("Inputs:").And.Contain("disk"));
 
         _factory.Accounting.Seed(_account, "x.bin", 1);
         await SetQuota(10 * GiB * 1024);
         for (var i = 0; i < 1001; i++) _factory.Accounting.Seed(_account, $"many/{i:D4}", 1);
-        var many = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", Inputs = new[] { "many/" } }));
+        var many = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", Inputs = new[] { "many/" } }));
         Assert.That(many.Message, Does.StartWith("Inputs:").And.Contain("1000"));
     }
 
     [Test]
-    public async Task An_order_asks_for_more_disk_than_its_size_includes_pays_each_GiB_past_it_and_its_inputs_may_fill_it()
+    public async Task An_order_names_its_own_disk_up_to_the_menus_most_and_its_inputs_may_fill_it()
     {
         var menu = (Windlet.Services.Platform.Menu)_factory.Services.GetService(typeof(Windlet.Services.Platform.Menu))!;
-        var small = menu.Find("small")!;
         var served = await Testbed.Json(await _factory.CreateClient().GetAsync("/api/best/public/queries/get-menu"));
-        Assert.That((served.GetProperty("max_disk_bytes").GetInt64(), served.GetProperty("extra_disk_price_per_gib_second").GetDouble()),
-            Is.EqualTo((menu.MaxDiskBytes!.Value, menu.ExtraDiskPricePerGibSecond!.Value)));
+        Assert.That(served.GetProperty("max_disk_bytes").GetInt64(), Is.EqualTo(menu.MaxDiskBytes!.Value));
 
-        _factory.Accounting.Seed(_account, "huge.bin", 30 * GiB);
+        await SetQuota(100 * GiB);
+        _factory.Accounting.Seed(_account, "huge.bin", 60 * GiB);
         var id = Guid.NewGuid().ToString();
-        await Ok(Send(_agent, _account, "run-job", new { CorrelationId = id, TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", Inputs = new[] { "huge.bin" }, DiskBytes = 30 * GiB + 1 }));
+        await Ok(Send(_agent, _account, "run-job", new { CorrelationId = id, TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", Inputs = new[] { "huge.bin" }, DiskBytes = 60 * GiB + 1 }));
         var order = _factory.Market.Order(id)!;
-        Assert.Multiple(() =>
-        {
-            Assert.That(order.DiskBytes, Is.EqualTo(30 * GiB + 1));
-            Assert.That(order.PricePerSecond, Is.EqualTo(small.PricePerSecond + 11 * menu.ExtraDiskPricePerGibSecond!.Value).Within(1e-12), "ten GiB and one byte past the size's 20 GiB is eleven GiB");
-        });
+        Assert.That((order.DiskBytes, order.PricePerSecond), Is.EqualTo((60 * GiB + 1, 0d)), "past the own card's 50 GiB, at no price");
 
-        var own = Guid.NewGuid().ToString();
-        await Ok(Send(_agent, _account, "run-job", new { CorrelationId = own, TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", DiskBytes = small.DiskBytes }));
-        Assert.That((_factory.Market.Order(own)!.DiskBytes, _factory.Market.Order(own)!.PricePerSecond), Is.EqualTo((small.DiskBytes, small.PricePerSecond)));
+        var less = Guid.NewGuid().ToString();
+        await Ok(Send(_agent, _account, "run-job", new { CorrelationId = less, TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", DiskBytes = 10 * GiB }));
+        Assert.That(_factory.Market.Order(less)!.DiskBytes, Is.EqualTo(10 * GiB), "less than the own card's is the account's own to ask");
 
-        foreach (var bad in new[] { small.DiskBytes!.Value - 1, menu.MaxDiskBytes!.Value + 1 })
-        {
-            var r = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", DiskBytes = bad }));
-            Assert.That((r.Status, r.Message), Is.EqualTo((HttpStatusCode.BadRequest, r.Message)), $"{bad}");
-            Assert.That(r.Message, Does.StartWith("DiskBytes:"), $"{bad}");
-        }
+        var r = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", DiskBytes = menu.MaxDiskBytes!.Value + 1 }));
+        Assert.That((r.Status, r.Message), Is.EqualTo((HttpStatusCode.BadRequest, r.Message)));
+        Assert.That(r.Message, Does.StartWith("DiskBytes:"));
     }
 
     [Test]
@@ -652,7 +644,7 @@ public class StorageTests
     public async Task An_output_past_its_disk_fails_with_its_reason_and_the_run_stands()
     {
         var order = await RunToEnd(await Order(_agent, _account));
-        await BeginAndComplete(order, 21474836481L);
+        await BeginAndComplete(order, 50 * GiB + 1);
         var output = await Query(_agent, _account, $"get-job-output?order={order}");
         Assert.That((output.GetProperty("state").GetString(), output.GetProperty("reason").GetString()), Is.EqualTo(("failed", "its output was larger than its disk")));
         Assert.That(Store.Has($"{_account}/orders/{order}/output.tar.gz"), Is.False);
@@ -725,7 +717,7 @@ public class StorageTests
         Assert.That(Store.Has($"{_account}/orders/{first}/output.tar.gz"), Is.False);
         Assert.That((await Query(_agent, _account, $"get-job-output?order={first}")).GetProperty("state").GetString(), Is.EqualTo("forgotten"));
         Assert.That((await Refused(Send(_agent, _account, "forget-job-output", new { TenantId = _account, Order = first }))).Message, Does.StartWith("Order:"));
-        Assert.That((await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", Inputs = new[] { $"orders/{first}/" } }))).Message, Does.StartWith("Inputs:"));
+        Assert.That((await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", Inputs = new[] { $"orders/{first}/" } }))).Message, Does.StartWith("Inputs:"));
         Assert.That((await Refused(Send(_otherAgent, _other, "forget-job-output", new { TenantId = _other, Order = first }))).Message, Does.StartWith("Order:"));
     }
 
@@ -748,7 +740,7 @@ public class StorageTests
             Assert.That(board.GetProperty("settings").GetProperty("storage_input_seconds").GetInt32(), Is.EqualTo(3600));
             Assert.That(board.GetProperty("settings").GetProperty("storage_output_seconds").GetInt32(), Is.EqualTo(7200));
             var pending = board.GetProperty("outputs").EnumerateArray().Single();
-            Assert.That((pending.GetProperty("order").GetString(), pending.GetProperty("tenant_id").GetString(), pending.GetProperty("disk_bytes").GetInt64()), Is.EqualTo((order, _account, 21474836480L)));
+            Assert.That((pending.GetProperty("order").GetString(), pending.GetProperty("tenant_id").GetString(), pending.GetProperty("disk_bytes").GetInt64()), Is.EqualTo((order, _account, 50 * GiB)));
             Assert.That(board.GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == "lab-a").GetProperty("free_disk_bytes").GetInt64(), Is.EqualTo(500 * GiB));
         });
     }
@@ -872,7 +864,7 @@ public class StorageTests
     public async Task An_order_id_in_capitals_chains_with_its_case_kept()
     {
         var id = Guid.NewGuid().ToString().ToUpperInvariant();
-        await Ok(Send(_agent, _account, "run-job", new { CorrelationId = id, TenantId = _account, Size = "small", Image = "ghcr.io/example/train:1.2", DeadlineSeconds = 600 }));
+        await Ok(Send(_agent, _account, "run-job", new { CorrelationId = id, TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", DeadlineSeconds = 600 }));
         await RunToEnd(id);
         await BeginAndComplete(id, 10);
         var second = await Order(_agent, _account, new[] { $"orders/{id}/" });

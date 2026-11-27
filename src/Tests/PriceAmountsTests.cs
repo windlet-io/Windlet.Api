@@ -103,32 +103,6 @@ public class PriceAmountsTests
     }
 
     [Test]
-    public async Task A_receipt_with_extra_disk_is_the_set_price_plus_the_disk_and_without_it_the_set_price()
-    {
-        var person = Guid.NewGuid().ToString();
-        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
-        using var session = _factory.WithAdminSession(_admin);
-        await Created(Set(session, SmallBase, 72_000));
-        var menu = Menu.Load(Testbed.MenuPath());
-        var small = menu.Sizes.Single(s => s.Name == "small");
-        const long TwoGiB = 2L * 1024 * 1024 * 1024;
-        var price = 72_000 / 3600.0 / 1_000_000;
-
-        async Task<double> Ordered(object order, string id)
-        {
-            var sent = await agent.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("run-job", "RunJob", order));
-            Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
-            var orders = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-orders"));
-            return orders.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == id).GetProperty("receipt").GetProperty("price_per_second").GetDouble();
-        }
-
-        var (plain, withDisk) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
-        Assert.That(await Ordered(new { CorrelationId = plain, TenantId = person, Size = "small", Image = "ghcr.io/example/train:1.2" }, plain), Is.EqualTo(price).Within(1e-12));
-        Assert.That(await Ordered(new { CorrelationId = withDisk, TenantId = person, Size = "small", Image = "ghcr.io/example/train:1.2", DiskBytes = small.DiskBytes!.Value + TwoGiB }, withDisk),
-            Is.EqualTo(price + 2 * menu.ExtraDiskPricePerGibSecond!.Value).Within(1e-12));
-    }
-
-    [Test]
     public async Task A_base_of_0_is_refused_so_no_multiplier_makes_a_free_job()
     {
         using var session = _factory.WithAdminSession(_admin);

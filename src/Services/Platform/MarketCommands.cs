@@ -24,7 +24,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["run-job"] = ["CorrelationId", "TenantId", "Size", "Asked", "Accepted", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "ImageRoomFloorBytes", "DownloadFloorBytesPerSecond", "Network", "Sites", "Port", "Endpoint", "Land", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
+        ["run-job"] = ["CorrelationId", "TenantId", "Asked", "Accepted", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Network", "Sites", "Port", "Endpoint", "Land", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
         ["stop-job"] = ["CorrelationId", "TenantId"],
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
@@ -168,11 +168,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new InvalidPayloadException($"Image: its registry, {registry}, is localhost or a loopback, private, link-local or other address that is not public, which no node pulls from, since its Docker would reach the host's own network. Push the image to a public registry, such as ghcr.io or docker.io, and order it from there.", new { field = "Image" });
         BoundArgs(payload["Args"] as JsonArray);
         var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
-        if (!settingsRead) throw new PlatformUnavailableException("The menu's prices and disks could not be read; try again in a moment.");
+        if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
         var setMenu = menu.SetBy(set);
-        var model = Text(data, "Model");
-        var (size, label, accepting) = model is null ? Asked(setMenu, payload, data) : await OwnCardAsync(setMenu, payload, data, model, tenantId);
-        var ownCard = model is not null;
+        var (size, label) = await OwnCardAsync(setMenu, Text(data, "Model")!, tenantId);
         var (read, existing) = await market.TryGetOrderAsync(id);
         if (!read) throw new PlatformUnavailableException("The orders could not be read; try again in a moment.");
         if (existing is not null) throw new InvalidPayloadException("CorrelationId: an order with this id exists; mint a fresh one for a new order.", new { field = "CorrelationId" });
@@ -182,15 +180,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         payload["ComputeApi"] = size.Compute.Api;
         if (size.Compute.Version is { Length: > 0 } version) payload["ComputeVersion"] = version;
         if (size.HostMemoryBytes is { } hostMemory) payload["HostMemoryBytes"] = hostMemory;
-        // The node floors are the platform's (spec#287): what the caller sent is never one.
-        payload.Remove("ImageRoomFloorBytes");
-        payload.Remove("DownloadFloorBytesPerSecond");
-        if (size.ImageRoomFloorBytes is > 0 and var roomFloor) payload["ImageRoomFloorBytes"] = roomFloor;
-        if (size.DownloadFloorBytesPerSecond is > 0 and var linkFloor) payload["DownloadFloorBytesPerSecond"] = linkFloor;
         var sited = Text(payload, "Network") == Sites;
         if (!sited) payload.Remove("Network");
         if (sited && payload["DiskBytes"] is not JsonValue)
-            throw new InvalidPayloadException($"DiskBytes: an order with Network {Sites} keeps what it downloads on its disk, under /work, so it names a DiskBytes that holds that, from {label}'s disk_bytes up to get-menu's max_disk_bytes.", new { field = "DiskBytes" });
+            throw new InvalidPayloadException($"DiskBytes: an order with Network {Sites} keeps what it downloads on its disk, under /work, so it names a DiskBytes that holds that, up to get-menu's max_disk_bytes.", new { field = "DiskBytes" });
         var port = payload["Port"] is JsonValue portAsked && portAsked.TryGetValue<double>(out var portNumber) ? (int?)portNumber : null;
         if (port is { } answers)
         {
@@ -199,44 +192,26 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             if (id != id.ToLowerInvariant())
                 throw new InvalidPayloadException("CorrelationId: an order with Port is answered at its id as a host name, which reads in lowercase. Send the id in lowercase.", new { field = "CorrelationId" });
             if (payload["DiskBytes"] is not JsonValue)
-                throw new InvalidPayloadException($"DiskBytes: an order with Port keeps what its job writes on its disk, under /work, so it names a DiskBytes that holds that, from {label}'s disk_bytes up to get-menu's max_disk_bytes.", new { field = "DiskBytes" });
+                throw new InvalidPayloadException($"DiskBytes: an order with Port keeps what its job writes on its disk, under /work, so it names a DiskBytes that holds that, up to get-menu's max_disk_bytes.", new { field = "DiskBytes" });
             payload["Port"] = answers;
             payload["Endpoint"] = settings.Gateway.Endpoint(id);
         }
-        var disk = OrderDisk(size, label, payload["DiskBytes"], ownCard);
-        if (disk is { } bytes) payload["DiskBytes"] = bytes;
-        else payload.Remove("DiskBytes");
+        var disk = OrderDisk(size, label, payload["DiskBytes"]);
+        payload["DiskBytes"] = disk;
         if (payload["Land"] is not JsonValue land || !land.TryGetValue<bool>(out var lands) || !lands) payload.Remove("Land");
-        else if (disk is null)
-            throw new InvalidPayloadException($"Land: {label} sells no disk, and what a job lands waits on its disk. Order one with a disk_bytes.", new { field = "Land" });
         await ResolveStorageAsync(tenantId, label, disk, payload);
-        // An own card has no price (spec#291): the account pays for its own machines by the month, never by the second.
-        IReadOnlyList<(Size Floors, double Price)> priced = ownCard ? [(size, 0d)] : Priced(setMenu, size, accepting, disk, data["MaxPricePerSecond"], label);
         if (own && await images.TryGetBytesAsync(image) is { } imageBytes)
         {
-            // What market-pm places it by: the order's own floors, its card one the offers kept after the cap name (Menu.FloorsOf).
-            await HeldSomewhereAsync([accepting is null ? size : size with { DeviceNames = [.. priced.SelectMany(p => p.Floors.DeviceNames ?? [])] }], label, imageBytes, tenantId, ownCard || PlatformSettings.OwnNodesOnly(set));
+            await HeldSomewhereAsync(size, label, imageBytes, tenantId);
             payload["ImageBytes"] = imageBytes;
         }
-        payload["PricePerSecond"] = priced.Max(p => p.Price);
-        if (ownCard)
+        // An own card has no price (spec#291): the account's machines are its own.
+        payload["PricePerSecond"] = 0d;
+        payload["Asked"] = Placement.OwnOffer;
+        payload["Accepted"] = new JsonArray(new JsonObject
         {
-            payload.Remove("Size");
-            payload["Asked"] = Placement.OwnOffer;
-            payload["Accepted"] = new JsonArray(new JsonObject
-            {
-                ["Offer"] = Placement.OwnOffer, ["PricePerSecond"] = 0d, ["Model"] = size.DeviceNames![0], ["DeviceNames"] = new JsonArray(size.DeviceNames[0])
-            });
-        }
-        else if (accepting is not null)
-        {
-            payload.Remove("Size");
-            payload["Asked"] = size.Name;
-            payload["Accepted"] = new JsonArray([.. priced.Select(p => accepting.Single(o => o.Id == p.Floors.Name)).Zip(priced, (o, p) => (JsonNode)new JsonObject
-            {
-                ["Offer"] = o.Id, ["PricePerSecond"] = p.Price, ["Model"] = o.Model, ["DeviceNames"] = new JsonArray([.. o.DeviceNames.Select(n => (JsonNode?)n)])
-            })]);
-        }
+            ["Offer"] = Placement.OwnOffer, ["PricePerSecond"] = 0d, ["Model"] = size.DeviceNames![0], ["DeviceNames"] = new JsonArray(size.DeviceNames[0])
+        });
         payload["Currency"] = menu.Currency;
         if (sited) payload["Sites"] = new JsonArray([.. PlatformSettings.Sites(set).Select(s => (JsonNode?)s)]);
         await ForwardAsync(request, "run-job", payload);
@@ -246,56 +221,14 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     }
 
     /// <summary>
-    /// What the order asked for (behavioralstate/spec#252): a size, an offer or a filter, exactly one, with the floors it is held to and
-    /// how a refusal names it. An order by size accepts no offer (null); one by an offer accepts that offer alone; one by a filter every
-    /// offer that meets its floors (<see cref="Menu.Accepts"/>), cheapest first, and its floors are the filter's. Size is still taken
-    /// while the pages order by it (Windlet.Ui, spec#256).
-    /// </summary>
-    private static (Size Floors, string Label, IReadOnlyList<Offer>? Accepting) Asked(Menu setMenu, JsonObject payload, JsonObject data)
-    {
-        var sizeName = Text(payload, "Size");
-        var offerName = Text(data, "Offer");
-        var filterName = Text(data, "Filter");
-        var named = new[] { sizeName, offerName, filterName }.Count(n => n is not null);
-        var choices = $"The offers are {string.Join(", ", setMenu.Offers.Select(o => o.Id))} and the filters {string.Join(", ", setMenu.Filters.Select(f => f.Id))}: read get-menu.";
-        if (named > 1)
-            throw new InvalidPayloadException($"Offer: an order names one of Offer, Filter or Size, never more: Offer for one GPU model, Filter for any model that meets its floors. {choices}", new { field = offerName is not null ? "Offer" : "Filter" });
-        if (named == 0)
-            throw new InvalidPayloadException($"Offer: name what to run on, Model for a card on the account's own nodes (get-menu's own_models), Offer for one GPU model or Filter for any model that meets its floors. {choices}", new { field = "Offer" });
-        if (offerName is not null)
-        {
-            var offer = setMenu.Offers.FirstOrDefault(o => string.Equals(o.Id, offerName, StringComparison.Ordinal))
-                ?? throw new InvalidPayloadException($"Offer: '{offerName}' is not on the menu. {choices}", new { field = "Offer" });
-            return (offer.Floors, $"offer {offer.Id}", [offer]);
-        }
-        if (filterName is not null)
-        {
-            var filter = setMenu.Filters.FirstOrDefault(f => string.Equals(f.Id, filterName, StringComparison.Ordinal))
-                ?? throw new InvalidPayloadException($"Filter: '{filterName}' is not on the menu. {choices}", new { field = "Filter" });
-            var accepts = setMenu.Accepts(filter);
-            if (accepts.Count == 0)
-                throw new InvalidPayloadException($"Filter: '{filterName}' accepts no offer on the menu now. {choices}", new { field = "Filter" });
-            var by = setMenu.SizeFor(filter.MemoryBytes);
-            return (new Size(filter.Id, filter.Description, filter.MemoryBytes, filter.Compute, filter.HostMemoryBytes, 1, accepts.Max(o => o.PricePerSecond), filter.DiskBytes,
-                    ImageRoomFloorBytes: by?.ImageRoomFloorBytes, DownloadFloorBytesPerSecond: by?.DownloadFloorBytesPerSecond),
-                $"filter {filter.Id}", accepts);
-        }
-        var size = setMenu.Find(sizeName)
-            ?? throw new InvalidPayloadException($"Size: '{sizeName}' is not on the menu. The sizes are {string.Join(", ", setMenu.Sizes.Select(s => s.Name))}. {choices}", new { field = "Size" });
-        return (size, $"size {size.Name}", null);
-    }
-
-    /// <summary>
     /// An order by its account's own card (spec#291, the private fleet): Model, a device name a node of the account on the market reports, as
     /// get-menu's own_models lists them, whitespace and case aside. Its floors are that card's (<see cref="Placement.OwnCard"/>), with the disk
     /// <see cref="Placement.OwnDisk"/> says unless DiskBytes names another. Placed only on the account's own nodes,
     /// whatever market.own_nodes_only says, at no price. Refused, naming the account's own models, when none reports it; and, naming
     /// market.own_job_memory_bytes and the node setting that raises it, when every node with the card gives its jobs less memory than one holds (spec#312).
     /// </summary>
-    private async Task<(Size Floors, string Label, IReadOnlyList<Offer>? Accepting)> OwnCardAsync(Menu setMenu, JsonObject payload, JsonObject data, string model, string tenantId)
+    private async Task<(Size Floors, string Label)> OwnCardAsync(Menu setMenu, string model, string tenantId)
     {
-        if (Text(payload, "Size") is not null || Text(data, "Offer") is not null || Text(data, "Filter") is not null)
-            throw new InvalidPayloadException("Model: an order names one of Model, Offer, Filter or Size, never more: Model for a card on the account's own nodes (get-menu's own_models), Offer or Filter for the platform's.", new { field = "Model" });
         var (read, nodes) = await market.TryGetKeyedNodesAsync();
         if (!read) throw new PlatformUnavailableException("The account's nodes could not be read; try again in a moment.");
         var models = Placement.OwnModels(Placement.Own(nodes, tenantId, true));
@@ -307,48 +240,27 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (pools.Count > 0 && pools.All(p => p is { } pool && pool < setMenu.OwnJobMemoryBytes))
             throw new InvalidPayloadException($"Model: each job of an order by one of the account's own cards holds {Gib(setMenu.OwnJobMemoryBytes)} of its node's job memory (the platform's market.own_job_memory_bytes), and no node of this account with a card named '{card.Name}' gives its jobs that much: the most is {Gib(pools.Max()!.Value)}. Give a node's jobs more memory with set-node-setting's job_memory_bytes (io.windlet.workflows.change-a-node-setting), or have an administrator lower market.own_job_memory_bytes.",
                 new { field = "Model", job_memory_bytes = setMenu.OwnJobMemoryBytes, largest_job_memory_bytes = pools.Max() });
-        return (Placement.OwnCard(card, Placement.OwnDisk(setMenu), setMenu.OwnJobMemoryBytes), $"model {card.Name}", null);
+        return (Placement.OwnCard(card, Placement.OwnDisk(setMenu), setMenu.OwnJobMemoryBytes), $"model {card.Name}");
     }
 
     private static string Gib(long bytes) => (bytes / (double)(1L << 30)).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " GiB";
 
     /// <summary>
-    /// What the order may pay on each set of floors it accepts, its disk included: an order by size its size's price, one by an offer or a
-    /// filter each accepted offer's, the extra disk priced on top of each as <see cref="Menu.PriceWithDisk"/> does. MaxPricePerSecond drops
-    /// every one above it; an order left with none is refused, naming the cheapest.
+    /// An image no node of the account's with the card pulls is refused at once, naming it (spec#163): the account's nodes on the market that
+    /// hold a key and serve the card (<see cref="Placement.Serves"/>) each said their image bound, and every one is under the image's layers.
+    /// With no such node at all, or nodes that cannot be read, the order is taken and waits as any other; market-pm places it only on a node
+    /// that holds the image.
     /// </summary>
-    private static IReadOnlyList<(Size Floors, double Price)> Priced(Menu setMenu, Size size, IReadOnlyList<Offer>? accepting, long? disk, JsonNode? most, string label)
-    {
-        double Price(Size floors) => disk is { } held ? setMenu.PriceWithDisk(floors, held) : floors.PricePerSecond;
-        var all = (accepting?.Select(o => o.Floors) ?? [size]).Select(f => (Floors: f, Price: Price(f))).ToList();
-        if (most is not JsonValue value || !value.TryGetValue<double>(out var cap)) return all;
-        var kept = all.Where(p => p.Price <= cap).ToList();
-        if (kept.Count > 0) return kept;
-        var cheapest = all.MinBy(p => p.Price);
-        var which = accepting is null ? label : $"offer {cheapest.Floors.Name}";
-        throw new InvalidPayloadException($"MaxPricePerSecond: {label} costs {Decimal(cheapest.Price)} {setMenu.Currency} a second at the least ({which}, its disk included), above the {Decimal(cap)} this order pays at most. Raise MaxPricePerSecond, or order a cheaper offer (get-menu).",
-            new { field = "MaxPricePerSecond", price_per_second = cheapest.Price });
-    }
-
-    private static string Decimal(double value) => value.ToString("0.############", System.Globalization.CultureInfo.InvariantCulture);
-
-    /// <summary>
-    /// An image no node that serves what the order accepts pulls is refused at once, naming it (spec#163): the nodes on the market that
-    /// hold a key and serve any of its floors (<see cref="Placement.Serves"/>, an order running on one holding its image room floor as market-pm holds it) each said their image bound, and every one is under the
-    /// image's layers. With no such node at all, or nodes that cannot be read, the order is taken and waits as any other; market-pm places
-    /// it only on a node that holds the image. While market.own_nodes_only holds, only the account's own nodes count (spec#290), as
-    /// market-pm places it.
-    /// </summary>
-    private async Task HeldSomewhereAsync(IReadOnlyList<Size> floors, string label, long imageBytes, string tenantId, bool ownOnly)
+    private async Task HeldSomewhereAsync(Size floors, string label, long imageBytes, string tenantId)
     {
         var (read, all) = await market.TryGetKeyedNodesAsync();
-        var nodes = Placement.Own(all, tenantId, ownOnly);
+        var nodes = Placement.Own(all, tenantId, true);
         var (placedRead, placed) = read ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
         if (!read || !placedRead) return;
-        var serving = nodes.Where(n => floors.Any(f => Placement.Serves(n, f, menu, placed))).ToList();
+        var serving = nodes.Where(n => Placement.Serves(n, floors, menu, placed)).ToList();
         if (serving.Count == 0 || serving.Any(n => Placement.HoldsImage(n, imageBytes))) return;
         var largest = serving.Max(n => n.ImageBoundBytes!.Value);
-        throw new InvalidPayloadException($"Image: its layers are {Gigabytes(imageBytes)} as the registry holds them, and no node on the market that serves {label}{(ownOnly ? " and takes this account's orders" : "")} pulls an image that large: the largest any takes is {Gigabytes(largest)}. Make the image smaller (build it on a runtime get-runtimes lists and keep only what the job needs), or order it again later.",
+        throw new InvalidPayloadException($"Image: its layers are {Gigabytes(imageBytes)} as the registry holds them, and no node of this account's with a card of {label} pulls an image that large: the largest any takes is {Gigabytes(largest)}. Make the image smaller (build it on a runtime get-runtimes lists and keep only what the job needs), or order it again later.",
             new { field = "Image", image_bytes = imageBytes, largest_image_bytes = largest });
     }
 
@@ -363,25 +275,16 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     public const int AnyPort = 1024;
 
     /// <summary>
-    /// The order's disk: the size's own, or the DiskBytes it asks for, from the size's disk up to the menu's most
-    /// (behavioralstate/spec#190). Anything else is refused by name, never clamped. An order by an own card may name less than the disk it would
-    /// take, since nothing is sold and the account's own machine holds it or the order waits, saying disk, and no more than the menu's most (spec#291).
+    /// The order's disk (spec#291): the DiskBytes it asks for, which may be less than the disk it would take, since the account's own machine
+    /// holds it or the order waits, saying disk, and no more than the menu's most; left out, the disk own_models states. Anything past its bound
+    /// is refused by name, never clamped.
     /// </summary>
-    private long? OrderDisk(Size size, string label, JsonNode? asked, bool ownCard)
+    private long OrderDisk(Size size, string label, JsonNode? asked)
     {
-        if (asked is not JsonValue value || !value.TryGetValue<double>(out var raw))
-            return ownCard ? OwnCardDefaultDisk(size.DiskBytes ?? 0, menu.MaxDiskBytes, label) : size.DiskBytes;
-        var bytes = (long)raw;
         var own = size.DiskBytes ?? 0;
-        if (ownCard) return OwnCardDisk(bytes, own, menu.MaxDiskBytes, label);
-        if (bytes == own) return bytes;
-        if (menu.MaxDiskBytes is not { } most || menu.ExtraDiskPricePerGibSecond is null)
-            throw new InvalidPayloadException($"DiskBytes: the menu sells no disk past what an order includes, so {label}'s disk is {own} bytes. Leave DiskBytes out.", new { field = "DiskBytes", disk_bytes = own });
-        if (bytes < own)
-            throw new InvalidPayloadException($"DiskBytes: {label} includes a disk of {own} bytes, and an order's disk is at least that. Leave DiskBytes out for its own, or ask for more.", new { field = "DiskBytes", disk_bytes = own });
-        if (bytes > most)
-            throw new InvalidPayloadException($"DiskBytes: an order's disk is at most {most} bytes (get-menu's max_disk_bytes). Ask for less, or keep what the job does not need at once in the account's storage.", new { field = "DiskBytes", max_disk_bytes = most });
-        return bytes;
+        return asked is JsonValue value && value.TryGetValue<double>(out var raw)
+            ? OwnCardDisk((long)raw, own, menu.MaxDiskBytes, label)
+            : OwnCardDefaultDisk(own, menu.MaxDiskBytes, label);
     }
 
     /// <summary>

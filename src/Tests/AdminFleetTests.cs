@@ -40,6 +40,7 @@ public class AdminFleetTests
         _host = Guid.NewGuid().ToString();
         _renter = Guid.NewGuid().ToString();
         _renterKey = null;
+        _renterCard = null;
         await OnboardFleetNode("fleet-a1", "fleet-key");
         await Testbed.NodeKeyFor(_factory, _host, "host-b1");
         _fleetNodeId = FakeMarket.NodeIdOf(Fleet, "fleet-a1");
@@ -153,14 +154,17 @@ public class AdminFleetTests
     }
 
     private string? _renterKey;
+    private Testbed.OwnCard? _renterCard;
 
-    private async Task<string> Order(string size = "small", string image = "ghcr.io/example/render:1")
+    /// <summary>An order of the renter's, by the card of its own node renter-c1 (spec#373); the fake market places it where a test says.</summary>
+    private async Task<string> Order(string image = "ghcr.io/example/render:1")
     {
         var key = _renterKey ??= await Testbed.KeyFor(_factory, _renter);
+        var card = _renterCard ??= await Testbed.OwnCardFor(_factory, _renter, "renter-c1");
         using var agent = _factory.WithKey(key);
         var id = Guid.NewGuid().ToString();
         var sent = await agent.PostAsync($"/api/best/tenants/{_renter}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = _renter, Size = size, Image = image, Args = new[] { "--secret-flag" } }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = _renter, Model = card.Model, Image = image, Args = new[] { "--secret-flag" } }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         return id;
     }
@@ -180,7 +184,7 @@ public class AdminFleetTests
         var waiting = await Order();
 
         var nodes = (await Read($"{Lane}/queries/get-fleet")).GetProperty("nodes").EnumerateArray().ToDictionary(n => n.GetProperty("name").GetString()!);
-        Assert.That(nodes.Keys, Is.EquivalentTo(new[] { "fleet-a1", "host-b1" }));
+        Assert.That(nodes.Keys, Is.EquivalentTo(new[] { "fleet-a1", "host-b1", "renter-c1" }));
         var fleet = nodes["fleet-a1"];
         Assert.Multiple(() =>
         {
@@ -193,7 +197,7 @@ public class AdminFleetTests
             Assert.That(fleet.GetProperty("devices")[0].GetProperty("slicing").GetString(), Is.EqualTo("mig"), "the devices as the node reported them");
             var orders = fleet.GetProperty("orders").EnumerateArray().ToList();
             Assert.That(orders, Has.Count.EqualTo(1), "an order waiting for a node is on none");
-            Assert.That((orders[0].GetProperty("order").GetString(), orders[0].GetProperty("account").GetString(), orders[0].GetProperty("size").GetString()), Is.EqualTo((placed, _renter, "small")));
+            Assert.That((orders[0].GetProperty("order").GetString(), orders[0].GetProperty("account").GetString(), orders[0].GetProperty("asked").GetString()), Is.EqualTo((placed, _renter, Placement.OwnOffer)));
             Assert.That((orders[0].GetProperty("phase").GetString(), orders[0].GetProperty("device").GetString(), orders[0].GetProperty("started_at").ValueKind), Is.EqualTo(("queued", "MIG-0000-test", JsonValueKind.Null)));
             Assert.That(waiting, Is.Not.EqualTo(placed));
             var host = nodes["host-b1"];
@@ -298,7 +302,7 @@ public class AdminFleetTests
         _factory.Market.Place(ended, Fleet, "fleet-a1", device: "MIG-0000-test");
         _factory.Market.End(ended, "lost", "the node that ran it was lost");
         await Task.Delay(20);
-        var live = await Order(size: "medium", image: "ghcr.io/example/new:1");
+        var live = await Order(image: "ghcr.io/example/new:1");
         _factory.Market.Place(live, Fleet, "fleet-a1", device: "MIG-0000-test");
 
         var answer = await Read($"{Lane}/queries/get-fleet-node?node={_fleetNodeId}");
@@ -317,13 +321,9 @@ public class AdminFleetTests
     }
 
     [Test]
-    public async Task An_order_by_an_offer_on_a_node_names_what_it_asked_for_and_no_size_in_both_fleet_views()
+    public async Task An_order_by_a_model_on_a_node_names_the_own_card_it_asked_for_and_no_size_in_both_fleet_views()
     {
-        using var agent = _factory.WithKey(_renterKey ??= await Testbed.KeyFor(_factory, _renter));
-        var id = Guid.NewGuid().ToString();
-        var sent = await agent.PostAsync($"/api/best/tenants/{_renter}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = _renter, Offer = "rtx-3090", Image = "ghcr.io/example/render:1" }));
-        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        var id = await Order();
         _factory.Market.Place(id, Fleet, "fleet-a1", device: "MIG-0000-test");
 
         var onFleet = (await Read($"{Lane}/queries/get-fleet")).GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("name").GetString() == "fleet-a1").GetProperty("orders").EnumerateArray().Single();
@@ -333,7 +333,7 @@ public class AdminFleetTests
         Assert.Multiple(() =>
         {
             foreach (var (view, o) in new[] { ("get-fleet", onFleet), ("get-fleet-node's orders", listed), ("get-fleet-node's node", onNode) })
-                Assert.That((o.GetProperty("asked").GetString(), o.GetProperty("size").ValueKind), Is.EqualTo(("rtx-3090", JsonValueKind.Null)), view);
+                Assert.That((o.GetProperty("asked").GetString(), o.GetProperty("size").ValueKind), Is.EqualTo((Placement.OwnOffer, JsonValueKind.Null)), view);
         });
     }
 

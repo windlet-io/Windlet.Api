@@ -75,6 +75,15 @@ public class LiveStreamTests
         compute = new[] { new { api = "cuda", version = "13.0" } }, utilisation_pct = 90, availability = new { state = "busy" }
     };
 
+    /// <summary>The card an order of the watching account names (spec#373): too small for any size, offer or filter and never up, so it moves
+    /// no menu; the fake market places the order on the host's node, whose card the menu counts.</summary>
+    private const string OwnCard = "NVIDIA T400 4GB";
+
+    /// <summary>The order's disk: small's, so what a placed order holds of a node's free disk is what it always was.</summary>
+    private const long OrderDisk = 20L * 1024 * 1024 * 1024;
+
+    private Task OwnCardOf(string account) => Testbed.OwnCardFor(_factory, account, "own-card", model: OwnCard, memoryBytes: 4L * 1024 * 1024 * 1024, up: false);
+
     private static Task<HttpResponseMessage> Readings(HttpClient node, string account, string name, object? device = null, long? freeDisk = null, bool? jobLand = null, bool? jobPort = null) => node.PostAsync($"/api/best/tenants/{account}/commands",
         Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, JobLand = jobLand, JobPort = jobPort, Driver = "580.95", Contract = 2, Devices = new[] { device ?? Rtx }, HostMemoryBytes = 64L * 1024 * 1024 * 1024, FreeDiskBytes = freeDisk }));
 
@@ -83,6 +92,7 @@ public class LiveStreamTests
     {
         var account = Guid.NewGuid().ToString();
         var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        await OwnCardOf(account);
         var watching = await WatchAsync(agent, $"/api/best/tenants/{account}/events/stream", until, timeout);
         var host = Guid.NewGuid().ToString();
         var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, name);
@@ -101,7 +111,7 @@ public class LiveStreamTests
         var (_, node, host, agent, account) = await UpAsync(name, _ => false, TimeSpan.FromSeconds(1));
         var id = Guid.NewGuid().ToString();
         var ordered = await agent.PostAsync($"/api/best/tenants/{account}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "small", Image = "ghcr.io/example/x:1" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Model = OwnCard, DiskBytes = OrderDisk, Image = "ghcr.io/example/x:1" }));
         Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
         var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream",
@@ -268,6 +278,7 @@ public class LiveStreamTests
         const long GiB = 1024L * 1024 * 1024;
         var account = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        await OwnCardOf(account);
         var host = Guid.NewGuid().ToString();
         var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-h");
         using var node = _factory.WithKey(key);
@@ -278,7 +289,7 @@ public class LiveStreamTests
         _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-h", ["state"] = "up" }, "lab-h");
         var id = Guid.NewGuid().ToString();
         var ordered = await agent.PostAsync($"/api/best/tenants/{account}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "small", Image = "ghcr.io/example/x:1" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Model = OwnCard, DiskBytes = OrderDisk, Image = "ghcr.io/example/x:1" }));
         Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
         Placed(id, host, "lab-h", account);
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
@@ -356,6 +367,7 @@ public class LiveStreamTests
         const long GiB = 1024L * 1024 * 1024;
         var account = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        await OwnCardOf(account);
         var host = Guid.NewGuid().ToString();
         var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-s");
         using var node = _factory.WithKey(key);
@@ -366,7 +378,7 @@ public class LiveStreamTests
         _factory.Events.Tell(AdminFeed.Tenant, "NodeStateChanged", new JsonObject { ["node"] = "lab-s", ["state"] = "up" }, "lab-s");
         var id = Guid.NewGuid().ToString();
         var ordered = await agent.PostAsync($"/api/best/tenants/{account}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "small", Image = "ghcr.io/example/x:1" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Model = OwnCard, DiskBytes = OrderDisk, Image = "ghcr.io/example/x:1" }));
         Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
         Placed(id, host, "lab-s", account);
         await Task.Delay(LiveTelemetryFeeder.Confirm + TimeSpan.FromMilliseconds(500));
@@ -487,6 +499,7 @@ public class LiveStreamTests
     {
         var account = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        await OwnCardOf(account);
         var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream",
             e => e.Count(x => x.Type() == LiveTelemetry.MenuType) >= 3, TimeSpan.FromSeconds(15), telemetry: true);
         await Task.Delay(300);
@@ -502,7 +515,7 @@ public class LiveStreamTests
 
         var id = Guid.NewGuid().ToString();
         var ordered = await agent.PostAsync($"/api/best/tenants/{account}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "small", Image = "ghcr.io/example/x:1" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Model = OwnCard, DiskBytes = OrderDisk, Image = "ghcr.io/example/x:1" }));
         Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
         _factory.Market.Place(id, host, "lab-a");
         _factory.Events.Tell(AdminFeed.Tenant, "JobPlaced", new JsonObject { ["order"] = id, ["account"] = account }, id);
@@ -818,13 +831,14 @@ public class LiveStreamTests
     [NonParallelizable] // its timing is what it proves, so a busy machine must not stretch it
     public async Task A_signed_out_viewers_public_stream_opens_with_the_menu_without_counts_and_follows_it_as_an_order_takes_the_device()
     {
+        var account = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        await OwnCardOf(account);
         using var anonymous = _factory.CreateClient();
         var watching = Testbed.ReadStreamAsync(anonymous, "/api/best/public/events/stream",
             e => e.Count(x => x.Type() == LiveTelemetry.MenuType) >= 3, TimeSpan.FromSeconds(15), telemetry: true);
         await Task.Delay(300);
 
-        var account = Guid.NewGuid().ToString();
-        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
         var host = Guid.NewGuid().ToString();
         var (key, _, _) = await Testbed.NodeKeyFor(_factory, host, "lab-p");
         using var node = _factory.WithKey(key);
@@ -835,7 +849,7 @@ public class LiveStreamTests
 
         var id = Guid.NewGuid().ToString();
         var ordered = await agent.PostAsync($"/api/best/tenants/{account}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = "small", Image = "ghcr.io/example/x:1" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Model = OwnCard, DiskBytes = OrderDisk, Image = "ghcr.io/example/x:1" }));
         Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
         _factory.Market.Place(id, host, "lab-p");
         _factory.Events.Tell(AdminFeed.Tenant, "JobPlaced", new JsonObject { ["order"] = id, ["account"] = account }, id);

@@ -33,8 +33,9 @@ public class SessionTests
         Assert.That(view.GetProperty("email").GetString(), Is.EqualTo(WindletServerFactory.Email), "the email the sign-in verified");
         Assert.That(view.GetProperty("keys").GetArrayLength(), Is.EqualTo(0), "no key yet: the person mints one, or approves an agent");
 
+        await Testbed.OwnCardFor(_factory, person);
         var sent = await client.PostAsync($"/api/best/tenants/{person}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = person, Size = "small", Image = "ghcr.io/example/hello:1" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = person, Model = Testbed.OwnModel, Image = "ghcr.io/example/hello:1" }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
     }
 
@@ -48,7 +49,7 @@ public class SessionTests
         Assert.That((await Testbed.Json(other)).GetProperty("error").GetProperty("code").GetString(), Is.EqualTo("FORBIDDEN"));
 
         var smuggled = await client.PostAsync($"/api/best/tenants/{person}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = "someone-else", Size = "small", Image = "x" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = "someone-else", Model = Testbed.OwnModel, Image = "x" }));
         Assert.That(smuggled.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "a payload naming another tenant is refused, as for a key");
     }
 

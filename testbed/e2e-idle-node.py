@@ -154,7 +154,7 @@ first = eventually("the node said idle", lambda: idle_since(tenant, key), second
 print(f"ok: with nothing to run for {NOTICE} s, get-nodes gives its idle_since {first}", flush=True)
 
 order = str(uuid.uuid4())
-command(tenant, "run-job", "RunJob", {"CorrelationId": order, "TenantId": tenant, "Size": "small", "Image": "busybox:1.36", "DeadlineSeconds": 600}, key)
+command(tenant, "run-job", "RunJob", {"CorrelationId": order, "TenantId": tenant, "Model": "NVIDIA A100 80GB PCIe", "Image": "busybox:1.36", "DeadlineSeconds": 600}, key)
 eventually(f"market-pm placing {order} on the node",
            lambda: (report(), (d := search(tenant, {"term": {"docType.keyword": "Order"}}, {"term": {"id.keyword": order}})) and d.get("nodeId") == node["id"])[1], seconds=60)
 eventually("the idle stretch ending with the order placed on it", lambda: idle_since(tenant, key) is None, seconds=40)

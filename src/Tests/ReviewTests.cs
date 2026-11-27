@@ -19,9 +19,11 @@ public class ReviewTests
     [TearDown]
     public void TearDown() => _factory.Dispose();
 
+    private const string Card = "NVIDIA GeForce RTX 5090";
+
     private static readonly object Rtx = new
     {
-        id = "gpu-0", vendor = "nvidia", name = "NVIDIA GeForce RTX 5090",
+        id = "gpu-0", vendor = "nvidia", name = Card,
         memory = new { total_bytes = 32L * 1024 * 1024 * 1024, free_bytes = 32L * 1024 * 1024 * 1024 },
         compute = new[] { new { api = "cuda", version = "13.0" } }, temperature_c = 36, power_w = 24, utilisation_pct = 0, availability = new { state = "free" }
     };
@@ -38,11 +40,11 @@ public class ReviewTests
     private static Task<HttpResponseMessage> Facts(HttpClient node, string account, string name, params object[] facts) => node.PostAsync($"/api/best/tenants/{account}/commands",
         Testbed.Envelope("report-facts", "ReportFacts", new { TenantId = account, Node = name, Facts = facts }));
 
-    private static async Task<string> Order(HttpClient agent, string account, string size = "small", object? deadline = null)
+    private static async Task<string> Order(HttpClient agent, string account, object? deadline = null)
     {
         var id = Guid.NewGuid().ToString();
         var sent = await agent.PostAsync($"/api/best/tenants/{account}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Size = size, Image = "ghcr.io/example/x:1", DeadlineSeconds = deadline }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = account, Model = Card, Image = "ghcr.io/example/x:1", DeadlineSeconds = deadline }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         return id;
     }
@@ -58,7 +60,7 @@ public class ReviewTests
         var (key, _, _) = await Testbed.NodeKeyFor(_factory, account, nodeName);
         var node = _factory.WithKey(key);
         Assert.That((await Readings(node, account, nodeName)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
-        var orderId = await Order(agent, account, "medium");
+        var orderId = await Order(agent, account);
         _factory.Market.Place(orderId, account, nodeName);
         return (account, agent, node, orderId);
     }
@@ -335,7 +337,7 @@ public class ReviewTests
         var streamed = await Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{a}/events/stream?source=best-peer/lab-a", events => events.Count >= 1, TimeSpan.FromSeconds(2), lastEventId: "0");
         Assert.That(streamed.Select(e => e.Type()), Is.EqualTo(new[] { "JobStarted" }));
 
-        var bounded = await Order(agent, a, "small", deadline: 60.0);
+        var bounded = await Order(agent, a, deadline: 60.0);
         Assert.That(_factory.Market.Order(bounded)!.DeadlineSeconds, Is.EqualTo(60));
         var sentDeadline = _factory.Market.SentOf("run-job").Single(p => p["CorrelationId"]!.GetValue<string>() == bounded)["DeadlineSeconds"]!.ToJsonString();
         Assert.That(sentDeadline, Is.EqualTo("60"), "sent on as the integer its schema declares");
@@ -350,12 +352,13 @@ public class ReviewTests
         using var agentA = _factory.WithKey(await Testbed.KeyFor(_factory, a));
         var (keyA, _, _) = await Testbed.NodeKeyFor(_factory, a, "lab-a");
         using var nodeA = _factory.WithKey(keyA);
+        Assert.That((await Readings(nodeA, a, "lab-a")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var b = Guid.NewGuid().ToString();
         var (keyB, _, _) = await Testbed.NodeKeyFor(_factory, b, "lab-a");
         using var nodeB = _factory.WithKey(keyB);
         Assert.That((await Readings(nodeB, b, "lab-a")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
 
-        var orderId = await Order(agentA, a, "medium");
+        var orderId = await Order(agentA, a);
         _factory.Market.Place(orderId, b, "lab-a");
 
         var heardByA = await Testbed.ReadStreamAsync(nodeA, $"/api/best/tenants/{a}/events/stream", events => events.Any(e => e.Type() == "JobPlaced"), TimeSpan.FromSeconds(1), lastEventId: "0");
@@ -439,7 +442,8 @@ public class ReviewTests
         using var agentB = _factory.WithKey(await Testbed.KeyFor(_factory, b));
         var listening = Testbed.ReadStreamAsync(nodeA, $"/api/best/tenants/{a}/events/stream", events => events.Any(e => e.Type() == "JobPlaced"), TimeSpan.FromSeconds(5));
         await Task.Delay(150);
-        var orderId = await Order(agentB, b, "medium");
+        await Testbed.OwnCardFor(_factory, b, "lab-b", model: Card);
+        var orderId = await Order(agentB, b);
         _factory.Market.Place(orderId, a, "lab-a");
         var heard = await listening;
         var placed = heard.Single(e => e.Type() == "JobPlaced").Data;

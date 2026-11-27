@@ -98,8 +98,8 @@ public class WorkspaceTests
     private static async Task<string[]> Catalogue(HttpClient client, string tenant) =>
         (await Testbed.Json(await client.GetAsync($"{Route(tenant)}/commands"))).GetProperty("commands").EnumerateArray().Select(c => c.GetProperty("schema").GetString()!).ToArray();
 
-    private static StringContent RunJob(string tenant) =>
-        Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = tenant, Size = "small", Image = "busybox:1.36" });
+    private static StringContent RunJob(string tenant, string model = Testbed.OwnModel) =>
+        Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = tenant, Model = model, Image = "busybox:1.36" });
 
     // ── opening one ──
 
@@ -450,7 +450,7 @@ public class WorkspaceTests
     {
         var workspace = await WithMemberAsync();
 
-        var response = await Send(_memberAgent, workspace, "run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _member, Size = "small", Image = "busybox:1.36" });
+        var response = await Send(_memberAgent, workspace, "run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _member, Model = Testbed.OwnModel, Image = "busybox:1.36" });
 
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
     }
@@ -461,6 +461,7 @@ public class WorkspaceTests
     public async Task What_a_member_orders_is_on_the_workspaces_bill_and_says_who_ordered()
     {
         var workspace = await WithMemberAsync();
+        await Testbed.OwnCardFor(_factory, workspace);
 
         var order = (await Created(await _memberAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
         _factory.Market.Start(order);
@@ -480,6 +481,7 @@ public class WorkspaceTests
     public async Task Each_order_says_what_ran_and_who_placed_it_as_the_read_model_holds_them_on_every_query_that_lists_orders()
     {
         var workspace = await WithMemberAsync();
+        await Testbed.OwnCardFor(_factory, workspace);
         var memberKey = _factory.Accounting.Account(_member)!.AgentKeys.First();
         var order = (await Created(await _memberAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
 
@@ -499,7 +501,7 @@ public class WorkspaceTests
         });
 
         using var session = _factory.WithSession(_owner);
-        var page = (await Created(await Send(session, workspace, "run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Size = "small", Image = "busybox:1.36" }))).GetProperty("id").GetString()!;
+        var page = (await Created(await Send(session, workspace, "run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Model = Testbed.OwnModel, Image = "busybox:1.36" }))).GetProperty("id").GetString()!;
         var byPerson = (await Read(_ownerAgent, workspace, $"get-order?order={page}")).GetProperty("order");
         Assert.That((byPerson.GetProperty("ordered_by").GetString(), byPerson.GetProperty("ordered_by_kind").GetString(), byPerson.GetProperty("ordered_by_key").ValueKind),
             Is.EqualTo((_owner, "person", JsonValueKind.Null)), "a person on a page names no key");
@@ -509,8 +511,7 @@ public class WorkspaceTests
     public async Task The_workspaces_usage_names_each_of_a_members_agent_keys_apart_by_its_label_and_a_revoked_one_still_by_its_label()
     {
         var workspace = await WithMemberAsync();
-        var (nodeKey, node, _) = await Testbed.NodeKeyFor(_factory, workspace, "lab-keys");
-        _factory.Market.Up(workspace, node);
+        var (_, node, _) = await Testbed.OwnCardFor(_factory, workspace, "lab-keys");
         using var session = _factory.WithSession(_member);
         var minted = (await Created(await Send(session, _member, "generate-api-key", "GenerateApiKey", new { TenantId = _member, Label = "ci runner" }))).GetProperty("answer");
         var (ciKey, ciId) = (minted.GetProperty("access_token").GetString()!, minted.GetProperty("key_id").GetString()!);
@@ -540,7 +541,7 @@ public class WorkspaceTests
             Assert.That(usage.GetRawText(), Does.Not.Contain(ciKey), "the key itself is never read back");
         });
 
-        var page = (await Created(await Send(session, workspace, "run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Size = "small", Image = "busybox:1.36" }))).GetProperty("id").GetString()!;
+        var page = (await Created(await Send(session, workspace, "run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Model = Testbed.OwnModel, Image = "busybox:1.36" }))).GetProperty("id").GetString()!;
         _factory.Market.Place(page, workspace, node, "gpu-3");
         _factory.Market.Start(page);
         var person = (await Read(_ownerAgent, workspace, "get-usage")).GetProperty("jobs").EnumerateArray().Single(j => j.GetProperty("order").GetString() == page);
@@ -563,8 +564,9 @@ public class WorkspaceTests
                 new { TenantId = workspace, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { Card("gpu-0"), Card("gpu-1"), Card("gpu-2"), Card("gpu-3") }, HostMemoryBytes = 256 * GiB })));
         _factory.Market.Up(workspace, node);
 
-        var members = (await Created(await _memberAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
-        var owners = (await Created(await _ownerAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
+        await Testbed.OwnCardFor(_factory, _stranger, "strangers-node");
+        var members = (await Created(await _memberAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace, "NVIDIA H100 80GB HBM3")))).GetProperty("id").GetString()!;
+        var owners = (await Created(await _ownerAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace, "NVIDIA H100 80GB HBM3")))).GetProperty("id").GetString()!;
         var strangers = (await Created(await _strangerAgent.PostAsync($"{Route(_stranger)}/commands", RunJob(_stranger)))).GetProperty("id").GetString()!;
         _factory.Market.Place(members, workspace, node, "gpu-0");
         _factory.Market.Place(owners, workspace, node, "gpu-1");
@@ -668,6 +670,7 @@ public class WorkspaceTests
     public async Task It_does_not_close_while_an_order_of_its_is_running_and_closed_it_opens_for_nobody()
     {
         var workspace = await WithMemberAsync();
+        await Testbed.OwnCardFor(_factory, workspace);
         var order = (await Created(await _memberAgent.PostAsync($"{Route(workspace)}/commands", RunJob(workspace)))).GetProperty("id").GetString()!;
 
         var refusal = await Refused(await Send(_ownerAgent, workspace, "close-workspace", "CloseWorkspace", new { TenantId = workspace }), HttpStatusCode.BadRequest);

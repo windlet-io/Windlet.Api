@@ -3,7 +3,7 @@
 A throwaway account is onboarded and keyed through the bus, and a node of its own that does not offer landing is brought up, which this
 lane plays with its key; its registration is told on the account's stream as NodeChanged by name alone, which the node's own key, reading
 its stream, never reads (spec#246). An order that asks for Land is left queued by market-pm on that node. A second node comes up saying JobLand:
-get-menu names the size it serves, the order is placed on that node alone and the JobPlaced it hears says land. The node, as a real one
+get-nodes says it lands, the order is placed on that node alone and the JobPlaced it hears says land. The node, as a real one
 does for each file its job renames into /land, sends begin-job-landing, PUTs the bytes to the one signed url and sends complete-job-landing:
 the file is the account's object landed/<order>/<name>, counted on get-job-output and told on the stream as ResultLanded, with no url on
 the event or in the read model. A name that is not one plain segment, a landed name again, and another node's key are refused. The order
@@ -137,7 +137,7 @@ def events(tenant, kind, order, key):
 
 def run_job(tenant, key, land):
     order = str(uuid.uuid4())
-    data = {"CorrelationId": order, "TenantId": tenant, "Size": "small", "Image": "ghcr.io/example/train:1", "DeadlineSeconds": 600}
+    data = {"CorrelationId": order, "TenantId": tenant, "Model": "NVIDIA A100 80GB PCIe", "Image": "ghcr.io/example/train:1", "DeadlineSeconds": 600}
     if land:
         data["Land"] = True
     command(tenant, "run-job", "RunJob", data, key)
@@ -180,9 +180,6 @@ def refused(what, field, answer):
 require_consumer()
 sweep()
 owner, owner_key = keyed_account()
-s, menu = query(owner, "get-menu", owner_key)
-if s != 200 or menu["job_land"]["sizes"]:
-    fail(f"get-menu names a size that lands with no node up: {s} {str(menu)[:300]}")
 
 plain_id, plain_key = keyed_node(owner, "e2e-land-none")
 up(owner, "e2e-land-none", plain_id, plain_key, False)
@@ -203,7 +200,7 @@ print("ok: the order that lands waits, and is not placed on that node")
 
 land_id, land_key = keyed_node(owner, "e2e-land-yes")
 up(owner, "e2e-land-yes", land_id, land_key, True)
-eventually("get-menu naming the size that node serves", lambda: "small" in query(owner, "get-menu", owner_key)[1]["job_land"]["sizes"])
+eventually("get-nodes saying e2e-land-yes gives it", lambda: any(n["name"] == "e2e-land-yes" and n.get("job_land") for n in query(owner, "get-nodes", owner_key)[1].get("nodes", [])))
 placed_on = eventually("market-pm placing the order that lands", lambda: (d := order_doc(owner, order)) and d.get("nodeId"))
 if placed_on != land_id:
     fail("the order that lands went to the node that does not offer it")

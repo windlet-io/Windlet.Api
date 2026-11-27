@@ -276,7 +276,11 @@ public class ManifestTests
         foreach (var w in index.GetProperty("workflows").EnumerateArray())
             read.Add(await client.GetStringAsync($"/api/best/tenants/acc-ordering/workflows/{w.GetProperty("id").GetString()}"));
         Assert.That(read, Has.None.Match(@"(?i)((ordered|order it|order a job) by (a )?size\b|on a size of the menu|for a size of the menu|choose a size from the menu|a job is ordered by a size|until (run-job|it) takes an offer|choose a size whose|pick a size that)"),
-            "run-job takes an Offer, a Filter or a Size (spec#267)");
+            "run-job takes a Model alone (spec#373)");
+
+        var described = (await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/commands/run-job/1.0"))).GetProperty("description").GetString()!;
+        Assert.That(described, Does.Contain("Model").And.Contain("own cards"), "run-job orders one of the account's own cards by its model");
+        Assert.That(described, Does.Not.Contain("Offer").And.Not.Contain("Filter").And.Not.Contain("MaxPricePerSecond").And.Not.Match(@"\bSize\b|\ba size\b"), "run-job names no retired field");
 
         var runAJob = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/workflows/io.windlet.workflows.run-a-job"));
         var pushAndRun = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/workflows/io.windlet.workflows.push-and-run-an-image"));
@@ -284,15 +288,14 @@ public class ManifestTests
         {
             var steps = (await Testbed.Json(await client.GetAsync($"/api/best/tenants/acc-ordering/workflows/{w}"))).GetProperty("steps").EnumerateArray().ToList();
             var run = steps.Where(s => s.GetProperty("dataschema").GetString()!.Contains("/run-job/")).Select(s => s.GetProperty("guidance").GetString()!).ToList();
-            if (run.Count == 0 || w == "io.windlet.workflows.run-a-model") continue;
-            Assert.That(run.Any(r => r.Contains("offer", StringComparison.OrdinalIgnoreCase) || r.StartsWith("As in io.windlet.workflows.run-a-job", StringComparison.Ordinal)), Is.True,
-                $"{w}: a run-job step names an offer or orders as run-a-job does, since a stack alone orders by its size");
+            Assert.That(run, Has.All.Match(@"\bModel\b|^As in io\.windlet\.workflows\.run-a-job"), $"{w}: a run-job step orders by Model or as run-a-job does");
+            Assert.That(run, Has.None.Match(@"\b(Offer|Filter|MaxPricePerSecond|Size)\b"), $"{w}: a run-job step names no retired field (spec#373)");
         }
         foreach (var recipe in new[] { runAJob, pushAndRun })
         {
             var guidance = recipe.GetProperty("steps").EnumerateArray().Select(s => (Schema: s.GetProperty("dataschema").GetString()!.Split('/')[^2], Text: s.GetProperty("guidance").GetString()!)).ToList();
-            Assert.That(guidance.Single(g => g.Schema == "run-job").Text, Does.Contain("Offer").And.Contain("Filter").And.Contain("MaxPricePerSecond").And.Contain("Size"));
-            Assert.That(guidance.Single(g => g.Schema == "get-menu").Text, Does.Contain("offers").And.Contain("filters"));
+            Assert.That(guidance.Single(g => g.Schema == "run-job").Text, Does.Contain("Model").And.Contain("own"));
+            Assert.That(guidance.Single(g => g.Schema == "get-menu").Text, Does.Contain("own_models").And.Not.Contain("filters"), "the menu step picks an own card, never an offer or a filter");
         }
     }
 

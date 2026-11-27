@@ -45,7 +45,7 @@ public class JobBoxTests
         Assert.That(schema, Does.Contain("no network").And.Contain("no inbound port").And.Contain("read-only filesystem except /tmp").And.Contain("/work, scratch on the order").And.Contain("uid 65534"));
         Assert.That(schema, Does.Contain(LocalRun), "the agent can try the image as the node will run it, for nothing");
         Assert.That(schema, Does.Contain("get-stacks"), "and is pointed at the stacks when it would fetch a model at start");
-        Assert.That(schema, Does.Contain("pulling is not billed"));
+        Assert.That(schema, Does.Contain("own cards").And.Contain("at no price"), "it runs on the account's own card, so nothing of it is billed");
         Assert.That(schema, Does.Contain("progress_pct").And.Contain("an hour or more").And.Contain("six hours"), "a first pull takes as long as the node's link needs, and is followed by its progress");
         Assert.That(schema, Does.Not.Contain("fetched by the job"), "a job has no network to fetch anything with");
     }
@@ -76,7 +76,7 @@ public class JobBoxTests
     public async Task An_argument_too_long_is_refused_without_advice_to_fetch_it()
     {
         var refused = await _agent.PostAsync($"/api/best/tenants/{_person}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _person, Size = "small", Image = "busybox:1.36", Args = new[] { string.Concat(Enumerable.Repeat("é", 600)) } }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _person, Model = Testbed.OwnModel, Image = "busybox:1.36", Args = new[] { string.Concat(Enumerable.Repeat("é", 600)) } }));
 
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         var body = await refused.Content.ReadAsStringAsync();

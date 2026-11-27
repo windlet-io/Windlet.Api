@@ -52,4 +52,36 @@ public static partial class Testbed
         var answer = (await Json(response)).GetProperty("answer");
         return (answer.GetProperty("access_token").GetString()!, answer.GetProperty("node").GetString()!, answer);
     }
+
+    /// <summary>The card an own node brings up unless a test names another: what run-job's Model orders by (spec#373).</summary>
+    public const string OwnModel = "NVIDIA A100 80GB PCIe";
+
+    /// <summary>An own node and the model an order by it names: its key, its name and the card's model.</summary>
+    public sealed record OwnCard(string Key, string Node, string Model);
+
+    /// <summary>
+    /// A node registered on the account with one card, its readings reported and, unless <paramref name="up"/> is false, up (spec#373, the private
+    /// fleet): what an order of the account names by Model. By default its free disk and host memory hold market.own_disk_bytes and
+    /// market.own_job_memory_bytes many times over; a test names what it varies, the node's image bound and what it offers its jobs among them.
+    /// </summary>
+    public static async Task<OwnCard> OwnCardFor(WindletServerFactory factory, string account, string name = "own-node", string model = OwnModel,
+        long memoryBytes = 80L * 1024 * 1024 * 1024, long? freeDiskBytes = 400L * 1024 * 1024 * 1024, long? hostMemoryBytes = 200L * 1024 * 1024 * 1024,
+        long? imageBoundBytes = null, long? imageRoomBytes = null, bool? network = null, bool? port = null, bool? land = null, bool up = true, string deviceId = "GPU-own-0")
+    {
+        var (key, node, _) = await NodeKeyFor(factory, account, name);
+        using var client = factory.WithKey(key);
+        var card = new
+        {
+            id = deviceId, vendor = "nvidia", name = model, memory = new { total_bytes = memoryBytes, free_bytes = memoryBytes },
+            compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
+        };
+        var sent = await client.PostAsync($"/api/best/tenants/{account}/commands", Envelope("report-readings", "ReportReadings", new
+        {
+            TenantId = account, Node = node, Driver = "580.95", Contract = 2, Devices = new[] { card }, HostMemoryBytes = hostMemoryBytes, FreeDiskBytes = freeDiskBytes,
+            ImageBoundBytes = imageBoundBytes, ImageRoomBytes = imageRoomBytes ?? imageBoundBytes, JobNetwork = network, JobPort = port, JobLand = land
+        }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        if (up) factory.Market.Up(account, node);
+        return new OwnCard(key, node, model);
+    }
 }

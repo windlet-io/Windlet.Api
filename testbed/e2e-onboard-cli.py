@@ -242,7 +242,7 @@ def keep_reporting():
 threading.Thread(target=keep_reporting, daemon=True).start()
 atexit.register(stop_reporting.set)
 order = str(uuid.uuid4())
-send("e2e-maria", "run-job", {"CorrelationId": order, "TenantId": workspace, "Size": "small", "Image": "busybox:1.36", "DeadlineSeconds": 600}, tenant=workspace)
+send("e2e-maria", "run-job", {"CorrelationId": order, "TenantId": workspace, "Model": "NVIDIA A100 80GB PCIe", "Image": "busybox:1.36", "DeadlineSeconds": 600}, tenant=workspace)
 eventually("market-pm placing the order on the node", lambda: http("GET", f"{API}/api/best/tenants/{workspace}/queries/get-job-inputs?order={order}", headers={"X-Api-Key": node_key})[0] == 200, seconds=45)
 by_node("report-facts", "ReportFacts", {"Facts": [fact("JobStarted", order, {"peer": NODE, "device": "gpu-0"})]})
 

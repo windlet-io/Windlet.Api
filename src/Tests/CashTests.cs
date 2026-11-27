@@ -26,6 +26,7 @@ public class CashTests
         _admin = Guid.NewGuid().ToString();
         _person = Guid.NewGuid().ToString();
         _agent = _factory.WithKey(await Testbed.KeyFor(_factory, _person));
+        await Testbed.OwnCardFor(_factory, _person);
         _session = _factory.WithAdminSession(_admin);
     }
 
@@ -63,7 +64,7 @@ public class CashTests
     {
         var id = Guid.NewGuid().ToString();
         var sent = await _agent.PostAsync($"/api/best/tenants/{_person}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = _person, Size = "small", Image = "ghcr.io/example/train:1", Args = new[] { "--epochs", "1" } }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = id, TenantId = _person, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1", Args = new[] { "--epochs", "1" } }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         _factory.Market.End(id, "finished", "exited 0");
         var order = _factory.Market.Order(id)!;

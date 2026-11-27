@@ -8,7 +8,8 @@ namespace Windlet.Tests;
 
 /// <summary>
 /// The disk each size includes (behavioralstate/spec#241): a platform setting an administrator sets on the admin lane, laid over the
-/// shipped menu.json as the price amounts are, and read by every reader of a size's disk: get-menu, placement and run-job.
+/// shipped menu.json as the price amounts are, and read by every reader of a size's disk: get-menu and placement. An order by Model takes
+/// market.own_disk_bytes instead (spec#373).
 /// </summary>
 [TestFixture]
 public class SizeDiskTests
@@ -85,7 +86,7 @@ public class SizeDiskTests
     }
 
     [Test]
-    public async Task A_disk_set_for_a_size_is_what_get_menu_serves_and_what_run_job_gives_an_order_and_prices_past()
+    public async Task A_disk_set_for_a_size_is_what_get_menu_serves_and_an_order_by_a_model_takes_the_own_card_disk_instead()
     {
         using var session = _factory.WithAdminSession(_admin);
         var set = await Set(session, PlatformSettings.DiskName("small"), 10 * GiB);
@@ -97,31 +98,14 @@ public class SizeDiskTests
         Assert.That(sizes.Single(s => s.GetProperty("name").GetString() == "small").GetProperty("disk_bytes").GetInt64(), Is.EqualTo(10 * GiB));
         Assert.That(sizes.Single(s => s.GetProperty("name").GetString() == "medium").GetProperty("disk_bytes").GetInt64(), Is.EqualTo(50 * GiB), "medium keeps menu.json's");
 
-        async Task<HttpResponseMessage> Order(string id, long? disk) =>
-            await agent.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("run-job", "RunJob",
-                disk is { } d
-                    ? new { CorrelationId = id, TenantId = person, Size = "small", Image = "ghcr.io/example/train:1.2", DiskBytes = d }
-                    : (object)new { CorrelationId = id, TenantId = person, Size = "small", Image = "ghcr.io/example/train:1.2" }));
-        async Task<JsonElement> Receipt(string id) =>
-            (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-orders"))).GetProperty("orders").EnumerateArray()
-                .Single(o => o.GetProperty("order").GetString() == id).GetProperty("receipt");
-
-        var plain = Guid.NewGuid().ToString();
-        var taken = await Order(plain, null);
+        await Testbed.OwnCardFor(_factory, person);
+        var id = Guid.NewGuid().ToString();
+        var taken = await agent.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("run-job", "RunJob",
+            new { CorrelationId = id, TenantId = person, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2" }));
         Assert.That(taken.StatusCode, Is.EqualTo(HttpStatusCode.Created), await taken.Content.ReadAsStringAsync());
-        Assert.That((await Receipt(plain)).GetProperty("disk_bytes").GetInt64(), Is.EqualTo(10 * GiB), "an order that names no disk gets the size's disk as set");
-
-        var under = await Order(Guid.NewGuid().ToString(), 5 * GiB);
-        Assert.That(under.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
-        var refusal = await under.Content.ReadAsStringAsync();
-        Assert.That(refusal, Does.Contain("DiskBytes").And.Contain((10 * GiB).ToString(System.Globalization.CultureInfo.InvariantCulture)), "refused against the disk as set");
-
-        var menu = Menu.Load(Testbed.MenuPath());
-        var past = Guid.NewGuid().ToString();
-        var bigger = await Order(past, 20 * GiB);
-        Assert.That(bigger.StatusCode, Is.EqualTo(HttpStatusCode.Created), await bigger.Content.ReadAsStringAsync());
-        Assert.That((await Receipt(past)).GetProperty("price_per_second").GetDouble(),
-            Is.EqualTo(menu.Find("small")!.PricePerSecond + 10 * menu.ExtraDiskPricePerGibSecond!.Value).Within(1e-12), "menu.json's 20 GiB is now 10 GiB past the size's own");
+        var receipt = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-orders"))).GetProperty("orders").EnumerateArray()
+            .Single(o => o.GetProperty("order").GetString() == id).GetProperty("receipt");
+        Assert.That(receipt.GetProperty("disk_bytes").GetInt64(), Is.EqualTo(50 * GiB), "market.own_disk_bytes, never a size's disk as set");
     }
 
     [Test]

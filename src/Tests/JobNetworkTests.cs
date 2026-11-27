@@ -42,7 +42,7 @@ public class JobNetworkTests
 
     private Task<HttpResponseMessage> RunJob(string order, object extra)
     {
-        var body = new Dictionary<string, object?> { ["CorrelationId"] = order, ["TenantId"] = _renter, ["Size"] = "small", ["Image"] = "ghcr.io/ggml-org/llama.cpp:light", ["DeadlineSeconds"] = 600 };
+        var body = new Dictionary<string, object?> { ["CorrelationId"] = order, ["TenantId"] = _renter, ["Model"] = Testbed.OwnModel, ["Image"] = "ghcr.io/ggml-org/llama.cpp:light", ["DeadlineSeconds"] = 600 };
         foreach (var property in extra.GetType().GetProperties()) body[property.Name] = property.GetValue(extra);
         return _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob", body));
     }
@@ -66,14 +66,14 @@ public class JobNetworkTests
         return await Testbed.Json(read);
     }
 
-    private async Task<long> DiskOfSmall() =>
-        (await Menu()).GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small").GetProperty("disk_bytes").GetInt64();
+    private const long Disk = 20L * 1024 * 1024 * 1024;
 
     [Test]
     public async Task An_order_for_sites_carries_the_platforms_list_and_is_read_back_as_such()
     {
+        await Testbed.OwnCardFor(_factory, _renter, network: true);
         var order = Guid.NewGuid().ToString();
-        var sent = await RunJob(order, new { Network = "sites", DiskBytes = await DiskOfSmall() });
+        var sent = await RunJob(order, new { Network = "sites", DiskBytes = Disk });
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
 
         var (_, held) = await _factory.Market.TryGetOrderAsync(order);
@@ -90,6 +90,7 @@ public class JobNetworkTests
     [TestCase("none")]
     public async Task An_order_that_asks_for_no_network_is_the_order_it_always_was(string? network)
     {
+        await Testbed.OwnCardFor(_factory, _renter, network: true);
         var order = Guid.NewGuid().ToString();
         var sent = await (network is null ? RunJob(order, new { }) : RunJob(order, new { Network = network }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
@@ -103,6 +104,7 @@ public class JobNetworkTests
     [Test]
     public async Task An_order_for_sites_that_names_no_disk_is_refused_in_words_and_nothing_is_ordered()
     {
+        await Testbed.OwnCardFor(_factory, _renter, network: true);
         var order = Guid.NewGuid().ToString();
         var refused = await RunJob(order, new { Network = "sites" });
         var said = await refused.Content.ReadAsStringAsync();
@@ -116,7 +118,8 @@ public class JobNetworkTests
     [TestCase("SITES")]
     public async Task A_network_that_is_not_one_is_refused_naming_the_field(string network)
     {
-        var refused = await RunJob(Guid.NewGuid().ToString(), new { Network = network, DiskBytes = await DiskOfSmall() });
+        await Testbed.OwnCardFor(_factory, _renter, network: true);
+        var refused = await RunJob(Guid.NewGuid().ToString(), new { Network = network, DiskBytes = Disk });
         var said = await refused.Content.ReadAsStringAsync();
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
         Assert.That(said, Does.Contain("Network"));
@@ -125,7 +128,8 @@ public class JobNetworkTests
     [Test]
     public async Task An_account_cannot_name_its_own_sites()
     {
-        var refused = await RunJob(Guid.NewGuid().ToString(), new { Network = "sites", DiskBytes = await DiskOfSmall(), Sites = new[] { "ifconfig.me" } });
+        await Testbed.OwnCardFor(_factory, _renter, network: true);
+        var refused = await RunJob(Guid.NewGuid().ToString(), new { Network = "sites", DiskBytes = Disk, Sites = new[] { "ifconfig.me" } });
         var said = await refused.Content.ReadAsStringAsync();
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
         Assert.That(said, Does.Contain("Sites"));

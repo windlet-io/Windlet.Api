@@ -34,9 +34,10 @@ public class JobLogsTests
         var (key, node, _) = await Testbed.NodeKeyFor(_factory, _operator, "lab-a");
         _nodeName = node;
         _node = _factory.WithKey(key);
+        await Testbed.OwnCardFor(_factory, _renter);
         _order = Guid.NewGuid().ToString();
         var ordered = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = _order, TenantId = _renter, Size = "small", Image = "nvidia/cuda:13.0-base", Args = new[] { "nvidia-smi" } }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = _order, TenantId = _renter, Model = Testbed.OwnModel, Image = "nvidia/cuda:13.0-base", Args = new[] { "nvidia-smi" } }));
         Assert.That(ordered.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ordered.Content.ReadAsStringAsync());
         _factory.Market.Place(_order, _operator, _nodeName, "gpu-0");
     }
@@ -251,7 +252,7 @@ public class JobLogsTests
     public async Task Logs_are_refused_for_an_order_not_on_this_node_one_ended_past_the_window_and_past_the_reports_bound()
     {
         var elsewhere = Guid.NewGuid().ToString();
-        await _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = elsewhere, TenantId = _renter, Size = "small", Image = "x" }));
+        await _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("run-job", "RunJob", new { CorrelationId = elsewhere, TenantId = _renter, Model = Testbed.OwnModel, Image = "x" }));
         var notHere = await Report(new { Order = _order, Chunks = new[] { Chunk(0, "a") } }, new { Order = elsewhere, Chunks = new[] { Chunk(0, "b") } });
         Assert.That(notHere.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That(await notHere.Content.ReadAsStringAsync(), Does.Contain(elsewhere));
