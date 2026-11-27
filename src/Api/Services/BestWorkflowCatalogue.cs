@@ -258,29 +258,11 @@ public static class BestWorkflowCatalogue
             "Change a platform setting",
             "Use when the administrator asks to change what the platform allows every account, such as the registry quota, the Console's model or the sites a job may reach: the setting changes for every account at once, with no deploy. One account can hold its own value of some of them, the registry quota first.",
             [
-                new("query", "get-platform-settings", "Find the setting by name, or its category when asked what can be set (Storage, Funding, Console, Jobs, Market, Sizes; Prices has a recipe of its own): value is what it holds now, default what it holds unset, and type, unit, minimum and maximum say what it takes."),
+                new("query", "get-platform-settings", "Find the setting by name, or its category when asked what can be set (Storage, Funding, Console, Jobs, Market): value is what it holds now, default what it holds unset, and type, unit, minimum and maximum say what it takes."),
                 new("command", "set-platform-setting", "Name = the setting, Value = a whole number in its unit (bytes for the registry quota: 107374182400 is 100 GiB), the hosts separated by commas for type sites, the name for type text. To put a setting back, Value = its default. Say the new value to the administrator and send it only once they confirm: it holds at once for every account but one that holds its own value, which get-account-settings reads."),
                 new("query", "get-platform-settings", "Read it again: value is the new one and set_by_self is true."),
                 new("query", "get-account-settings", "Only when the administrator wants one account to hold a value of its own, such as a client whose images need a larger registry quota: account = its id. It lists the settings an account may hold its own value of, with the platform's and the account's.", Optional: true),
                 new("command", "set-account-setting", "TenantId = the account, Name = the setting, Value = the whole number, or default to give it the platform's value again. Say first that this account keeps it whatever the platform's becomes, and send it once they agree; get-account-settings then reads it.", Optional: true)
-            ]),
-        new("io.windlet.workflows.change-the-menu",
-            "Change the menu's offers",
-            "Use when the administrator asks to add, price or remove a GPU model on the menu, change a size filter, or sell a card that sells as nothing (spec#257). An offer is one GPU model pooled across hosts, matched by the device names nodes report; a filter is floors that accept every offer meeting them. The menu changes for every account at once, and an order already queued keeps what it was taken with.",
-            [
-                new("query", "get-offers", "Read the offers with their device names, the filters with the offers they accept and their price range, and unsold: the device names the nodes the market can place on (open and up) report that no offer names, each a card that sells as nothing until its name is on an offer."),
-                new("command", "set-offers", "Send Offers, Filters or both, each the WHOLE list as get-offers gave it with only the asked change made: an entry left out is removed. To sell an unsold card, add its device_name to the DeviceNames of the offer of its model; a price is PricePerSecond, the hour's price / 3600. Say the change and the new prices to the administrator and send it only once they confirm. A 400 names what would not hold (an id twice, an offer with no device, a name on two offers, a filter accepting none): tell them and fix that. The answer's dropped names each offer a filter no longer accepts: say it, since an order of that filter no longer takes those cards."),
-                new("query", "get-offers", "Read it again: the lists are the new ones, offers_set or filters_set names who set them and when, and a card now named is gone from unsold.")
-            ]),
-        new("io.windlet.workflows.set-the-prices",
-            "Set the prices",
-            "Use when the administrator asks to change what a size costs, the fleet's return, or a price for one account. A price is base + return x multiplier: the base is the rent or the platform's fee and is paid at every multiplier, so a multiplier of 0 charges nothing on top and is never a free job.",
-            [
-                new("query", "get-platform-settings", "The global amounts are the settings named price.<size>.<tier>.base and .return, in millionths of the menu's currency per hour (144000 is 0.144 per hour), and price.fleet_return_multiplier in hundredths (120 is 1.20). The description of each says whether it applies yet."),
-                new("command", "set-platform-setting", "To change a global amount: Name = the setting, Value = the whole number. Say the old and the new price to the administrator and send it only once they agree: a datacenter amount or the fleet's multiplier holds for every order placed from then on, an order placed already keeps its receipt, and a consumer amount is held until an order can choose that tier."),
-                new("query", "get-fleet", "To find an account for an override: each node shows the account that hosts it.", Optional: true),
-                new("query", "get-account-prices", "account = the account's id: what holds for it, its global value and any override.", Optional: true),
-                new("command", "set-account-price", "Only when the administrator asks for an exception for one account: TenantId = the account, Name = the amount, Value = the whole number, or default to end the override. Say first that it is held and moves no price until an order is priced by the node it runs on. The fleet takes none: its amounts are the global ones.", Optional: true)
             ]),
         new("io.windlet.workflows.give-an-account-cash",
             "Give an account cash",

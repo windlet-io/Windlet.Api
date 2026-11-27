@@ -195,8 +195,7 @@ public class PlatformSettingsTests
             Assert.That(categoryOf["funding.min_top_up"], Is.EqualTo("Funding"));
             Assert.That(categoryOf["console.model"], Is.EqualTo("Console"));
             Assert.That(categoryOf["jobs.allowed_sites"], Is.EqualTo("Jobs"));
-            Assert.That(categoryOf["price.small.datacenter.base"], Is.EqualTo("Prices"));
-            Assert.That(categoryOf["price.fleet_return_multiplier"], Is.EqualTo("Prices"));
+            Assert.That(categoryOf.Keys, Has.None.StartsWith("price.").And.None.StartsWith("size."), "no price or size setting since spec#373");
             Assert.That(categoryOf.Values, Has.None.EqualTo("General"), "a new setting's first name part is given a category");
         });
     }

@@ -454,7 +454,7 @@ public class OwnCardTests
     {
         // Not the platform's charge: the administrators' lane, the hidden cash and invoices, and a model or cloud provider's own bill.
         string[] apart = ["rent-a-machine-on-your-cloud", "see-your-cash", "buy-cash", "see-your-invoices", "set-who-your-invoices-name", "use-your-own-model-key", "approve-an-admin-agent", "onboard-a-node",
-            "take-a-node-off-the-market", "change-a-platform-setting", "change-the-menu", "set-the-prices", "give-an-account-cash", "refund-an-account-cash", "answer-support-requests", "revoke-this-admin-agent"];
+            "take-a-node-off-the-market", "change-a-platform-setting", "give-an-account-cash", "refund-an-account-cash", "answer-support-requests", "revoke-this-admin-agent"];
         var money = new System.Text.RegularExpressions.Regex(@"(?i)\b(bill|billed|billing|price|prices|cost|costs|pay|pays|paid)\b");
         var recipes = BestWorkflowCatalogue.Names().Keys.Where(id => !apart.Any(a => id.EndsWith("." + a, StringComparison.Ordinal)))
             .Select(id => (id, recipe: JsonSerializer.SerializeToElement(BestWorkflowCatalogue.BuildRecipe(id, "https://h")!, JsonSerializerOptions.Web))).ToList();
@@ -466,10 +466,4 @@ public class OwnCardTests
         });
     }
 
-    [Test]
-    public void No_menu_offer_or_filter_may_be_named_as_an_own_card_is_taken()
-    {
-        var menu = new Menu { Offers = [new Offer(Placement.OwnOffer, "Own", null, ["NVIDIA H100 80GB HBM3"], 80 * GiB, new Compute("cuda", "12"), null, null, 0.001)] };
-        Assert.That(menu.Problems(), Has.Some.Contains("'own' is the name an order by an account's own card is taken with"));
-    }
 }

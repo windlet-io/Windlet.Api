@@ -751,6 +751,6 @@ public class WorkspaceTests
         Assert.That((await Testbed.Json(await _ownerAgent.GetAsync(Route(workspace)))).GetProperty("note").GetString(), Does.Not.Contain(rent + ": "), "and its entry withholds nothing of it");
         Assert.That((await _ownerAgent.GetAsync($"{Route(workspace)}/workflows/{rent}")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
         Assert.That((await _memberAgent.GetAsync($"{Route(workspace)}/workflows/io.windlet.workflows.no-such-thing")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "one that does not exist is still not found");
-        Assert.That((await _memberAgent.GetAsync($"{Route(workspace)}/workflows/io.windlet.workflows.change-the-menu")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "one of another lane is not named to an account");
+        Assert.That((await _memberAgent.GetAsync($"{Route(workspace)}/workflows/io.windlet.workflows.change-a-platform-setting")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "one of another lane is not named to an account");
     }
 }

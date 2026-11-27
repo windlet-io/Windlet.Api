@@ -48,9 +48,8 @@ public class OfferMenuTests
     }
 
     [Test]
-    public void The_shipped_menu_has_no_problem_and_each_filter_accepts_its_offers_cheapest_first()
+    public void Each_filter_of_the_shipped_menu_accepts_its_offers_cheapest_first()
     {
-        Assert.That(Shipped.Problems(), Is.Empty);
         Assert.That(Shipped.Accepts(Shipped.Filters.Single(f => f.Id == "cuda-24gb")).Select(o => o.Id), Is.EqualTo(new[] { "rtx-3090", "rtx-4090", "rtx-5090", "a100-80gb" }));
         Assert.That(Shipped.Accepts(Shipped.Filters.Single(f => f.Id == "cuda-32gb")).Select(o => o.Id), Is.EqualTo(new[] { "rtx-5090", "a100-80gb" }));
         Assert.That(Shipped.Accepts(Shipped.Filters.Single(f => f.Id == "cuda-80gb")).Select(o => o.Id), Is.EqualTo(new[] { "a100-80gb" }));
@@ -92,25 +91,4 @@ public class OfferMenuTests
         Assert.That(Count(OfferOf("rtx-5090"), small), Is.EqualTo((0, 0)), "a pool under the offer's 28 GiB of host memory");
     }
 
-    [Test]
-    public void A_device_two_offers_claim_an_id_used_twice_and_a_filter_with_no_offer_are_problems()
-    {
-        var cuda = new Compute("cuda", "12");
-        var menu = new Menu
-        {
-            Offers =
-            [
-                new Offer("rtx-4090", "RTX 4090", null, ["NVIDIA GeForce RTX 4090"], 24 * GiB, cuda, 24 * GiB, 50 * GiB, 0.00011),
-                new Offer("rtx-4090d", "RTX 4090 D", null, ["nvidia geforce rtx 4090"], 24 * GiB, cuda, 24 * GiB, 50 * GiB, 0.0001),
-                new Offer("Bad Id", "?", null, [], 24 * GiB, cuda, null, null, 0.0001)
-            ],
-            Filters = [new Filter("rtx-4090", null, 24 * GiB, cuda, null, null), new Filter("rocm-32gb", null, 32 * GiB, new Compute("rocm", "6"), null, null)]
-        };
-        var problems = menu.Problems();
-        Assert.That(problems, Has.Some.Contains("'Bad Id' is not a name"));
-        Assert.That(problems, Has.Some.Contains("'rtx-4090' names more than one"));
-        Assert.That(problems, Has.Some.Contains("offer 'Bad Id' names no device"));
-        Assert.That(problems, Has.Some.Contains("rtx-4090, rtx-4090d"));
-        Assert.That(problems, Has.Some.Contains("filter 'rocm-32gb' accepts no offer"));
-    }
 }

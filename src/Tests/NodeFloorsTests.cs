@@ -7,8 +7,8 @@ using Windlet.Services.Queries;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The node floors of a size (behavioralstate/spec#287): the image a node pulls and the speed its link measured, set per size by the
-/// platform's settings, held on every reading by get-menu and placement, and shown to the node's owner on the host space.
+/// The node floors of a size (behavioralstate/spec#287): the image a node pulls and the speed its link measured, held by placement on
+/// every reading and shown to the node's owner on the host space. No setting sets them since spec#373, so a size carries those it holds.
 /// </summary>
 public class NodeFloorsTests
 {
@@ -16,13 +16,7 @@ public class NodeFloorsTests
     private static readonly Size Large = new("large", null, 32 * GiB, new Compute("cuda", "12.8"), 28 * GiB, 1, 0.00019, 100 * GiB);
     private static readonly Menu Shipped = new() { Sizes = [Large], MaxDiskBytes = 500 * GiB };
 
-    private static readonly PlatformSetting[] Floors =
-    [
-        new() { Name = PlatformSettings.ImageRoomFloorName("large"), Value = (50 * GiB).ToString() },
-        new() { Name = PlatformSettings.DownloadFloorName("large"), Value = "15000000" }
-    ];
-
-    private static readonly Menu Sold = Shipped.SetBy(Floors);
+    private static readonly Menu Sold = new() { Sizes = [Large with { ImageRoomFloorBytes = 50 * GiB, DownloadFloorBytesPerSecond = 15_000_000 }], MaxDiskBytes = 500 * GiB };
 
     private static NodeRecord Node(long? bound = 80 * GiB, long? room = 60 * GiB, long? rate = 20_000_000) => new()
     {
@@ -37,29 +31,6 @@ public class NodeFloorsTests
     };
 
     private static Order Running() => new() { Id = Guid.NewGuid().ToString(), AccountId = "t-2", Size = "large", NodeId = "n-1", Device = "gpu-0", DiskBytes = 100 * GiB, HostMemoryBytes = 28 * GiB };
-
-    [Test]
-    public void The_settings_lay_each_sizes_floors_over_the_menu_and_a_floor_of_nothing_is_none()
-    {
-        var large = Sold.Sizes.Single();
-        Assert.That((large.ImageRoomFloorBytes, large.DownloadFloorBytesPerSecond), Is.EqualTo(((long?)(50 * GiB), (long?)15_000_000)));
-        var unset = Shipped.SetBy([new PlatformSetting { Name = PlatformSettings.ImageRoomFloorName("large"), Value = "0" }]).Sizes.Single();
-        Assert.That((unset.ImageRoomFloorBytes, unset.DownloadFloorBytesPerSecond), Is.EqualTo(((long?)null, (long?)15_000_000)), "0 is no floor, and one not set holds its default");
-        Assert.That(PlatformSettings.All.Select(d => d.Name), Does.Contain("size.large.image_room_bytes").And.Contain("size.small.download_bytes_per_second"));
-    }
-
-    [Test]
-    public void Each_size_holds_by_default_the_image_room_of_its_own_weights_and_the_link_that_brings_it_in_within_the_input_window()
-    {
-        var sizes = Menu.Load(Testbed.MenuPath()).SetBy([]).Sizes;
-        Assert.That(sizes.Select(s => (s.Name, s.ImageRoomFloorBytes, s.DownloadFloorBytesPerSecond)), Is.EqualTo(new (string, long?, long?)[]
-        {
-            ("small", 20 * GiB, 6_000_000), ("medium", 30 * GiB, 9_000_000), ("large", 50 * GiB, 15_000_000), ("xlarge", 80 * GiB, 24_000_000)
-        }));
-        var window = PlatformSettings.Find(PlatformSettings.StorageInputSeconds)!.Default;
-        Assert.That(sizes.Select(s => s.ImageRoomFloorBytes!.Value / s.DownloadFloorBytesPerSecond!.Value), Is.All.LessThanOrEqualTo(window),
-            "an image of the floor arrives at the floor's link within the window an order has to start");
-    }
 
     [Test]
     public void A_node_under_either_floor_is_not_offered_at_the_size_and_one_that_said_none_meets_none()

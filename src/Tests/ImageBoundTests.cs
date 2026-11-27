@@ -110,18 +110,6 @@ public class ImageBoundTests
     }
 
     [Test]
-    public async Task Get_node_holds_the_image_room_of_a_node_whose_running_order_is_older_than_its_newest_two_hundred()
-    {
-        _factory.Accounting.HoldPlatformSetting("size.small.image_room_bytes", (5 * GiB).ToString());
-        await Busy("lab-busy");
-        _factory.Market.HoldEndedOn(_renter, "lab-busy", 200);
-
-        var node = (await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-node?node=lab-busy"))).GetProperty("node");
-        var small = node.GetProperty("floors").EnumerateArray().Single(f => f.GetProperty("size").GetString() == "small");
-        Assert.That(small.GetProperty("met").GetBoolean(), Is.True, "the order runs, so its 2 GiB of room still hold small's 5 GiB, as get-nodes and market-pm say");
-    }
-
-    [Test]
     public async Task An_image_no_node_takes_is_refused_at_once_naming_both_sizes_and_nothing_is_ordered()
     {
         await Node("lab-a", Small);

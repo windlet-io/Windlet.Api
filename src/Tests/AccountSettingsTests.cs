@@ -59,7 +59,7 @@ public class AccountSettingsTests
         var schema = JsonNode.Parse(File.ReadAllText(Path.Combine(Testbed.SchemasDir(), "set-account-setting", "1.0", "schema.json")))!;
         var names = schema["properties"]!["Name"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>());
         Assert.That(names, Is.EquivalentTo(PlatformSettings.AccountOwn.Select(d => d.Name)));
-        Assert.That(PlatformSettings.AccountOwn.Select(d => d.Name), Is.All.Not.StartWith("price."), "a price is set-account-price's");
+        Assert.That(PlatformSettings.AccountOwn.Select(d => d.Name), Is.All.Not.StartWith("price."), "no price is an account's own setting (spec#373)");
     }
 
     [Test]
@@ -118,7 +118,7 @@ public class AccountSettingsTests
         Assert.That(await unknown.Content.ReadAsStringAsync(), Does.Contain("TenantId"));
 
         var price = await Give(session, person, "price.small.datacenter.base", 1);
-        Assert.That(price.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a price is set-account-price's");
+        Assert.That(price.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "no price is an account's own setting (spec#373)");
         Assert.That(await price.Content.ReadAsStringAsync(), Does.Contain("Name"));
 
         var high = await Give(session, person, Quota, 11L * 1024 * GiB);

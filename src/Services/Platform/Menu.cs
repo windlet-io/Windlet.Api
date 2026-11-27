@@ -126,42 +126,6 @@ public sealed class Menu
     public IEnumerable<Size> AllFloors => Sizes.Concat(Offers.Select(o => o.Floors)).Concat(Filters.Select(FloorsOf));
 
     /// <summary>
-    /// What is wrong with the menu's offers and filters, in words, none when nothing is: an id not of <see cref="NameShape"/> or used twice
-    /// across offers and filters, or <see cref="Placement.OwnOffer"/>, an offer with no device name, a device name two offers claim (a card sells
-    /// as one offer), and a filter that accepts no offer.
-    /// </summary>
-    public IReadOnlyList<string> Problems()
-    {
-        var problems = new List<string>();
-        var ids = Offers.Select(o => o.Id).Concat(Filters.Select(f => f.Id)).ToList();
-        problems.AddRange(ids.Where(id => !NameShape.IsMatch(id)).Select(id => $"'{id}' is not a name of lowercase letters, digits and hyphens"));
-        problems.AddRange(ids.Where(id => id == Placement.OwnOffer).Select(id => $"'{id}' is the name an order by an account's own card is taken with (spec#291), never an offer's or a filter's"));
-        problems.AddRange(ids.GroupBy(id => id, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => $"'{g.Key}' names more than one offer or filter"));
-        problems.AddRange(Offers.Where(o => o.DeviceNames.Count == 0).Select(o => $"offer '{o.Id}' names no device"));
-        problems.AddRange(Offers.SelectMany(o => o.DeviceNames.Select(n => (Name: n.Trim(), o.Id)))
-            .GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Select(d => d.Id).Distinct().Count() > 1)
-            .Select(g => $"device '{g.Key}' is named by offers {string.Join(", ", g.Select(d => d.Id).Distinct())}"));
-        problems.AddRange(Filters.Where(f => Accepts(f).Count == 0).Select(f => $"filter '{f.Id}' accepts no offer"));
-        return problems;
-    }
-
-    /// <summary>
-    /// Each offer still on <paramref name="after"/> that a filter of the same id accepted on <paramref name="before"/> and no longer accepts,
-    /// in the filters' order then the offers': what set-offers names in its answer (behavioralstate/spec#274). An offer or a filter removed is
-    /// not one, since its removal was the change asked.
-    /// </summary>
-    public static IReadOnlyList<(string Offer, string Filter)> Dropped(Menu before, Menu after) => [.. after.Filters
-        .Select(f => (Filter: f, Was: before.Filters.FirstOrDefault(b => b.Id == f.Id)))
-        .Where(p => p.Was is not null)
-        .SelectMany(p =>
-        {
-            var still = after.Accepts(p.Filter).Select(o => o.Id).ToHashSet(StringComparer.Ordinal);
-            return before.Accepts(p.Was!).Select(o => o.Id)
-                .Where(id => !still.Contains(id) && after.Offers.Any(o => o.Id == id))
-                .Select(id => (Offer: id, Filter: p.Filter.Id));
-        })];
-
-    /// <summary>
     /// What disk_most_bytes and image_most_bytes round down to (market.menu_step_bytes, spec#298): its default until the settings lay theirs
     /// on (<see cref="SetBy"/>), never menu.json's. 0 is the exact figure.
     /// </summary>
@@ -202,16 +166,11 @@ public sealed class Menu
     }
 
     /// <summary>
-    /// The menu as the platform's settings hold it: each size at the price its amounts make (behavioralstate/spec#201) and with the disk
-    /// its setting holds (behavioralstate/spec#241), its floors as they are; the offers and the filters as an administrator last set them
-    /// (set-offers, spec#257, the settings <see cref="PlatformSettings.MenuOffers"/> and <see cref="PlatformSettings.MenuFilters"/>), else
-    /// menu.json's. Every reader of a price, a disk, an offer or a filter reads this one. Each offer takes the node floors of the size its
-    /// device memory makes it (spec#287), and each filter's orders do too (<see cref="FloorsOf"/>).
+    /// The menu as the platform's settings hold it: what an order by an own card takes (market.own_disk_bytes, market.own_job_memory_bytes)
+    /// and the step the streams' feeder compares by; the sizes, offers and filters as menu.json holds them, which no setting moves (spec#373).
     /// </summary>
-    public Menu SetBy(IReadOnlyList<PlatformSetting> set)
-    {
-        var sized = new Menu { Sizes = [.. Sizes.Select(s => PlatformSettings.Sized(set, PlatformSettings.Priced(set, s)))] };
-        return new()
+    public Menu SetBy(IReadOnlyList<PlatformSetting> set) =>
+        new()
         {
             Currency = Currency,
             StepBytes = PlatformSettings.Value(set, PlatformSettings.MarketMenuStepBytes),
@@ -219,24 +178,10 @@ public sealed class Menu
             OwnJobMemoryBytes = PlatformSettings.Value(set, PlatformSettings.MarketOwnJobMemoryBytes),
             MaxDiskBytes = MaxDiskBytes,
             ExtraDiskPricePerGibSecond = ExtraDiskPricePerGibSecond,
-            Sizes = sized.Sizes,
-            Offers = [.. (ListSet<Offer>(set, PlatformSettings.MenuOffers) ?? Offers).Select(o => sized.SizeFor(o.MemoryBytes) is { } by
-                ? o with { ImageRoomFloorBytes = by.ImageRoomFloorBytes, DownloadFloorBytesPerSecond = by.DownloadFloorBytesPerSecond }
-                : o)],
-            Filters = ListSet<Filter>(set, PlatformSettings.MenuFilters) ?? Filters
+            Sizes = Sizes,
+            Offers = Offers,
+            Filters = Filters
         };
-    }
-
-    /// <summary>A list an administrator set, as its JSON; null when none is set or it does not read, so menu.json's holds.</summary>
-    private static List<T>? ListSet<T>(IReadOnlyList<PlatformSetting> set, string name)
-    {
-        if (set.FirstOrDefault(s => s.Name == name)?.Value is not { Length: > 0 } json) return null;
-        try { return JsonSerializer.Deserialize<List<T>>(json, Json) is { } list && list.All(i => i is not null) ? list : null; }
-        catch (JsonException) { return null; }
-    }
-
-    /// <summary>A list as set-offers records it: the menu's own JSON, snake_case, with no field that is null.</summary>
-    public static string Canonical<T>(IReadOnlyList<T> list) => JsonSerializer.Serialize(list, Json);
 
     public Size? Find(string? name) => name is null ? null : Sizes.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));
 
