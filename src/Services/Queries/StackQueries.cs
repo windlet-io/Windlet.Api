@@ -23,7 +23,7 @@ public static class StackQueries
     private static object[] ArgumentsOf(OrderTemplate template) =>
         (template.Arguments ?? []).Select(a => (object)new { flag = a.Flag, title = a.Title, description = a.Description, type = a.Type, @default = template.DefaultOf(a), min = a.Min, max = a.Max, example = a.Example is { } e ? new { title = e.Title, url = e.Url, bytes = e.Bytes, sha256 = e.Sha256 } : null }).ToArray();
 
-    public static void RegisterWith(QueryEndpoint endpoint, StackCatalogue stacks, Menu menu, AppSettings settings)
+    public static void RegisterWith(QueryEndpoint endpoint, StackCatalogue stacks, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-templates",
@@ -112,7 +112,7 @@ public static class StackQueries
             Execute: (_, _) => Task.FromResult(QueryResult.Ok(new
             {
                 templates = stacks.Templates.Select(t => new { name = t.Name, title = t.Title, description = t.Description, image = t.Image, args = t.Args, deadline_seconds = t.DeadlineSeconds, disk_bytes = t.DiskBytes, memory_bytes = (long?)null, arguments = ArgumentsOf(t), contract = t.Contract, resume = t.Resume, resume_file = t.ResumeFile })
-                    .Concat(stacks.Stacks.Select(s => new { name = s.Name, title = s.Model.Name, description = s.Description, image = s.Image, args = s.Usage.ExampleArgs, deadline_seconds = StackDeadlineSeconds, disk_bytes = (long?)null, memory_bytes = menu.Find(s.Size)?.MemoryBytes, arguments = Array.Empty<object>(), contract = (string?)null, resume = (string[]?)null, resume_file = (string?)null }))
+                    .Concat(stacks.Stacks.Select(s => new { name = s.Name, title = s.Model.Name, description = s.Description, image = s.Image, args = s.Usage.ExampleArgs, deadline_seconds = StackDeadlineSeconds, disk_bytes = (long?)null, memory_bytes = (long?)s.MemoryBytes, arguments = Array.Empty<object>(), contract = (string?)null, resume = (string[]?)null, resume_file = (string?)null }))
                     .ToArray(),
                 servers = stacks.Servers.Select(v => new { name = v.Name, title = v.Title, description = v.Description, image = v.Image, loads = v.Loads, args = v.Args, port = v.Port, deadline_seconds = v.DeadlineSeconds, disk_bytes = v.DiskBytes, contract = v.Contract }).ToArray()
             })),
@@ -174,7 +174,7 @@ public static class StackQueries
                     description = s.Description,
                     image = s.Image,
                     model = new { name = s.Model.Name, licence = s.Model.Licence, source = s.Model.Source, quantisation = s.Model.Quantisation },
-                    memory_bytes = menu.Find(s.Size)?.MemoryBytes,
+                    memory_bytes = s.MemoryBytes,
                     measured = s.Measured,
                     usage = new { args = s.Usage.Args, output = s.Usage.Output, example_args = s.Usage.ExampleArgs }
                 }).ToArray()

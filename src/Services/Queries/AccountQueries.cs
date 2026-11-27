@@ -16,7 +16,7 @@ public static class AccountQueries
             "job": { "type": ["string", "null"] },
             "order": { "type": "string" },
             "cloud": { "type": "string" },
-            "size": { "type": ["string", "null"], "description": "The size an order by size names; null on an order by an offer or a filter, which names asked" },
+            "size": { "type": ["string", "null"], "description": "The size an order taken before spec#373 by size names; null on any other, which names asked" },
             "asked": { "type": ["string", "null"], "description": "The offer's or the filter's id an order taken before spec#373 asked for, or own for an order by Model; null on an order by size" },
             "image": { "type": ["string", "null"], "description": "The container image it runs, as run-job named it (spec#369); never its args. Null on an order that kept none" },
             "ordered_by": { "type": ["string", "null"], "description": "Who sent the order: a person's own account id, as list-workspace-members names them; null for an order taken before senders were recorded" },
@@ -44,7 +44,7 @@ public static class AccountQueries
             "network": { "type": "string", "enum": ["none", "sites"], "description": "What the order asked to reach: none, or the sites get-menu's job_network lists" },
             "port": { "type": ["integer", "null"], "description": "The one port the order's job answers on; null for none" },
             "endpoint": { "type": ["string", "null"], "description": "The address the order's port answers at, once its job first answered and until the order ends, with the account's key on every request (X-Api-Key or Authorization: Bearer); null otherwise" },
-            "receipt": { "type": ["object", "null"], "description": "Every price here is 0 for an order placed on a node of the account's own, however it was ordered (spec#293). An order by size: its size and price. An order by an offer or a filter: what it asked, the offers it accepts at the prices they had when it was queued (a menu change after never moves them), once placed the offer and model its card sells as, and as its price the highest accepted until it is placed, then that offer's, which it is billed at", "properties": { "size": { "type": "string" }, "asked": { "type": "string" }, "accepted": { "type": "array", "items": { "type": "object", "properties": { "offer": { "type": "string" }, "model": { "type": ["string", "null"] }, "price_per_second": { "type": "number" } } } }, "offer": { "type": ["string", "null"], "description": "The accepted offer the order was placed as (spec#253); null until it is placed" }, "model": { "type": ["string", "null"], "description": "That offer's model" }, "price_per_second": { "type": "number", "description": "The size's price, or the highest accepted offer's until it is placed and the placed offer's from then, with the order's disk past its own at the extra disk's price" }, "currency": { "type": "string" }, "disk_bytes": { "type": ["integer", "null"], "description": "The order's disk: the size's, or what DiskBytes asked for" } } }
+            "receipt": { "type": ["object", "null"], "description": "Every price here is 0 for an order placed on a node of the account's own, however it was ordered (spec#293). An order by one of the account's own cards (run-job's Model): asked and offer own, the card's model, price 0. An order taken before spec#373 reads as it was taken: by size, its size and price; by an offer or a filter, what it asked, the offers it accepted at their prices and, once placed, the offer and model it ran as", "properties": { "size": { "type": "string" }, "asked": { "type": "string" }, "accepted": { "type": "array", "items": { "type": "object", "properties": { "offer": { "type": "string" }, "model": { "type": ["string", "null"] }, "price_per_second": { "type": "number" } } } }, "offer": { "type": ["string", "null"], "description": "The accepted offer the order was placed as (spec#253); null until it is placed" }, "model": { "type": ["string", "null"], "description": "That offer's model" }, "price_per_second": { "type": "number", "description": "The size's price, or the highest accepted offer's until it is placed and the placed offer's from then, with the order's disk past its own at the extra disk's price" }, "currency": { "type": "string" }, "disk_bytes": { "type": ["integer", "null"], "description": "The order's disk: the size's, or what DiskBytes asked for" } } }
           }
         }
         """;
@@ -103,8 +103,8 @@ public static class AccountQueries
           "type": "object",
           "required": ["job", "order", "cloud", "size", "phase", "node", "holder"],
           "properties": {
-            "job": { "type": ["string", "null"] }, "order": { "type": "string" }, "cloud": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size it was ordered by; null for an order by an offer or a filter" },
-            "asked": { "type": ["string", "null"], "description": "The offer or filter an order by one asked for (spec#252); null for an order by size" },
+            "job": { "type": ["string", "null"] }, "order": { "type": "string" }, "cloud": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size an order taken before spec#373 by size was ordered by; null on any other" },
+            "asked": { "type": ["string", "null"], "description": "own for an order by one of the account's own cards; the offer or filter an order taken before spec#373 asked for; null for one taken by size" },
             "phase": { "type": "string" }, "attempt": { "type": "integer" },
             "queued_at": { "type": "string" }, "started_at": { "type": ["string", "null"] }, "ended_at": { "type": ["string", "null"] },
             "outcome": { "type": ["string", "null"] }, "reason": { "type": ["string", "null"] }, "deadline_seconds": { "type": ["integer", "null"] },
@@ -134,7 +134,7 @@ public static class AccountQueries
     /// What each queued order waits for (spec#272, <see cref="Placement.WaitsFor"/>), by its id; the market read only when one is queued.
     /// Null when the market could not be read.
     /// </summary>
-    private static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>?> WaitsAsync(IMarketStore market, Menu menu, IReadOnlyList<Order> orders)
+    private static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>?> WaitsAsync(IMarketStore market, IReadOnlyList<Order> orders)
     {
         var queued = orders.Where(Views.Waiting).ToList();
         if (queued.Count == 0) return new Dictionary<string, IReadOnlyList<string>>();
@@ -142,7 +142,7 @@ public static class AccountQueries
         var (placedRead, placed) = nodesRead ? await market.TryGetLivePlacedOrdersAsync() : (false, []);
         var (outputsRead, outputs) = placedRead ? await market.TryGetPendingOutputOrdersAsync() : (false, []);
         if (!outputsRead) return null;
-        return queued.ToDictionary(o => o.Id, o => Placement.WaitsFor(o, menu, Placement.Own(nodes, o.AccountId), placed, outputs), StringComparer.Ordinal);
+        return queued.ToDictionary(o => o.Id, o => Placement.WaitsFor(o, Placement.Own(nodes, o.AccountId), placed, outputs), StringComparer.Ordinal);
     }
 
     /// <summary>The most jobs get-usage's team view reads of one node in its window; a node that ran as many reads null, so a shorter window is asked rather than a count cut short.</summary>
@@ -216,7 +216,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-orders",
             Version: "1.0",
-            Description: "Every order the account placed, newest first, the ended ones included: its phase (queued, pulling, running, ended), its outcome and reason once ended, the size it was ordered by or, for an order by an offer or a filter, what it asked (asked) and the receipt (the size and its price per second; or the offers it accepts at their prices and, once placed, the offer and model its card sells as at that offer's price), and while it waits for a node, waits_for: why, in get-menu's words (spec#272); the image it ran (never its args) and who placed it (ordered_by, the member's id, which list-workspace-members names; ordered_by_kind, person or agent; and the agent's key and its label) (spec#369). The hardware that served it is never named. Parameters: phase narrows to one phase; limit caps the list (default 100, at most 500).",
+            Description: "Every order the account placed, newest first, the ended ones included: its phase (queued, pulling, running, ended), its outcome and reason once ended, what it asked (asked: own, for an order by one of the account's own cards) and the receipt (the card's model, at no price; an order taken before spec#373 reads by the size, offer or filter it was taken by), and while it waits for a node, waits_for: why, in get-menu's words (spec#272); the image it ran (never its args) and who placed it (ordered_by, the member's id, which list-workspace-members names; ordered_by_kind, person or agent; and the agent's key and its label) (spec#369). The hardware that served it is never named. Parameters: phase narrows to one phase; limit caps the list (default 100, at most 500).",
             ParametersSchema: $$"""
                 {
                   "description": "The account's orders, newest first.",
@@ -239,7 +239,7 @@ public static class AccountQueries
                 var limit = QueryParameters.GetInt(p, "limit", 100);
                 var (read, orders) = await market.TryGetOrdersAsync(tenant, phase, liveOnly: false, limit);
                 if (!read) return Unreadable();
-                var waits = await WaitsAsync(market, menu, orders);
+                var waits = await WaitsAsync(market, orders);
                 return waits is null ? Unreadable() : QueryResult.Ok(new { orders = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id))).ToArray() });
             }));
 
@@ -262,7 +262,7 @@ public static class AccountQueries
                 if (!read) return Unreadable();
                 if (order is null || !string.Equals(order.AccountId, tenant, StringComparison.Ordinal))
                     return QueryResult.Missing("ORDER_NOT_FOUND", $"order: no order {id} on this account. get-orders lists them.");
-                var waits = await WaitsAsync(market, menu, [order]);
+                var waits = await WaitsAsync(market, [order]);
                 return waits is null ? Unreadable() : QueryResult.Ok(new { order = Views.Order(order, waits.GetValueOrDefault(order.Id)) });
             }));
 
@@ -281,14 +281,14 @@ public static class AccountQueries
             {
                 var (read, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: true, 500);
                 if (!read) return Unreadable();
-                var waits = await WaitsAsync(market, menu, orders);
+                var waits = await WaitsAsync(market, orders);
                 return waits is null ? Unreadable() : QueryResult.Ok(new { workloads = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id))).ToArray() });
             }));
 
         endpoint.Register(new QueryRegistration(
             Schema: "get-usage",
             Version: "1.0",
-            Description: "What the account's orders (by size, by an offer or by a filter) used and what they cost, nothing for an order placed on a node of the account's own, however it was ordered (spec#293): each job from its start to its end (a running one up to now), the seconds and the cost at the receipt's price with factor 1 (a job has its device to itself; for an order by an offer or a filter, the price of the offer it ran as, named with its model as offer and model), and once it ended, the platform's metering of its end with its cause (a job its node ended after its start costs nothing), the totals by currency, and the spending cap: its amount, what was spent, what the open orders may still spend (a queued order by an offer or a filter at its highest accepted price, a placed one at its offer's). from and to bound the window (RFC 3339; to is now when not said) and each job is clipped to it; a from after to is refused. With them, the team view (spec#294), from the orders that ran (the facts, never readings): nodes, each of the account's own nodes with each card's GPU-seconds in the window and busy_share, the share of the window (from to to, window_seconds; only when from is said) it was busy; and members, who ran the jobs, by member_id and the email list-workspace-members lists them by, a person on a page apart from their agent, and each of their agent keys apart by key and key_label (spec#311), so asked which key or machine of a person's used the most, read key_label. Asked who used the H100s this week, read it with from a week ago: the nodes' gpus whose model names an H100, and the members.",
+            Description: "What the account's orders used, each by one of the account's own cards and so at no cost (spec#293, #373; an order taken before by a size, an offer or a filter reads by it): each job from its start to its end (a running one up to now), the seconds and the cost at the receipt's price with factor 1 (a job has its device to itself; the card's model as model), and once it ended, the platform's metering of its end with its cause (a job its node ended after its start costs nothing), the totals by currency, and the spending cap: its amount, what was spent, what the open orders may still spend. from and to bound the window (RFC 3339; to is now when not said) and each job is clipped to it; a from after to is refused. With them, the team view (spec#294), from the orders that ran (the facts, never readings): nodes, each of the account's own nodes with each card's GPU-seconds in the window and busy_share, the share of the window (from to to, window_seconds; only when from is said) it was busy; and members, who ran the jobs, by member_id and the email list-workspace-members lists them by, a person on a page apart from their agent, and each of their agent keys apart by key and key_label (spec#311), so asked which key or machine of a person's used the most, read key_label. Asked who used the H100s this week, read it with from a week ago: the nodes' gpus whose model names an H100, and the members.",
             ParametersSchema: """
                 {
                   "description": "The account's usage over a window.",
@@ -308,7 +308,7 @@ public static class AccountQueries
                       "to": { "type": "string", "description": "The window's end: as asked, or now when not said or when asked past now, since nothing has run after it" },
                       "jobs": { "type": "array", "description": "Each job that ran in the window, clipped to it", "items": { "type": "object", "properties": {
                         "job": { "type": "string" }, "order": { "type": ["string", "null"] }, "ordered_by": { "type": ["string", "null"], "description": "Who sent the order: a person's own account id, as list-workspace-members names them." }, "ordered_by_kind": { "type": ["string", "null"], "enum": ["person", "agent", null], "description": "person on a page, or their agent." }, "ordered_by_key": { "type": ["string", "null"], "description": "Kind agent: the id of the agent key that sent it (spec#311); null otherwise, and for an order taken before keys were recorded." }, "ordered_by_key_label": { "type": ["string", "null"], "description": "That key's label when it sent the order, kept once it is revoked, or its id for a key with no label." }, "cloud": { "type": "string" }, "peer": { "type": ["string", "null"] },
-                        "size": { "type": ["string", "null"], "description": "The size it was ordered by; null for an order by an offer or a filter" }, "asked": { "type": ["string", "null"], "description": "The offer or filter an order by one asked for (spec#252); null for an order by size" }, "offer": { "type": ["string", "null"], "description": "The offer an order by an offer or a filter ran as (spec#254), whose price it is billed at; null for an order by size" }, "model": { "type": ["string", "null"], "description": "That offer's GPU model" }, "currency": { "type": "string" }, "started": { "type": "string" }, "ended": { "type": ["string", "null"] },
+                        "size": { "type": ["string", "null"], "description": "The size an order taken before spec#373 by size was ordered by; null on any other" }, "asked": { "type": ["string", "null"], "description": "own for an order by one of the account's own cards; the offer or filter an order taken before spec#373 asked for; null for one taken by size" }, "offer": { "type": ["string", "null"], "description": "own for an order on one of the account's own cards; the offer an order taken before spec#373 ran as (spec#254); null for one taken by size" }, "model": { "type": ["string", "null"], "description": "That offer's GPU model" }, "currency": { "type": "string" }, "started": { "type": "string" }, "ended": { "type": ["string", "null"] },
                         "running": { "type": "boolean" }, "end_inferred": { "type": "boolean" }, "cause": { "type": ["string", "null"], "enum": ["job", "client", "node", null], "description": "What ended it, once the platform metered its end: job (it finished or failed on its own), client (stopped, or past its deadline) or node (its node was lost or failed after the start: nothing billed)" }, "seconds": { "type": "number", "description": "The seconds billed in the window: while it runs, or ended and not yet metered, its run time in the window; once metered, the platform's metering, which counts whole seconds (a run under a second meters 0), its share of it when the window cuts the run" }, "factor": { "type": "number", "description": "1: a job has its device to itself" }, "cost": { "type": "number", "description": "What the seconds cost at its price: 0 for an order placed on the account's own node" },
                         "held": { "type": "number", "description": "What it still holds of the cap: while it runs, the rest of its deadline at its price; 0 once it ended, with no deadline, or past it. The cap is the account's whole, whatever the window: its held is what every running order holds, listed here or not, and what orders not yet started hold" },
                         "intervals": { "type": "array", "items": { "type": "object", "properties": {

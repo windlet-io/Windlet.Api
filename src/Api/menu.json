@@ -1,22 +1,4 @@
 {
   "currency": "EUR",
-  "max_disk_bytes": 536870912000,
-  "extra_disk_price_per_gib_second": 0.0000001,
-  "sizes": [
-    { "name": "small", "description": "Inference of small models, notebooks, short fine-tunes.", "memory_bytes": 8589934592, "compute": { "api": "cuda", "version": "12" }, "host_memory_bytes": 17179869184, "share": 1, "price_per_second": 0.00004, "disk_bytes": 21474836480 },
-    { "name": "medium", "description": "Most open models at 4-bit, LoRA training.", "memory_bytes": 25769803776, "compute": { "api": "cuda", "version": "12.8" }, "host_memory_bytes": 25769803776, "share": 1, "price_per_second": 0.00011, "disk_bytes": 53687091200 },
-    { "name": "large", "description": "Larger models and longer renders, with 32 GiB of device memory.", "memory_bytes": 34359738368, "compute": { "api": "cuda", "version": "12.8" }, "host_memory_bytes": 30064771072, "share": 1, "price_per_second": 0.00019, "disk_bytes": 107374182400 },
-    { "name": "xlarge", "description": "A data-centre card with 80 GiB or more.", "memory_bytes": 85899345920, "compute": { "api": "cuda", "version": "12" }, "host_memory_bytes": 51539607552, "share": 1, "price_per_second": 0.0006, "disk_bytes": 161061273600 }
-  ],
-  "offers": [
-    { "id": "rtx-3090", "model": "RTX 3090", "description": "Inference of most open models at 4-bit, notebooks, LoRA training at the lowest price.", "device_names": ["NVIDIA GeForce RTX 3090"], "memory_bytes": 25769803776, "compute": { "api": "cuda", "version": "12" }, "host_memory_bytes": 25769803776, "disk_bytes": 53687091200, "price_per_second": 0.00008 },
-    { "id": "rtx-4090", "model": "RTX 4090", "description": "The same 24 GB as a 3090, on the generation after it.", "device_names": ["NVIDIA GeForce RTX 4090"], "memory_bytes": 25769803776, "compute": { "api": "cuda", "version": "12" }, "host_memory_bytes": 25769803776, "disk_bytes": 53687091200, "price_per_second": 0.00011 },
-    { "id": "rtx-5090", "model": "RTX 5090", "description": "Larger models and longer renders, with 32 GB of device memory.", "device_names": ["NVIDIA GeForce RTX 5090"], "memory_bytes": 34359738368, "compute": { "api": "cuda", "version": "12.8" }, "host_memory_bytes": 30064771072, "disk_bytes": 85899345920, "price_per_second": 0.00019 },
-    { "id": "a100-80gb", "model": "A100", "description": "A data-centre card with 80 GB, for models that do not fit a consumer card.", "device_names": ["NVIDIA A100 80GB PCIe", "NVIDIA A100-SXM4-80GB"], "memory_bytes": 85899345920, "compute": { "api": "cuda", "version": "12" }, "host_memory_bytes": 51539607552, "disk_bytes": 161061273600, "price_per_second": 0.0006 }
-  ],
-  "filters": [
-    { "id": "cuda-24gb", "description": "Any CUDA card with 24 GB or more: the cheapest one free, at its own price.", "memory_bytes": 25769803776, "compute": { "api": "cuda", "version": "12" }, "host_memory_bytes": 25769803776, "disk_bytes": 53687091200 },
-    { "id": "cuda-32gb", "description": "Any CUDA card with 32 GB or more: the cheapest one free, at its own price.", "memory_bytes": 34359738368, "compute": { "api": "cuda", "version": "12" }, "host_memory_bytes": 30064771072, "disk_bytes": 85899345920 },
-    { "id": "cuda-80gb", "description": "Any CUDA card with 80 GB or more: the cheapest one free, at its own price.", "memory_bytes": 85899345920, "compute": { "api": "cuda", "version": "12" }, "host_memory_bytes": 51539607552, "disk_bytes": 161061273600 }
-  ]
+  "max_disk_bytes": 536870912000
 }

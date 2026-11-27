@@ -147,7 +147,7 @@ public class Program
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
             RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>(), sp.GetRequiredService<StackCatalogue>());
             StorageQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IStorageStore>(), sp.GetRequiredService<IObjectStore>(), sp.GetRequiredService<IDataReader>());
-            StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), menu, settings);
+            StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), settings);
             ContractQueries.RegisterWith(endpoint, contracts);
             if (!string.IsNullOrWhiteSpace(settings.LogStore_Link))
                 LogQueries.RegisterPlatform(endpoint, sp.GetRequiredService<ILogStoreReader>(), TimeProvider.System);

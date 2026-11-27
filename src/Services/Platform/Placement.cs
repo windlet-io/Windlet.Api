@@ -4,17 +4,17 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// What get-menu says of a size, read off the nodes the index holds: offered when some node holding a key has the size's host memory in the pool its jobs share and a device that meets its floors, available now when such a device is on a node that is up
+/// What get-menu's own_models says of a card, from its floors (<see cref="OwnCard"/>), read off the account's nodes the index holds: offered when some node holding a key has the floors' host memory in the pool its jobs share and a device that meets its floors, available now when such a device is on a node that is up
 /// and neither draining to upgrade itself nor held for a contract below the platform's (spec#134), is free and runs no live order, and the node's pool, less the host memory floors of its live orders, still holds the size's. The
 /// same rules market-pm places by (Windlet.ProcessManagers, its Fit), on the nodes on the market (a node of the fleet once opened, one
 /// registered on an account until closed); market-pm decides, this only answers the menu.
 /// </summary>
 public static class Placement
 {
-    public static (bool Offered, bool AvailableNow) Room(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
+    public static (bool Offered, bool AvailableNow) Room(Size size, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
     {
         var offered = keyedNodes.Where(n => n.OnMarket && Gives(n, size)).Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
-        return (offered, Count(size, menu, keyedNodes, livePlaced, pendingOutputs).Free > 0);
+        return (offered, Count(size, keyedNodes, livePlaced, pendingOutputs).Free > 0);
     }
 
     /// <summary>
@@ -53,13 +53,12 @@ public static class Placement
     public static bool GivesPort(NodeRecord node, int? port) => port is null || node.JobPort;
 
     /// <summary>
-    /// How much room a size has now, what get-menu's free_share is made of (behavioralstate/spec#187): the devices that serve it, on
-    /// the nodes on the market that are up and sell it, and of those the ones that could start it at once. A device serves every size
-    /// whose floors it and its node meet, so a card booked for small is gone from medium and large too, as market-pm places. A free
+    /// How much room a card's floors have now, what own_models' devices_free is made of (behavioralstate/spec#187): the devices that serve
+    /// them, on the nodes on the market that are up, and of those the ones that could start an order at once, as market-pm places. A free
     /// device is not busy with its owner and runs no live order, and its node's host memory and disk, less what its live orders hold,
     /// still hold one more of the size: two free cards on a node whose pool holds one more job are one free.
     /// </summary>
-    public static (int Devices, int Free) Count(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
+    public static (int Devices, int Free) Count(Size size, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
     {
         var (devices, free) = (0, 0);
         foreach (var node in keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up && Gives(n, size)))
@@ -89,9 +88,9 @@ public static class Placement
     /// is under the size's floor does not serve it (<see cref="Gives"/>), so only its running orders can hold it short, which is booked, as
     /// disk they hold is.
     /// </summary>
-    public static IReadOnlyList<string> ShortOf(Size size, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
+    public static IReadOnlyList<string> ShortOf(Size size, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
     {
-        if (!Room(size, menu, keyedNodes, livePlaced, pendingOutputs).Offered || Count(size, menu, keyedNodes, livePlaced, pendingOutputs).Free > 0) return [];
+        if (!Room(size, keyedNodes, livePlaced, pendingOutputs).Offered || Count(size, keyedNodes, livePlaced, pendingOutputs).Free > 0) return [];
         var reasons = new HashSet<string>(StringComparer.Ordinal);
         var up = keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up && Gives(n, size)).ToList();
         foreach (var node in up)
@@ -126,7 +125,7 @@ public static class Placement
     /// they have no free device (<see cref="ShortOf"/>). Empty while one could take it now, which market-pm does within moments. Reasons
     /// only, never a node or a figure.
     /// </summary>
-    public static IReadOnlyList<string> WaitsFor(Order order, Menu menu, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
+    public static IReadOnlyList<string> WaitsFor(Order order, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
     {
         var names = order.Accepted.SelectMany(a => a.DeviceNames ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var floors = new Size(order.Asked ?? order.Size, null, order.MemoryBytes, new Compute(order.ComputeApi, order.ComputeVersion), order.HostMemoryBytes, 1, 0,
@@ -142,7 +141,7 @@ public static class Placement
         if (missing.Count > 0) return missing;
         var giving = serving.Where(n => GivesNetwork(n, order.Network) && GivesPort(n, order.Port) && GivesLand(n, order.Land) && HoldsImage(n, order.ImageBytes)).ToList();
         if (!giving.Any(n => HasDiskRoom(n, floors))) return [ShortDisk];
-        return ShortOf(floors, menu, giving, livePlaced, pendingOutputs);
+        return ShortOf(floors, giving, livePlaced, pendingOutputs);
     }
 
     /// <summary>

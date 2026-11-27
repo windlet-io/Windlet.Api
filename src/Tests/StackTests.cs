@@ -45,7 +45,7 @@ public class StackTests
                     description = "Writes and fixes code.",
                     image = Image,
                     model = new { name = "Qwen2.5-Coder-7B-Instruct", licence = "Apache-2.0", source = "https://huggingface.co/Qwen", quantisation = "Q4_K_M" },
-                    size = "small",
+                    memory_bytes = 8L * 1024 * 1024 * 1024,
                     usage = new { args = "One prompt per argument.", output = "One JSON line per answer.", example_args = new[] { "Write a test." } },
                     measured = "Loads in 9 s; 120 tokens per second on small."
                 }
@@ -148,7 +148,7 @@ public class StackTests
         var template = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("templates").EnumerateArray().Single(t => t.GetProperty("image").GetString() == Image);
 
         Assert.That((template.GetProperty("title").GetString(), template.GetProperty("image").GetString(), template.GetProperty("memory_bytes").GetInt64()),
-            Is.EqualTo(("Qwen2.5-Coder-7B-Instruct", Image, 8L * 1024 * 1024 * 1024)), "small's device memory, to pick an own card by (spec#373)");
+            Is.EqualTo(("Qwen2.5-Coder-7B-Instruct", Image, 8L * 1024 * 1024 * 1024)), "the stack's device memory, to pick an own card by (spec#373)");
         Assert.That(template.TryGetProperty("size", out _), Is.False);
         Assert.That(template.GetProperty("args").EnumerateArray().Single().GetString(), Is.EqualTo("Write a test."));
         Assert.That((await _http.GetAsync("/api/best/public/queries/get-templates")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK), "not on the public surface");
@@ -892,7 +892,7 @@ public class StackTests
                 {
                     name = "qwen2.5-coder-7b", description = "Writes code.", image = Image,
                     model = new { name = "Qwen", licence = "Apache-2.0", source = "https://huggingface.co/Qwen", quantisation = "Q4_K_M" },
-                    size = "small", usage = new { args = "Prompts.", output = "JSON lines.", example_args = new[] { "Hi." } }
+                    memory_bytes = 8L * 1024 * 1024 * 1024, usage = new { args = "Prompts.", output = "JSON lines.", example_args = new[] { "Hi." } }
                 }
             },
             runtimes = new[]
@@ -975,12 +975,11 @@ public class StackTests
         }
     }
 
-    /// <summary>The catalogue the host ships, src/Api/stacks.json: every stack pinned by digest in the stacks namespace, on a size the menu sells, under a licence that lets the person use the answers.</summary>
+    /// <summary>The catalogue the host ships, src/Api/stacks.json: every stack pinned by digest in the stacks namespace, naming the device memory it needs, under a licence that lets the person use the answers.</summary>
     [Test]
-    public void Every_shipped_stack_is_pinned_by_digest_in_the_stacks_namespace_on_a_size_of_the_menu()
+    public void Every_shipped_stack_is_pinned_by_digest_in_the_stacks_namespace_and_names_the_device_memory_it_needs()
     {
         var catalogue = StackCatalogue.Load(Testbed.StacksPath());
-        var menu = Menu.Load(Testbed.MenuPath());
         Assert.That(catalogue.Stacks.Select(s => s.Name), Is.Unique);
         foreach (var stack in catalogue.Stacks)
         {
@@ -991,7 +990,7 @@ public class StackTests
             var digest = Regex.Match(stack.Image, "@sha256:([0-9a-f]{64})$");
             Assert.That(digest.Success, Is.True, $"{stack.Image} is pinned by its digest, and only by it");
             Assert.That(digest.Groups[1].Value.Distinct().Count(), Is.GreaterThan(1), $"{stack.Image} names the digest of a pushed image, not a placeholder");
-            Assert.That(menu.Find(stack.Size), Is.Not.Null, stack.Size);
+            Assert.That(stack.MemoryBytes, Is.GreaterThan(0), stack.Name);
             Assert.That(stack.Model.Licence, Is.AnyOf("Apache-2.0", "MIT"), stack.Name);
             Assert.That(stack.Model.Source, Does.StartWith("https://"));
             Assert.That(stack.Usage.Args, Is.Not.Empty);

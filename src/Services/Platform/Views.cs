@@ -54,11 +54,12 @@ public static class Views
     /// <summary>Whether an order waits for a node: queued and placed on none, since a placed order reads queued until its node pulls.</summary>
     public static bool Waiting(Order o) => o.Phase == OrderPhases.Queued && o.NodeId is null;
 
-    /// <summary>The size an order names: none on an order by an offer or a filter (spec#252), which names what it <c>asked</c> for instead.</summary>
+    /// <summary>The size an order taken before spec#373 by size names: none on any other, which names what it <c>asked</c> for instead.</summary>
     public static string? SizeOf(Order o) => o.Asked is null ? o.Size : null;
 
     /// <summary>
-    /// An order's receipt: by size, the size, its price, the currency and the disk; by an offer or a filter (spec#252), what it asked for and
+    /// An order's receipt: by one of the account's own cards, asked and offer own with the card's model; taken before spec#373 by size, the size,
+    /// its price, the currency and the disk; by an offer or a filter (spec#252), what it asked for and
     /// the offers it accepts at the prices they had when it was queued, with the highest as its price, the one the cap holds, until its
     /// placement sets one (spec#253, #254). Placed on a node of its own account's, its price is 0 (spec#293).
     /// </summary>

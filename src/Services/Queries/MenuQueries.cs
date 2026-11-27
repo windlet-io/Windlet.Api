@@ -42,13 +42,13 @@ public static class MenuQueries
             {
                 var disk = Placement.OwnDisk(shown);
                 var card = Placement.OwnCard(m, disk, shown.OwnJobMemoryBytes);
-                var (devices, free) = read ? Placement.Count(card, shown, own, placed, outputs) : (0, 0);
+                var (devices, free) = read ? Placement.Count(card, own, placed, outputs) : (0, 0);
                 // Why none is free and the most disk an order may name now, as a size says them (spec#346): a card free on a node short of
                 // disk_bytes reads none free, and an order naming less still goes there.
                 return (object)new
                 {
                     model = m.Name, memory_bytes = m.MemoryBytes, compute = new { api = m.Api }, disk_bytes = disk, devices, devices_free = free,
-                    short_of = read ? Placement.ShortOf(card, shown, own, placed, outputs) : [],
+                    short_of = read ? Placement.ShortOf(card, own, placed, outputs) : [],
                     disk_most_bytes = read ? OwnDiskMostOf(card, shown, own, placed, outputs) : null
                 };
             })];

@@ -15,7 +15,7 @@ public class MenuRoomTests
     private const long GiB = 1024L * 1024 * 1024;
     private static readonly Size Large = new("large", null, 32 * GiB, new Compute("cuda", "12.8"), 28 * GiB, 1, 0.00019, 100 * GiB);
     private static readonly Size Xlarge = new("xlarge", null, 80 * GiB, new Compute("cuda", "12"), 128 * GiB, 1, 0.0006, 200 * GiB);
-    private static readonly Menu Sold = new() { Sizes = [Large, Xlarge], MaxDiskBytes = 500 * GiB };
+    private static readonly Menu Sold = new() { MaxDiskBytes = 500 * GiB };
 
     private static JsonObject Device(string id, string state = "free") => new()
     {
@@ -33,20 +33,20 @@ public class MenuRoomTests
     private static Order Live(string device, long disk = 100 * GiB, long host = 28 * GiB) =>
         new() { Id = Guid.NewGuid().ToString(), AccountId = "t-2", Size = "large", NodeId = "n-1", Device = device, DiskBytes = disk, HostMemoryBytes = host };
 
-    private static IReadOnlyList<string> Short(NodeRecord node, params Order[] live) => Placement.ShortOf(Large, Sold, [node], live);
+    private static IReadOnlyList<string> Short(NodeRecord node, params Order[] live) => Placement.ShortOf(Large, [node], live);
 
     [Test]
     public void A_size_with_a_free_device_is_short_of_nothing_and_one_not_offered_says_nothing()
     {
         Assert.That(Short(Node()), Is.Empty);
-        Assert.That(Placement.ShortOf(Xlarge, Sold, [Node()], []), Is.Empty, "no node serves xlarge: not offered, so no reason");
+        Assert.That(Placement.ShortOf(Xlarge, [Node()], []), Is.Empty, "no node serves xlarge: not offered, so no reason");
     }
 
     [Test]
     public void A_node_with_too_little_free_disk_reads_disk_not_booked_as_the_owner_found_on_the_live_menu()
     {
         Assert.That(Short(Node(freeDisk: 94 * GiB)), Is.EqualTo(new[] { "disk" }), "nothing runs: no booking will end");
-        Assert.That(Placement.Count(Large, Sold, [Node(freeDisk: 94 * GiB)], []), Is.EqualTo((1, 0)));
+        Assert.That(Placement.Count(Large, [Node(freeDisk: 94 * GiB)], []), Is.EqualTo((1, 0)));
     }
 
     [Test]

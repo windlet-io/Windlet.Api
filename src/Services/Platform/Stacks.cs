@@ -20,7 +20,7 @@ public sealed record Stack(
     string Description,
     string Image,
     StackModel Model,
-    string Size,
+    long MemoryBytes,
     StackUsage Usage,
     string? Measured = null);
 

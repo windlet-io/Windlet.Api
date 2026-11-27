@@ -47,7 +47,7 @@ holds every change to.
   args, the nodes' registration and lifecycle, and the platform's settings as set), on the admin lane's events and nowhere else: no account's credential,
   the platform's included, reads it, and every authenticated route that names `admin-001` as a tenant is refused (the anonymous `/.well-known/best/{tenantId}` manifest names no data).
 - Facts are events on the account's stream, under the order's correlation, with an id that is their place in the
-  stream. A node's facts are re-told verbatim. Nothing an account reads names a host, a node or a device; it may name the GPU model (get-menu's offers, spec#249), and an order names an offer, a filter or a size.
+  stream. A node's facts are re-told verbatim. Nothing an account reads names a host, a node or a device; it may name the GPU model (get-menu's own_models, spec#291), and an order names the account's own card by it (run-job's Model).
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from
   the environment or from the placeholders in `appsettings.Development.json`.
 - A node takes only orders of the account it is registered on, a person's or a workspace's (spec#290, #373; the setting
@@ -57,13 +57,18 @@ holds every change to.
   No view names a size or a node floor (spec#373).
 - An order by an account's own card (spec#291: `run-job`'s `Model`, a card name `get-menu`'s `own_models` lists) is written
   with the reserved accepted offer `own` (`Placement.OwnOffer`) at no price, and goes only to the account's own nodes
-  (`Placement.Own`, market-pm's `MarketDecisions`); menu.json names no offer or filter
-  `own` (`OfferMenuTests`). Its disk is the `DiskBytes` it names, which may be less than the default and is at most
+  (`Placement.Own`, market-pm's `MarketDecisions`); menu.json names no size, offer or filter
+  (spec#373). Its disk is the `DiskBytes` it names, which may be less than the default and is at most
   `max_disk_bytes`, held against the node's free disk, or else `Placement.OwnDisk`, which `own_models` states and counts by.
-- A device meets a size's device memory floor 3% short of it at most (`Placement.MemoryTolerancePercent`), what the driver
-  and the system keep, the same rule as market-pm's `Fit`: get-menu's offered, available now and `free_share` (its devices free, each node's
-  capped by the jobs its host memory and disk still hold), `short_of`, `disk_most_bytes` and placement, never differ. An offer (spec#251) is a size's floors held to the device names it lists as well, matched whole, case and the whitespace at either end aside, and a card sells as the one offer that names it (menu.json holds a name to one offer, `OfferMenuTests`); a filter's room, like its placement, is counted by its own floors on a card an accepted offer names (`Menu.FloorsOf`, spec#268). The sizes, offers and filters are menu.json's, which no setting moves (spec#373); `Menu.SetBy` is the one reader of either. An order by an offer or a filter (spec#252) records what it asked for and the offers it accepts at their prices with its disk, each with its model and device names, fixed when it is queued (`JobQueuedV9`): a menu change never moves an order already waiting, and its price is the highest accepted until its placement sets one. market-pm places it only on a card whose reported name one of those offers names, the cheapest offer first and the smallest card within it, and Windlet.Market records the offer, its model and its price as the placement (`JobPlacedV3`, spec#253), again on every requeue. The device names go to market-pm on `get-market-board` alone; no account's read names them. What an order accepts and at what prices is the edge's to write, never the sender's. A `SmallestSize` a node of an earlier release still sends is taken and ignored
-  (spec#255). The menu keeps its round numbers.
+- A device meets a card's device memory floor 3% short of it at most (`Placement.MemoryTolerancePercent`), what the driver
+  and the system keep, the same rule as market-pm's `Fit`: get-menu's `own_models` (`devices_free`, each node's capped by the
+  jobs its host memory and disk still hold), `short_of`, `disk_most_bytes` and placement never differ. A card's floors hold
+  it to its name as well (`Placement.OwnCard`), matched whole, case and the whitespace at either end aside (`CardFloorsTests`).
+  menu.json holds the currency, kept for the hidden cash, and `max_disk_bytes` alone (spec#373); `Menu.SetBy` lays the
+  settings on. An order taken before spec#373 by a size, an offer or a filter keeps what it was taken with (`JobQueuedV9`) and
+  reads by it; market-pm places none. The device names go to market-pm on `get-market-board` alone; no account's read names
+  them. What an order accepts is the edge's to write, never the sender's. A `SmallestSize` a node of an earlier release still
+  sends is taken and ignored (spec#255).
 - A node's contract (spec#134) is `Services/Platform/NodeContract.cs` alone: the platform serves `Current` and the one before; a
   node below is held, up and counted, never placed on, and told why in words its owner acts on (the readings' answer, get-nodes,
   get-node, get-fleet-node). The edge puts `held` on the readings exchange and the board, so market-pm never reads the contract.

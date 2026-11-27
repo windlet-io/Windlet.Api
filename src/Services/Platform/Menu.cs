@@ -4,13 +4,13 @@ using Windlet.Contracts.Model.Platform;
 
 namespace Windlet.Services.Platform;
 
-/// <summary>A compute API a size needs (or a device offers), at a version or newer: best-peer's shape.</summary>
+/// <summary>A compute API an order's card needs (or a device offers), at a version or newer: best-peer's shape.</summary>
 public sealed record Compute(string Api, string? Version = null);
 
 /// <summary>
-/// One size on the menu (behavioralstate/spec#64): a name, its floors and a price. The fee is already in <c>price_per_second</c>: the
-/// menu shows one price. An offer's floors are a size too (<see cref="Offer.Floors"/>), with <paramref name="DeviceNames"/>: then only a
-/// device whose reported name is one of them serves it, whatever its memory (spec#249).
+/// The floors an order is placed by (behavioralstate/spec#64): an account's own card (<see cref="Placement.OwnCard"/>) by its name, or an order
+/// queued before spec#373 by what it asked for. With <paramref name="DeviceNames"/>, only a device whose reported name is one of them serves
+/// it, whatever its memory (spec#249). The menu lists none (spec#373); an order's price is 0, since every card is the account's own.
 /// </summary>
 public sealed record Size(
     string Name,
@@ -24,49 +24,9 @@ public sealed record Size(
     IReadOnlyList<string>? DeviceNames = null);
 
 /// <summary>
-/// One offer on the menu (behavioralstate/spec#249, #251): a GPU model pooled across every host's cards of it. <paramref name="Id"/> is the
-/// model's slug (<c>rtx-5090</c>), <paramref name="Model"/> its name as a renter reads it (<c>RTX 5090</c>), and <paramref name="DeviceNames"/>
-/// the names nodes report the card by (<c>NVIDIA GeForce RTX 5090</c>), a list the platform keeps so a renamed driver string does not drop a
-/// card off its offer. A card sells as the one offer that names it. The floors are what an order of it gets: device memory and the compute
-/// API at a least version, host memory and disk. No speed is told: how fast a job runs on a card depends on the host (power limits,
-/// cooling, the job itself), so the model is what a renter compares by, never a figure that would read as a promise. Nothing names a host
-/// or a device.
+/// The platform's menu, read from <c>menu.json</c> beside the host: its currency, kept for the hidden cash, and the most disk an order may
+/// ask for. It lists no size, offer or filter (spec#373): every card is the account's own, ordered by its model (get-menu's own_models).
 /// </summary>
-public sealed record Offer(
-    string Id,
-    string Model,
-    string? Description,
-    IReadOnlyList<string> DeviceNames,
-    long MemoryBytes,
-    Compute Compute,
-    long? HostMemoryBytes,
-    long? DiskBytes,
-    double PricePerSecond)
-{
-    /// <summary>The offer's floors as placement reads a size: a whole card, matched by its name.</summary>
-    [JsonIgnore]
-    public Size Floors => new(Id, Description, MemoryBytes, Compute, HostMemoryBytes, 1, PricePerSecond, DiskBytes, DeviceNames);
-
-    /// <summary>How the offer reads in a list: model, device memory in whole GB, the compute API and its least version (<c>RTX 5090 · 32 GB · CUDA 12.8</c>).</summary>
-    [JsonIgnore]
-    public string Title => $"{Model} · {(MemoryBytes + Menu.GiB / 2) / Menu.GiB} GB · {ApiName(Compute.Api)}{(Compute.Version is { Length: > 0 } v ? " " + v : "")}";
-
-    private static string ApiName(string api) => api.ToLowerInvariant() switch { "cuda" => "CUDA", "rocm" => "ROCm", _ => api };
-}
-
-/// <summary>
-/// A size filter (behavioralstate/spec#249, #251): floors with no price of their own, named after what they promise (<c>cuda-24gb</c>). It
-/// accepts every offer that meets all of them (<see cref="Menu.Accepts"/>), so an order of it takes the cheapest such card that is free (<see cref="Menu.FloorsOf"/>).
-/// </summary>
-public sealed record Filter(
-    string Id,
-    string? Description,
-    long MemoryBytes,
-    Compute Compute,
-    long? HostMemoryBytes,
-    long? DiskBytes);
-
-/// <summary>The platform's menu, priced in one currency, read from <c>menu.json</c> beside the host.</summary>
 public sealed class Menu
 {
     public static readonly JsonSerializerOptions Json = new()
@@ -79,33 +39,6 @@ public sealed class Menu
     public const long GiB = 1024L * 1024 * 1024;
 
     public string Currency { get; init; } = "EUR";
-    public List<Size> Sizes { get; init; } = [];
-
-    /// <summary>The offers, one per GPU model (spec#249): what the catalogue lists.</summary>
-    public List<Offer> Offers { get; init; } = [];
-
-    /// <summary>The size filters, each accepting the offers that meet its floors.</summary>
-    public List<Filter> Filters { get; init; } = [];
-
-    /// <summary>The offers a filter accepts: each whose device memory, host memory and disk are the filter's or more, on its compute API at its version or newer, cheapest first.</summary>
-    public IReadOnlyList<Offer> Accepts(Filter filter) => [.. Offers
-        .Where(o => o.MemoryBytes >= filter.MemoryBytes
-            && string.Equals(o.Compute.Api, filter.Compute.Api, StringComparison.OrdinalIgnoreCase)
-            && Placement.VersionAtLeast(o.Compute.Version, filter.Compute.Version)
-            && (o.HostMemoryBytes ?? 0) >= (filter.HostMemoryBytes ?? 0)
-            && (o.DiskBytes ?? 0) >= (filter.DiskBytes ?? 0))
-        .OrderBy(o => o.PricePerSecond).ThenBy(o => o.Id, StringComparer.Ordinal)];
-
-    /// <summary>
-    /// What an order of a filter is placed by (spec#252): the filter's own floors, its card held to a device name one of the offers it accepts
-    /// names, as market-pm places it. An accepted offer's own floors may be higher, so a card a filter order runs on can be one its offer would not.
-    /// </summary>
-    public Size FloorsOf(Filter filter)
-    {
-        var accepted = Accepts(filter);
-        return new Size(filter.Id, filter.Description, filter.MemoryBytes, filter.Compute, filter.HostMemoryBytes, 1,
-            accepted.Count == 0 ? 0 : accepted.Max(o => o.PricePerSecond), filter.DiskBytes, [.. accepted.SelectMany(o => o.DeviceNames)]);
-    }
 
     /// <summary>
     /// The step the streams' feeder compares a node's free disk by (market.menu_step_bytes, spec#298): its default until the settings lay
@@ -131,22 +64,12 @@ public sealed class Menu
     [JsonIgnore]
     public long OwnJobMemoryBytes { get; init; } = PlatformSettings.Find(PlatformSettings.MarketOwnJobMemoryBytes)!.Default;
 
-    /// <summary>The most disk an order may ask for (run-job's DiskBytes, behavioralstate/spec#190); none sells no disk past a size's own.</summary>
+    /// <summary>The most disk an order may ask for (run-job's DiskBytes, behavioralstate/spec#190).</summary>
     public long? MaxDiskBytes { get; init; }
-
-    /// <summary>What each GiB of an order's disk past its size's own adds to its price per second, the fee included.</summary>
-    public double? ExtraDiskPricePerGibSecond { get; init; }
-
-    /// <summary>An order's price per second with a disk of <paramref name="diskBytes"/>: its size's, and each GiB past the size's disk, rounded up, at the extra disk's price.</summary>
-    public double PriceWithDisk(Size size, long diskBytes)
-    {
-        var extra = Math.Max(0, diskBytes - (size.DiskBytes ?? 0));
-        return Math.Round(size.PricePerSecond + (extra + GiB - 1) / GiB * (ExtraDiskPricePerGibSecond ?? 0), 12);
-    }
 
     /// <summary>
     /// The menu as the platform's settings hold it: what an order by an own card takes (market.own_disk_bytes, market.own_job_memory_bytes)
-    /// and the step the streams' feeder compares by; the sizes, offers and filters as menu.json holds them, which no setting moves (spec#373).
+    /// and the step the streams' feeder compares by; the currency and the most disk as menu.json holds them, which no setting moves.
     /// </summary>
     public Menu SetBy(IReadOnlyList<PlatformSetting> set) =>
         new()
@@ -155,21 +78,15 @@ public sealed class Menu
             StepBytes = PlatformSettings.Value(set, PlatformSettings.MarketMenuStepBytes),
             OwnDiskBytes = PlatformSettings.Value(set, PlatformSettings.MarketOwnDiskBytes),
             OwnJobMemoryBytes = PlatformSettings.Value(set, PlatformSettings.MarketOwnJobMemoryBytes),
-            MaxDiskBytes = MaxDiskBytes,
-            ExtraDiskPricePerGibSecond = ExtraDiskPricePerGibSecond,
-            Sizes = Sizes,
-            Offers = Offers,
-            Filters = Filters
+            MaxDiskBytes = MaxDiskBytes
         };
-
-    public Size? Find(string? name) => name is null ? null : Sizes.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));
 
     public static Menu Load(string path)
     {
-        if (!File.Exists(path)) return new Menu { Currency = "EUR", Sizes = [] };
+        if (!File.Exists(path)) return new Menu();
         return JsonSerializer.Deserialize<Menu>(File.ReadAllText(path), Json) ?? new Menu();
     }
 
-    /// <summary>The name shape a size (and a node) has: best-peer's NAME_SHAPE (<c>\z</c>, since <c>$</c> also matches before a final newline).</summary>
+    /// <summary>The name shape a node (and a stack) has: best-peer's NAME_SHAPE (<c>\z</c>, since <c>$</c> also matches before a final newline).</summary>
     public static readonly System.Text.RegularExpressions.Regex NameShape = new(@"^[a-z0-9][a-z0-9-]{0,63}\z", System.Text.RegularExpressions.RegexOptions.Compiled);
 }

@@ -159,19 +159,18 @@ public class ReviewTests
         };
         var node = new NodeRecord { Id = "n-1", Name = "lab-a", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 48 * GiB, Devices = [Device("gpu-0"), Device("gpu-1"), Device("gpu-2")] };
         Order Live(string device, long? floor, string nodeId = "n-1") => new() { Id = Guid.NewGuid().ToString(), AccountId = "t-2", Size = "x", NodeId = nodeId, Device = device, HostMemoryBytes = floor };
-        var menu = new Menu { Sizes = [small, medium] };
 
-        Assert.That(Placement.Room(medium, menu, [node], []), Is.EqualTo((true, true)));
-        Assert.That(Placement.Room(medium, menu, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, false)), "16 GiB left of 48, two devices free");
-        Assert.That(Placement.Room(small, menu, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "small's 16 GiB still fits");
-        Assert.That(Placement.Room(small, menu, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", 16 * GiB)]), Is.EqualTo((true, false)), "the pool is all held, a device still free");
-        Assert.That(Placement.Room(small, menu, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", null)]), Is.EqualTo((true, true)), "an order queued before the floors holds none");
+        Assert.That(Placement.Room(medium, [node], []), Is.EqualTo((true, true)));
+        Assert.That(Placement.Room(medium, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, false)), "16 GiB left of 48, two devices free");
+        Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "small's 16 GiB still fits");
+        Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", 16 * GiB)]), Is.EqualTo((true, false)), "the pool is all held, a device still free");
+        Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", null)]), Is.EqualTo((true, true)), "an order queued before the floors holds none");
         var other = new NodeRecord { Id = "n-2", Name = "lab-b", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 32 * GiB, Devices = [Device("gpu-0")] };
-        Assert.That(Placement.Room(medium, menu, [node, other], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "another node's pool is its own");
+        Assert.That(Placement.Room(medium, [node, other], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "another node's pool is its own");
         var silent = new NodeRecord { Id = "n-3", Name = "lab-c", AccountId = "t-1", State = NodeStates.Up, Devices = [Device("gpu-0"), Device("gpu-1")] };
-        Assert.That(Placement.Room(small, menu, [silent], []), Is.EqualTo((false, false)),
+        Assert.That(Placement.Room(small, [silent], []), Is.EqualTo((false, false)),
             "a node whose readings name no host memory gives no size with a floor: a build from before it said, held anyway");
-        Assert.That(Placement.Room(small with { HostMemoryBytes = null }, menu, [silent], []), Is.EqualTo((true, true)), "a size with no floor asks nothing of it");
+        Assert.That(Placement.Room(small with { HostMemoryBytes = null }, [silent], []), Is.EqualTo((true, true)), "a size with no floor asks nothing of it");
     }
 
     [Test]
@@ -182,7 +181,6 @@ public class ReviewTests
         var medium = new Size("medium", null, 24 * GiB, new Compute("cuda", "12.8"), 24 * GiB, 1, 0.00011, null);
         var large = new Size("large", null, 32 * GiB, new Compute("cuda", "12.8"), 28 * GiB, 1, 0.00019, null);
         var xlarge = new Size("xlarge", null, 80 * GiB, new Compute("cuda", "12"), 128 * GiB, 1, 0.0006, null);
-        var menu = new Menu { Sizes = [small, medium, large, xlarge] };
         JsonObject Device(string id, long bytes, string state = "free") => new()
         {
             ["id"] = id, ["memory"] = new JsonObject { ["total_bytes"] = bytes, ["free_bytes"] = bytes },
@@ -192,7 +190,7 @@ public class ReviewTests
         Order Live(string node, string device, long floor) => new() { Id = Guid.NewGuid().ToString(), AccountId = "t-2", Size = "x", NodeId = node, Device = device, HostMemoryBytes = floor };
         var cam = new NodeRecord { Id = "n-1", Name = "cam-01", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 30 * GiB, Devices = [Device("gpu-0", 34190917632L)] };
         var lab = new NodeRecord { Id = "n-2", Name = "lab-a", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 40 * GiB, Devices = [Device("gpu-0", 24 * GiB), Device("gpu-1", 24 * GiB)] };
-        (int, int)[] Counts(IReadOnlyList<NodeRecord> nodes, IReadOnlyList<Order> live) => menu.Sizes.Select(s => Placement.Count(s, menu, nodes, live)).ToArray();
+        (int, int)[] Counts(IReadOnlyList<NodeRecord> nodes, IReadOnlyList<Order> live) => new[] { small, medium, large, xlarge }.Select(s => Placement.Count(s, nodes, live)).ToArray();
 
         Assert.That(Counts([cam, lab], []), Is.EqualTo(new[] { (3, 3), (3, 2), (1, 1), (0, 0) }),
             "the 5090 serves small, medium and large; lab-a's two 24 GB cards serve small and medium, but its 40 GiB hold one medium job at a time");
@@ -200,13 +198,13 @@ public class ReviewTests
             "the 5090 booked for small is gone from medium and large too");
         Assert.That(Counts([cam, lab], [Live("n-2", "gpu-0", 24 * GiB)]), Is.EqualTo(new[] { (3, 2), (3, 1), (1, 1), (0, 0) }),
             "lab-a's 16 GiB left hold one more small job, not medium");
-        Assert.That(Placement.Room(medium, menu, [lab], [Live("n-2", "gpu-0", 24 * GiB)]).AvailableNow, Is.False, "and get-menu's available_now says the same");
+        Assert.That(Placement.Room(medium, [lab], [Live("n-2", "gpu-0", 24 * GiB)]).AvailableNow, Is.False, "and get-menu's available_now says the same");
 
         cam.Devices = [Device("gpu-0", 34190917632L, "busy")];
-        Assert.That(Placement.Count(large, menu, [cam], []), Is.EqualTo((1, 0)), "a card its owner is using serves large, and is not free");
+        Assert.That(Placement.Count(large, [cam], []), Is.EqualTo((1, 0)), "a card its owner is using serves large, and is not free");
         cam.State = NodeStates.Lost;
-        Assert.That(Placement.Count(large, menu, [cam], []), Is.EqualTo((0, 0)), "a node that is not up serves nothing now");
-        Assert.That(Placement.Room(large, menu, [cam], []), Is.EqualTo((true, false)), "though its size is still offered");
+        Assert.That(Placement.Count(large, [cam], []), Is.EqualTo((0, 0)), "a node that is not up serves nothing now");
+        Assert.That(Placement.Room(large, [cam], []), Is.EqualTo((true, false)), "though its size is still offered");
     }
 
     [Test]
