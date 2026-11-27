@@ -298,6 +298,12 @@ print("ok: run-job refuses an image under stacks/ the catalogue does not pin, na
 node_name = "e2e-pull"
 node_id, node_key = keyed_node(owner, node_name)
 up(owner, node_name, node_id, node_key)
+# The market marks the node up before the telemetry index serves the card its readings report, which run-job's Model is checked against.
+deadline = time.time() + 30
+while not any(m.get("model") == "NVIDIA A100 80GB PCIe" for m in (http("GET", f"{API}/api/best/tenants/{owner}/queries/get-menu", headers={"X-Api-Key": owner_key})[1] or {}).get("own_models", [])):
+    if time.time() > deadline:
+        fail("get-menu's own_models never listed the node's card")
+    time.sleep(0.5)
 order = str(uuid.uuid4())
 s, r = command(owner, "run-job", "RunJob", {"CorrelationId": order, "TenantId": owner, "Model": "NVIDIA A100 80GB PCIe", "Image": image, "Args": ["true"]}, owner_key)
 if s != 201:
@@ -341,11 +347,17 @@ if s != 200 or not layered.get("layers"):
     fail(f"the lane could not read its image's manifest: {s}")
 image_bytes = sum(layer["size"] for layer in layered["layers"])
 up(owner, node_name, node_id, node_key, bound=1)
-s, board = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/get-market-board", headers={"X-Api-Key": PLATFORM_KEY})
-if s != 200:
-    fail(f"get-market-board answered {s}")
-ordered = next((o for o in board["orders"] if o["order"] == order), None)
-pull_node = next((n for n in board["nodes"] if n["node_id"] == node_id), None)
+# The node is up already, so up() returns at once: the board joins its readings once the telemetry index serves the new bound.
+deadline = time.time() + 30
+while True:
+    s, board = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/get-market-board", headers={"X-Api-Key": PLATFORM_KEY})
+    if s != 200:
+        fail(f"get-market-board answered {s}")
+    ordered = next((o for o in board["orders"] if o["order"] == order), None)
+    pull_node = next((n for n in board["nodes"] if n["node_id"] == node_id), None)
+    if (pull_node and pull_node.get("image_bound_bytes") == 1) or time.time() > deadline:
+        break
+    time.sleep(0.5)
 if not ordered or ordered.get("image_bytes") != image_bytes or not pull_node or pull_node.get("image_bound_bytes") != 1:
     fail(f"the board does not show the order's image_bytes {image_bytes} and the node's bound of 1: {ordered} {pull_node and pull_node.get('image_bound_bytes')}")
 print(f"ok: the board shows the order's image as {image_bytes} bytes, its manifest's layers, and the node's bound of 1 byte")
