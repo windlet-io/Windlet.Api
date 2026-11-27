@@ -566,12 +566,13 @@ public class StackTests
                 new { name = "unversioned", title = "No contract", description = "Runs.", image = "busybox", args = new[] { "echo" }, deadline_seconds = 60 },
                 new { name = "no-dir", title = "Resumes badly", description = "Runs.", image = "busybox", args = new[] { "echo" }, deadline_seconds = 60, contract = "1.0", resume = new[] { "--from" } }
             },
+            stacks = new[] { new { name = "sized", description = "Named a size.", image = "registry.windlet.io/stacks/sized@sha256:" + new string('a', 64), model = new { name = "M", licence = "MIT", source = "https://x" }, size = "small", usage = new { args = "a", output = "b", example_args = new[] { "c" } } } },
             servers = new[] { new { name = "later", title = "Later", description = "Serves.", image = ServerImage, loads = "a.pt", args = new[] { "{file}" }, port = 8000, deadline_seconds = 60, disk_bytes = 1L << 30, contract = "9" } }
         }));
         try
         {
             var refused = Assert.Throws<InvalidDataException>(() => StackCatalogue.Load(file))!;
-            Assert.That(refused.Message, Does.Contain("unversioned: names no contract").And.Contain("no-dir: resume does not hold {dir}").And.Contain("later: contract 9").And.Not.Contain("fine:"));
+            Assert.That(refused.Message, Does.Contain("unversioned: names no contract").And.Contain("no-dir: resume does not hold {dir}").And.Contain("later: contract 9").And.Contain("sized: names no memory_bytes").And.Not.Contain("fine:"), "a stack that still names a menu size and no device memory is refused (spec#373)");
         }
         finally
         {

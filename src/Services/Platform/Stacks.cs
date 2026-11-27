@@ -22,7 +22,11 @@ public sealed record Stack(
     StackModel Model,
     long MemoryBytes,
     StackUsage Usage,
-    string? Measured = null);
+    string? Measured = null)
+{
+    /// <summary>Why the stack is not one an order could take as it is, naming it, or null: it names the device memory it needs, an own card's floor.</summary>
+    public string? Fault() => MemoryBytes > 0 ? null : $"{Name}: names no memory_bytes, the device memory it needs";
+}
 
 /// <summary>
 /// A runtime every node keeps (spec#161): an image a stack, or an account's own image, is built <c>FROM</c>, so a node that holds
@@ -164,7 +168,7 @@ public sealed class StackCatalogue
     {
         if (!File.Exists(path)) return new StackCatalogue();
         var catalogue = JsonSerializer.Deserialize<StackCatalogue>(File.ReadAllText(path), Menu.Json) ?? new StackCatalogue();
-        var faults = catalogue.Templates.Select(t => t.Fault()).Concat(catalogue.Servers.Select(s => s.Fault())).OfType<string>().ToList();
+        var faults = catalogue.Stacks.Select(s => s.Fault()).Concat(catalogue.Templates.Select(t => t.Fault())).Concat(catalogue.Servers.Select(s => s.Fault())).OfType<string>().ToList();
         if (faults.Count > 0) throw new InvalidDataException($"{path}: {string.Join("; ", faults)}");
         return catalogue;
     }

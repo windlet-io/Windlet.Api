@@ -246,7 +246,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-order",
             Version: "1.0",
-            Description: "One order of the account by its id, as get-orders shows it, however old: its phase, outcome and reason once ended, the size or what it asked (asked), the receipt, the image it ran (never its args) and who placed it (ordered_by, the member's id, which list-workspace-members names; ordered_by_kind, person or agent; and the agent's key and its label). Read it to follow one order without paging the list. Parameter: order, the id run-job's answer gave as its correlationId (get-orders lists them). An order of another account reads as none.",
+            Description: "One order of the account by its id, as get-orders shows it, however old: its phase, outcome and reason once ended, what it asked (asked: own, for an order by one of the account's own cards; an order taken before spec#373 reads by the size, offer or filter it was taken by), the receipt, the image it ran (never its args) and who placed it (ordered_by, the member's id, which list-workspace-members names; ordered_by_kind, person or agent; and the agent's key and its label). Read it to follow one order without paging the list. Parameter: order, the id run-job's answer gave as its correlationId (get-orders lists them). An order of another account reads as none.",
             ParametersSchema: $$"""
                 {
                   "description": "One order of the account.",

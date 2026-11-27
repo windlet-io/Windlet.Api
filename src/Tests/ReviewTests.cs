@@ -11,6 +11,9 @@ namespace Windlet.Tests;
 [TestFixture]
 public class ReviewTests
 {
+    private static (bool Offered, bool AvailableNow) Room(Size size, IReadOnlyList<NodeRecord> nodes, IReadOnlyList<Order> live) =>
+        (Placement.Offered(size, nodes), Placement.Count(size, nodes, live).Free > 0);
+
     private WindletServerFactory _factory = null!;
 
     [SetUp]
@@ -160,17 +163,17 @@ public class ReviewTests
         var node = new NodeRecord { Id = "n-1", Name = "lab-a", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 48 * GiB, Devices = [Device("gpu-0"), Device("gpu-1"), Device("gpu-2")] };
         Order Live(string device, long? floor, string nodeId = "n-1") => new() { Id = Guid.NewGuid().ToString(), AccountId = "t-2", Size = "x", NodeId = nodeId, Device = device, HostMemoryBytes = floor };
 
-        Assert.That(Placement.Room(medium, [node], []), Is.EqualTo((true, true)));
-        Assert.That(Placement.Room(medium, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, false)), "16 GiB left of 48, two devices free");
-        Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "small's 16 GiB still fits");
-        Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", 16 * GiB)]), Is.EqualTo((true, false)), "the pool is all held, a device still free");
-        Assert.That(Placement.Room(small, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", null)]), Is.EqualTo((true, true)), "an order queued before the floors holds none");
+        Assert.That(Room(medium, [node], []), Is.EqualTo((true, true)));
+        Assert.That(Room(medium, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, false)), "16 GiB left of 48, two devices free");
+        Assert.That(Room(small, [node], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "small's 16 GiB still fits");
+        Assert.That(Room(small, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", 16 * GiB)]), Is.EqualTo((true, false)), "the pool is all held, a device still free");
+        Assert.That(Room(small, [node], [Live("gpu-0", 32 * GiB), Live("gpu-1", null)]), Is.EqualTo((true, true)), "an order queued before the floors holds none");
         var other = new NodeRecord { Id = "n-2", Name = "lab-b", AccountId = "t-1", State = NodeStates.Up, HostMemoryBytes = 32 * GiB, Devices = [Device("gpu-0")] };
-        Assert.That(Placement.Room(medium, [node, other], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "another node's pool is its own");
+        Assert.That(Room(medium, [node, other], [Live("gpu-0", 32 * GiB)]), Is.EqualTo((true, true)), "another node's pool is its own");
         var silent = new NodeRecord { Id = "n-3", Name = "lab-c", AccountId = "t-1", State = NodeStates.Up, Devices = [Device("gpu-0"), Device("gpu-1")] };
-        Assert.That(Placement.Room(small, [silent], []), Is.EqualTo((false, false)),
+        Assert.That(Room(small, [silent], []), Is.EqualTo((false, false)),
             "a node whose readings name no host memory gives no size with a floor: a build from before it said, held anyway");
-        Assert.That(Placement.Room(small with { HostMemoryBytes = null }, [silent], []), Is.EqualTo((true, true)), "a size with no floor asks nothing of it");
+        Assert.That(Room(small with { HostMemoryBytes = null }, [silent], []), Is.EqualTo((true, true)), "a size with no floor asks nothing of it");
     }
 
     [Test]
@@ -198,13 +201,13 @@ public class ReviewTests
             "the 5090 booked for small is gone from medium and large too");
         Assert.That(Counts([cam, lab], [Live("n-2", "gpu-0", 24 * GiB)]), Is.EqualTo(new[] { (3, 2), (3, 1), (1, 1), (0, 0) }),
             "lab-a's 16 GiB left hold one more small job, not medium");
-        Assert.That(Placement.Room(medium, [lab], [Live("n-2", "gpu-0", 24 * GiB)]).AvailableNow, Is.False, "and get-menu's available_now says the same");
+        Assert.That(Room(medium, [lab], [Live("n-2", "gpu-0", 24 * GiB)]).AvailableNow, Is.False, "and get-menu's available_now says the same");
 
         cam.Devices = [Device("gpu-0", 34190917632L, "busy")];
         Assert.That(Placement.Count(large, [cam], []), Is.EqualTo((1, 0)), "a card its owner is using serves large, and is not free");
         cam.State = NodeStates.Lost;
         Assert.That(Placement.Count(large, [cam], []), Is.EqualTo((0, 0)), "a node that is not up serves nothing now");
-        Assert.That(Placement.Room(large, [cam], []), Is.EqualTo((true, false)), "though its size is still offered");
+        Assert.That(Room(large, [cam], []), Is.EqualTo((true, false)), "though its size is still offered");
     }
 
     [Test]

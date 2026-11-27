@@ -5,17 +5,15 @@ namespace Windlet.Services.Platform;
 
 /// <summary>
 /// What get-menu's own_models says of a card, from its floors (<see cref="OwnCard"/>), read off the account's nodes the index holds: offered when some node holding a key has the floors' host memory in the pool its jobs share and a device that meets its floors, available now when such a device is on a node that is up
-/// and neither draining to upgrade itself nor held for a contract below the platform's (spec#134), is free and runs no live order, and the node's pool, less the host memory floors of its live orders, still holds the size's. The
+/// and neither draining to upgrade itself nor held for a contract below the platform's (spec#134), is free and runs no live order, and the node's pool, less the host memory floors of its live orders, still holds the floors'. The
 /// same rules market-pm places by (Windlet.ProcessManagers, its Fit), on the nodes on the market (a node of the fleet once opened, one
 /// registered on an account until closed); market-pm decides, this only answers the menu.
 /// </summary>
 public static class Placement
 {
-    public static (bool Offered, bool AvailableNow) Room(Size size, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
-    {
-        var offered = keyedNodes.Where(n => n.OnMarket && Gives(n, size)).Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
-        return (offered, Count(size, keyedNodes, livePlaced, pendingOutputs).Free > 0);
-    }
+    /// <summary>Whether some node on the market gives the floors' host memory and has a device that meets them, up or not: what <see cref="ShortOf"/> answers for.</summary>
+    public static bool Offered(Size size, IReadOnlyList<NodeRecord> keyedNodes) =>
+        keyedNodes.Where(n => n.OnMarket && Gives(n, size)).Any(n => n.Devices.OfType<JsonObject>().Any(d => Fits(d, size)));
 
     /// <summary>
     /// Whether a node may ever be given an order of a size: on the market, holding a key and giving its host memory (<see cref="Gives"/>),
@@ -90,7 +88,7 @@ public static class Placement
     /// </summary>
     public static IReadOnlyList<string> ShortOf(Size size, IReadOnlyList<NodeRecord> keyedNodes, IReadOnlyList<Order> livePlaced, IReadOnlyList<Order>? pendingOutputs = null)
     {
-        if (!Room(size, keyedNodes, livePlaced, pendingOutputs).Offered || Count(size, keyedNodes, livePlaced, pendingOutputs).Free > 0) return [];
+        if (!Offered(size, keyedNodes) || Count(size, keyedNodes, livePlaced, pendingOutputs).Free > 0) return [];
         var reasons = new HashSet<string>(StringComparer.Ordinal);
         var up = keyedNodes.Where(n => n.OnMarket && n.State == NodeStates.Up && Gives(n, size)).ToList();
         foreach (var node in up)

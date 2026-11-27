@@ -17,7 +17,7 @@ public static class FleetQueries
 
     private const string OrderSchema = """
         { "type": "object", "properties": {
-          "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size an order taken before spec#373 by size was ordered by; null on any other" }, "asked": { "type": ["string", "null"], "description": "The offer or filter an order by one asked for (spec#252); null for an order by size" }, "phase": { "type": "string", "enum": ["queued", "pulling", "running"] },
+          "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size an order taken before spec#373 by size was ordered by; null on any other" }, "asked": { "type": ["string", "null"], "description": "own for an order by one of the account's own cards; the offer or filter an order taken before spec#373 asked for; null for one taken by size" }, "phase": { "type": "string", "enum": ["queued", "pulling", "running"] },
           "device": { "type": ["string", "null"] }, "started_at": { "type": ["string", "null"], "format": "date-time" } } }
         """;
 
@@ -56,7 +56,7 @@ public static class FleetQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-fleet",
             Version: "1.0",
-            Description: "Every node: the fleet's (onboarded by an administrator) and those registered on an account, each with its id, its owner (kind fleet, or hosted with the host's account), its account, its status on the market (onboarding, onboarded, open, closed, retired; none for a node registered on an account, which is on the market until closed), whether it is heard (state up or lost), whether it holds a key, its build (the commit it was built from, as its readings said; null when they did not), its link (its network interface's nominal speed, and how fast it downloaded from the platform's registry and when, which only an older build measured; null when it did not say), its hardware as it last reported it (a MIG card as its instances), its free disk and the orders on it that are not ended, with the account that ordered each, its size, its phase (queued once placed, then pulling and running) and the device it holds. Takes no parameters.",
+            Description: "Every node: the fleet's (onboarded by an administrator) and those registered on an account, each with its id, its owner (kind fleet, or hosted with the host's account), its account, its status on the market (onboarding, onboarded, open, closed, retired; none for a node registered on an account, which is on the market until closed), whether it is heard (state up or lost), whether it holds a key, its build (the commit it was built from, as its readings said; null when they did not), its link (its network interface's nominal speed, and how fast it downloaded from the platform's registry and when, which only an older build measured; null when it did not say), its hardware as it last reported it (a MIG card as its instances), its free disk and the orders on it that are not ended, with the account that ordered each, what it asked, its phase (queued once placed, then pulling and running) and the device it holds. Takes no parameters.",
             ParametersSchema: $$"""
                 {
                   "description": "Every node. Takes no parameters.",
@@ -102,7 +102,7 @@ public static class FleetQueries
                       "orders": { "type": "array" },
                       "jobs_truncated": { "type": "boolean", "description": "True only when an ended order is left out: jobs lists every live order and the newest 200 orders of the node" },
                       "jobs": { "type": "array", "items": { "type": "object", "properties": {
-                        "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size an order taken before spec#373 by size was ordered by; null on any other" }, "asked": { "type": ["string", "null"], "description": "The offer or filter an order by one asked for (spec#252); null for an order by size" }, "phase": { "type": "string" }, "device": { "type": ["string", "null"] },
+                        "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size an order taken before spec#373 by size was ordered by; null on any other" }, "asked": { "type": ["string", "null"], "description": "own for an order by one of the account's own cards; the offer or filter an order taken before spec#373 asked for; null for one taken by size" }, "phase": { "type": "string" }, "device": { "type": ["string", "null"] },
                         "image": { "type": "string" }, "queued_at": { "type": "string", "format": "date-time" }, "placed_at": { "type": ["string", "null"], "format": "date-time" },
                         "started_at": { "type": ["string", "null"], "format": "date-time" }, "ended_at": { "type": ["string", "null"], "format": "date-time" },
                         "outcome": { "type": ["string", "null"] }, "reason": { "type": ["string", "null"] } } } },
