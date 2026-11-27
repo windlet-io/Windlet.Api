@@ -318,9 +318,9 @@ public static class PageContextQueries
             ["workloads"] = new JsonArray(workloads.Select(w => (JsonNode)w).ToArray())
         };
         return new Page(
-            node is null ? "A node's page, but this account has no such node, or it could not be read just now." : "One node's page: its state, its devices, the sizes they sell as, and the workloads on it. \"This node\" is this one. Another account's workload on it is not theirs to read.",
+            node is null ? "A node's page, but this account has no such node, or it could not be read just now." : "One node's page: its state, its devices and the workloads on it. \"This node\" is this one. Another account's workload on it is not theirs to read.",
             shows, [], [],
-            node is null ? [] : [ReadOf("get-node", new JsonObject { ["node"] = view.Node }, "The node in full, with its devices and what stops the next size.")]);
+            node is null ? [] : [ReadOf("get-node", new JsonObject { ["node"] = view.Node }, "The node in full, with its devices and readings.")]);
     }
 
     private static Page NodeKeysPage(JsonObject? profile) => new(

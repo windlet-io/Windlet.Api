@@ -14,7 +14,7 @@ registry.windlet.io. A node's get-pull-credential with runtime= is RUNTIME_NOT_L
 an account's key is given none (spec#161); that a listed runtime's pull is of stacks/<its name> alone is StackTests', and the
 loop below checks it too on a registry that lists one. The first account's node then reports an image bound of one byte
 (spec#163): get-market-board shows it, and the order's image_bytes as the registry's manifest sums its layers; with no other node of
-the account's holding the card, a second order of the image is refused at run-job naming both sizes.
+the account's holding the card, a second order of the image is refused at run-job naming its size and the largest a node takes.
 Docker runs on a
 config of the run's own, so no login of the person's is touched. Free, under a minute.
 

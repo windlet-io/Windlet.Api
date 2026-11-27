@@ -20,7 +20,7 @@ public interface ILiveListener : IDisposable
 /// every node's readings go on the admin lane's, at most once a second a node; an order's inputs being fetched go on its account's
 /// and the admin lane's, with each reading that names them; the device a started order runs on goes on that order's account's
 /// alone, at most once a second an order, naming the order and never the node, the host or the device (spec#279); an account's own nodes'
-/// readings go on its streams too, as get-node shows them, at most once a second a node and again when a menu moves their sizes (spec#280);
+/// readings go on its streams too, as get-node shows them, at most once a second a node (spec#280);
 /// an order's new log lines go on its account's as they land (spec#281); an agent key's use goes on its account's, at most once a minute a
 /// key (spec#284). None is a fact: none has an id, so a
 /// Last-Event-ID stays the facts' place, and none is in GET /events.
