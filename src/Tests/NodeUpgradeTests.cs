@@ -53,11 +53,11 @@ public class NodeUpgradeTests
         return (await Testbed.Json(sent)).GetProperty("answer");
     }
 
-    private async Task<bool> SmallAvailableNow()
+    private async Task<bool> CardFree()
     {
-        using var anyone = _factory.CreateClient();
-        var menu = await Testbed.Json(await anyone.GetAsync("/api/best/public/queries/get-menu"));
-        return menu.GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small").GetProperty("available_now").GetBoolean();
+        using var owner = _factory.WithSession(_host);
+        var menu = await Testbed.Json(await owner.GetAsync($"/api/best/tenants/{_host}/queries/get-menu"));
+        return menu.GetProperty("own_models").EnumerateArray().Any(m => m.GetProperty("devices_free").GetInt32() > 0);
     }
 
     private async Task<(bool Owner, bool Fleet, bool Board)> Draining()
@@ -117,15 +117,15 @@ public class NodeUpgradeTests
         await Report();
         _factory.Market.Up(_host, _node);
         Assert.That(await Draining(), Is.EqualTo((false, false, false)));
-        Assert.That(await SmallAvailableNow(), Is.True);
+        Assert.That(await CardFree(), Is.True);
 
         await Report(draining: true);
         Assert.That(await Draining(), Is.EqualTo((true, true, true)));
-        Assert.That(await SmallAvailableNow(), Is.False, "no order is started on a node about to restart");
+        Assert.That(await CardFree(), Is.False, "no order is started on a node about to restart");
 
         await Report(draining: false);
         Assert.That(await Draining(), Is.EqualTo((false, false, false)));
-        Assert.That(await SmallAvailableNow(), Is.True);
+        Assert.That(await CardFree(), Is.True);
     }
 
     private async Task<(JsonElement Owner, JsonElement Fleet, bool Board)> Held()
@@ -150,12 +150,12 @@ public class NodeUpgradeTests
         Assert.That((owner.GetProperty("contract").GetInt32(), fleet.GetProperty("contract").GetInt32(), board), Is.EqualTo((0, 0, true)));
         Assert.That(owner.GetProperty("held").GetString(), Is.EqualTo(answer.GetProperty("held").GetString()));
         Assert.That(fleet.GetProperty("held").GetString(), Is.EqualTo(answer.GetProperty("held").GetString()));
-        Assert.That(await SmallAvailableNow(), Is.False, "up and counted, never placed on");
+        Assert.That(await CardFree(), Is.False, "up and counted, never placed on");
 
         Assert.That((await Report()).GetProperty("held").ValueKind, Is.EqualTo(JsonValueKind.Null), "upgraded: served at its next readings");
         (owner, _, board) = await Held();
         Assert.That((owner.GetProperty("contract").GetInt32(), owner.GetProperty("held").ValueKind, board), Is.EqualTo((2, JsonValueKind.Null, false)));
-        Assert.That(await SmallAvailableNow(), Is.True);
+        Assert.That(await CardFree(), Is.True);
     }
 
     [Test]
@@ -166,7 +166,7 @@ public class NodeUpgradeTests
         Assert.That(answer.GetProperty("held").ValueKind, Is.EqualTo(JsonValueKind.Null));
         var (owner, _, board) = await Held();
         Assert.That((owner.GetProperty("contract").GetInt32(), owner.GetProperty("held").ValueKind, board), Is.EqualTo((1, JsonValueKind.Null, false)));
-        Assert.That(await SmallAvailableNow(), Is.True);
+        Assert.That(await CardFree(), Is.True);
     }
 
     [Test]

@@ -1,8 +1,8 @@
 """OWN CARDS (spec#291, the private fleet): through the API, Windlet.Accounting, Windlet.Market, Windlet.Synchroniser and market-pm.
 
 An administrator sets market.own_nodes_only to 0, so that the rule under test is the order's own and not the setting's. Two throwaway accounts are keyed through the bus.
-1. A stranger brings up a node with a free H100, a card no menu offer names. The first account, with no node, is refused an order by that model, told to register a machine with register-node.
-2. The account brings up its own node with the same card. Its get-menu lists it under own_models, up and free. The public surface lists none.
+1. A stranger brings up a node with a free H100. The first account, with no node, is refused an order by that model, told to register a machine with register-node.
+2. The account brings up its own node with the same card. Its get-menu lists it under own_models, up and free. The public surface serves no menu.
 3. Its order by the model, written in another case, goes to its own node, holding market.own_job_memory_bytes of its job memory (spec#312). The receipt says own at price 0, and the model shows taken on its menu.
 4. A second order by the model waits while the stranger's card stays free. It is never placed there.
 5. A model the account has none of is refused, naming the account's own, and so is a Model beside a Size.
@@ -191,10 +191,8 @@ print(f"ok: {SETTING} is 0 (it was {found}, and is put back at exit)", flush=Tru
 
 renter, renter_key = keyed_account()
 stranger, stranger_key = keyed_account()
-if named := [o["id"] for o in menu(renter, renter_key)["offers"] if "H100" in (o.get("model") or "")]:
-    fail(f"the lane needs a card no offer names, and {named} name an H100")
 strangers, _, stranger_report = up_node(stranger, "strangers-h100", "GPU-stranger-0")
-print("ok: a stranger's node is up with a free H100, a card no offer names", flush=True)
+print("ok: a stranger's node is up with a free H100", flush=True)
 
 refused("an order by a model only a stranger's node has", run_job(renter, renter_key, {"Model": H100})[1], "Model", "register-node")
 if menu(renter, renter_key)["own_models"]:
@@ -208,11 +206,11 @@ if (listed["model"], listed["memory_bytes"], listed["compute"]["api"]) != (H100,
 if listed["disk_bytes"] != own_disk():
     fail(f"own_models' disk is not market.own_disk_bytes ({own_disk()}): {listed['disk_bytes']}")
 s, public = http("GET", f"{API}/api/best/public/queries/get-menu")
-if s != 200 or public.get("own_models"):
-    fail(f"the public surface lists own models: {s} {str(public.get('own_models'))[:200]}")
+if s != 404:
+    fail(f"the public surface serves a menu: {s} {str(public)[:200]}")
 if "own-h100" in json.dumps(listed) or own in json.dumps(listed) or "GPU-own-0" in json.dumps(listed):
     fail(f"own_models names the node or the device: {listed}")
-print("ok: get-menu lists the card by its model, one up and free, with market.own_disk_bytes as its disk; the public surface lists none", flush=True)
+print("ok: get-menu lists the card by its model, one up and free, with market.own_disk_bytes as its disk; the public surface serves no menu", flush=True)
 
 first, answer = run_job(renter, renter_key, {"Model": " nvidia h100 80gb HBM3"})
 if answer[0] != 201:
@@ -241,7 +239,7 @@ for _ in range(4):
 print(f"ok: with {SETTING} off and the stranger's H100 free, a second order waits 20 s for the account's own card", flush=True)
 
 refused("an order by a model the account has none of", run_job(renter, renter_key, {"Model": "NVIDIA L40S"})[1], "Model", H100)
-refused("a Model beside a Size", run_job(renter, renter_key, {"Model": H100, "Size": "small"})[1], "one of Model, Offer, Filter or Size")
+refused("a Model beside a Size", run_job(renter, renter_key, {"Model": H100, "Size": "small"})[1], "Size")
 print("ok: a model the account has none of is refused naming its own, and so is a Model beside a Size", flush=True)
 
 fact(renter, "own-h100", node_key, "JobFinished", first, {"exit_code": 0})

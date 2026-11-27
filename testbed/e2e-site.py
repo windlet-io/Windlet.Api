@@ -58,12 +58,10 @@ if etag:
 s, h, _ = get(f"{API}/.well-known/best?access_token=x")
 check("no-store" in h.get("Cache-Control", "") and not h.get("ETag"), f"a manifest URL with a query string is no-store, with no ETag ({h.get('Cache-Control')}, {h.get('ETag')})")
 
-s, _, body = get(f"{API}/api/best/public/queries/get-menu")
-menu = json.loads(body) if s == 200 else {}
-listed = [o["id"] for o in menu.get("offers", [])] + [f["id"] for f in menu.get("filters", [])]
-check(s == 200, f"the public menu answers ({s})")
-if PROD:
-    check(not listed, f"the public menu lists nothing while market.own_nodes_only holds ({', '.join(listed) or 'empty'})")
+s, _, _ = get(f"{API}/api/best/public/queries/get-menu")
+check(s == 404, f"the public surface serves no menu: it is an account's own (spec#373) ({s})")
+s, _, body = get(f"{API}/api/best/public/queries")
+check(s == 200 and "get-onboarding-info" in body, f"the public surface answers its queries ({s})")
 
 s, _, page = get(f"{SITE}/")
 check(s == 200, f"the home page answers 200 ({s})")

@@ -82,7 +82,8 @@ public class NodeTests
         var queries = (await Testbed.Json(await _node.GetAsync($"{Surface}/queries"))).GetProperty("queries").EnumerateArray().Select(q => q.GetProperty("schema").GetString()).ToList();
         Assert.That(queries, Does.Not.Contain("get-account").And.Not.Contain("get-usage"), "the account's reads are not the node's");
         Assert.That((await _node.GetAsync($"{Surface}/queries/get-account")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
-        Assert.That((await _node.GetAsync($"{Surface}/queries/get-menu")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "a public read answers everyone");
+        Assert.That((await _node.GetAsync($"{Surface}/queries/get-onboarding-info")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "a public read answers everyone");
+        Assert.That((await _node.GetAsync($"{Surface}/queries/get-menu")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK), "the account's menu is not the node's to read");
 
         var notMe = await _node.PostAsync($"{Surface}/commands",
             Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = _account, Node = "someone-else", Devices = Array.Empty<object>() }));

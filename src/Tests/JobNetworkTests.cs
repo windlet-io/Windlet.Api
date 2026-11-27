@@ -136,17 +136,15 @@ public class JobNetworkTests
     }
 
     [Test]
-    public async Task What_a_node_says_it_offers_reaches_the_board_and_the_menu_and_a_node_that_says_nothing_offers_nothing()
+    public async Task What_a_node_says_it_offers_reaches_the_board_and_the_menu_lists_the_sites()
     {
         await Node("lab-a", null);
         var menu = await Menu();
-        Assert.That(menu.GetProperty("job_network").GetProperty("sizes").GetArrayLength(), Is.Zero);
         Assert.That(menu.GetProperty("job_network").GetProperty("sites").EnumerateArray().Select(s => s.GetString()), Does.Contain("pypi.org"));
         Assert.That((await Board()).GetProperty("nodes").EnumerateArray().Single().GetProperty("job_network").GetBoolean(), Is.False);
 
         await Node("lab-b", true);
-        Assert.That((await Menu()).GetProperty("job_network").GetProperty("sizes").EnumerateArray().Select(s => s.GetString()), Does.Contain("small"));
-        Assert.That((await Menu()).GetProperty("job_network").GetProperty("offers").EnumerateArray().Select(s => s.GetString()), Is.EqualTo(new[] { "a100-80gb" }), "spec#267");
+        Assert.That((await Menu()).GetProperty("job_network").EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "sites" }), "no size or offer: get-node says which of the account's nodes give it (spec#373)");
         var board = (await Board()).GetProperty("nodes").EnumerateArray().ToDictionary(n => n.GetProperty("name").GetString()!, n => n.GetProperty("job_network").GetBoolean());
         Assert.That((board["lab-a"], board["lab-b"]), Is.EqualTo((false, true)));
     }

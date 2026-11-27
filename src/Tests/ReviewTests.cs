@@ -287,7 +287,7 @@ public class ReviewTests
         }
         Assert.That((await agent.GetAsync($"/api/best/tenants/{a}/queries/get-orders?limit=5&phase=ended")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
         using var anyone = _factory.CreateClient();
-        Assert.That((await anyone.GetAsync("/api/best/public/queries/get-menu?cloud=x")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That((await anyone.GetAsync("/api/best/public/queries/get-onboarding-info?cloud=x")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
     }
 
     [Test]
@@ -428,7 +428,7 @@ public class ReviewTests
     public async Task A_public_query_ignores_the_token_a_client_carries()
     {
         using var anyone = _factory.CreateClient();
-        Assert.That((await anyone.GetAsync("/api/best/public/queries/get-menu?access_token=abc")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That((await anyone.GetAsync("/api/best/public/queries/get-onboarding-info?access_token=abc")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
 
     [Test]

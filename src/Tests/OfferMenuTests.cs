@@ -8,8 +8,7 @@ namespace Windlet.Tests;
 /// <summary>
 /// The menu as offers by GPU model and the size filters that group them (behavioralstate/spec#249, #251): a card counts under the one
 /// offer that names it and under every filter that accepts that offer when it meets the filter's own floors (spec#268), never by its
-/// memory alone, and get-menu tells each offer's model,
-/// and price and no speed, and each filter's price range, never a host or a device.
+/// memory alone. get-menu no longer lists them (spec#373); the market still places an order queued by one.
 /// </summary>
 public class OfferMenuTests
 {
@@ -36,20 +35,6 @@ public class OfferMenuTests
     private static Offer OfferOf(string id) => Shipped.Offers.Single(o => o.Id == id);
 
     private static (int Devices, int Free) Count(Offer offer, NodeRecord node, params Order[] live) => Placement.Count(offer.Floors, Shipped, [node], live);
-
-    private static JsonObject View(IReadOnlyList<NodeRecord> nodes, bool counts, params Order[] live)
-    {
-        var view = Views.MenuView(Shipped, size =>
-        {
-            var (offered, available) = Placement.Room(size, Shipped, nodes, live);
-            var (devices, free) = Placement.Count(size, Shipped, nodes, live);
-            return (offered, available, devices, free);
-        }, counts, [], [], [], 1, [], shortOf: size => Placement.ShortOf(size, Shipped, nodes, live));
-        return JsonNode.Parse(JsonSerializer.Serialize(view))!.AsObject();
-    }
-
-    private static JsonObject Entry(JsonObject menu, string list, string id) =>
-        menu[list]!.AsArray().OfType<JsonObject>().Single(e => e["id"]!.GetValue<string>() == id);
 
     [Test]
     public void A_filters_orders_are_placed_by_its_own_floors_on_a_card_an_accepted_offer_names_and_the_live_menu_weighs_readings_by_them()
@@ -105,94 +90,6 @@ public class OfferMenuTests
         var small = Node(cards: Rtx5090());
         small.HostMemoryBytes = 16 * GiB;
         Assert.That(Count(OfferOf("rtx-5090"), small), Is.EqualTo((0, 0)), "a pool under the offer's 28 GiB of host memory");
-    }
-
-    [Test]
-    public void Get_menu_tells_each_offer_its_model_title_and_price_by_the_second_and_the_hour_and_no_speed()
-    {
-        var offer = Entry(View([Node(cards: Rtx5090())], counts: false), "offers", "rtx-5090");
-        Assert.That(offer["model"]!.GetValue<string>(), Is.EqualTo("RTX 5090"));
-        Assert.That(offer["title"]!.GetValue<string>(), Is.EqualTo("RTX 5090 · 32 GB · CUDA 12.8"));
-        Assert.That(offer.ContainsKey("speed"), Is.False, "a speed would read as a promise the host's card may not keep");
-        Assert.That(offer["price_per_second"]!.GetValue<double>(), Is.EqualTo(0.00019));
-        Assert.That(offer["price_per_hour"]!.GetValue<double>(), Is.EqualTo(0.684).Within(1e-9));
-        Assert.That(offer["offered"]!.GetValue<bool>() && offer["available_now"]!.GetValue<bool>(), Is.True);
-        Assert.That(offer["free_share"]!.GetValue<double>(), Is.EqualTo(1));
-        Assert.That(offer.ContainsKey("devices"), Is.False, "the public surface never counts the platform's cards (spec#187)");
-        Assert.That(offer.ToJsonString(), Does.Not.Contain("NVIDIA GeForce").And.Not.Contain("gpu-0").And.Not.Contain("cam-01").And.Not.Contain("n-1"));
-    }
-
-    [Test]
-    public void Get_menu_tells_a_filter_its_offers_and_price_range_and_its_room_on_the_cards_they_name()
-    {
-        var menu = View([Node(cards: Rtx5090()), Node(id: "n-2", cards: Card("gpu-0", "NVIDIA GeForce RTX 3090", 25446842368L))], counts: true);
-        var filter = Entry(menu, "filters", "cuda-24gb");
-        Assert.That(filter["offers"]!.AsArray().Select(o => o!.GetValue<string>()), Is.EqualTo(new[] { "rtx-3090", "rtx-4090", "rtx-5090", "a100-80gb" }));
-        Assert.That(filter["price_per_second"]!["low"]!.GetValue<double>(), Is.EqualTo(0.00008));
-        Assert.That(filter["price_per_second"]!["high"]!.GetValue<double>(), Is.EqualTo(0.0006));
-        Assert.That(filter["price_per_hour"]!["low"]!.GetValue<double>(), Is.EqualTo(0.288).Within(1e-9));
-        Assert.That((filter["devices"]!.GetValue<int>(), filter["devices_free"]!.GetValue<int>()), Is.EqualTo((2, 2)));
-        Assert.That(Entry(menu, "filters", "cuda-32gb")["devices"]!.GetValue<int>(), Is.EqualTo(1), "the 3090 is under 32 GB");
-        Assert.That(Entry(menu, "filters", "cuda-80gb")["offered"]!.GetValue<bool>(), Is.False);
-        Assert.That(Entry(menu, "filters", "cuda-80gb")["free_share"], Is.Null);
-    }
-
-    [Test]
-    public void A_node_with_cards_of_two_offers_and_disk_for_one_job_gives_a_filter_one_free_card_not_two()
-    {
-        var node = Node(cards: [Card("gpu-0", "NVIDIA GeForce RTX 3090", 25446842368L), Card("gpu-1", "NVIDIA GeForce RTX 4090", 25446842368L)]);
-        node.FreeDiskBytes = 60 * GiB;
-        var filter = Entry(View([node], counts: true), "filters", "cuda-24gb");
-        Assert.That((filter["devices"]!.GetValue<int>(), filter["devices_free"]!.GetValue<int>()), Is.EqualTo((2, 1)), "the filter's 50 GiB: one job fits in 60");
-        Assert.That(filter["free_share"]!.GetValue<double>(), Is.EqualTo(0.5));
-        Assert.That(Count(OfferOf("rtx-3090"), node), Is.EqualTo((1, 1)), "each offer alone still has its card free");
-
-        node.FreeDiskBytes = 400 * GiB;
-        Assert.That(FilterCount(View([node], counts: true), "cuda-24gb"), Is.EqualTo((2, 2)));
-        Order live = new() { Id = "o-1", AccountId = "t-2", Size = "medium", NodeId = "n-1", Device = "gpu-0", DiskBytes = 50 * GiB, HostMemoryBytes = 24 * GiB };
-        Assert.That(FilterCount(View([node], counts: true, live), "cuda-24gb"), Is.EqualTo((2, 1)), "the 3090 is booked");
-    }
-
-    private static (int Devices, int Free) FilterCount(JsonObject menu, string filter)
-    {
-        var entry = Entry(menu, "filters", filter);
-        return (entry["devices"]!.GetValue<int>(), entry["devices_free"]!.GetValue<int>());
-    }
-
-    [Test]
-    public void A_filters_room_is_counted_by_its_own_floors_as_market_pm_places_its_orders()
-    {
-        var node = Node(cards: [Card("gpu-0", "NVIDIA GeForce RTX 3090", 25446842368L), Rtx5090("gpu-1")]);
-        node.FreeDiskBytes = 120 * GiB;
-        Assert.That(FilterCount(View([node], counts: true), "cuda-24gb"), Is.EqualTo((2, 2)),
-            "two cuda-24gb orders hold 50 GiB of disk each, the filter's, though the 5090's offer asks 80 (spec#268)");
-        node.HostMemoryBytes = 40 * GiB;
-        Assert.That(FilterCount(View([node], counts: true), "cuda-24gb"), Is.EqualTo((2, 1)), "24 + 24 GiB of host memory do not fit in 40");
-
-        var a100 = Node(cards: [Card("gpu-0", "NVIDIA A100 80GB PCIe", 85899345920L)]);
-        a100.HostMemoryBytes = 30 * GiB;
-        var menu = View([a100], counts: true);
-        var cuda24 = Entry(menu, "filters", "cuda-24gb");
-        Assert.That((cuda24["offered"]!.GetValue<bool>(), cuda24["available_now"]!.GetValue<bool>()), Is.EqualTo((true, true)),
-            "market-pm places a cuda-24gb order on the A100, whose host floor is the filter's 24 GiB");
-        Assert.That(Entry(menu, "offers", "a100-80gb")["offered"]!.GetValue<bool>(), Is.False, "the A100's own offer asks 48 GiB of host memory");
-    }
-
-    [Test]
-    public void A_filter_whose_cards_are_all_booked_is_short_of_booked_and_one_with_a_card_free_of_nothing()
-    {
-        var nodes = new[] { Node(cards: Rtx5090()), Node(id: "n-2", cards: Card("gpu-0", "NVIDIA GeForce RTX 3090", 25446842368L)) };
-        Order Live(string node) => new() { Id = Guid.NewGuid().ToString(), AccountId = "t-2", Size = "medium", NodeId = node, Device = "gpu-0", DiskBytes = 50 * GiB, HostMemoryBytes = 24 * GiB };
-
-        var oneBooked = View(nodes, counts: false, Live("n-1"));
-        Assert.That(Entry(oneBooked, "filters", "cuda-24gb")["short_of"]!.AsArray(), Is.Empty, "the 3090 is free");
-        Assert.That(Entry(oneBooked, "filters", "cuda-32gb")["short_of"]!.AsArray().Select(r => r!.GetValue<string>()), Is.EqualTo(new[] { "booked" }));
-
-        var bothBooked = View(nodes, counts: false, Live("n-1"), Live("n-2"));
-        var filter = Entry(bothBooked, "filters", "cuda-24gb");
-        Assert.That(filter["available_now"]!.GetValue<bool>(), Is.False);
-        Assert.That(filter["short_of"]!.AsArray().Select(r => r!.GetValue<string>()), Is.EqualTo(new[] { "booked" }));
-        Assert.That(filter["free_share"]!.GetValue<double>(), Is.EqualTo(0));
     }
 
     [Test]

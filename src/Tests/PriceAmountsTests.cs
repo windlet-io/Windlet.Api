@@ -78,31 +78,6 @@ public class PriceAmountsTests
     }
 
     [Test]
-    public async Task With_no_amount_set_a_size_keeps_the_menus_price()
-    {
-        var person = Guid.NewGuid().ToString();
-        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
-        Assert.That(await SmallPrice(agent, person), Is.EqualTo(0.00004).Within(1e-12));
-    }
-
-    [Test]
-    public async Task The_price_is_the_base_plus_the_return_times_the_fleets_multiplier()
-    {
-        var person = Guid.NewGuid().ToString();
-        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
-        using var session = _factory.WithAdminSession(_admin);
-        await Created(Set(session, SmallBase, 72_000));
-        await Created(Set(session, SmallReturn, 36_000));
-        Assert.That(await SmallPrice(agent, person), Is.EqualTo(108_000 / 3600.0 / 1_000_000).Within(1e-12), "at 1.00");
-
-        await Created(Set(session, PlatformSettings.FleetReturnMultiplier, 120));
-        Assert.That(await SmallPrice(agent, person), Is.EqualTo((72_000 + 43_200) / 3600.0 / 1_000_000).Within(1e-12), "1.20 is a return 20% larger, not a price 20% higher");
-
-        await Created(Set(session, PlatformSettings.FleetReturnMultiplier, 0));
-        Assert.That(await SmallPrice(agent, person), Is.EqualTo(72_000 / 3600.0 / 1_000_000).Within(1e-12), "0 still pays the base");
-    }
-
-    [Test]
     public async Task A_base_of_0_is_refused_so_no_multiplier_makes_a_free_job()
     {
         using var session = _factory.WithAdminSession(_admin);

@@ -90,14 +90,13 @@ public class PlatformLogsTests
         var lines = RabbitMqPlatformLogsFeed.Read(Encoding.UTF8.GetBytes(Export)).Reverse().ToList();
         Assert.That(live.WantsPlatformLogs(), Is.False, "no admin stream listens");
         using var account = live.Listen(admin: false, account: "acct");
-        using var open = live.ListenOpen();
-        Assert.That(live.WantsPlatformLogs(), Is.False, "an account's stream or the public surface's is no reason to tell them");
+        Assert.That(live.WantsPlatformLogs(), Is.False, "an account's stream is no reason to tell them");
         using var admin = live.Listen(admin: true);
         Assert.That(live.WantsPlatformLogs(), Is.True);
 
         live.TellPlatformLogs(lines, now);
         live.TellPlatformLogs([], now);
-        Assert.That(Told(account).Concat(Told(open)), Is.Empty, "never an account's or the public surface's");
+        Assert.That(Told(account), Is.Empty, "never an account's");
         var told = Told(admin).Single();
         Assert.That(told.ContainsKey("id"), Is.False, "telemetry, no id");
         var wire = told["data"]!["lines"]!.AsArray();

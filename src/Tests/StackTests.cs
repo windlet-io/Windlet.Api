@@ -140,28 +140,16 @@ public class StackTests
             Testbed.Envelope("run-job", "RunJob", new { CorrelationId = order ?? Guid.NewGuid().ToString(), TenantId = tenant, Model = Testbed.OwnModel, Image = image, Args = new[] { "Write a test." } }));
 
     [Test]
-    public async Task A_stacks_price_is_the_one_its_sizes_set_amounts_make()
-    {
-        var person = Guid.NewGuid().ToString();
-        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
-        using var session = _factory.WithAdminSession(Guid.NewGuid().ToString());
-        var set = await session.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "price.small.datacenter.base", Value = 72_000 }));
-        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
-
-        var body = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-stacks"));
-        Assert.That(body.GetProperty("stacks").EnumerateArray().Single().GetProperty("price_per_second").GetDouble(), Is.EqualTo(72_000 / 3600.0 / 1_000_000).Within(1e-12));
-    }
-
-    [Test]
-    public async Task A_signed_in_account_reads_a_stack_as_a_template_with_its_smallest_size()
+    public async Task A_signed_in_account_reads_a_stack_as_a_template_with_the_device_memory_it_needs()
     {
         var person = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
 
         var template = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("templates").EnumerateArray().Single(t => t.GetProperty("image").GetString() == Image);
 
-        Assert.That((template.GetProperty("title").GetString(), template.GetProperty("image").GetString(), template.GetProperty("size").GetString()),
-            Is.EqualTo(("Qwen2.5-Coder-7B-Instruct", Image, "small")));
+        Assert.That((template.GetProperty("title").GetString(), template.GetProperty("image").GetString(), template.GetProperty("memory_bytes").GetInt64()),
+            Is.EqualTo(("Qwen2.5-Coder-7B-Instruct", Image, 8L * 1024 * 1024 * 1024)), "small's device memory, to pick an own card by (spec#373)");
+        Assert.That(template.TryGetProperty("size", out _), Is.False);
         Assert.That(template.GetProperty("args").EnumerateArray().Single().GetString(), Is.EqualTo("Write a test."));
         Assert.That((await _http.GetAsync("/api/best/public/queries/get-templates")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK), "not on the public surface");
     }
@@ -629,7 +617,7 @@ public class StackTests
     }
 
     [Test]
-    public async Task A_signed_in_account_reads_the_stacks_with_their_image_licence_size_and_price()
+    public async Task A_signed_in_account_reads_the_stacks_with_their_image_licence_and_device_memory_and_no_price()
     {
         var person = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
@@ -640,10 +628,9 @@ public class StackTests
         var stack = body.GetProperty("stacks").EnumerateArray().Single();
         Assert.That(stack.GetProperty("image").GetString(), Is.EqualTo(Image));
         Assert.That(stack.GetProperty("model").GetProperty("licence").GetString(), Is.EqualTo("Apache-2.0"));
-        Assert.That(stack.GetProperty("size").GetString(), Is.EqualTo("small"));
-        Assert.That(stack.GetProperty("price_per_second").GetDouble(), Is.EqualTo(0.00004));
+        Assert.That(stack.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(8L * 1024 * 1024 * 1024));
+        Assert.That(stack.TryGetProperty("size", out _) || stack.TryGetProperty("price_per_second", out _) || body.TryGetProperty("currency", out _), Is.False, "a team's own card carries no price (spec#373)");
         Assert.That(stack.GetProperty("usage").GetProperty("example_args").GetArrayLength(), Is.GreaterThan(0));
-        Assert.That(body.GetProperty("currency").GetString(), Is.EqualTo("EUR"));
 
         using var person_ = _factory.WithSession(person);
         Assert.That((await person_.GetAsync($"/api/best/tenants/{person}/queries/get-stacks")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "the person on the site reads them too");

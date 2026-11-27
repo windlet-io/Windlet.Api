@@ -124,19 +124,8 @@ public class NodeFloorsTests
     }
 
     [Test]
-    public void The_floors_get_menu_and_get_fleet_node_serve_are_in_their_schemas()
+    public void The_floors_get_fleet_node_serves_are_in_its_schema()
     {
-        foreach (var schema in new[] { MenuQueries.SizeSchema, MenuQueries.OfferSchema, MenuQueries.FilterSchema })
-            Assert.That(JsonDocument.Parse(schema).RootElement.GetProperty("properties").EnumerateObject().Select(p => p.Name),
-                Does.Contain("image_room_floor_bytes").And.Contain("download_floor_bytes_per_second"));
-        foreach (var schema in new[] { MenuQueries.OfferSchema, MenuQueries.FilterSchema })
-            Assert.That(JsonDocument.Parse(schema).RootElement.GetProperty("properties").GetProperty("image_room_floor_bytes").GetProperty("description").GetString(),
-                Does.Contain("Null or absent: no floor"), "an offer and a filter write the key with null when their size has no floor");
-        foreach (var schema in new[] { MenuQueries.OfferSchema, MenuQueries.FilterSchema })
-            Assert.That(JsonDocument.Parse(schema).RootElement.GetProperty("properties").TryGetProperty("download_bytes_per_second", out _), Is.False,
-                "an offer and a filter carry no measured link, so the link floor's text points at a size's");
-        Assert.That(JsonDocument.Parse(MenuQueries.OfferSchema).RootElement.GetProperty("properties").GetProperty("download_floor_bytes_per_second").GetProperty("description").GetString(),
-            Does.Contain("on a size, download_bytes_per_second"));
         Assert.That(JsonDocument.Parse(FleetQueries.FleetNodeSchema).RootElement.GetProperty("properties").TryGetProperty("floors", out _), Is.True);
     }
 }

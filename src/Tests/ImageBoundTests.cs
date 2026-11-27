@@ -68,42 +68,6 @@ public class ImageBoundTests
         await Testbed.Json(await _factory.AsPlatform().GetAsync("/api/best/tenants/platform-001/queries/get-market-board"));
 
     [Test]
-    public async Task The_room_left_past_a_nodes_disk_floor_is_told_coarsely_and_never_refuses_an_image_a_node_may_already_hold()
-    {
-        async Task<JsonElement> Most()
-        {
-            var menu = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
-            return menu.GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small").GetProperty("image_most_bytes");
-        }
-
-        const long Step = 5L << 30;
-        await Node("lab-a", Large, Small);
-        _factory.Market.Up(_renter, "lab-a");
-        await Node("lab-b", null, Small / 2);
-        _factory.Market.Up(_renter, "lab-b");
-        Assert.That((await Most()).GetInt64(), Is.EqualTo(Step), "the largest of the lower of each node's bound and room, rounded down");
-
-        _factory.Images.Sizes[Image("qwen")] = 9_050_000_000L;
-        Assert.That((await RunJob(Image("qwen"), Guid.NewGuid().ToString())).StatusCode, Is.EqualTo(HttpStatusCode.Created), "a node pulls nothing for an image its engine holds");
-
-        await Node("lab-c", null);
-        _factory.Market.Up(_renter, "lab-c");
-        Assert.That((await Most()).ValueKind, Is.EqualTo(JsonValueKind.Null), "a node that says nothing: not known");
-
-        _factory.Market.Lose(_renter, "lab-c");
-        Assert.That((await Most()).GetInt64(), Is.EqualTo(Step), "a lost node takes no order");
-
-        await Node("lab-a", Large, Large);
-        Assert.That((await Most()).GetInt64(), Is.EqualTo(25L << 30), "rounded down to a step");
-        await Node("lab-a", Large, Large, draining: true);
-        Assert.That((await Most()).GetInt64(), Is.EqualTo(0L), "one draining takes no order, and half a step of room rounds to none");
-
-        using var door = _factory.CreateClient();
-        var anonymous = await Testbed.Json(await door.GetAsync("/api/best/public/queries/get-menu"));
-        Assert.That(anonymous.GetProperty("sizes")[0].TryGetProperty("image_most_bytes", out _), Is.False, "a caller no door authenticated reads no such figure");
-    }
-
-    [Test]
     public async Task An_image_is_held_to_the_accounts_own_nodes_alone_and_the_refusal_names_no_strangers_bound()
     {
         await Node("lab-own", Small);

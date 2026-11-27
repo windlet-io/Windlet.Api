@@ -71,10 +71,11 @@ public class FleetTests
     private Task<HttpResponseMessage> Readings(HttpClient node, string name = "verda-a100-1") => node.PostAsync($"/api/best/tenants/{Fleet}/commands",
         Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = Fleet, Node = name, Driver = "580.95", Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024 }));
 
-    private async Task<bool> Offered(string size = "small")
+    /// <summary>Whether an account's own menu, the fleet's unless named, lists a card of its nodes on the market, up or not (spec#373: the menu is an account's own).</summary>
+    private async Task<bool> Offered(string? account = null)
     {
-        var menu = await Testbed.Json(await _factory.CreateClient().GetAsync("/api/best/public/queries/get-menu"));
-        return menu.GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == size).GetProperty("offered").GetBoolean();
+        var menu = await Testbed.Json(await _factory.AsPlatform().GetAsync($"/api/best/tenants/{account ?? Fleet}/queries/get-menu"));
+        return menu.GetProperty("own_models").GetArrayLength() > 0;
     }
 
     [Test]
@@ -208,7 +209,7 @@ public class FleetTests
         using var node = _factory.WithKey(key);
         await node.PostAsync($"/api/best/tenants/{account}/commands",
             Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = account, Node = name, Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024 }));
-        Assert.That(await Offered(), Is.True);
+        Assert.That(await Offered(account), Is.True);
 
         var fleet = await Testbed.Json(await _admin.GetAsync($"{Lane}/queries/get-fleet"));
         var listed = fleet.GetProperty("nodes").EnumerateArray().Single();
@@ -228,7 +229,7 @@ public class FleetTests
         }
 
         Assert.That((await Admin("close-node", "CloseNode", new { TenantId = account, Node = name })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
-        Assert.That(await Offered(), Is.False);
+        Assert.That(await Offered(account), Is.False);
         Assert.That((await Admin("close-node", "CloseNode", new { Node = name })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the fleet has no such node");
 
         Assert.That((await Admin("retire-node", "RetireNode", new { TenantId = account, Node = name })).StatusCode, Is.EqualTo(HttpStatusCode.Created));

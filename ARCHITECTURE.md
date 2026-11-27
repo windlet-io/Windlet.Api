@@ -205,14 +205,14 @@ feature that knows a template or a server by its name, or speaks a shape the con
 
 ## What a person or an agent sees change, they see live
 
-Anything a person or an agent follows while it changes (an order's facts, the menu's sizes, a node's readings, a job's output,
+Anything a person or an agent follows while it changes (an order's facts, the account's own cards free, a node's readings, a job's output,
 how fast a pull goes and how long it has left) reaches them pushed on the BEST events capability's stream
 (`GET /events/stream`, server-sent), never by a page or an agent reading a query again on a timer. A query answers what
 stands when it is read; the stream tells each change after it. Facts go with their place in the stream as their id;
 telemetry goes beside them with no id, never kept in the log, so a reconnect resumes from the facts and gets the telemetry
 again as it comes. The edge reads the telemetry back from the broker (each host its own queue on the exchange) and tells
-each stream what it may see: the menu to every account, the menu without its counts to the public surface's stream, which no
-credential opens and which carries nothing else (spec#278), every node's readings to the admin lane, and to an account alone
+each stream what it may see: each account's own menu to that account (the public surface has no stream, spec#373), every node's
+readings to the admin lane, and to an account alone
 the device each of its started orders runs on, naming the order and never the node, the host or the device (spec#279). A feature that shows a
 number that moves (a rate, a remaining time, a share done) names, before it is built, the telemetry that carries it and the
 stream that tells it. A timer that reads a query again in a page is a sign of the tangle.

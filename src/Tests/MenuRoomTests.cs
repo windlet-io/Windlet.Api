@@ -7,8 +7,8 @@ using Windlet.Services.Queries;
 namespace Windlet.Tests;
 
 /// <summary>
-/// Why a size has no room, and the most disk it can get (behavioralstate/spec#240, #242): what an agent reads off get-menu to tell a
-/// booking that ends from a node that will not free up, and to size DiskBytes before it spends the wait.
+/// Why a card has no room (behavioralstate/spec#240, #346): what an agent reads off get-menu's own_models to tell a booking that
+/// ends from a node that will not free up.
 /// </summary>
 public class MenuRoomTests
 {
@@ -80,40 +80,12 @@ public class MenuRoomTests
     }
 
     [Test]
-    public void The_most_disk_is_of_a_node_that_could_start_the_size_at_once_so_an_order_for_that_much_is_placed()
-    {
-        var booked = Node(freeDisk: 500 * GiB, busy: "busy", id: "n-2");
-        var free = Node(freeDisk: 150 * GiB);
-        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [booked, free], [], []), Is.EqualTo(150 * GiB), "the 500 GiB node's card is in its owner's use, so an order for 400 could only wait");
-        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [booked], [], []), Is.EqualTo(500 * GiB), "none could start it now: what it can get once one can, and short_of says why it waits");
-        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [Node(freeDisk: 500 * GiB)], [Live("gpu-0", disk: 400 * GiB)], []), Is.EqualTo(500 * GiB), "booked: the 400 its order holds comes back when it ends, and a 400 GiB order is then placed");
-    }
-
-    [Test]
-    public void The_most_disk_holds_what_is_held_rounds_down_and_stops_at_what_the_menu_sells()
-    {
-        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [Node(freeDisk: 900 * GiB)], [], []), Is.EqualTo(500 * GiB));
-        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [Node(freeDisk: 204 * GiB)], [], []), Is.EqualTo(200 * GiB));
-        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [Node(freeDisk: 304 * GiB, devices: 2)], [Live("gpu-0", disk: 100 * GiB)], []), Is.EqualTo(200 * GiB));
-        Assert.That(MenuQueries.DiskMostOf(Large, new Menu { Sizes = [Large] }, [Node(freeDisk: 900 * GiB)], [], []), Is.EqualTo(100 * GiB), "a menu that sells no more gives the size's own");
-        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [Node(freeDisk: null)], [], []), Is.Null, "a node that says nothing leaves it unknown");
-        Assert.That(MenuQueries.DiskMostOf(Large, Sold, [Node(state: NodeStates.Lost)], [], []), Is.Null);
-    }
-
-    [Test]
-    public void Rounding_never_says_a_node_cannot_hold_the_size_it_can_hold()
-    {
-        var oddly = Large with { DiskBytes = 102 * GiB };
-        var menu = new Menu { Sizes = [oddly], MaxDiskBytes = 500 * GiB };
-        Assert.That(Placement.Count(oddly, menu, [Node(freeDisk: 103 * GiB)], []), Is.EqualTo((1, 1)));
-        Assert.That(MenuQueries.DiskMostOf(oddly, menu, [Node(freeDisk: 103 * GiB)], [], []), Is.EqualTo(102 * GiB), "100 by the step, but it holds the size's own");
-        Assert.That(MenuQueries.DiskMostOf(oddly, menu, [Node(freeDisk: 94 * GiB)], [], []), Is.EqualTo(90 * GiB), "under its own: no node has room for it");
-    }
-
-    [Test]
     public void Each_reason_get_menu_can_give_is_in_its_schema()
     {
-        var enumerated = JsonDocument.Parse(MenuQueries.SizeSchema).RootElement.GetProperty("properties").GetProperty("short_of").GetProperty("items").GetProperty("enum").EnumerateArray().Select(e => e.GetString());
+        var endpoint = new Windlet.Services.QueryEndpoint();
+        MenuQueries.RegisterWith(endpoint, Sold, null!, null!, new Windlet.Contracts.Model.AppSettings());
+        var schema = JsonNode.Parse(endpoint.GetSchema("get-menu", "1.0", Windlet.Contracts.QueryLanes.Tenant)!)!;
+        var enumerated = schema["response"]!["properties"]!["own_models"]!["items"]!["properties"]!["short_of"]!["items"]!["enum"]!.AsArray().Select(e => e!.GetValue<string>());
         Assert.That(enumerated, Is.EquivalentTo(new[] { Placement.ShortBooked, Placement.ShortOwner, Placement.ShortDisk, Placement.ShortDraining, Placement.ShortContract, Placement.ShortDown }));
     }
 }

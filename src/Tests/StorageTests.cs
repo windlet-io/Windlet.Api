@@ -488,7 +488,7 @@ public class StorageTests
     public async Task An_order_names_its_own_disk_up_to_the_menus_most_and_its_inputs_may_fill_it()
     {
         var menu = (Windlet.Services.Platform.Menu)_factory.Services.GetService(typeof(Windlet.Services.Platform.Menu))!;
-        var served = await Testbed.Json(await _factory.CreateClient().GetAsync("/api/best/public/queries/get-menu"));
+        var served = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_account}/queries/get-menu"));
         Assert.That(served.GetProperty("max_disk_bytes").GetInt64(), Is.EqualTo(menu.MaxDiskBytes!.Value));
 
         await SetQuota(100 * GiB);

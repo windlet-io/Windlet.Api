@@ -413,129 +413,20 @@ public static class Views
     public static string Opaque(string accountId) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("holder:" + accountId)))[..8].ToLowerInvariant();
 
-    /// <summary>The offers and the filters a node giving one of run-job's Network, Port or Land serves now, by their ids.</summary>
-    public sealed record Served(IReadOnlyList<string> Offers, IReadOnlyList<string> Filters)
-    {
-        public static readonly Served None = new([], []);
-    }
-
     /// <summary>
-    /// The menu as get-menu answers it: each size, whether some device could hold it, whether one has room now, and the share of the
-    /// devices serving it that are free (null when it is not offered). The counts themselves only when <paramref name="counts"/>: the
-    /// public surface never tells how many devices the platform has (behavioralstate/spec#187). While nothing is <paramref name="charged"/>,
-    /// every price is 0, so no reader sees a price beside it (spec#318); the currency stays, for the administrators' prices.
+    /// The menu as get-menu answers it (spec#373): the account's own cards (own_models), what an order may ask of its box, how long its
+    /// inputs may take, and whether an order is charged, which stays false while market.own_nodes_only holds; the currency stays, for the
+    /// hidden cash.
     /// </summary>
-    public static object MenuView(Menu menu, Func<Size, (bool Offered, bool AvailableNow, int Devices, int Free)> room, bool counts, IReadOnlyList<string> sites, IReadOnlyList<string> sizesWithNetwork, IReadOnlyList<string> sizesWithPort, long relayGibPerOrder, IReadOnlyList<string> sizesThatLand, long? inputSeconds = null, Func<Size, (long Low, long High, DateTime MeasuredSince)?>? download = null, Func<Size, long?>? imageMost = null, Func<Size, IReadOnlyList<string>>? shortOf = null, Func<Size, long?>? diskMost = null, Served? network = null, Served? port = null, Served? land = null, IReadOnlyList<object>? ownModels = null, bool charged = true) => new
+    public static object MenuView(Menu menu, IReadOnlyList<string> sites, long relayGibPerOrder, long? inputSeconds, IReadOnlyList<object>? ownModels, bool charged) => new
     {
         cloud = "windlet",
         charged,
         own_models = ownModels,
-        currency = menu.Sizes.Count == 0 && menu.Offers.Count == 0 ? null : menu.Currency,
+        currency = menu.Currency,
         max_disk_bytes = menu.MaxDiskBytes,
-        extra_disk_price_per_gib_second = charged ? menu.ExtraDiskPricePerGibSecond : menu.ExtraDiskPricePerGibSecond is null ? null : 0,
-        job_network = new { sites, sizes = sizesWithNetwork, offers = (network ?? Served.None).Offers, filters = (network ?? Served.None).Filters },
-        job_port = new { sizes = sizesWithPort, offers = (port ?? Served.None).Offers, filters = (port ?? Served.None).Filters, relay_gib_per_order = relayGibPerOrder },
-        job_land = new { sizes = sizesThatLand, offers = (land ?? Served.None).Offers, filters = (land ?? Served.None).Filters },
-        input_seconds = inputSeconds,
-        sizes = menu.Sizes.Select(s =>
-        {
-            var (offered, available, devices, free) = room(s);
-            var view = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(s, Menu.Json)) as JsonObject ?? new JsonObject();
-            if (!charged) view["price_per_second"] = 0;
-            view["offered"] = offered;
-            view["available_now"] = available;
-            view["free_share"] = offered ? (devices == 0 ? 0 : Math.Round((double)free / devices, 4)) : null;
-            view["short_of"] = new JsonArray([.. (shortOf?.Invoke(s) ?? []).Select(reason => (JsonNode?)reason)]);
-            view["download_bytes_per_second"] = download?.Invoke(s) is { } rate
-                ? new JsonObject { ["low"] = rate.Low, ["high"] = rate.High, ["measured_since"] = rate.MeasuredSince.ToUniversalTime().ToString("O") }
-                : null;
-            if (counts)
-            {
-                view["image_most_bytes"] = imageMost?.Invoke(s);
-                view["disk_most_bytes"] = diskMost?.Invoke(s);
-                view["devices"] = devices;
-                view["devices_free"] = free;
-            }
-            return view;
-        }).ToArray(),
-        offers = menu.Offers.Select(o =>
-        {
-            var (offered, available, devices, free) = room(o.Floors);
-            var view = new JsonObject
-            {
-                ["id"] = o.Id,
-                ["model"] = o.Model,
-                ["title"] = o.Title,
-                ["description"] = o.Description,
-                ["memory_bytes"] = o.MemoryBytes,
-                ["compute"] = ComputeView(o.Compute),
-                ["host_memory_bytes"] = o.HostMemoryBytes,
-                ["disk_bytes"] = o.DiskBytes,
-                ["image_room_floor_bytes"] = o.ImageRoomFloorBytes,
-                ["download_floor_bytes_per_second"] = o.DownloadFloorBytesPerSecond,
-                ["price_per_second"] = charged ? o.PricePerSecond : 0,
-                ["price_per_hour"] = charged ? PerHour(o.PricePerSecond) : 0
-            };
-            Room(view, offered, available, devices, free, shortOf?.Invoke(o.Floors) ?? [], counts);
-            if (counts)
-            {
-                view["image_most_bytes"] = imageMost?.Invoke(o.Floors);
-                view["disk_most_bytes"] = diskMost?.Invoke(o.Floors);
-            }
-            return view;
-        }).ToArray(),
-        filters = menu.Filters.Select(f =>
-        {
-            var accepted = menu.Accepts(f);
-            // By what an order of the filter is placed by, as market-pm places it (spec#268): its own floors, its card one an accepted offer
-            // names. Each card counts once, and a node's free cards are capped by the jobs its shared host memory and disk hold of these floors.
-            var floors = menu.FloorsOf(f);
-            var (offered, available, devices, free) = room(floors);
-            IReadOnlyList<string> reasons = available || !offered ? [] : shortOf?.Invoke(floors) ?? [];
-            var view = new JsonObject
-            {
-                ["id"] = f.Id,
-                ["description"] = f.Description,
-                ["memory_bytes"] = f.MemoryBytes,
-                ["compute"] = ComputeView(f.Compute),
-                ["host_memory_bytes"] = f.HostMemoryBytes,
-                ["disk_bytes"] = f.DiskBytes,
-                ["image_room_floor_bytes"] = floors.ImageRoomFloorBytes,
-                ["download_floor_bytes_per_second"] = floors.DownloadFloorBytesPerSecond,
-                ["offers"] = new JsonArray([.. accepted.Select(o => (JsonNode?)o.Id)]),
-                ["price_per_second"] = accepted.Count == 0 ? null : charged ? new JsonObject { ["low"] = accepted.Min(o => o.PricePerSecond), ["high"] = accepted.Max(o => o.PricePerSecond) } : new JsonObject { ["low"] = 0, ["high"] = 0 },
-                ["price_per_hour"] = accepted.Count == 0 ? null : charged ? new JsonObject { ["low"] = PerHour(accepted.Min(o => o.PricePerSecond)), ["high"] = PerHour(accepted.Max(o => o.PricePerSecond)) } : new JsonObject { ["low"] = 0, ["high"] = 0 }
-            };
-            Room(view, offered, available, devices, free, reasons, counts);
-            if (counts)
-            {
-                view["image_most_bytes"] = imageMost?.Invoke(floors);
-                view["disk_most_bytes"] = diskMost?.Invoke(floors);
-            }
-            return view;
-        }).ToArray()
+        job_network = new { sites },
+        job_port = new { relay_gib_per_order = relayGibPerOrder },
+        input_seconds = inputSeconds
     };
-
-    private static JsonObject ComputeView(Compute compute) => new() { ["api"] = compute.Api, ["version"] = compute.Version };
-
-    /// <summary>A price per second as an hour of it costs, what the catalogue shows; billing stays by the second.</summary>
-    private static double PerHour(double perSecond) => Math.Round(perSecond * 3600, 6);
-
-    /// <summary>
-    /// An offer's or a filter's room, told as a size's is: offered, available now, free_share and short_of for anyone, the counts only for a
-    /// caller a door authenticated (behavioralstate/spec#187). A filter's room is counted by <see cref="Menu.FloorsOf"/>, what its orders
-    /// are placed by (spec#268), as a size's is by its floors.
-    /// </summary>
-    private static void Room(JsonObject view, bool offered, bool available, int devices, int free, IReadOnlyList<string> shortOf, bool counts)
-    {
-        view["offered"] = offered;
-        view["available_now"] = available;
-        view["free_share"] = offered ? (devices == 0 ? 0 : Math.Round((double)free / devices, 4)) : null;
-        view["short_of"] = new JsonArray([.. shortOf.Select(reason => (JsonNode?)reason)]);
-        if (counts)
-        {
-            view["devices"] = devices;
-            view["devices_free"] = free;
-        }
-    }
 }

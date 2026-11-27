@@ -265,22 +265,7 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, Live
 public sealed class EventStreams
 {
     public const int PerPerson = 4;
-    public const int PublicPerAddress = 8;
-    public const int PublicOnHost = 2000;
-    public const string Public = "public";
     private readonly ConcurrentDictionary<string, int> _open = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Who opened a public stream, for its bound: an IPv4 address whole, an IPv6 one by its /64, the least a host is given,
-    /// so one host cannot take the host's streams by minting addresses.</summary>
-    public static string AddressOf(System.Net.IPAddress? address)
-    {
-        if (address is null) return "unknown";
-        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-        if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6) return address.ToString();
-        var bytes = address.GetAddressBytes();
-        Array.Clear(bytes, 8, 8);
-        return $"{new System.Net.IPAddress(bytes)}/64";
-    }
 
     public IDisposable? TryOpen(string person, int most = PerPerson)
     {

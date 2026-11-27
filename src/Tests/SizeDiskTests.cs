@@ -86,7 +86,7 @@ public class SizeDiskTests
     }
 
     [Test]
-    public async Task A_disk_set_for_a_size_is_what_get_menu_serves_and_an_order_by_a_model_takes_the_own_card_disk_instead()
+    public async Task An_order_by_a_model_takes_the_own_card_disk_whatever_a_size_is_set_to()
     {
         using var session = _factory.WithAdminSession(_admin);
         var set = await Set(session, PlatformSettings.DiskName("small"), 10 * GiB);
@@ -94,9 +94,6 @@ public class SizeDiskTests
 
         var person = Guid.NewGuid().ToString();
         using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
-        var sizes = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-menu"))).GetProperty("sizes").EnumerateArray().ToList();
-        Assert.That(sizes.Single(s => s.GetProperty("name").GetString() == "small").GetProperty("disk_bytes").GetInt64(), Is.EqualTo(10 * GiB));
-        Assert.That(sizes.Single(s => s.GetProperty("name").GetString() == "medium").GetProperty("disk_bytes").GetInt64(), Is.EqualTo(50 * GiB), "medium keeps menu.json's");
 
         await Testbed.OwnCardFor(_factory, person);
         var id = Guid.NewGuid().ToString();

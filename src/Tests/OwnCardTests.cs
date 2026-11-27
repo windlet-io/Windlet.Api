@@ -416,42 +416,13 @@ public class OwnCardTests
     }
 
     [Test]
-    public async Task While_own_nodes_only_holds_the_public_surface_lists_nothing_and_an_account_still_reads_its_own()
-    {
-        await Node(_renter, "own-h100", Card(H100));
-        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
-        using var anonymous = _factory.CreateClient();
-        var set = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 1 }));
-        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
-        try
-        {
-            var open = await Testbed.Json(await anonymous.GetAsync("/api/best/public/queries/get-menu"));
-            Assert.Multiple(() =>
-            {
-                Assert.That(open.GetProperty("sizes").GetArrayLength(), Is.Zero);
-                Assert.That(open.GetProperty("offers").GetArrayLength(), Is.Zero);
-                Assert.That(open.GetProperty("filters").GetArrayLength(), Is.Zero);
-                Assert.That(open.GetProperty("currency").ValueKind, Is.EqualTo(JsonValueKind.Null), "no price, so no currency");
-            });
-            using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
-            var mine = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
-            Assert.That(mine.GetProperty("own_models").GetArrayLength(), Is.EqualTo(1), "an account's own menu stands");
-        }
-        finally
-        {
-            await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 0 }));
-        }
-    }
-
-    [Test]
     public async Task An_accounts_menu_says_no_order_is_charged_while_own_nodes_only_holds_and_charged_otherwise()
     {
         await Node(_renter, "own-h100", Card(H100));
         using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
         using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
         var before = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
-        Assert.That(before.GetProperty("charged").GetBoolean(), Is.True, "an order off the account's own nodes is charged at its price");
-        Assert.That(Prices(before).Where(p => p > 0), Is.Not.Empty, "while charged, the menu quotes its prices");
+        Assert.That(before.GetProperty("charged").GetBoolean(), Is.True, "the setting off: the hidden cash would charge an order");
         var set = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 1 }));
         Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
         try
@@ -460,10 +431,9 @@ public class OwnCardTests
             Assert.Multiple(() =>
             {
                 Assert.That(mine.GetProperty("charged").GetBoolean(), Is.False, "every order runs on the account's own nodes, at no price (spec#293)");
-                Assert.That(mine.GetProperty("sizes").GetArrayLength(), Is.GreaterThan(0), "the sizes are still answered, for when it is lifted");
-                Assert.That(mine.GetProperty("offers").GetArrayLength(), Is.GreaterThan(0));
-                Assert.That(Prices(mine), Is.Not.Empty.And.All.EqualTo(0), "no price beside charged false (spec#318)");
-                Assert.That(mine.GetProperty("currency").ValueKind, Is.EqualTo(JsonValueKind.String), "the administrators' prices page still reads the currency");
+                Assert.That(mine.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("sizes", "offers", "filters"), "no marketplace (spec#373)");
+                Assert.That(mine.GetProperty("own_models").GetArrayLength(), Is.EqualTo(1), "the account's own card");
+                Assert.That(mine.GetProperty("currency").ValueKind, Is.EqualTo(JsonValueKind.String), "the currency stays, for the hidden cash");
             });
         }
         finally
@@ -506,25 +476,6 @@ public class OwnCardTests
         }
     }
 
-    // Every price get-menu quotes: each size's, each offer's per second and per hour, each filter's range, and the extra disk's.
-    private static IEnumerable<double> Prices(JsonElement menu)
-    {
-        foreach (var size in menu.GetProperty("sizes").EnumerateArray()) yield return size.GetProperty("price_per_second").GetDouble();
-        foreach (var offer in menu.GetProperty("offers").EnumerateArray())
-        {
-            yield return offer.GetProperty("price_per_second").GetDouble();
-            yield return offer.GetProperty("price_per_hour").GetDouble();
-        }
-        foreach (var filter in menu.GetProperty("filters").EnumerateArray())
-            foreach (var name in new[] { "price_per_second", "price_per_hour" })
-                if (filter.GetProperty(name) is { ValueKind: JsonValueKind.Object } range)
-                {
-                    yield return range.GetProperty("low").GetDouble();
-                    yield return range.GetProperty("high").GetDouble();
-                }
-        if (menu.GetProperty("extra_disk_price_per_gib_second") is { ValueKind: JsonValueKind.Number } disk) yield return disk.GetDouble();
-    }
-
     [Test]
     public void No_recipe_for_a_teams_jobs_speaks_of_a_price_or_a_bill()
     {
@@ -540,22 +491,6 @@ public class OwnCardTests
             Assert.That(recipes.Select(r => r.id), Does.Contain("io.windlet.workflows.serve-a-model"));
             Assert.That(priced, Is.Empty, "a team's own cards carry no price, so an agent quotes no price or bill (spec#373)");
         });
-    }
-
-    [Test]
-    public async Task The_public_menu_fails_closed_when_the_platform_settings_cannot_be_read()
-    {
-        using var anonymous = _factory.CreateClient();
-        _factory.Accounting.Readable = false;
-        try
-        {
-            var open = await Testbed.Json(await anonymous.GetAsync("/api/best/public/queries/get-menu"));
-            Assert.That(open.GetProperty("offers").GetArrayLength() + open.GetProperty("sizes").GetArrayLength(), Is.Zero, "settings that may hold market.own_nodes_only were not read");
-        }
-        finally
-        {
-            _factory.Accounting.Readable = true;
-        }
     }
 
     [Test]

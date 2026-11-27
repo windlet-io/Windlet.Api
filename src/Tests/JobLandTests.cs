@@ -251,69 +251,11 @@ public class JobLandTests
     }
 
     [Test]
-    public async Task The_menu_gives_each_size_a_download_range_or_unknown_and_the_input_window()
+    public async Task The_menu_gives_the_input_window()
     {
         var menu = await Query(_agent, _renter, "get-menu");
-        var small = menu.GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small");
-        Assert.That(small.GetProperty("download_bytes_per_second").ValueKind, Is.EqualTo(JsonValueKind.Null), "nothing measured yet: unknown");
         Assert.That(menu.GetProperty("input_seconds").GetInt32(), Is.EqualTo(3600));
-
-        async Task Report(string name, long rate, DateTime measured)
-        {
-            var (key, node, _) = await Testbed.NodeKeyFor(_factory, _host, name);
-            using var client = _factory.WithKey(key);
-            await Ok(client.PostAsync($"/api/best/tenants/{_host}/commands", Testbed.Envelope("report-readings", "ReportReadings", new
-            {
-                TenantId = _host, Node = node, Driver = "580.95", Contract = 2, HostMemoryBytes = 200L * 1024 * 1024 * 1024,
-                DownloadBytesPerSecond = rate, DownloadMeasuredAt = measured.ToString("O"),
-                Devices = new[]
-                {
-                    new
-                    {
-                        id = "GPU-a100", vendor = "nvidia", name = "NVIDIA A100 80GB PCIe", memory = new { total_bytes = 80L * 1024 * 1024 * 1024, free_bytes = 80L * 1024 * 1024 * 1024 },
-                        compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
-                    }
-                }
-            })));
-            _factory.Market.Up(_host, node);
-        }
-        var older = new DateTime(2026, 11, 1, 8, 0, 0, DateTimeKind.Utc);
-        await Report("lab-r1", 4_000_000, older);
-        await Report("lab-r2", 90_000_000, older.AddHours(5));
-
-        menu = await Query(_agent, _renter, "get-menu");
-        var rate = menu.GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small").GetProperty("download_bytes_per_second");
-        Assert.That((rate.GetProperty("low").GetInt64(), rate.GetProperty("high").GetInt64(), rate.GetProperty("measured_since").GetDateTime().ToUniversalTime()),
-            Is.EqualTo((4_000_000L, 90_000_000L, older)), "a range for the size, the oldest test its age, and no node named");
-        Assert.That(rate.ToString(), Does.Not.Contain("lab-r"));
-
-        _factory.Market.Lose(_host, "lab-r1");
-        menu = await Query(_agent, _renter, "get-menu");
-        rate = menu.GetProperty("sizes").EnumerateArray().Single(s => s.GetProperty("name").GetString() == "small").GetProperty("download_bytes_per_second");
-        Assert.That((rate.GetProperty("low").GetInt64(), rate.GetProperty("measured_since").GetDateTime().ToUniversalTime()), Is.EqualTo((90_000_000L, older.AddHours(5))), "a node that is lost takes no order, so its test says nothing");
+        Assert.That(menu.TryGetProperty("sizes", out _) || menu.TryGetProperty("job_land", out _), Is.False, "no size, and no job_land: a node of the account's says it lands (spec#373)");
     }
 
-    [Test]
-    public async Task The_menu_names_only_sizes_a_node_that_offers_landing_serves()
-    {
-        var menu = await Query(_agent, _renter, "get-menu");
-        Assert.That(menu.GetProperty("job_land").GetProperty("sizes").GetArrayLength(), Is.Zero, "no node says it offers it yet");
-
-        var (key, node, _) = await Testbed.NodeKeyFor(_factory, _host, "lab-c");
-        using var client = _factory.WithKey(key);
-        await Ok(client.PostAsync($"/api/best/tenants/{_host}/commands", Testbed.Envelope("report-readings", "ReportReadings", new
-        {
-            TenantId = _host, Node = node, Driver = "580.95", Contract = 2, HostMemoryBytes = 200L * 1024 * 1024 * 1024, JobLand = true,
-            Devices = new[]
-            {
-                new
-                {
-                    id = "GPU-a100", vendor = "nvidia", name = "NVIDIA A100 80GB PCIe", memory = new { total_bytes = 80L * 1024 * 1024 * 1024, free_bytes = 80L * 1024 * 1024 * 1024 },
-                    compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
-                }
-            }
-        })));
-        menu = await Query(_agent, _renter, "get-menu");
-        Assert.That(menu.GetProperty("job_land").GetProperty("sizes").EnumerateArray().Select(s => s.GetString()), Does.Contain("small"));
-    }
 }

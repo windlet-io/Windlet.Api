@@ -42,20 +42,16 @@ public class ManifestTests
         Assert.That(services.GetProperty("io.windlet.public").GetProperty("authentication").GetProperty("type").GetString(), Is.EqualTo("none"));
         Assert.That(best.GetProperty("tenants").GetProperty("manifest").GetString(), Does.EndWith("/.well-known/best/{tenantId}"));
         var capabilities = best.GetProperty("capabilities").EnumerateArray().ToList();
-        Assert.That(capabilities.Select(c => c.GetProperty("name").GetString()), Is.EqualTo(new[] { "io.best.agents.queries", "io.best.agents.events" }));
+        Assert.That(capabilities.Select(c => c.GetProperty("name").GetString()), Is.EqualTo(new[] { "io.best.agents.queries" }), "no events: the menu is an account's own (spec#373)");
         Assert.That(capabilities.Select(c => c.GetProperty("service").GetString()), Is.All.EqualTo("io.windlet.public"), "the root's own capabilities sit on the public service");
-        var events = capabilities[1];
-        Assert.That(events.GetProperty("endpoints").EnumerateArray().Select(e => (e.GetProperty("method").GetString(), e.GetProperty("path").GetString())), Is.EqualTo(new[] { ("GET", "/events"), ("GET", "/events/stream") }),
-            "the menu as it changes, with no credential, and a log that is always empty: the public surface tells no fact (spec#278)");
-        Assert.That(events.GetProperty("push").GetProperty("sse").GetBoolean(), Is.True);
-        Assert.That(events.GetProperty("description").GetString(), Does.Contain("no credential").And.Contain("never with its counts").And.Contain("no id"));
+        Assert.That(capabilities[0].GetProperty("description").GetString(), Does.Not.Contain("menu"));
         foreach (var c in capabilities)
             Assert.That(c.GetProperty("description").GetString()!.Length, Is.LessThanOrEqualTo(500));
         foreach (var service in services.EnumerateObject())
             Assert.That(service.Value.GetProperty("description").GetString()!.Length, Is.LessThanOrEqualTo(500));
         Assert.That(services.GetProperty("io.windlet.platform").GetProperty("description").GetString(), Does.Contain("your group's own GPUs").And.Contain("by its card"),
             "it says what Windlet is now (spec#295)");
-        Assert.That(services.GetProperty("io.windlet.public").GetProperty("description").GetString(), Does.Contain("before they approve an agent").And.Not.Contain("menu of sizes"));
+        Assert.That(services.GetProperty("io.windlet.public").GetProperty("description").GetString(), Does.Contain("before they approve an agent").And.Not.Contain("menu"));
     }
 
     // BEST, Discovery: an ETag and a Cache-Control other than no-store on the root manifest, and a 304 to a conditional
@@ -150,26 +146,23 @@ public class ManifestTests
     }
 
     [Test]
-    public async Task The_public_surface_answers_the_menu_the_onboarding_facts_and_the_runtimes_without_a_credential()
+    public async Task The_public_surface_answers_the_onboarding_facts_and_the_runtimes_and_an_account_reads_its_own_cards_on_its_menu()
     {
         var index = await Testbed.Json(await _http.GetAsync("/api/best/public"));
         Assert.That(index.GetProperty("service").GetString(), Is.EqualTo("io.windlet.public"));
-        Assert.That(index.GetProperty("paths").GetProperty("events").GetString(), Does.EndWith("/api/best/public/events/stream"),
-            "events is the stream, as on an account's surface, so a client that follows it hears the menu (spec#278)");
+        Assert.That(index.GetProperty("paths").EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "queries" }), "no events: the menu is an account's own (spec#373)");
 
         var catalogue = await Testbed.Json(await _http.GetAsync("/api/best/public/queries"));
         var names = catalogue.GetProperty("queries").EnumerateArray().Select(q => q.GetProperty("schema").GetString()).ToList();
-        Assert.That(names, Is.EquivalentTo(new[] { "get-menu", "get-onboarding-info", "get-runtimes" }), "nothing of an account is served here");
+        Assert.That(names, Is.EquivalentTo(new[] { "get-onboarding-info", "get-runtimes" }), "nothing of an account is served here");
 
-        var schema = await _http.GetAsync("/api/best/public/queries/get-menu/1.0");
+        var schema = await _http.GetAsync("/api/best/public/queries/get-onboarding-info/1.0");
         Assert.That(schema.Content.Headers.ContentType!.MediaType, Is.EqualTo("application/schema+json"));
         Assert.That((await Testbed.Json(schema)).TryGetProperty("response", out _), Is.True);
         Assert.That((await Testbed.Json(schema)).TryGetProperty("workflows", out _), Is.False, "no recipe the anonymous caller could open");
+        Assert.That((await _http.GetAsync("/api/best/public/queries/get-menu")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "the menu is an account's own");
 
-        var bare = (await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"))).GetProperty("sizes").EnumerateArray().First();
-        Assert.That(bare.GetProperty("offered").GetBoolean(), Is.False, "no node holds a key: nothing is offered");
-
-        // One node with a 32 GiB device, up and free: the sizes it meets are offered and available now.
+        // One node with a 32 GiB device, up and free, on the operator's own account: its menu lists the card.
         var operatorAccount = Guid.NewGuid().ToString();
         var (key, node, _) = await Testbed.NodeKeyFor(_factory, operatorAccount, "lab-m");
         using (var peer = _factory.WithKey(key))
@@ -180,62 +173,26 @@ public class ManifestTests
                 compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
             };
             var readings = await peer.PostAsync($"/api/best/tenants/{operatorAccount}/commands",
-                Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = operatorAccount, Node = node, Contract = 2, Devices = new[] { device } }));
-            Assert.That(readings.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Created), await readings.Content.ReadAsStringAsync());
+                Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = operatorAccount, Node = node, Contract = 2, Devices = new[] { device }, HostMemoryBytes = 64L * 1024 * 1024 * 1024, FreeDiskBytes = 400L * 1024 * 1024 * 1024 }));
+            Assert.That(readings.StatusCode, Is.EqualTo(HttpStatusCode.Created), await readings.Content.ReadAsStringAsync());
             _factory.Market.Up(operatorAccount, node);
         }
 
-        var menu = await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"));
-        Assert.That(menu.GetProperty("currency").GetString(), Is.EqualTo("EUR"));
-        var sizes = menu.GetProperty("sizes").EnumerateArray().ToList();
-        Assert.That(sizes.Select(s => s.GetProperty("name").GetString()), Is.EqualTo(new[] { "small", "medium", "large", "xlarge" }));
-        var small = sizes[0];
-        Assert.That(small.GetProperty("price_per_second").GetDouble(), Is.EqualTo(0.00004).Within(1e-9));
-        Assert.That(small.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(8L * 1024 * 1024 * 1024));
-        Assert.That(small.GetProperty("compute").GetProperty("api").GetString(), Is.EqualTo("cuda"));
-        Assert.That(small.GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(16L * 1024 * 1024 * 1024));
-        Assert.That((small.GetProperty("offered").GetBoolean(), small.GetProperty("available_now").GetBoolean()), Is.EqualTo((false, false)), "a node that did not say how much host memory its jobs share gives no size with a floor");
-        Assert.That(sizes[3].GetProperty("offered").GetBoolean(), Is.False, "no node holds 80 GiB");
-        Assert.That(sizes[1].GetProperty("offered").GetBoolean(), Is.False, "medium's card is met, but the node did not say its jobs share medium's 24 GiB of host memory");
-
-        async Task<List<JsonElement>> Sharing(long hostMemoryBytes)
-        {
-            using (var peer = _factory.WithKey(key))
-            {
-                var device = new
-                {
-                    id = "gpu-0", name = "a test device", memory = new { total_bytes = 34190917632L, free_bytes = 34190917632L },
-                    compute = new[] { new { api = "cuda", version = "13.0" } }, availability = new { state = "free" }
-                };
-                await peer.PostAsync($"/api/best/tenants/{operatorAccount}/commands",
-                    Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = operatorAccount, Node = node, Contract = 2, Devices = new[] { device }, HostMemoryBytes = hostMemoryBytes }));
-            }
-            return (await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"))).GetProperty("sizes").EnumerateArray().ToList();
-        }
-        var giving = await Sharing(26L * 1024 * 1024 * 1024);
-        Assert.That((giving[1].GetProperty("offered").GetBoolean(), giving[1].GetProperty("available_now").GetBoolean()), Is.EqualTo((true, true)), "its jobs share 26 GiB: medium's 24 fit");
-        Assert.That((giving[0].GetProperty("offered").GetBoolean(), giving[0].GetProperty("available_now").GetBoolean()), Is.EqualTo((true, true)), "and small's 16");
-        Assert.That(giving[2].GetProperty("offered").GetBoolean(), Is.False, "large's 28 GiB are not, though its 32 GB card is met");
-        var thirty = await Sharing(30L * 1024 * 1024 * 1024);
-        Assert.That(thirty[2].GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(28L * 1024 * 1024 * 1024));
-        Assert.That((thirty[2].GetProperty("offered").GetBoolean(), thirty[2].GetProperty("available_now").GetBoolean()), Is.EqualTo((true, true)),
-            "a 32 GB host gives its jobs 30 GiB at most, and a 32 GB card with them is large");
-        Assert.That(thirty.Take(3).Select(s => s.GetProperty("free_share").GetDouble()), Is.EqualTo(new[] { 1.0, 1.0, 1.0 }), "its one card serves small, medium and large, and is free");
-        Assert.That(thirty[3].GetProperty("free_share").ValueKind, Is.EqualTo(JsonValueKind.Null), "xlarge is not offered");
-        Assert.That(thirty.Any(s => s.TryGetProperty("devices", out _) || s.TryGetProperty("devices_free", out _) || s.TryGetProperty("disk_most_bytes", out _)), Is.False, "the public menu never counts the platform's devices, nor says what a node's disk holds");
-        Assert.That(thirty.Select(s => s.GetProperty("short_of").GetArrayLength()), Is.All.EqualTo(0), "a size with a free device, or none offered, is short of nothing");
         using (var person = _factory.WithSession(operatorAccount))
         {
-            var signed = (await Testbed.Json(await person.GetAsync($"/api/best/tenants/{operatorAccount}/queries/get-menu"))).GetProperty("sizes").EnumerateArray().ToList();
-            Assert.That((signed[2].GetProperty("devices").GetInt32(), signed[2].GetProperty("devices_free").GetInt32(), signed[2].GetProperty("free_share").GetDouble()), Is.EqualTo((1, 1, 1.0)), "signed in, the counts too");
-            Assert.That(signed[2].GetProperty("disk_most_bytes").ValueKind, Is.EqualTo(JsonValueKind.Null), "a node that says no free disk leaves it unknown");
-            Assert.That((signed[3].GetProperty("devices").GetInt32(), signed[3].GetProperty("devices_free").GetInt32()), Is.EqualTo((0, 0)));
+            var menu = await Testbed.Json(await person.GetAsync($"/api/best/tenants/{operatorAccount}/queries/get-menu"));
+            Assert.That(menu.GetProperty("currency").GetString(), Is.EqualTo("EUR"));
+            Assert.That(menu.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("sizes", "offers", "filters", "extra_disk_price_per_gib_second"), "no marketplace (spec#373)");
+            var card = menu.GetProperty("own_models").EnumerateArray().Single();
+            Assert.That((card.GetProperty("model").GetString(), card.GetProperty("devices").GetInt32(), card.GetProperty("devices_free").GetInt32()), Is.EqualTo(("a test device", 1, 1)));
+            Assert.That(card.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(32L * 1024 * 1024 * 1024));
+
+            _factory.Market.Readable = false;
+            var blind = await person.GetAsync($"/api/best/tenants/{operatorAccount}/queries/get-menu");
+            Assert.That(blind.StatusCode, Is.EqualTo(HttpStatusCode.OK), "the menu still reads");
+            Assert.That((await Testbed.Json(blind)).GetProperty("own_models").GetArrayLength(), Is.Zero, "an index that cannot answer lists no card it did not see");
+            _factory.Market.Readable = true;
         }
-        _factory.Market.Readable = false;
-        var blind = (await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-menu"))).GetProperty("sizes").EnumerateArray().First();
-        Assert.That(blind.GetProperty("offered").GetBoolean(), Is.False, "an index that cannot answer offers nothing it did not see, and the menu still reads");
-        _factory.Market.Readable = true;
-        Assert.That(small.GetRawText(), Does.Not.Contain("gpu").And.Not.Contain("RTX"), "a size never names the hardware");
 
         var facts = await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-onboarding-info"));
         Assert.That(facts.GetProperty("keyModel").GetString(), Does.StartWith("several-keys"));

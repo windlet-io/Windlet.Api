@@ -143,7 +143,7 @@ public class JobLogsTests
         }
 
         for (var i = 0; i < LiveTelemetry.LogsBehind; i++) live.TellOrderLogs(new JobLogs("acct", $"filler-{i}", [C(0)]), now);
-        live.TellMenu(new { offers = 1 }, new { offers = 1 }, now);
+        live.TellMenu(new { own_models = 1 }, now);
         Heard(mine);
         live.TellOrderLogs(new JobLogs("acct", "o-1", [C(1), C(0)]), now);
         live.TellOrderLogs(new JobLogs("acct", "o-1", [C(1), C(0)]), now);

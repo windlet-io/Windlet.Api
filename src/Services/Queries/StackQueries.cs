@@ -23,12 +23,12 @@ public static class StackQueries
     private static object[] ArgumentsOf(OrderTemplate template) =>
         (template.Arguments ?? []).Select(a => (object)new { flag = a.Flag, title = a.Title, description = a.Description, type = a.Type, @default = template.DefaultOf(a), min = a.Min, max = a.Max, example = a.Example is { } e ? new { title = e.Title, url = e.Url, bytes = e.Bytes, sha256 = e.Sha256 } : null }).ToArray();
 
-    public static void RegisterWith(QueryEndpoint endpoint, StackCatalogue stacks, Menu menu, IAccountStore accounts, AppSettings settings)
+    public static void RegisterWith(QueryEndpoint endpoint, StackCatalogue stacks, Menu menu, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-templates",
             Version: "1.0",
-            Description: "Ready starting points for an order: each names what to run and a deadline, to send with run-job on the size it names, or on a GPU model or filter whose floors meet it. Use one when the person wants to try the platform or has no image of their own; show its title and description and let them choose. A template's disk_bytes, when it names one, is the disk its run needs: on an order by Model, on the account's own card, send it as run-job's DiskBytes, since without it the order takes the platform's default and waits for a machine with that much free; leave it out on an order by Size, Offer or Filter, whose disk is at least the one it names. A template's arguments are the args the person may change, each explained, with its default and, for a number, its range: to change one, replace the value after its flag in args and keep the rest. An argument of type input is a file the job reads: its value is /input/<key>, and <key>, a key of the account's storage, goes in run-job's Inputs. An input may name an example, a file anyone may download, to try it with before the person has data of their own: download it, check its size and SHA-256, put it in the account's storage under the default's key with request-upload (unless get-storage already lists that key with its size) and order the default. servers lists model servers, each a server that loads one file a training order wrote or the person uploaded and answers on a port: to load one, send run-job with Model, a card of get-menu's own_models, its image, args with the literal {file} replaced by the path the file will have under /input, its port, disk_bytes as DiskBytes, deadline_seconds as DeadlineSeconds, and Inputs naming the file (orders/<order id>/ for an earlier order's output, which lands under /input/orders/<order id>/, or the file's key in the account's storage, which lands at /input/<key>); its endpoint answers once JobListening says so, and issue-order-token gives a server of yours a short-lived token to call it with. Each template and server names contract, the version of the image contract it meets (get-contract): what a training job prints for the live chart, and the chat shape a server answers. A template whose resume is not null continues from an earlier order's output that holds its resume_file (get-storage with files_named set to it lists those outputs): send its args with resume's args added after them, the literal {dir} replaced by /input/orders/<order id>, and orders/<order id>/ in Inputs; one whose resume is null starts afresh every time. Produces nothing and costs nothing to read.",
+            Description: "Ready starting points for an order: each names what to run and a deadline, to send with run-job on one of the account's own cards (get-menu's own_models) whose device memory holds its memory_bytes. Use one when the person wants to try the platform or has no image of their own; show its title and description and let them choose. A template's disk_bytes, when it names one, is the disk its run needs: send it as run-job's DiskBytes, since without it the order takes the platform's default and waits for a machine with that much free. A template's arguments are the args the person may change, each explained, with its default and, for a number, its range: to change one, replace the value after its flag in args and keep the rest. An argument of type input is a file the job reads: its value is /input/<key>, and <key>, a key of the account's storage, goes in run-job's Inputs. An input may name an example, a file anyone may download, to try it with before the person has data of their own: download it, check its size and SHA-256, put it in the account's storage under the default's key with request-upload (unless get-storage already lists that key with its size) and order the default. servers lists model servers, each a server that loads one file a training order wrote or the person uploaded and answers on a port: to load one, send run-job with Model, a card of get-menu's own_models, its image, args with the literal {file} replaced by the path the file will have under /input, its port, disk_bytes as DiskBytes, deadline_seconds as DeadlineSeconds, and Inputs naming the file (orders/<order id>/ for an earlier order's output, which lands under /input/orders/<order id>/, or the file's key in the account's storage, which lands at /input/<key>); its endpoint answers once JobListening says so, and issue-order-token gives a server of yours a short-lived token to call it with. Each template and server names contract, the version of the image contract it meets (get-contract): what a training job prints for the live chart, and the chat shape a server answers. A template whose resume is not null continues from an earlier order's output that holds its resume_file (get-storage with files_named set to it lists those outputs): send its args with resume's args added after them, the literal {dir} replaced by /input/orders/<order id>, and orders/<order id>/ in Inputs; one whose resume is null starts afresh every time. Produces nothing and costs nothing to read.",
             ParametersSchema: """
                 {
                   "description": "The order templates. Takes no parameters.",
@@ -69,8 +69,8 @@ public static class StackQueries
                             "image": { "type": "string", "description": "run-job's Image, exactly as given" },
                             "args": { "type": "array", "items": { "type": "string" }, "description": "run-job's Args" },
                             "deadline_seconds": { "type": "integer", "description": "run-job's DeadlineSeconds: enough for it, and what bounds its cost" },
-                            "disk_bytes": { "type": ["integer", "null"], "description": "The disk its run needs for its inputs, what it writes and its scratch: run-job's DiskBytes on an order by Model, left out on one by Size, Offer or Filter; null when it names none" },
-                            "size": { "type": "string", "description": "The smallest size it runs on, when it needs more than the smallest: a stack's" },
+                            "disk_bytes": { "type": ["integer", "null"], "description": "The disk its run needs for its inputs, what it writes and its scratch: run-job's DiskBytes; null when it names none" },
+                            "memory_bytes": { "type": ["integer", "null"], "description": "The device memory it needs, a stack's: order it on a card of get-menu's own_models with at least this much; null when any card holds it" },
                             "contract": { "type": ["string", "null"], "description": "The version of the image contract it meets, read with get-contract: the training line it prints and how it resumes; null for a stack" },
                             "resume": { "type": ["array", "null"], "items": { "type": "string" }, "description": "How it continues from an earlier order's output: args to add after its own, the literal {dir} once, replaced by /input/orders/<order id>, with orders/<order id>/ in Inputs; null when it cannot" },
                             "resume_file": { "type": ["string", "null"], "description": "The file an earlier order's output must hold for resume to continue it, such as last.pt: get-storage with files_named finds the outputs that hold it; null when it cannot resume" },
@@ -111,8 +111,8 @@ public static class StackQueries
                 """,
             Execute: (_, _) => Task.FromResult(QueryResult.Ok(new
             {
-                templates = stacks.Templates.Select(t => new { name = t.Name, title = t.Title, description = t.Description, image = t.Image, args = t.Args, deadline_seconds = t.DeadlineSeconds, disk_bytes = t.DiskBytes, size = (string?)null, arguments = ArgumentsOf(t), contract = t.Contract, resume = t.Resume, resume_file = t.ResumeFile })
-                    .Concat(stacks.Stacks.Select(s => new { name = s.Name, title = s.Model.Name, description = s.Description, image = s.Image, args = s.Usage.ExampleArgs, deadline_seconds = StackDeadlineSeconds, disk_bytes = (long?)null, size = (string?)s.Size, arguments = Array.Empty<object>(), contract = (string?)null, resume = (string[]?)null, resume_file = (string?)null }))
+                templates = stacks.Templates.Select(t => new { name = t.Name, title = t.Title, description = t.Description, image = t.Image, args = t.Args, deadline_seconds = t.DeadlineSeconds, disk_bytes = t.DiskBytes, memory_bytes = (long?)null, arguments = ArgumentsOf(t), contract = t.Contract, resume = t.Resume, resume_file = t.ResumeFile })
+                    .Concat(stacks.Stacks.Select(s => new { name = s.Name, title = s.Model.Name, description = s.Description, image = s.Image, args = s.Usage.ExampleArgs, deadline_seconds = StackDeadlineSeconds, disk_bytes = (long?)null, memory_bytes = menu.Find(s.Size)?.MemoryBytes, arguments = Array.Empty<object>(), contract = (string?)null, resume = (string[]?)null, resume_file = (string?)null }))
                     .ToArray(),
                 servers = stacks.Servers.Select(v => new { name = v.Name, title = v.Title, description = v.Description, image = v.Image, loads = v.Loads, args = v.Args, port = v.Port, deadline_seconds = v.DeadlineSeconds, disk_bytes = v.DiskBytes, contract = v.Contract }).ToArray()
             })),
@@ -122,21 +122,20 @@ public static class StackQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-stacks",
             Version: "1.0",
-            Description: $"The platform's stacks: ready images, each with an open model and its runner baked in, so the person runs a model without building or uploading anything. Each names its image (on {settings.Registry.Host}, pinned by its digest: order it exactly as given, run-job takes no other image under {StackCatalogue.Namespace}/), the model and the licence its weights are under, the smallest size it runs on with that size's price per second, how to pass it prompts (Args) and what it prints. A stack answers a batch and ends: it serves no endpoint, since a job has no network and no inbound port. Its answers are JSON lines on its standard output, read with get-job-logs. Only an account's order runs one, and only the node it is placed on pulls it, for that order. An empty list is no stack yet: build the job's own image instead (io.windlet.workflows.push-and-run-an-image). Takes no parameters.",
+            Description: $"The platform's stacks: ready images, each with an open model and its runner baked in, so the person runs a model without building or uploading anything. Each names its image (on {settings.Registry.Host}, pinned by its digest: order it exactly as given, run-job takes no other image under {StackCatalogue.Namespace}/), the model and the licence its weights are under, the device memory it needs (order it on a card of get-menu's own_models with at least that much), how to pass it prompts (Args) and what it prints. A stack answers a batch and ends: it serves no endpoint, since a job has no network and no inbound port. Its answers are JSON lines on its standard output, read with get-job-logs. Only an account's order runs one, and only the node it is placed on pulls it, for that order. An empty list is no stack yet: build the job's own image instead (io.windlet.workflows.push-and-run-an-image). Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The platform's stacks. Takes no parameters.",
                   "parameters": { "type": "object", "properties": {}, "additionalProperties": false },
                   "response": {
                     "type": "object",
-                    "required": ["stacks", "currency"],
+                    "required": ["stacks"],
                     "properties": {
-                      "currency": { "type": "string", "description": "ISO 4217, the menu's" },
                       "stacks": {
                         "type": "array",
                         "items": {
                           "type": "object",
-                          "required": ["name", "description", "image", "model", "size", "usage"],
+                          "required": ["name", "description", "image", "model", "memory_bytes", "usage"],
                           "properties": {
                             "name": { "type": "string" },
                             "description": { "type": "string", "description": "What it is good for" },
@@ -150,9 +149,8 @@ public static class StackQueries
                                 "quantisation": { "type": "string" }
                               }
                             },
-                            "size": { "type": "string", "description": "The smallest size of the menu it runs on: order this size or a larger one" },
-                            "price_per_second": { "type": ["number", "null"], "description": "That size's price per second, the fee included; null when the menu no longer has the size" },
-                            "measured": { "type": "string", "description": "What a run measured: load time and tokens per second, on what size" },
+                            "memory_bytes": { "type": ["integer", "null"], "description": "The device memory it needs: order it on a card of get-menu's own_models with at least this much" },
+                            "measured": { "type": "string", "description": "What a run measured: load time and tokens per second, on what card" },
                             "usage": {
                               "type": "object",
                               "properties": {
@@ -168,27 +166,19 @@ public static class StackQueries
                   }
                 }
                 """,
-            Execute: async (_, _) =>
+            Execute: (_, _) => Task.FromResult(QueryResult.Ok(new
             {
-                var (pricesRead, prices) = await accounts.TryGetPlatformSettingsAsync();
-                if (!pricesRead) return QueryResult.Unavailable("UNAVAILABLE", "The menu's prices could not be read; try again in a moment.");
-                var priced = menu.SetBy(prices);
-                return QueryResult.Ok(new
+                stacks = stacks.Stacks.Select(s => new
                 {
-                    currency = menu.Currency,
-                    stacks = stacks.Stacks.Select(s => new
-                    {
-                        name = s.Name,
-                        description = s.Description,
-                        image = s.Image,
-                        model = new { name = s.Model.Name, licence = s.Model.Licence, source = s.Model.Source, quantisation = s.Model.Quantisation },
-                        size = s.Size,
-                        price_per_second = priced.Find(s.Size)?.PricePerSecond,
-                        measured = s.Measured,
-                        usage = new { args = s.Usage.Args, output = s.Usage.Output, example_args = s.Usage.ExampleArgs }
-                    }).ToArray()
-                });
-            },
+                    name = s.Name,
+                    description = s.Description,
+                    image = s.Image,
+                    model = new { name = s.Model.Name, licence = s.Model.Licence, source = s.Model.Source, quantisation = s.Model.Quantisation },
+                    memory_bytes = menu.Find(s.Size)?.MemoryBytes,
+                    measured = s.Measured,
+                    usage = new { args = s.Usage.Args, output = s.Usage.Output, example_args = s.Usage.ExampleArgs }
+                }).ToArray()
+            })),
             Scope: QueryLanes.Tenant));
 
         endpoint.Register(new QueryRegistration(

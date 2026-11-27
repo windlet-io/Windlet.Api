@@ -24,7 +24,7 @@ public class WellKnownController(AppSettings settings) : ControllerBase
     public const string AdminServiceId = "io.windlet.admin";
     /// <summary>The admin manifest's path segment: <c>/.well-known/best/admin</c>.</summary>
     public const string AdminManifestId = "admin";
-    /// <summary>The public surface: the onboarding facts, and the menu where the platform keeps one open, no credential.</summary>
+    /// <summary>The public surface: the onboarding facts, no credential.</summary>
     public const string PublicServiceId = "io.windlet.public";
 
     // Manifest descriptions say what a thing IS (BEST Manifest Discipline): no URLs, no header names, no operation names, no
@@ -35,7 +35,7 @@ public class WellKnownController(AppSettings settings) : ControllerBase
         "The person's agent holds one of the account's keys; a node holds a key of its own and speaks the same protocol both ways.";
 
     private const string PublicDescription =
-        "What anyone may read before holding an account: what a person should hear before they approve an agent, and the platform's menu, which lists nothing while every node takes only its own account's orders. It needs no credential.";
+        "What anyone may read before holding an account: what a person should hear before they approve an agent, and the runtimes a node keeps. It needs no credential.";
 
     private const string AdminDescription =
         "The administrators' lane of Windlet: the administrators' own agents and the admin keys they hold, read and acted on as the administrator whose key you hold, on the platform tenant's route. Not an account's surface: nothing of an account is ordered here. The key is an administrator's: they approve your registration on the admin site.";
@@ -104,10 +104,7 @@ public class WellKnownController(AppSettings settings) : ControllerBase
                 },
                 ["capabilities"] = new object[]
                 {
-                    CapabilityBlock("io.best.agents.queries", PublicServiceId, "What a person should hear before they approve an agent, and the platform's menu.", QueryEndpoints),
-                    CapabilityBlock("io.best.agents.events", PublicServiceId,
-                        "The menu as it changes, with no credential: Menu telemetry as CloudEvents with no id, the menu as it stands on opening and again each time a size, offer or filter is offered, taken or freed, as the menu query answers it without a credential, never with its counts. No facts and nothing to resume from: a reconnect gets the menu again at once, and the log is always empty. A few streams at once from one address.",
-                        [("GET", "/events"), ("GET", "/events/stream")], push: new { sse = true })
+                    CapabilityBlock("io.best.agents.queries", PublicServiceId, "What a person should hear before they approve an agent, and the runtimes a node keeps.", QueryEndpoints)
                 },
                 ["tenants"] = new { manifest = $"{origin}/.well-known/best/{{tenantId}}" }
             })
@@ -183,10 +180,10 @@ public class WellKnownController(AppSettings settings) : ControllerBase
                 ["capabilities"] = new[]
                 {
                     CapabilityBlock("io.best.agents.commands", ServiceId,
-                        "What the account does: order a job on a GPU model, a filter or a size and stop it, get a short-lived token that reaches one order's port, end the agent's key; what its person does, signed in: approve or refuse an agent, mint a key, register a node; what its nodes do: report their readings and the facts of the jobs they run. Asynchronous: a 201 acknowledges, and the outcome is read back through the queries and the events.",
+                        "What the account does: order a job on one of its own cards and stop it, get a short-lived token that reaches one order's port, end the agent's key; what its person does, signed in: approve or refuse an agent, mint a key, register a node; what its nodes do: report their readings and the facts of the jobs they run. Asynchronous: a 201 acknowledges, and the outcome is read back through the queries and the events.",
                         [("GET", "/commands"), ("POST", "/commands"), ("GET", "/commands/{schema}/{version}")]),
                     CapabilityBlock("io.best.agents.queries", ServiceId,
-                        "Synchronous reads of the account: itself and its keys, its orders and the live ones, its usage and cap, its nodes with their devices and workloads, the menu, and the registration a code names.",
+                        "Synchronous reads of the account: itself and its keys, its orders and the live ones, its usage and cap, its nodes with their devices and workloads, the menu of its own cards, and the registration a code names.",
                         QueryEndpoints),
                     CapabilityBlock("io.best.agents.workflows", ServiceId,
                         "Published recipes: bringing a machine on, running a job on it and following it to its end, working in a workspace, ending this agent's access. Strictly descriptive: the caller drives every step.",

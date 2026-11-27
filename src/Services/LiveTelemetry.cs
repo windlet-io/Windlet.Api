@@ -15,8 +15,8 @@ public interface ILiveListener : IDisposable
 
 /// <summary>
 /// What an events stream carries besides the facts (behavioralstate/spec#151, #158): telemetry, told live and never kept. The menu
-/// goes on every account's stream (and the admin lane's), first as it stands when the stream opens and then each time it changes;
-/// the public surface's stream gets it too, as a caller with no credential reads it, with no counts, and nothing else (spec#278);
+/// goes on every account's stream (and the admin lane's), first as it stands when the stream opens and then each time it changes,
+/// and on no stream without a credential (spec#373);
 /// every node's readings go on the admin lane's, at most once a second a node; an order's inputs being fetched go on its account's
 /// and the admin lane's, with each reading that names them; the device a started order runs on goes on that order's account's
 /// alone, at most once a second an order, naming the order and never the node, the host or the device (spec#279); an account's own nodes'
@@ -33,7 +33,7 @@ public sealed class LiveTelemetry
     public const string OrderReadingsDescribed = "OrderReadings (telemetry, no id, at most once a second an order: the device a started order of the account runs on, as get-job-stats charts it: order, at, utilisation_pct, memory_used_bytes, memory_total_bytes, power_w, temperature_c, each null where the device reads none; never the node, the host or the device; get-job-stats reads its history)";
     public const string FetchingType = "InputsFetching";
     public const string FetchingDescribed = "InputsFetching (telemetry, no id, told with its node's readings while an order's node fetches its inputs: order, attempt (what it says stops at the next one), objects, objects_fetched, bytes, total_bytes; nothing of the job runs yet, and its end is InputsFetched or the order's JobFailed)";
-    public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time a size's, an offer's or a filter's offered, available_now, free_share, short_of, disk_most_bytes or image_most_bytes changes, what job_network, job_port or job_land list (spec#251, #267), or charged (spec#315); an account's stream is signed in, so it carries the counts, and the public surface's stream, with no credential, never does)";
+    public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time it changes: the account's own cards (own_models), what each has free (devices_free, short_of, disk_most_bytes), or charged (spec#315, #373))";
     public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, download_bytes_per_second, download_measured_at, link_mbps, observed_at; at most once a second a node)";
     public const string OrderLogsType = "OrderLogs";
     public const string OrderLogsDescribed = "OrderLogs (telemetry, no id: new lines an order of the account's job wrote, as its node sent them, told as they land, each seq once: order, lines (each seq, stream, at, text, as get-job-logs reads them), dropped_bytes, the bytes of the run its node dropped so far, and last, true with the run's last line; a stream with 8 or more of them waiting is told instead lines [] and missed_through, the highest seq it missed; a stream that was away, or told missed_through, reads what it missed with get-job-logs after the last seq it holds)";
@@ -65,18 +65,13 @@ public sealed class LiveTelemetry
     private readonly Dictionary<(string Account, string Use), DateTime> _keyUseToldAt = new();
     private JsonObject? _menu;
     private string? _menuText;
-    private JsonObject? _openMenu;
     /// <summary>Each account's own menu (spec#290, #291): the cards on its own nodes, and while market.own_nodes_only holds only its own nodes counted, from the latest read, and the last told to its streams.</summary>
     private Func<string, object>? _mine;
     private readonly Dictionary<string, (string Text, JsonObject Envelope)> _accountMenus = new(StringComparer.Ordinal);
-    private string? _openMenuText;
 
     /// <summary>A stream's share: the menu; on the admin lane every node's readings and every order's inputs being fetched; on an
     /// account's its own orders' inputs being fetched, their devices' readings and its own nodes' readings. The menu as it stands is its first envelope.</summary>
-    public ILiveListener Listen(bool admin, string? account = null) => Add(new Listener(this, admin, account, open: false));
-
-    /// <summary>The public surface's share: the menu with no counts, as it stands and each time it changes, and nothing else.</summary>
-    public ILiveListener ListenOpen() => Add(new Listener(this, admin: false, account: null, open: true));
+    public ILiveListener Listen(bool admin, string? account = null) => Add(new Listener(this, admin, account));
 
     private Listener Add(Listener listener)
     {
@@ -89,12 +84,11 @@ public sealed class LiveTelemetry
     }
 
     /// <summary>An account's own stream: signed in, on an account's route, not the admin lane's.</summary>
-    private static bool OwnStream(Listener l) => !l.Open && !l.Admin && l.Account is not null;
+    private static bool OwnStream(Listener l) => !l.Admin && l.Account is not null;
 
-    /// <summary>The menu a stream is told as it opens: the public one, the account's own (spec#290, #291) once a read gave one, else the signed-in one.</summary>
+    /// <summary>The menu a stream is told as it opens: the account's own (spec#290, #291) once a read gave one, else the signed-in one.</summary>
     private JsonObject? MenuFor(Listener listener, DateTime now)
     {
-        if (listener.Open) return _openMenu;
         if (_mine is null || !OwnStream(listener)) return _menu;
         if (!_accountMenus.TryGetValue(listener.Account!, out var told))
         {
@@ -105,15 +99,12 @@ public sealed class LiveTelemetry
         return told.Envelope;
     }
 
-    /// <summary>Tells the menu to the signed-in streams, and the menu with no counts to the public ones, each when it differs from
-    /// the last told to them; whether either was. With mine, each account's own stream is told its account's menu, with the cards on its
-    /// own nodes (spec#291) and, while market.own_nodes_only holds, of its own nodes alone (spec#290), and the admin lane's the whole one.</summary>
-    public bool TellMenu(object answer, object open, DateTime now, Func<string, object>? mine = null)
+    /// <summary>Tells the menu to the signed-in streams when it differs from the last told to them; whether it was. With mine, each
+    /// account's own stream is told its account's menu, with the cards on its own nodes (spec#291), and the admin lane's the menu with none.</summary>
+    public bool TellMenu(object answer, DateTime now, Func<string, object>? mine = null)
     {
         var data = JsonSerializer.SerializeToNode(answer) ?? new JsonObject();
         var text = data.ToJsonString();
-        var openData = JsonSerializer.SerializeToNode(open) ?? new JsonObject();
-        var openText = openData.ToJsonString();
         lock (_gate)
         {
             var told = false;
@@ -124,7 +115,7 @@ public sealed class LiveTelemetry
             {
                 _menuText = text;
                 _menu = Envelope(MenuType, data, now);
-                foreach (var l in _listeners.Where(l => !l.Open && (mine is null || !OwnStream(l)))) l.Channel.Writer.TryWrite((JsonObject)_menu.DeepClone());
+                foreach (var l in _listeners.Where(l => mine is null || !OwnStream(l))) l.Channel.Writer.TryWrite((JsonObject)_menu.DeepClone());
                 told = true;
             }
             if (mine is not null)
@@ -142,13 +133,6 @@ public sealed class LiveTelemetry
                     foreach (var l in _listeners.Where(l => OwnStream(l) && l.Account == account)) l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
                     told = true;
                 }
-            }
-            if (openText != _openMenuText)
-            {
-                _openMenuText = openText;
-                _openMenu = Envelope(MenuType, openData, now);
-                foreach (var l in _listeners.Where(l => l.Open)) l.Channel.Writer.TryWrite((JsonObject)_openMenu.DeepClone());
-                told = true;
             }
             return told;
         }
@@ -209,7 +193,7 @@ public sealed class LiveTelemetry
                 _orderToldAt[o.Id] = now;
                 foreach (var key in _orderToldAt.Where(e => now - e.Value > Forget).Select(e => e.Key).ToList()) _orderToldAt.Remove(key);
                 var envelope = Envelope(OrderReadingsType, data, now);
-                foreach (var l in _listeners.Where(l => !l.Open && !l.Admin && string.Equals(l.Account, o.AccountId, StringComparison.Ordinal)))
+                foreach (var l in _listeners.Where(l => !l.Admin && string.Equals(l.Account, o.AccountId, StringComparison.Ordinal)))
                     l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
             }
         }
@@ -230,7 +214,7 @@ public sealed class LiveTelemetry
             if (_nodeTold.TryGetValue(nodeId, out var last) && (last.Text == text || observedAt < last.Observed || (menuMoved ? last.Sizes == sizes : now - last.At < ReadingsEvery))) return false;
             _nodeTold[nodeId] = (now, text, sizes, observedAt);
             var envelope = Envelope(ReadingsType, view.DeepClone(), now);
-            foreach (var l in _listeners.Where(l => !l.Open && !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal)))
+            foreach (var l in _listeners.Where(l => !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal)))
                 l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
             return true;
         }
@@ -248,7 +232,7 @@ public sealed class LiveTelemetry
         if (logs.Chunks.Count == 0) return;
         lock (_gate)
         {
-            var hearing = _listeners.Where(l => !l.Open && !l.Admin && string.Equals(l.Account, logs.TenantId, StringComparison.Ordinal)).ToList();
+            var hearing = _listeners.Where(l => !l.Admin && string.Equals(l.Account, logs.TenantId, StringComparison.Ordinal)).ToList();
             if (hearing.Count == 0) return;
             foreach (var key in _logsTold.Where(e => now - e.Value.At > Forget).Select(e => e.Key).ToList()) _logsTold.Remove(key);
             if (!_logsTold.TryGetValue(logs.Order, out var told)) _logsTold[logs.Order] = told = (now, []);
@@ -289,7 +273,7 @@ public sealed class LiveTelemetry
     /// <summary>Whether a stream of the admin lane listens on this host, so the platform's new log lines are worth telling.</summary>
     public bool WantsPlatformLogs()
     {
-        lock (_gate) return _listeners.Any(l => l.Admin && !l.Open);
+        lock (_gate) return _listeners.Any(l => l.Admin);
     }
 
     /// <summary>
@@ -303,7 +287,7 @@ public sealed class LiveTelemetry
         lock (_gate)
         {
             JsonObject? full = null, missed = null;
-            foreach (var l in _listeners.Where(l => l.Admin && !l.Open))
+            foreach (var l in _listeners.Where(l => l.Admin))
             {
                 if (l.PlatformLogsWaiting < PlatformLogsBehind)
                     l.Write((JsonObject)(full ??= Envelope(PlatformLogsType, new JsonObject
@@ -323,7 +307,7 @@ public sealed class LiveTelemetry
     public bool WantsKeyUse(string account, string useId, DateTime usedAt)
     {
         lock (_gate)
-            return _listeners.Any(l => !l.Open && !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal))
+            return _listeners.Any(l => !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal))
                 && !TooSoon(account, useId, usedAt);
     }
 
@@ -343,7 +327,7 @@ public sealed class LiveTelemetry
             foreach (var key in _keyUseToldAt.Where(e => now - e.Value > Forget).Select(e => e.Key).ToList()) _keyUseToldAt.Remove(key);
             _keyUseToldAt[(account, useId)] = usedAt;
             var envelope = Envelope(KeyUsedType, new JsonObject { ["key"] = keyId, ["last_used_at"] = usedAt.ToUniversalTime().ToString("O") }, now);
-            foreach (var l in _listeners.Where(l => !l.Open && !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal)))
+            foreach (var l in _listeners.Where(l => !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal)))
                 l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
             return true;
         }
@@ -377,7 +361,7 @@ public sealed class LiveTelemetry
             var envelope = Envelope(FetchingType, data, now);
             lock (_gate)
             {
-                foreach (var l in _listeners.Where(l => !l.Open && (l.Admin || string.Equals(l.Account, account, StringComparison.Ordinal))))
+                foreach (var l in _listeners.Where(l => l.Admin || string.Equals(l.Account, account, StringComparison.Ordinal)))
                     l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
             }
         }
@@ -405,12 +389,11 @@ public sealed class LiveTelemetry
         private int _logsWaiting;
         private int _platformLogsWaiting;
 
-        public Listener(LiveTelemetry live, bool admin, string? account, bool open)
+        public Listener(LiveTelemetry live, bool admin, string? account)
         {
             _live = live;
             Admin = admin;
             Account = account;
-            Open = open;
             Channel = System.Threading.Channels.Channel.CreateBounded<JsonObject>(
                 new BoundedChannelOptions(Held) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest }, Gone);
             Envelopes = new Counted(this, Channel.Reader);
@@ -418,7 +401,6 @@ public sealed class LiveTelemetry
 
         public bool Admin { get; }
         public string? Account { get; }
-        public bool Open { get; }
         public Channel<JsonObject> Channel { get; }
         public ChannelReader<JsonObject> Envelopes { get; }
         public int LogsWaiting => Volatile.Read(ref _logsWaiting);

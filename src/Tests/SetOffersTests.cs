@@ -59,28 +59,6 @@ public class SetOffersTests
     }
 
     [Test]
-    public async Task An_offer_added_through_set_offers_alone_is_what_get_menu_and_get_offers_answer()
-    {
-        var set = await SetOffers(new { Offers = _menu.Offers.Select(Wire).Append(Wire(Pro6000)).ToArray() });
-        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
-
-        var menu = await Read(_factory.CreateClient(), "/api/best/public/queries/get-menu");
-        var offer = menu.GetProperty("offers").EnumerateArray().Single(o => o.GetProperty("id").GetString() == "rtx-pro-6000");
-        var offers = await Read(_admin, $"{Lane}/queries/get-offers");
-        var held = offers.GetProperty("offers").EnumerateArray().Single(o => o.GetProperty("id").GetString() == "rtx-pro-6000");
-        Assert.Multiple(() =>
-        {
-            Assert.That((offer.GetProperty("model").GetString(), offer.GetProperty("price_per_second").GetDouble()), Is.EqualTo(("RTX PRO 6000", 0.0005)));
-            Assert.That(offer.TryGetProperty("device_names", out _), Is.False, "get-menu never serves a device name");
-            Assert.That(held.GetProperty("device_names").EnumerateArray().Select(n => n.GetString()), Is.EqualTo(new[] { Unnamed }));
-            Assert.That(offers.GetProperty("offers_set").GetProperty("set_at").ValueKind, Is.EqualTo(JsonValueKind.String));
-            Assert.That(offers.GetProperty("filters_set").ValueKind, Is.EqualTo(JsonValueKind.Null), "the filters are still menu.json's");
-            Assert.That(menu.GetProperty("filters").EnumerateArray().Single(f => f.GetProperty("id").GetString() == "cuda-80gb").GetProperty("offers").EnumerateArray().Select(o => o.GetString()),
-                Does.Contain("rtx-pro-6000"), "a filter accepts the new offer that meets its floors");
-        });
-    }
-
-    [Test]
     public async Task A_device_name_on_two_offers_and_a_filter_that_accepts_no_offer_are_refused_and_change_nothing()
     {
         var twice = _menu.Offers.Select(Wire).Append(Wire(Pro6000 with { DeviceNames = ["NVIDIA GeForce RTX 4090"] })).ToArray();
@@ -146,27 +124,6 @@ public class SetOffersTests
         var refused = await agent.PostAsync($"/api/best/tenants/{person}/commands", Testbed.Envelope("set-offers", "SetOffers", new { Offers = _menu.Offers.Select(Wire).ToArray() }));
 
         Assert.That((int)refused.StatusCode, Is.AnyOf(400, 403, 404));
-    }
-
-    [Test]
-    public async Task An_offer_whose_disk_falls_under_a_filters_is_named_in_the_answer_and_one_that_stays_in_names_none()
-    {
-        var lowered = await SetOffers(new { Offers = _menu.Offers.Select(o => Wire(o.Id == "rtx-5090" ? o with { DiskBytes = 60 * GiB } : o)).ToArray() });
-        var body = await lowered.Content.ReadAsStringAsync();
-        Assert.That(lowered.StatusCode, Is.EqualTo(HttpStatusCode.Created), body);
-        var answer = JsonDocument.Parse(body).RootElement.GetProperty("answer");
-        Assert.That(answer.GetProperty("dropped").EnumerateArray().Select(d => (d.GetProperty("offer").GetString(), d.GetProperty("filter").GetString())),
-            Is.EqualTo(new[] { ("rtx-5090", "cuda-32gb") }), "cuda-32gb asks 80 GiB of disk, so the 60 GiB RTX 5090 left it; cuda-24gb's 50 GiB still takes it");
-        Assert.That(answer.GetProperty("note").GetString(), Does.Contain("rtx-5090 from cuda-32gb"));
-
-        var menu = await Read(_factory.CreateClient(), "/api/best/public/queries/get-menu");
-        Assert.That(menu.GetProperty("filters").EnumerateArray().Single(f => f.GetProperty("id").GetString() == "cuda-32gb").GetProperty("offers").EnumerateArray().Select(o => o.GetString()),
-            Does.Not.Contain("rtx-5090"), "the change holds: naming it refuses nothing");
-
-        var both = await SetOffers(new { Filters = _menu.Filters.Select(f => Wire(f.Id == "cuda-32gb" ? f with { DiskBytes = 60 * GiB } : f)).ToArray() });
-        var again = await both.Content.ReadAsStringAsync();
-        Assert.That(both.StatusCode, Is.EqualTo(HttpStatusCode.Created), again);
-        Assert.That(JsonDocument.Parse(again).RootElement.GetProperty("answer").GetProperty("dropped").GetArrayLength(), Is.Zero, "a filter lowered to take it back drops nothing");
     }
 
     [Test]
