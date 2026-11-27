@@ -12,7 +12,7 @@ public sealed record Compute(string Api, string? Version = null);
 /// menu shows one price. An offer's floors are a size too (<see cref="Offer.Floors"/>), with <paramref name="DeviceNames"/>: then only a
 /// device whose reported name is one of them serves it, whatever its memory (spec#249). <paramref name="ImageRoomFloorBytes"/> and
 /// <paramref name="DownloadFloorBytesPerSecond"/> are what its node must meet (spec#287): the least image it can pull and the least speed
-/// its link measured, the size's platform settings; null when none is set.
+/// its link measured; menu.json's sizes carry none, and no setting sets them (spec#373).
 /// </summary>
 public sealed record Size(
     string Name,
@@ -47,16 +47,9 @@ public sealed record Offer(
     long? DiskBytes,
     double PricePerSecond)
 {
-    /// <summary>The floors a node must meet to be given an order of it (spec#287): none, since no setting lays a size's on it (spec#373).</summary>
-    [JsonIgnore]
-    public long? ImageRoomFloorBytes { get; init; }
-
-    [JsonIgnore]
-    public long? DownloadFloorBytesPerSecond { get; init; }
-
     /// <summary>The offer's floors as placement reads a size: a whole card, matched by its name.</summary>
     [JsonIgnore]
-    public Size Floors => new(Id, Description, MemoryBytes, Compute, HostMemoryBytes, 1, PricePerSecond, DiskBytes, DeviceNames, ImageRoomFloorBytes, DownloadFloorBytesPerSecond);
+    public Size Floors => new(Id, Description, MemoryBytes, Compute, HostMemoryBytes, 1, PricePerSecond, DiskBytes, DeviceNames);
 
     /// <summary>How the offer reads in a list: model, device memory in whole GB, the compute API and its least version (<c>RTX 5090 · 32 GB · CUDA 12.8</c>).</summary>
     [JsonIgnore]

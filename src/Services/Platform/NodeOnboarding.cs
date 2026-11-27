@@ -54,9 +54,9 @@ public static class NodeOnboarding
 
     /// <summary>
     /// What a machine needs for a node to take each offer's orders with no DiskBytes past the offer's own (spec#272), from the menu as the
-    /// settings hold it: its disk (<see cref="SystemGiB"/>, the offer's image room floor, and the larger of the disk floor and the offer's disk:
-    /// Windlet.Node holds the floor only while it pulls, and makes the order's disk after the pull, beside the image), its memory (the offer's host memory for the jobs and <see cref="ReservedGiB"/> for the host), the image
-    /// bound its node must pull to, and the link it must measure. In whole GiB, rounded up. For a node on an account (<paramref name="ownCards"/>),
+    /// settings hold it: its disk (<see cref="SystemGiB"/> and the larger of the disk floor and the offer's disk:
+    /// Windlet.Node holds the floor only while it pulls, and makes the order's disk after the pull, beside the image) and its memory (the offer's host memory for the jobs and <see cref="ReservedGiB"/> for the host);
+    /// no offer holds a node to an image bound or a link (spec#373), so those are 0 and null. In whole GiB, rounded up. For a node on an account (<paramref name="ownCards"/>),
     /// first what the account's own cards need, whatever the card (spec#310): an order by Model holds no image room or link floor, so its disk is
     /// the system's, the images it holds up to the image bound the script writes, and the larger of the disk floor and market.own_disk_bytes, and
     /// its memory the host's and what each job holds (market.own_job_memory_bytes, spec#312). The fleet's node takes no order by Model, so it has no such entry.
@@ -81,11 +81,11 @@ public static class NodeOnboarding
         {
             ["offer"] = o.Id,
             ["model"] = o.Model,
-            ["disk_gib"] = SystemGiB + Gib(o.ImageRoomFloorBytes) + Math.Max(floor, Gib(o.DiskBytes)),
+            ["disk_gib"] = SystemGiB + Math.Max(floor, Gib(o.DiskBytes)),
             ["memory_gib"] = Gib(o.HostMemoryBytes) + ReservedGiB,
             ["job_memory_gib"] = Gib(o.HostMemoryBytes),
-            ["image_bound_gib"] = Gib(o.ImageRoomFloorBytes),
-            ["link_bytes_per_second"] = o.DownloadFloorBytesPerSecond
+            ["image_bound_gib"] = 0L,
+            ["link_bytes_per_second"] = null
         });
         return ownCards ? [own, .. offers] : [.. offers];
     }
