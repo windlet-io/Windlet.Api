@@ -159,7 +159,7 @@ public class StackTests
     {
         var templates = StackCatalogue.Load(Testbed.StacksPath()).Templates;
 
-        Assert.That(templates.Select(t => t.Name), Is.EqualTo(new[] { "hello", "device-check", "couch", "planted-bugs" }));
+        Assert.That(templates.Select(t => t.Name), Is.EqualTo(new[] { "hello", "device-check", "couch", "planted-bugs", "fine-tune" }));
         Assert.That(templates.All(t => t.Title.Length > 0 && t.Description.Length > 0 && t.Image.Length > 0 && t.Args.Length > 0 && t.DeadlineSeconds is > 0 and <= 604800), Is.True);
         Assert.That(templates.Select(t => t.Fault()).Where(f => f is not null), Is.Empty);
         Assert.That(templates.Where(t => (t.Arguments ?? []).Any(a => a.Type == "input") && t.DiskBytes is null).Select(t => t.Name), Is.Empty,
@@ -498,6 +498,19 @@ public class StackTests
         var interval = planted.Arguments!.Single(a => a.Flag == "--eval-interval");
         Assert.That((interval.Type, interval.Min, interval.Max), Is.EqualTo(("integer", (double?)0, (double?)500)));
         Assert.That(interval.Description, Does.Contain("0 is a tenth of the run"));
+    }
+
+    [Test]
+    public void The_fine_tune_offers_its_base_models_as_a_choice_and_its_example_from_this_site()
+    {
+        var tune = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "fine-tune");
+        var model = tune.Arguments!.Single(a => a.Flag == "--model");
+        Assert.That(model.Type, Is.EqualTo("choice"));
+        Assert.That(model.Choices, Is.EqualTo(new[] { "qwen2.5-0.5b-instruct", "qwen2.5-1.5b-instruct", "qwen2.5-coder-1.5b-instruct" }), "Windlet.Training's fine_tune/models.json, 0.5.0");
+        Assert.That(tune.DefaultOf(model), Is.EqualTo("qwen2.5-1.5b-instruct"));
+        Assert.That(tune.Resume, Is.Null, "fine_tune/train.py does not continue a run yet");
+        var examples = tune.Arguments!.Single(a => a.Type == "input");
+        Assert.That(examples.Example!.Url, Does.Match("^https://windlet\\.io/examples/[a-z0-9-]+-v[0-9]+\\.jsonl$"), "Windlet.Ui's static/examples, never changed once pinned");
     }
 
     [Test]
