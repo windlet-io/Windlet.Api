@@ -106,8 +106,8 @@ holds every change to.
   with the platform's credential; no account or node key sends them. The components answer nothing and refuse silently, so the edge refuses in words first, and a door
   a caller waits on answers once the store shows the effect, 503 past `SettleSeconds` (the token endpoint: pending,
   and the same one key on the next poll). A store that cannot be read is a 503, never "invalid key". A change keeps the seams and the
-  shapes the UI reads (snake_case, best-peer's where they match, the hardware never on an
-  order).
+  shapes the UI reads (snake_case, best-peer's where they match, no other account's node on an
+  order: an order names the account's own machine and card it was placed on, spec#372).
 - A low-level dependency (the broker, Elasticsearch) sits behind a seam the code owns, in a thin adapter project
   (`Bus.RabbitMq`, `DataReader.Elastic`); tests use a fake of the seam, or of the wire for the adapter itself.
 

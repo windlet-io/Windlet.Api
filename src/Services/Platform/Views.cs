@@ -6,8 +6,8 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// The wire shapes the UI and the agents read (Windlet.Ui's apiTypes, best-peer's where they match): snake_case, the
-/// hardware never on an order, the holder of a workload opaque to another account.
+/// The wire shapes the UI and the agents read (Windlet.Ui's apiTypes, best-peer's where they match): snake_case, no
+/// other account's node on an order, the holder of a workload opaque to another account.
 /// </summary>
 public static class Views
 {
@@ -15,7 +15,9 @@ public static class Views
 
     /// <summary>
     /// An order as get-orders shows it, with what it waits for while it is queued (spec#272); null once it is not, or where the caller did not work it out.
-    /// What ran (its image, never its args) and who sent it are served as the read model holds them (spec#369).
+    /// What ran (its image, never its args) and who sent it are served as the read model holds them (spec#369), and the machine and card it
+    /// was placed on when that node is the account's own (spec#372); another account's node, which only an order taken before spec#373 could
+    /// have run on, stays opaque.
     /// </summary>
     public static object Order(Order o, IReadOnlyList<string>? waitsFor) => new
     {
@@ -48,6 +50,8 @@ public static class Views
         billed = Metered(o) is var (billedSeconds, billedCost) ? new { seconds = (long)billedSeconds, cost = billedCost, cause = o.MeteredCause } : null,
         landed_bytes = o.LandedBytes,
         output_state = o.Output,
+        node = OnOwnNode(o) ? o.Node : null,
+        device = OnOwnNode(o) ? o.Device : null,
         receipt = Receipt(o)
     };
 

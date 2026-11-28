@@ -168,6 +168,26 @@ public class AccountSurfaceTests
     }
 
     [Test]
+    public async Task An_order_names_the_own_machine_and_card_it_was_placed_on_and_never_another_accounts()
+    {
+        var ran = await Order();
+        await RunOnOwnNode(ran);
+        var queued = await Order();
+        var elsewhere = await Order();
+        _factory.Market.Order(elsewhere)!.Node = "theirs";
+        _factory.Market.Order(elsewhere)!.NodeTenantId = Guid.NewGuid().ToString();
+        _factory.Market.Order(elsewhere)!.Device = "gpu-9";
+
+        var orders = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-orders"))).GetProperty("orders").EnumerateArray().ToList();
+        (string?, string?) Where(string id) => orders.Single(o => o.GetProperty("order").GetString() == id) is var o ? (o.GetProperty("node").GetString(), o.GetProperty("device").GetString()) : default;
+        Assert.That(Where(ran), Is.EqualTo((_card.Node, "gpu-0")), "the machine and card it ran on, spec#372");
+        Assert.That(Where(queued), Is.EqualTo(((string?)null, (string?)null)), "placed on none yet");
+        Assert.That(Where(elsewhere), Is.EqualTo(((string?)null, (string?)null)), "another account's node stays opaque");
+        var one = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-order?order={ran}"))).GetProperty("order");
+        Assert.That(one.GetProperty("node").GetString(), Is.EqualTo(_card.Node));
+    }
+
+    [Test]
     public async Task A_job_its_node_ended_after_its_start_reads_as_run_not_billed_and_says_why_in_words()
     {
         var id = await Order();
@@ -230,7 +250,7 @@ public class AccountSurfaceTests
         Assert.That(order.GetProperty("outcome").GetString(), Is.EqualTo("finished"));
         Assert.That(order.GetProperty("started_at").GetString(), Is.Not.Null);
         Assert.That(order.GetProperty("receipt").GetProperty("asked").GetString(), Is.EqualTo(Windlet.Services.Platform.Placement.OwnOffer));
-        Assert.That(order.GetRawText(), Does.Not.Contain("lab-s").And.Not.Contain("gpu-0"), "an account's order never names its node or device");
+        Assert.That((order.GetProperty("node").GetString(), order.GetProperty("device").GetString()), Is.EqualTo(("lab-s", "gpu-0")), "the account's own machine and card it ran on, spec#372");
 
         var after = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-workloads"));
         Assert.That(after.GetProperty("workloads").GetArrayLength(), Is.EqualTo(0));

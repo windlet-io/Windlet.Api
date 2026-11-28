@@ -120,7 +120,7 @@ public class OfferOrderTests
     }
 
     [Test]
-    public async Task An_order_by_a_model_holds_nothing_of_the_cap_and_its_usage_bills_nothing_naming_no_device()
+    public async Task An_order_by_a_model_holds_nothing_of_the_cap_and_its_usage_bills_nothing_and_names_no_device()
     {
         var id = Guid.NewGuid().ToString();
         Assert.That((await Order(id, new() { ["DeadlineSeconds"] = 600 })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
@@ -138,7 +138,7 @@ public class OfferOrderTests
                 Is.EqualTo((Placement.OwnOffer, Placement.OwnOffer, _card.Model)));
             Assert.That(job.GetProperty("cost").GetDouble(), Is.Zero);
             Assert.That(usage.GetProperty("cap").GetProperty("held").GetDouble(), Is.Zero, "placed: still nothing");
-            Assert.That(orders, Does.Not.Contain("GPU-lab-0"), "get-orders names no device");
+            Assert.That(orders, Does.Contain("GPU-lab-0"), "get-orders names the own card it runs on, spec#372");
             Assert.That(usage.GetRawText(), Does.Not.Contain("GPU-lab-0"), "get-usage names no device");
         });
     }
