@@ -79,7 +79,9 @@ public static class Views
     public static object[] Attempts(Order o) => o.Attempts.Select(a => (object)new { attempt = a.Attempt, reason = a.Reason, ended_at = a.EndedAt }).ToArray();
 
     /// <summary>An order as the node's operator sees it: with the node, the device and who holds it (self, or an opaque handle).</summary>
-    public static object Workload(Order o, string viewerAccount) => new
+    public static object Workload(Order o, string viewerAccount) => Workload(o, string.Equals(o.AccountId, viewerAccount, StringComparison.Ordinal));
+
+    private static object Workload(Order o, bool own) => new
     {
         job = o.Job ?? o.Id,
         order = o.Id,
@@ -97,7 +99,9 @@ public static class Views
         receipt = Receipt(o),
         node = o.Node,
         device = o.Device,
-        holder = string.Equals(o.AccountId, viewerAccount, StringComparison.Ordinal) ? "self" : Opaque(o.AccountId)
+        image = own && o.Image is { Length: > 0 } image ? image : null,
+        output_state = own ? o.Output : null,
+        holder = own ? "self" : Opaque(o.AccountId)
     };
 
     /// <summary>A node as its own account reads it.</summary>

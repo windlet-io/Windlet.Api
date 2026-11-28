@@ -353,6 +353,8 @@ public class NodeTests
         Assert.That(workload.GetProperty("holder").GetString(), Is.EqualTo("self"));
         Assert.That(workload.GetProperty("node").GetString(), Is.EqualTo(_nodeName));
         Assert.That(workload.GetProperty("device").GetString(), Is.EqualTo("gpu-0"));
+        Assert.That(workload.GetProperty("image").GetString(), Is.EqualTo("ghcr.io/example/train:1"), "what the account's own order ran");
+        Assert.That(workload.GetProperty("output_state").GetString(), Is.EqualTo(order.GetProperty("output_state").GetString()), "as get-orders says it");
 
         var stray = await Facts(Fact("JobFinished", Guid.NewGuid().ToString(), new { job = "j-9", peer = _nodeName, exit_code = 0 }));
         Assert.That(stray.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a fact about an order not placed on this node is refused");
@@ -377,6 +379,8 @@ public class NodeTests
         }, TimeSpan.FromSeconds(5)), Is.True);
         var workload = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-node?node={_nodeName}"))).GetProperty("workloads").EnumerateArray().Single(w => w.GetProperty("order").GetString() == orderId);
         Assert.That(workload.GetProperty("holder").GetString(), Is.Not.EqualTo("self").And.Not.EqualTo(other).And.Not.Empty);
+        Assert.That(workload.GetProperty("image").ValueKind, Is.EqualTo(JsonValueKind.Null), "another account's image is never named");
+        Assert.That(workload.GetProperty("output_state").ValueKind, Is.EqualTo(JsonValueKind.Null), "nor what became of its output");
         var theirs = (await Testbed.Json(await otherAgent.GetAsync($"/api/best/tenants/{other}/queries/get-orders"))).GetProperty("orders").EnumerateArray().Single();
         Assert.That(theirs.GetRawText(), Does.Not.Contain(_nodeName), "an account's order never names the node");
     }

@@ -112,6 +112,8 @@ public static class AccountQueries
             "outcome": { "type": ["string", "null"] }, "reason": { "type": ["string", "null"] }, "deadline_seconds": { "type": ["integer", "null"] },
             "receipt": { "type": ["object", "null"] },
             "node": { "type": ["string", "null"] }, "device": { "type": ["string", "null"] },
+            "image": { "type": ["string", "null"], "description": "The container image this account's own order runs, as run-job named it; never its args. Null on another account's, and on an order that kept none" },
+            "output_state": { "type": ["string", "null"], "description": "What became of this account's own order's /output, as get-orders says it (none, pending, stored, failed, forgotten); a stored one is read with get-job-output. Null on another account's" },
             "holder": { "type": ["string", "null"], "description": "self for this account's own order; an opaque handle for another account's" }
           }
         }
@@ -383,7 +385,7 @@ public static class AccountQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-node",
             Version: "1.0",
-            Description: "One node of the account by name, as get-nodes shows it (its build among it: the commit it was built from), with the workloads on it whoever holds them: this account's own say holder self, another account's an opaque handle. Parameter: node, the name given on register-node.",
+            Description: "One node of the account by name, as get-nodes shows it (its build among it: the commit it was built from), with the workloads on it whoever holds them: this account's own say holder self, with what ran (image) and what became of its output (output_state), another account's an opaque handle with neither. Parameter: node, the name given on register-node.",
             ParametersSchema: $$"""
                 {
                   "description": "One node and its workloads.",
