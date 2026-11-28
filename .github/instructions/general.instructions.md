@@ -47,7 +47,7 @@ holds every change to.
   args, the nodes' registration and lifecycle, and the platform's settings as set), on the admin lane's events and nowhere else: no account's credential,
   the platform's included, reads it, and every authenticated route that names `admin-001` as a tenant is refused (the anonymous `/.well-known/best/{tenantId}` manifest names no data).
 - Facts are events on the account's stream, under the order's correlation, with an id that is their place in the
-  stream. A node's facts are re-told verbatim. Nothing an account reads names a host, a node or a device; it may name the GPU model (get-menu's own_models, spec#291), and an order names the account's own card by it (run-job's Model).
+  stream. A node's facts are re-told verbatim. Nothing an account reads names a host or another account's node or device; it reads its own nodes and their devices by name (get-nodes, and an order placed on one, spec#372), and an order names the account's own card by its GPU model (get-menu's own_models, spec#291; run-job's Model).
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from
   the environment or from the placeholders in `appsettings.Development.json`.
 - A node takes only orders of the account it is registered on, a person's or a workspace's (spec#290, #373; the setting

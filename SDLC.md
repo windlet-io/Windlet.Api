@@ -78,8 +78,8 @@
   the read model, the edge validates and routes (with what an event may record, in the same document).
 - Facts are events, versioned and never changed; telemetry is never an event; a redelivery is idempotent; nothing is
   clamped silently. Components append under `Windlet*` categories; only Windlet.Synchroniser writes the read model.
-  Nothing an account reads names a host, a device or a provider, nor another account's node; it may name the GPU model
-  (behavioralstate/spec#249).
+  Nothing an account reads names a host, a provider, or another account's node or device; it reads its own nodes and
+  devices by name (get-nodes, an order placed on one, behavioralstate/spec#372) and may name the GPU model.
 - Credentials are hashed at rest, shown once, never logged, never served. No secret in any file of any repository:
   settings come from the environment or from placeholders in the development settings; production's are sealed
   secrets in DotQuant.Iac.

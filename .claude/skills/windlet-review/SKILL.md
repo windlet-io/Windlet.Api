@@ -65,7 +65,7 @@ conversation that wrote the code. Each gets this prompt, filled in (`<branch>` i
 > - Telemetry is never an event nor a field of the read model: a node's readings are Windlet.Telemetry's index. A process
 >   manager (Windlet.ProcessManagers) reads only the API's queries and sends only commands, through the API.
 > - Low-level dependencies sit behind an abstraction the code owns; tests use a fake of it, never the dependency.
-> - Nothing an account reads names a host, a device or a provider; it may name the GPU model (get-menu's offers, spec#249). No secret in any file; a key is its hash; a registration id
+> - Nothing an account reads names a host, a provider, or another account's node or device; it reads its own nodes and devices by name (get-nodes, an order placed on one, spec#372) and may name the GPU model (get-menu's own_models). No secret in any file; a key is its hash; a registration id
 >   (a device code) never reaches a log. Never open a `*-secret.yaml` file. In DotQuant.Iac a secret is a sealed one only.
 > - Docs move with features (the README, the instructions, `Windlet.Api/SDLC.md`, the TESTBED.md lanes); instructions state the current rule, not its
 >   history; open work is an issue on the board (behavioralstate/spec, epic #55), never a `TODO` or a plan file.
