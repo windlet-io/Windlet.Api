@@ -21,7 +21,7 @@ public static class StackQueries
     private const int StackDeadlineSeconds = 1800;
 
     private static object[] ArgumentsOf(OrderTemplate template) =>
-        (template.Arguments ?? []).Select(a => (object)new { flag = a.Flag, title = a.Title, description = a.Description, type = a.Type, @default = template.DefaultOf(a), min = a.Min, max = a.Max, example = a.Example is { } e ? new { title = e.Title, url = e.Url, bytes = e.Bytes, sha256 = e.Sha256 } : null }).ToArray();
+        (template.Arguments ?? []).Select(a => (object)new { flag = a.Flag, title = a.Title, description = a.Description, type = a.Type, @default = template.DefaultOf(a), min = a.Min, max = a.Max, choices = a.Choices, example = a.Example is { } e ? new { title = e.Title, url = e.Url, bytes = e.Bytes, sha256 = e.Sha256 } : null }).ToArray();
 
     public static void RegisterWith(QueryEndpoint endpoint, StackCatalogue stacks, AppSettings settings)
     {
@@ -84,10 +84,11 @@ public static class StackQueries
                                   "flag": { "type": "string", "description": "The flag in args; its value is the string after it" },
                                   "title": { "type": "string", "description": "What to show the person" },
                                   "description": { "type": "string", "description": "What it changes in the run, and when to move it" },
-                                  "type": { "type": "string", "enum": ["integer", "number", "text", "input"], "description": "What the value is: input is a file at /input/<key>, its key in run-job's Inputs" },
+                                  "type": { "type": "string", "enum": ["integer", "number", "text", "input", "choice"], "description": "What the value is: input is a file at /input/<key>, its key in run-job's Inputs; choice is one of choices" },
                                   "default": { "type": "string", "description": "The value in args, as run-job takes it" },
                                   "min": { "type": ["number", "null"], "description": "The smallest value, for integer and number; null for text and input" },
                                   "max": { "type": ["number", "null"], "description": "The largest value, for integer and number; null for text and input" },
+                                  "choices": { "type": ["array", "null"], "items": { "type": "string" }, "description": "For a choice, the values it takes, the default among them; null for the other types" },
                                   "example": {
                                     "type": ["object", "null"],
                                     "description": "For an input, a file to try it with: download it from url, and upload it under the default's key; null when it names none",

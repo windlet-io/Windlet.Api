@@ -43,7 +43,11 @@ public sealed record Runtime(string Name, string Description, string From, strin
 /// </summary>
 public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds, TemplateArgument[]? Arguments = null, long? DiskBytes = null, string? Contract = null, string[]? Resume = null, string? ResumeFile = null)
 {
-    public static readonly string[] ArgumentTypes = ["integer", "number", "text", "input"];
+    public static readonly string[] ArgumentTypes = ["integer", "number", "text", "input", "choice"];
+
+    public const int ChoicesMax = 20;
+
+    private static readonly Regex ChoiceShape = new(@"^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127}\z", RegexOptions.CultureInvariant);
 
     public const string InputRoot = "/input/";
 
@@ -75,6 +79,8 @@ public sealed record OrderTemplate(string Name, string Title, string Description
             if (!numeric && (a.Min is not null || a.Max is not null)) return $"{Name}: {a.Flag} is {a.Type} and takes no range";
             if (a.Type == "input" && !IsInput(value)) return $"{Name}: {a.Flag} is an input whose default is not a key under {InputRoot}";
             if (a.Example is { } example && (a.Type != "input" || ExampleFault(example) is not null)) return $"{Name}: {a.Flag} has an example that {(a.Type != "input" ? "only an input takes" : ExampleFault(example))}";
+            if (a.Type != "choice" && a.Choices is not null) return $"{Name}: {a.Flag} is {a.Type} and takes no choices";
+            if (a.Type == "choice" && ChoicesFault(a.Choices, value) is { } wrong) return $"{Name}: {a.Flag} {wrong}";
             if (!numeric) continue;
             if (!Number.IsMatch(value) || !double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number)) return $"{Name}: {a.Flag} has the default {value}, not a number";
             if (a.Type == "integer" && (!Integer.IsMatch(value) || (a.Min is { } lo && lo != Math.Floor(lo)) || (a.Max is { } hi && hi != Math.Floor(hi)))) return $"{Name}: {a.Flag} is an integer with a default or range that is not whole";
@@ -87,6 +93,14 @@ public sealed record OrderTemplate(string Name, string Title, string Description
         if ((Resume is null) != (ResumeFile is null)) return $"{Name}: resume and resume_file go together";
         if (ResumeFile is not null && !ServerTemplate.FileName.IsMatch(ResumeFile)) return $"{Name}: resume_file names no one file";
         return TemplateContract.Refusal(Name, Contract);
+    }
+
+    private static string? ChoicesFault(string[]? choices, string value)
+    {
+        if (choices is null || choices.Length < 2 || choices.Length > ChoicesMax) return $"is a choice with no list of 2 to {ChoicesMax} choices";
+        if (choices.Any(c => c is null || !ChoiceShape.IsMatch(c))) return "has a choice that is not one plain word of letters, digits and . _ : @ / + -";
+        if (choices.Distinct(StringComparer.Ordinal).Count() != choices.Length) return "names a choice more than once";
+        return choices.Contains(value, StringComparer.Ordinal) ? null : $"has the default {value}, not one of its choices";
     }
 
     public const long ExampleBytesMax = 1L << 30;
@@ -139,7 +153,7 @@ public sealed record ServerTemplate(string Name, string Title, string Descriptio
     }
 }
 
-public sealed record TemplateArgument(string Flag, string Title, string Description, string Type, double? Min = null, double? Max = null, TemplateExample? Example = null);
+public sealed record TemplateArgument(string Flag, string Title, string Description, string Type, double? Min = null, double? Max = null, TemplateExample? Example = null, string[]? Choices = null);
 
 public sealed record TemplateExample(string Title, string Url, long Bytes, string Sha256);
 

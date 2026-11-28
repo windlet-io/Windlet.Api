@@ -334,6 +334,29 @@ public class StackTests
         Assert.That(Train(new TemplateArgument(flag, "Title", "Explained.", type, min, max)).Fault(), Does.Contain(fault));
     }
 
+    [Test]
+    public void A_choice_takes_one_of_its_listed_values_and_its_default_is_one_of_them()
+    {
+        Assert.That(Train(new TemplateArgument("--name", "Name", "Which.", "choice", Choices: ["run", "walk"])).Fault(), Is.Null);
+    }
+
+    [TestCase(null, "no list of 2 to 20 choices")]
+    [TestCase(new[] { "run" }, "no list of 2 to 20 choices")]
+    [TestCase(new[] { "walk", "jog" }, "has the default run, not one of its choices")]
+    [TestCase(new[] { "run", "run" }, "more than once")]
+    [TestCase(new[] { "run", "-x" }, "not one plain word")]
+    [TestCase(new[] { "run", "two words" }, "not one plain word")]
+    public void A_choice_without_a_plain_list_holding_its_default_names_the_fault(string[]? choices, string fault)
+    {
+        Assert.That(Train(new TemplateArgument("--name", "Name", "Which.", "choice", Choices: choices)).Fault(), Does.Contain(fault));
+    }
+
+    [Test]
+    public void Choices_on_an_argument_that_is_not_a_choice_are_refused()
+    {
+        Assert.That(Train(new TemplateArgument("--name", "Name", "What.", "text", Choices: ["run", "walk"])).Fault(), Does.Contain("takes no choices"));
+    }
+
     [TestCase(0L)]
     [TestCase(-1L)]
     [TestCase(ServerTemplate.DiskBytesMax + 1)]
