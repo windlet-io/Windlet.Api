@@ -53,6 +53,17 @@ public class OwnCardTests
         return node;
     }
 
+    [Test]
+    public async Task An_order_whose_only_card_is_on_a_lost_node_waits_for_it_to_come_back_up_whatever_its_last_reading_said_of_its_disk()
+    {
+        const string Rtx = "NVIDIA GeForce RTX 5090";
+        await Node(_renter, "lost-5090", Card(Rtx, 32 * GiB), up: false, freeDisk: 4 * 1024 * 1024);
+        var order = Guid.NewGuid().ToString();
+        var sent = await RunJob(order, new { Model = Rtx, DiskBytes = 2 * GiB });
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        Assert.That(await WaitsFor(order), Is.EqualTo(new[] { Placement.ShortDown }), "spec#378: a node that is not up is down, as get-menu's short_of says, not short of the disk its last reading had");
+    }
+
     private Task<HttpResponseMessage> RunJob(string order, object what)
     {
         var body = new Dictionary<string, object?> { ["CorrelationId"] = order, ["TenantId"] = _renter, ["Image"] = "busybox:1.36", ["DeadlineSeconds"] = 600 };
@@ -88,6 +99,7 @@ public class OwnCardTests
         var sent = await RunJob(order, new { Model = "nvidia h100 80gb hbm3 " });
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         Assert.That(await WaitsFor(order), Is.EqualTo(new[] { Placement.ShortDown }), "only its own card serves it, and its node is not up: the stranger's free H100 never takes it");
+
 
         await Node(_renter, "own-h100-2", Card(H100));
         h100 = (await OwnModels()).EnumerateArray().Single();

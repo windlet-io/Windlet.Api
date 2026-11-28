@@ -119,7 +119,8 @@ public static class Placement
     /// memory and disk, and the device names of the offers it accepts) and what it asked, on the nodes it has not tried (a
     /// node that failed an earlier attempt is never given it again, as market-pm's Tried): <see cref="WaitNotOffered"/> when no such
     /// node on the market serves those floors; else each of <see cref="WaitNetwork"/>, <see cref="WaitPort"/>, <see cref="WaitLand"/> and
-    /// <see cref="WaitImage"/> that no node serving them gives; else <see cref="ShortDisk"/> when none of those has its disk free; else why
+    /// <see cref="WaitImage"/> that no node serving them gives; else <see cref="ShortDisk"/> when some of those are up and none of those up has its disk free
+    /// (a node that is not up is down, whatever its last reading said of its disk, as <see cref="ShortOf"/> counts it); else why
     /// they have no free device (<see cref="ShortOf"/>). Empty while one could take it now, which market-pm does within moments. Reasons
     /// only, never a node or a figure.
     /// </summary>
@@ -138,7 +139,8 @@ public static class Placement
         if (!serving.Any(n => HoldsImage(n, order.ImageBytes))) missing.Add(WaitImage);
         if (missing.Count > 0) return missing;
         var giving = serving.Where(n => GivesNetwork(n, order.Network) && GivesPort(n, order.Port) && GivesLand(n, order.Land) && HoldsImage(n, order.ImageBytes)).ToList();
-        if (!giving.Any(n => HasDiskRoom(n, floors))) return [ShortDisk];
+        var up = giving.Where(n => n.OnMarket && n.State == NodeStates.Up).ToList();
+        if (up.Count > 0 && !up.Any(n => HasDiskRoom(n, floors))) return [ShortDisk];
         return ShortOf(floors, giving, livePlaced, pendingOutputs);
     }
 
