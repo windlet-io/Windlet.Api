@@ -59,7 +59,7 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
     };
 
     private const string NotForThePageAnswer =
-        "That workflow hands over a key. The person does that on their own pages: agent keys and their own model key on Account, node keys under Node keys.";
+        "That workflow hands over a key. The person does that on their own pages: agent keys and their own model key on Account, node keys under Cards, Bring a machine on.";
 
     private const string Instructions = """
         You are the Console on Windlet's own page, working with a person who is signed in. Windlet is their group's own GPUs:
