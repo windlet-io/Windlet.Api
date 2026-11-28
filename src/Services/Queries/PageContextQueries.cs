@@ -295,7 +295,7 @@ public static class PageContextQueries
             "The machines the person hosts: each node's state and whether it takes orders. Open one for its devices and workloads.",
             shows,
             [],
-            [Only("Nodes", "Add a node", "Takes them to Node keys, where they register a machine and get its key once.")],
+            [Only("All machines", "Add a node", "Takes them to Bring a machine on, under Cards, where they register a machine and get its key once.")],
             [ReadOf("get-settings", [], "node.upgrades says how their nodes move to a newer build.")]);
     }
 
