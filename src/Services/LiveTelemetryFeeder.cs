@@ -71,7 +71,8 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 _moved.Reader.TryRead(out _);
                 var (concerned, everyone) = Concerned();
                 var tries = Interlocked.Exchange(ref _refresh, 0);
-                var refreshed = tries == 0;
+                // What a fact concerns is read only past a refresh: the fact that named it may not have asked for one yet.
+                var refreshed = tries == 0 && concerned.Count == 0 && !everyone;
                 var again = false;
                 try
                 {
@@ -107,6 +108,8 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 // told meanwhile already asked for it afresh.
                 if (!refreshed)
                 {
+                    // Read from an index that may not hold the fact yet: what it concerned is read again with the retry.
+                    Concern(concerned, everyone);
                     logger.LogWarning("The platform index could not be refreshed before the menu's read: {Left} more tries", tries - 1);
                     if (tries > 1 && Interlocked.CompareExchange(ref _refresh, tries - 1, 0) == 0) again = true;
                 }
@@ -182,16 +185,16 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         if (!facts.IsOn) return;
         await ReadAsync("the admin feed", ct, async () =>
         {
+            // Facts told while it was not open, or while an open one was failing, may have moved the menu and anyone's workspaces.
+            Concern([], everyone: true);
             await using var open = await facts.OpenAsync(AdminFeed.Tenant, null, ct);
+            Moved(fact: true);
             await foreach (var told in open.Events.ReadAllAsync(ct))
             {
                 var account = told.Envelope["data"] is JsonObject data && data["account"] is JsonValue named && named.TryGetValue<string>(out var id) ? id : null;
                 Concern(account is null ? [] : [account], everyone: account is null);
                 Moved(fact: true);
             }
-            // Facts missed while it was closed may have moved the menu, and anyone's workspaces.
-            Concern([], everyone: true);
-            Moved(fact: true);
         });
     }
 
@@ -209,7 +212,6 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         .GroupBy(o => o.NodeId!, StringComparer.Ordinal)
         .ToDictionary(g => g.Key, g => (IReadOnlyList<Order>)g.ToList(), StringComparer.Ordinal);
 
-    /// <summary>Marks the menu moved; a fact asks for the platform index to be refreshed before the read, <see cref="RefreshTries"/> times at most.</summary>
     private void Concern(IReadOnlyCollection<string> accounts, bool everyone)
     {
         lock (_concerned)
@@ -259,6 +261,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         return whole;
     }
 
+    /// <summary>Marks the menu moved; a fact asks for the platform index to be refreshed before the read, <see cref="RefreshTries"/> times at most.</summary>
     private void Moved(bool fact = false)
     {
         if (fact) Volatile.Write(ref _refresh, RefreshTries);

@@ -50,32 +50,22 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
 
     public async Task<(bool Success, long Live, long Queued)> TryCountLiveOrdersAsync(string tenantId)
     {
-        Action<QueryDescriptor<PlatformDocument>>[] orders = [Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Order)];
-        var live = CountAsync("live orders", orders, Term("phase.keyword", OrderPhases.Ended));
-        var queued = CountAsync("queued orders", [.. orders, Term("phase.keyword", OrderPhases.Queued)], null);
-        return ((await live).Success && (await queued).Success, (await live).Total, (await queued).Total);
-    }
-
-    private async Task<(bool Success, long Total)> CountAsync(string what, Action<QueryDescriptor<PlatformDocument>>[] filters, Action<QueryDescriptor<PlatformDocument>>? mustNot)
-    {
         try
         {
+            // One search, so both counts are of the same moment: the queued are counted among the live it found.
             var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(0)
                 .TrackTotalHits(new global::Elastic.Clients.Elasticsearch.Core.Search.TrackHits(true))
-                .Query(q => q.Bool(b =>
-                {
-                    b.Filter(filters);
-                    if (mustNot is not null) b.MustNot(mustNot);
-                })));
-            if (response.IsValidResponse) return (true, response.Total);
-            if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, 0);
-            logger.LogError("The {What} count failed: {Status}", what, response.ApiCallDetails?.HttpStatusCode);
+                .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Order)).MustNot(Term("phase.keyword", OrderPhases.Ended))))
+                .Aggregations(a => a.Add("queued", agg => agg.Filter(Term("phase.keyword", OrderPhases.Queued)))));
+            if (response.IsValidResponse) return (true, response.Total, response.Aggregations?.GetFilter("queued")?.DocCount ?? 0);
+            if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, 0, 0);
+            logger.LogError("The live orders count failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "The {What} count failed", what);
+            logger.LogError(ex, "The live orders count failed");
         }
-        return (false, 0);
+        return (false, 0, 0);
     }
 
     public async Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetOrdersOnNodeAsync(string nodeId, int limit)

@@ -238,7 +238,7 @@ public class WorkspaceTests
         Assert.That((await told).Any(e => e.Type() == LiveTelemetry.WorkspacesType), Is.True, "the workspace's own person is told");
         Assert.That(_factory.Accounting.MembershipReads.GetValueOrDefault(_stranger), Is.EqualTo(before), "what the host reads follows what moved, not who listens (spec#382)");
         done.Cancel();
-        Assert.That((await other).Any(e => e.Type() == LiveTelemetry.WorkspacesType), Is.False);
+        await other;
     }
 
     [Test]

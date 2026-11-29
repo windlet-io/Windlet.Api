@@ -461,8 +461,13 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
     private async Task WorkspaceCommandAsync(CloudEventRequest request, string schema, JsonObject payload)
     {
         // Who is in it as it closes, read before it does: each of them must read out of it once it has answered (spec#383).
-        var closing = schema.Equals("close-workspace", StringComparison.OrdinalIgnoreCase) && Text(payload, "CorrelationId") is { } shut && (await store.TryGetMembersAsync(shut)) is (true, var people)
-            ? people.Select(p => p.MemberId).ToList() : [];
+        List<string> closing = [];
+        if (schema.Equals("close-workspace", StringComparison.OrdinalIgnoreCase) && Text(payload, "CorrelationId") is { } shut)
+        {
+            var (read, people) = await store.TryGetMembersAsync(shut);
+            if (!read) throw new PlatformUnavailableException("The workspace's people could not be read, so nothing was closed; try again in a moment.");
+            closing = people.Select(p => p.MemberId).ToList();
+        }
         await ForwardAsync(request, schema, payload);
         var workspace = Text(payload, "CorrelationId");
         var person = Text(payload, "TenantId");
@@ -474,10 +479,11 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         // Out of the workspace's people and out of the person's own workspaces, which list-workspaces reads: two documents, the second by a search.
         async Task<bool> Out(string who) => (await store.TryGetMembershipsAsync(who)) is (true, var theirs) && theirs.All(m => m.WorkspaceId != workspace);
         async Task<bool> Gone(string who) => (await store.TryGetMemberAsync(workspace, who)) is (true, null) && await Out(who);
+        // Each is asked until it reads out, then no more: a poll costs a search for those still in.
         async Task<bool> AllOut()
         {
-            foreach (var who in closing) if (!await Out(who)) return false;
-            return true;
+            while (closing.Count > 0 && await Out(closing[^1])) closing.RemoveAt(closing.Count - 1);
+            return closing.Count == 0;
         }
         Func<Task<bool>>? settled = schema.ToLowerInvariant() switch
         {
