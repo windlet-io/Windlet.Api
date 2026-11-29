@@ -460,6 +460,9 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
     /// </summary>
     private async Task WorkspaceCommandAsync(CloudEventRequest request, string schema, JsonObject payload)
     {
+        // Who is in it as it closes, read before it does: each of them must read out of it once it has answered (spec#383).
+        var closing = schema.Equals("close-workspace", StringComparison.OrdinalIgnoreCase) && Text(payload, "CorrelationId") is { } shut && (await store.TryGetMembersAsync(shut)) is (true, var people)
+            ? people.Select(p => p.MemberId).ToList() : [];
         await ForwardAsync(request, schema, payload);
         var workspace = Text(payload, "CorrelationId");
         var person = Text(payload, "TenantId");
@@ -468,7 +471,14 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         if (workspace is null) return;
 
         async Task<bool> Answered() => (await store.TryGetInvitationAsync(invitation!)) is (true, { } i) && i.Status != Contracts.Model.Platform.Invitation.Pending;
-        async Task<bool> Gone(string who) => (await store.TryGetMemberAsync(workspace, who)) is (true, null);
+        // Out of the workspace's people and out of the person's own workspaces, which list-workspaces reads: two documents, the second by a search.
+        async Task<bool> Out(string who) => (await store.TryGetMembershipsAsync(who)) is (true, var theirs) && theirs.All(m => m.WorkspaceId != workspace);
+        async Task<bool> Gone(string who) => (await store.TryGetMemberAsync(workspace, who)) is (true, null) && await Out(who);
+        async Task<bool> AllOut()
+        {
+            foreach (var who in closing) if (!await Out(who)) return false;
+            return true;
+        }
         Func<Task<bool>>? settled = schema.ToLowerInvariant() switch
         {
             "create-workspace" => async () => (await store.TryGetAccountAsync(workspace)) is (true, { IsWorkspace: true })
@@ -481,7 +491,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             "remove-member" or "leave-workspace" => () => Gone(member!),
             "hand-over-workspace" => async () => (await store.TryGetMemberAsync(workspace, Text(payload, "NewOwnerId")!)) is (true, { Role: Contracts.Model.Platform.WorkspaceRoles.Owner }),
             "set-member-role" => async () => (await store.TryGetMemberAsync(workspace, Text(payload, "MemberId")!)) is (true, { } set) && set.Role == Text(payload, "RoleId"),
-            "close-workspace" => async () => (await store.TryGetAccountAsync(workspace)) is (true, { ClosedAt: not null }),
+            "close-workspace" => async () => (await store.TryGetAccountAsync(workspace)) is (true, { ClosedAt: not null }) && await AllOut(),
             _ => null
         };
         if (settled is not null && !await Settle.UntilAsync(settled, Within))

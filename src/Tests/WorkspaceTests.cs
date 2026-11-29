@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Windlet.Api.Controllers;
 using Windlet.Contracts;
+using Windlet.Contracts.Model.Platform;
 using Windlet.Services;
 
 namespace Windlet.Tests;
@@ -172,6 +173,25 @@ public class WorkspaceTests
 
         _factory.Market.Node(lab, "rented-1")!.ExpiresAt = DateTime.UtcNow.AddMinutes(-1);
         Assert.That((await Going())["Lab"].Onboarding, Is.Zero, "a machine whose startup script no longer works is not being brought on");
+    }
+
+    [Test]
+    public async Task Leaving_removing_and_closing_answer_only_once_list_workspaces_no_longer_names_the_workspace()
+    {
+        var workspace = await WithMemberAsync();
+        WorkspaceMember Held(string person) => new() { WorkspaceId = workspace, MemberId = person, Role = WorkspaceRoles.Member, WorkspaceName = "Acme Robotics" };
+
+        // The person's own list is a second document, read by a search that lags the first: held back, the command is not confirmed (spec#383).
+        _factory.Accounting.MembershipsHeld.Add(Held(_member));
+        Assert.That(await Refused(await Send(_ownerAgent, workspace, "remove-member", "RemoveMember", new { TenantId = workspace, MemberId = _member }), HttpStatusCode.ServiceUnavailable), Does.Contain("not confirmed yet"));
+        _factory.Accounting.MembershipsHeld.Clear();
+        Assert.That((await Read(_memberAgent, _member, "list-workspaces")).GetProperty("workspaces").GetArrayLength(), Is.Zero);
+
+        _factory.Accounting.MembershipsHeld.Add(Held(_owner));
+        Assert.That(await Refused(await Send(_ownerAgent, workspace, "close-workspace", "CloseWorkspace", new { TenantId = workspace }), HttpStatusCode.ServiceUnavailable), Does.Contain("not confirmed yet"),
+            "closed, but its owner would still read it on list-workspaces");
+        _factory.Accounting.MembershipsHeld.Clear();
+        Assert.That((await Read(_ownerAgent, _owner, "list-workspaces")).GetProperty("workspaces").GetArrayLength(), Is.Zero);
     }
 
     [Test]

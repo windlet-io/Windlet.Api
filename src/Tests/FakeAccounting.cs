@@ -499,10 +499,13 @@ public sealed class FakeAccounting : IAccountStore
         lock (_gate) return Task.FromResult((true, (IReadOnlyList<WorkspaceMember>)_members.Values.Where(m => m.WorkspaceId == workspaceId).ToList()));
     }
 
+    /// <summary>Memberships still read after their member is gone, as a search that lags the fold reads them: held until cleared.</summary>
+    public List<WorkspaceMember> MembershipsHeld { get; } = [];
+
     public Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)> TryGetMembershipsAsync(string personId)
     {
         if (!Readable) return Task.FromResult((false, (IReadOnlyList<WorkspaceMember>)[]));
-        lock (_gate) return Task.FromResult((true, (IReadOnlyList<WorkspaceMember>)_members.Values.Where(m => m.MemberId == personId).ToList()));
+        lock (_gate) return Task.FromResult((true, (IReadOnlyList<WorkspaceMember>)_members.Values.Concat(MembershipsHeld.Where(h => !_members.ContainsKey((h.WorkspaceId, h.MemberId)))).Where(m => m.MemberId == personId).ToList()));
     }
 
     public Task<(bool Success, AccountCash? Cash)> TryGetCashAsync(string tenantId)
