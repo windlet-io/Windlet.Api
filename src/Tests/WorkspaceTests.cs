@@ -172,6 +172,25 @@ public class WorkspaceTests
     }
 
     [Test]
+    public async Task An_order_taken_in_a_workspace_is_told_on_its_persons_own_stream_as_the_work_going_on_there()
+    {
+        var lab = await CreateAsync("Lab");
+        await Testbed.OwnCardFor(_factory, lab);
+        var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var told = Testbed.ReadStreamAsync(_ownerAgent, $"{Route(_owner)}/events/stream",
+            e => e.Any(x => x.Type() == LiveTelemetry.WorkspacesType && x.Data.GetProperty("data").GetProperty("workspaces").EnumerateArray().Any(w => w.GetProperty("orders_queued").GetInt32() == 1)),
+            TimeSpan.FromSeconds(20), telemetry: true, opened: opened, opensOn: e => e.Type() == LiveTelemetry.MenuType);
+        await Task.WhenAny(opened.Task, told, Task.Delay(TimeSpan.FromSeconds(10)));
+
+        await Created(await _ownerAgent.PostAsync($"{Route(lab)}/commands", RunJob(lab)));
+
+        var workspaces = (await told).Last(e => e.Type() == LiveTelemetry.WorkspacesType);
+        Assert.That(workspaces.Data.TryGetProperty("id", out _), Is.False, "telemetry, no id");
+        var mine = workspaces.Data.GetProperty("data").GetProperty("workspaces").EnumerateArray().Single();
+        Assert.That((mine.GetProperty("workspace_id").GetString(), mine.GetProperty("name").GetString(), mine.GetProperty("orders_queued").GetInt32()), Is.EqualTo((lab, "Lab", 1)), "as list-workspaces answers it (spec#379)");
+    }
+
+    [Test]
     public void A_persons_streams_are_told_their_workspaces_when_they_change_on_their_own_route_or_a_workspaces_and_nobody_elses()
     {
         var live = new LiveTelemetry();

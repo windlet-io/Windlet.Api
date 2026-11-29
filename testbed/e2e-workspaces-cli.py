@@ -24,6 +24,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -352,6 +353,35 @@ def keep_reporting():
 
 
 threading.Thread(target=keep_reporting, daemon=True).start()
+# The owner's own stream, open before the order: it is told the work going on in their workspaces (spec#379). To a file, as below.
+told = os.path.join(home, "told.txt")
+with open(told, "w", encoding="utf-8") as out:
+    listening = subprocess.Popen([BEST, "events", "e2e-owner", "--follow"], stdout=out, stderr=subprocess.STDOUT,
+                                 env={**os.environ, "BEST_MCP_CREDENTIALS_FILE": credentials})
+atexit.register(listening.kill)
+
+
+def told_lines():
+    with open(told, encoding="utf-8") as f:
+        return f.read().splitlines()
+
+
+# Open once it holds the menu a stream opens with: an order sent before that would be told to nobody.
+eventually("the owner's own stream open", lambda: any('"Menu"' in line for line in told_lines()))
+
+
+def going(person):
+    w = next(w for w in ask(person, "list-workspaces")["workspaces"] if w["workspace_id"] == workspace)
+    return w["orders_queued"], w["orders_running"], w["machines_onboarding"]
+
+
+def told_running(count):
+    said = [line for line in told_lines() if '"Workspaces"' in line]
+    return bool(said) and re.search(rf'orders_running\W+{count}\b', said[-1]) is not None
+
+
+if going("e2e-owner") != (0, 0, 0):
+    fail(f"list-workspaces says work is going on before any is: {going('e2e-owner')}")
 order = str(uuid.uuid4())
 send("e2e-maria", "run-job", {"CorrelationId": order, "TenantId": workspace, "Model": "NVIDIA A100 80GB PCIe", "Image": image, "Inputs": ["data/train.bin"], "DeadlineSeconds": 600}, tenant=workspace)
 
@@ -373,6 +403,10 @@ print("ok: the node downloads the workspace's object for the order")
 by_node("report-facts", "ReportFacts", {"Facts": [fact("InputsFetched", order, node, {"objects": 1, "bytes": len(data), "seconds": 1}),
                                                   fact("JobStarted", order, node, {"peer": node, "device": "gpu-0"})]})
 eventually("the job running", lambda: (o := the_order("e2e-owner", workspace)) and o.get("phase") == "running")
+if going("e2e-owner") != (0, 1, 0) or going("e2e-maria") != (0, 1, 0):
+    fail(f"list-workspaces does not say the order running in the workspace: {going('e2e-owner')}, {going('e2e-maria')}")
+eventually("the owner's own stream told the order running in their workspace", lambda: told_running(1))
+print("ok: list-workspaces says the order running in the workspace to everyone in it, and the owner's own stream was told it as Workspaces")
 
 # 7. While it runs the workspace does not close; the bill says who ordered.
 refused("e2e-owner", "close-workspace", {"TenantId": workspace}, workspace, [order, "stop-job"])
@@ -380,6 +414,9 @@ print("ok: close-workspace is refused while the order runs, naming it")
 time.sleep(1.2)
 by_node("report-facts", "ReportFacts", {"Facts": [fact("JobFinished", order, node, {"peer": node, "exit_code": 0})]})
 eventually("the job ended", lambda: (o := the_order("e2e-owner", workspace)) and o.get("phase") == "ended")
+eventually("the owner's own stream told nothing going on any more", lambda: told_running(0) and going("e2e-owner") == (0, 0, 0))
+listening.kill()
+print("ok: once it ended, the stream and list-workspaces say nothing is going on")
 node_reports.set()
 job = next((j for j in ask("e2e-owner", "get-usage", tenant=workspace)["jobs"] if j.get("order") == order), None)
 if not job or job["ordered_by"] != MARIA or job["ordered_by_kind"] != "agent":
