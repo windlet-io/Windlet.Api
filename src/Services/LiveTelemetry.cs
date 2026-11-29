@@ -41,7 +41,7 @@ public sealed class LiveTelemetry
     public const string PlatformLogsType = "PlatformLogs";
     public const string PlatformLogsDescribed = "PlatformLogs (telemetry, no id: new lines the platform's services and nodes logged, as the log collector sent them to the log store, told as they come: lines, each as list-log-lines answers it; a stream with 8 or more of them waiting is told instead lines [] and missed, true, so it reads list-log-lines again; a stream that was away reads what it missed with list-log-lines)";
     public const string WorkspacesType = "Workspaces";
-    public const string WorkspacesDescribed = "Workspaces (telemetry, no id: the person's workspaces as list-workspaces answers them, workspaces, each with its machines and the work going on in it now, orders_queued, orders_running and machines_onboarding, told to the person's own streams, on their account's route or a workspace's, each time it changes; a stream that opens reads list-workspaces)";
+    public const string WorkspacesDescribed = "Workspaces (telemetry, no id: the person's workspaces as list-workspaces answers them, workspaces, each with its machines and the work going on in it now, orders_queued, orders_running and machines_onboarding, told to the person's own streams, on their account's route or a workspace's, each time that work changes; a stream that opens reads list-workspaces, and so does one told WorkspaceChanged, which is how who is in a workspace moves)";
     public const string KeyUsedType = "KeyUsed";
     public const string KeyUsedDescribed = "KeyUsed (telemetry, no id, at most once a minute a key: one of the account's agent keys was used, key, its id as get-account's keys name it, and last_used_at; a node key's use is its node's NodeReadings observed_at)";
     private const int Held = 256;
@@ -92,7 +92,7 @@ public sealed class LiveTelemetry
         lock (_gate)
         {
             var mine = _listeners.Where(l => !l.Admin && string.Equals(l.Person, person, StringComparison.Ordinal)).ToList();
-            if (mine.Count == 0) { _workspacesTold.Remove(person); return false; }
+            if (mine.Count == 0) return false;
             if (_workspacesTold.TryGetValue(person, out var told) && told == text) return false;
             _workspacesTold[person] = text;
             var envelope = Envelope(WorkspacesType, data, now);
@@ -405,7 +405,12 @@ public sealed class LiveTelemetry
 
     private void Remove(Listener listener)
     {
-        lock (_gate) _listeners.Remove(listener);
+        lock (_gate)
+        {
+            _listeners.Remove(listener);
+            // What a person was last told goes with their last stream: one that opens later reads list-workspaces, and is told the next change whatever was told before.
+            if (listener.Person is { } person && !_listeners.Any(l => !l.Admin && string.Equals(l.Person, person, StringComparison.Ordinal))) _workspacesTold.Remove(person);
+        }
         listener.Channel.Writer.TryComplete();
     }
 

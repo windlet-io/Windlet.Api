@@ -18,7 +18,7 @@ public static class WorkspaceQueries
 
     /// <summary>A person's workspaces as list-workspaces answers them and the stream's Workspaces tells them (spec#379): each with its
     /// machines and the work going on in it now; null when the store could not be read, never a 0 it did not say.</summary>
-    public static async Task<object[]?> ReadAsync(Func<string, Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)>> membershipsOf, IMarketStore market, string person)
+    public static async Task<object[]?> ReadAsync(Func<string, Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)>> membershipsOf, IMarketStore market, string person, DateTime now)
     {
         var (ok, memberships) = await membershipsOf(person);
         if (!ok) return null;
@@ -32,7 +32,7 @@ public static class WorkspaceQueries
             return (object)new
             {
                 workspace_id = m.WorkspaceId, name = m.WorkspaceName, role = m.Role, joined_at = m.JoinedAt, machines = machines.Count, machines_up = machines.Count(n => n.State == NodeStates.Up),
-                orders_queued = queued, orders_running = live[i].Orders.Count - queued, machines_onboarding = fleets[i].Nodes.Count(n => n.Status == NodeStatuses.Onboarding)
+                orders_queued = queued, orders_running = live[i].Orders.Count - queued, machines_onboarding = fleets[i].Nodes.Count(n => n.Status == NodeStatuses.Onboarding && !(n.ExpiresAt <= now))
             };
         }).ToArray();
     }
@@ -96,7 +96,7 @@ public static class WorkspaceQueries
         endpoint.Register(new QueryRegistration(
             Schema: "list-workspaces",
             Version: "1.0",
-            Description: "Where this person works: their own account, and every workspace they are in, with their role there (owner or member). A workspace is an account of its own that several people work in: the same commands and queries as an account, on the workspace's own route (/api/best/tenants/{workspace_id}), billed to it; this person's key works there too (with best-cli, --tenant <workspace_id> on the same connection). Each workspace says how many machines it has (machines) and how many of them are up (machines_up): a team's GPUs are its workspace's, so when the person names none, order where machines are up. Each also says the work going on in it now (orders_queued, orders_running, machines_onboarding), so the person is told which workspace an order or a machine being brought on is in; the stream tells it again as Workspaces each time it changes. Read it on the person's own account's route. To open one: create-workspace; invitations waiting for the person: list-invitations.",
+            Description: "Where this person works: their own account, and every workspace they are in, with their role there (owner or member). A workspace is an account of its own that several people work in: the same commands and queries as an account, on the workspace's own route (/api/best/tenants/{workspace_id}), billed to it; this person's key works there too (with best-cli, --tenant <workspace_id> on the same connection). Each workspace says how many machines it has (machines) and how many of them are up (machines_up): a team's GPUs are its workspace's, so when the person names none, order where machines are up. Each also says the work going on in it now (orders_queued, orders_running, machines_onboarding), so the person is told which workspace an order or a machine being brought on is in; the stream tells it again as Workspaces each time that work changes. Read it on the person's own account's route. To open one: create-workspace; invitations waiting for the person: list-invitations.",
             ParametersSchema: """
                 {
                   "description": "The person's own account and the workspaces they are in.",
@@ -119,7 +119,7 @@ public static class WorkspaceQueries
                             "machines_up": { "type": "integer", "description": "How many of them the market hears now (up). A job is placed only on a machine that is up, though one draining to upgrade itself or held for its contract takes none until it is done: get-menu on the workspace's route says what is free to take a job." },
                             "orders_queued": { "type": "integer", "description": "Its orders whose phase is queued now: waiting for a machine, or just placed on one (get-orders on its route lists them)." },
                             "orders_running": { "type": "integer", "description": "Its orders whose phase is pulling or running now. Both counts are of its 500 latest live orders at most." },
-                            "machines_onboarding": { "type": "integer", "description": "Its machines named with onboard-node that have not joined yet." }
+                            "machines_onboarding": { "type": "integer", "description": "Its machines named with onboard-node that have not joined yet and whose startup script still works." }
                           }
                         }
                       }
@@ -133,7 +133,7 @@ public static class WorkspaceQueries
                 if (!read) return QueryResult.Unavailable("UNAVAILABLE", "The account could not be read; try again.");
                 if (account?.IsWorkspace == true)
                     return QueryResult.Error("INVALID_PARAMETER", "list-workspaces reads a PERSON's workspaces: read it on your own account's route, not a workspace's.");
-                return await ReadAsync(reader.TryGetMembershipsAsync, market, tenant) is { } workspaces
+                return await ReadAsync(reader.TryGetMembershipsAsync, market, tenant, now()) is { } workspaces
                     ? QueryResult.Ok(new { personal = new { tenant_id = tenant }, workspaces })
                     : QueryResult.Unavailable("UNAVAILABLE", "The workspaces could not be read; try again.");
             }));

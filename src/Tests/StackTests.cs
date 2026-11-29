@@ -331,6 +331,7 @@ public class StackTests
         Assert.That((Train() with { Measures = [new("loss", "Loss", "Explained.", "lower"), new("loss", "Loss", "Again.")] }).Fault(), Does.Contain("explained more than once"));
         var shipped = StackCatalogue.Load(Testbed.StacksPath()).Templates.ToDictionary(t => t.Name, t => (t.Measures ?? []).Select(m => (m.Name, m.Better)).ToArray());
         Assert.That(shipped["fine-tune"], Is.EqualTo(new[] { ("val_exact", "higher"), ("loss", "lower"), ("val_loss", "lower"), ("lr", (string?)null) }), "what Windlet.Training's fine_tune/train.py prints");
+        Assert.That(shipped["couch"].Select(m => m.Name), Is.EqualTo(new[] { "loss", "val_loss", "lr" }), "what train.py prints as numbers; its sample is text");
         Assert.That(shipped["planted-bugs"].Select(m => m.Name), Is.EqualTo(new[] { "val_found", "val_false_alarm", "val_pair_ranked", "val_auc", "loss", "val_loss", "lr" }), "what planted_bugs/train.py prints");
     }
 

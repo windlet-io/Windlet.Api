@@ -27,6 +27,11 @@
       "args": ["--input-data-path", "/input/shakespeare.txt", "--output-dir", "/output", "--max-steps", "5000", "--learning-rate", "0.001", "--warm-up-steps", "100", "--dropout", "0.2", "--weight-decay", "0.1", "--patience", "5"],
       "deadline_seconds": 7200,
       "disk_bytes": 2147483648,
+      "measures": [
+        {"name": "loss", "title": "Error on the text it trains on", "description": "How far its next character is from the text's, on the text it trains on: it should fall, fast at first. Far under the held-back error means it is learning its text by heart.", "better": "lower"},
+        {"name": "val_loss", "title": "Error on the held-back text", "description": "The same error on text it never trains on, which says whether it learned to write like the text: the chart marks its lowest step as best.", "better": "lower"},
+        {"name": "lr", "title": "Learning rate", "description": "A setting, not a result: how far each step may move the model."}
+      ],
       "contract": "1.0",
       "resume": ["--resume", "{dir}"],
       "resume_file": "last.pt",

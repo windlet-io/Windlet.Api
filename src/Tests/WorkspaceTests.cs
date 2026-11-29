@@ -169,6 +169,9 @@ public class WorkspaceTests
         var going = await Going();
         Assert.That(going["Lab"], Is.EqualTo((1, 1, 1)), "one order waits, one runs, one machine has not joined yet (spec#379)");
         Assert.That(going["Paperwork"], Is.EqualTo((0, 0, 0)), "the person sees which workspace the work is in");
+
+        _factory.Market.Node(lab, "rented-1")!.ExpiresAt = DateTime.UtcNow.AddMinutes(-1);
+        Assert.That((await Going())["Lab"].Onboarding, Is.Zero, "a machine whose startup script no longer works is not being brought on");
     }
 
     [Test]
@@ -218,6 +221,12 @@ public class WorkspaceTests
         Assert.That(mine[1]["data"]!["workspaces"]![0]!["orders_queued"]!.GetValue<int>(), Is.EqualTo(1));
         Assert.That(Heard(inLab), Has.Count.EqualTo(2), "while a workspace is open, the page's one stream is the workspace's: it is told there too");
         Assert.That(Heard(other).Count + Heard(admin).Count, Is.Zero, "another person in the same workspace is told their own, never this one's");
+
+        own.Dispose();
+        Assert.That(live.TellWorkspaces("riccardo", busy, DateTime.UtcNow), Is.False, "one of their streams still holds what it was told");
+        inLab.Dispose();
+        using var back = live.Listen(admin: false, account: "riccardo", person: "riccardo");
+        Assert.That(live.TellWorkspaces("riccardo", busy, DateTime.UtcNow), Is.True, "what a person was told goes with their last stream: back, they are told the next read whatever it was");
         Assert.That((BestEvents.Types.Contains(LiveTelemetry.WorkspacesType), BestEvents.AdminTypes.Contains(LiveTelemetry.WorkspacesType)), Is.EqualTo((true, false)));
         Assert.That(BestEvents.Described, Does.Contain(LiveTelemetry.WorkspacesDescribed));
     }
