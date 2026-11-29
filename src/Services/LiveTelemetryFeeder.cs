@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -41,6 +42,9 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
 
     private readonly Channel<bool> _moved = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private int _refresh;
+    /// <summary>The accounts the facts since the last read concern (spec#382), and whether one named none, or facts may have been missed: then everyone listening is read.</summary>
+    private readonly HashSet<string> _concerned = new(StringComparer.Ordinal);
+    private bool _everyone;
     private readonly Dictionary<string, (string Offer, long? FreeDisk)> _offers = new(StringComparer.Ordinal);
     private volatile IReadOnlyDictionary<string, long> _held = new Dictionary<string, long>();
     private volatile IReadOnlyDictionary<string, IReadOnlyList<Order>> _running = new Dictionary<string, IReadOnlyList<Order>>();
@@ -65,6 +69,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 await Task.Delay(Gather, clock, ct);
                 // A change told after this is told again: its write finds the channel empty and asks for the next read.
                 _moved.Reader.TryRead(out _);
+                var (concerned, everyone) = Concerned();
                 var tries = Interlocked.Exchange(ref _refresh, 0);
                 var refreshed = tries == 0;
                 var again = false;
@@ -79,21 +84,23 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                         _menu = shown;
                         live.TellMenu(answer, clock.GetUtcNow().UtcDateTime, mine);
                         ForgetNodes(clock.GetUtcNow().UtcDateTime);
-                        foreach (var person in live.People())
+                        if (!await TellWorkspacesAsync(concerned, everyone))
                         {
-                            if (await WorkspaceQueries.ReadAsync(accounts.TryGetMembershipsAsync, market, person, clock.GetUtcNow().UtcDateTime) is { } workspaces) live.TellWorkspaces(person, workspaces, clock.GetUtcNow().UtcDateTime);
-                            else again = true;
+                            Concern(concerned, everyone);
+                            again = true;
                         }
                     }
                     else
                     {
                         logger.LogWarning("The menu could not be read for the streams: read again in {Seconds} s", Reopen.TotalSeconds);
+                        Concern(concerned, everyone);
                         again = true;
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     logger.LogWarning(ex, "The menu could not be read for the streams: read again in {Seconds} s", Reopen.TotalSeconds);
+                    Concern(concerned, everyone);
                     again = true;
                 }
                 // The read after a failed refresh may miss the fact: the refresh is tried again, a few times at most, unless a fact
@@ -176,8 +183,14 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         await ReadAsync("the admin feed", ct, async () =>
         {
             await using var open = await facts.OpenAsync(AdminFeed.Tenant, null, ct);
-            await foreach (var _ in open.Events.ReadAllAsync(ct)) Moved(fact: true);
-            // Facts missed while it was closed may have moved the menu.
+            await foreach (var told in open.Events.ReadAllAsync(ct))
+            {
+                var account = told.Envelope["data"] is JsonObject data && data["account"] is JsonValue named && named.TryGetValue<string>(out var id) ? id : null;
+                Concern(account is null ? [] : [account], everyone: account is null);
+                Moved(fact: true);
+            }
+            // Facts missed while it was closed may have moved the menu, and anyone's workspaces.
+            Concern([], everyone: true);
             Moved(fact: true);
         });
     }
@@ -197,6 +210,55 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         .ToDictionary(g => g.Key, g => (IReadOnlyList<Order>)g.ToList(), StringComparer.Ordinal);
 
     /// <summary>Marks the menu moved; a fact asks for the platform index to be refreshed before the read, <see cref="RefreshTries"/> times at most.</summary>
+    private void Concern(IReadOnlyCollection<string> accounts, bool everyone)
+    {
+        lock (_concerned)
+        {
+            _concerned.UnionWith(accounts);
+            _everyone |= everyone;
+        }
+    }
+
+    private (IReadOnlyCollection<string> Accounts, bool Everyone) Concerned()
+    {
+        lock (_concerned)
+        {
+            var taken = (_concerned.ToList(), _everyone);
+            _concerned.Clear();
+            _everyone = false;
+            return taken;
+        }
+    }
+
+    /// <summary>
+    /// Tells the people listening whose workspaces the facts concern (spec#379, #382): the people of each account concerned who listen
+    /// on this host, or everyone listening when a fact named no account; each workspace's work read once, whoever of its people listen.
+    /// False when a read failed, so what it concerned is read again.
+    /// </summary>
+    private async Task<bool> TellWorkspacesAsync(IReadOnlyCollection<string> concerned, bool everyone)
+    {
+        var listening = live.People();
+        if (listening.Count == 0 || (!everyone && concerned.Count == 0)) return true;
+        var now = clock.GetUtcNow().UtcDateTime;
+        var who = new HashSet<string>(everyone ? listening : [], StringComparer.Ordinal);
+        var whole = true;
+        if (!everyone)
+            foreach (var account in concerned)
+            {
+                var (read, people) = await accounts.TryGetMembersAsync(account);
+                whole &= read;
+                who.UnionWith(people.Select(p => p.MemberId).Where(listening.Contains));
+            }
+        var work = new Dictionary<string, Task<WorkspaceQueries.Work?>>(StringComparer.Ordinal);
+        Task<WorkspaceQueries.Work?> WorkIn(string workspace) => work.TryGetValue(workspace, out var read) ? read : work[workspace] = WorkspaceQueries.WorkAsync(market, workspace, now);
+        foreach (var person in who)
+        {
+            if (await WorkspaceQueries.ReadAsync(accounts.TryGetMembershipsAsync, person, WorkIn) is { } workspaces) live.TellWorkspaces(person, workspaces, now);
+            else whole = false;
+        }
+        return whole;
+    }
+
     private void Moved(bool fact = false)
     {
         if (fact) Volatile.Write(ref _refresh, RefreshTries);

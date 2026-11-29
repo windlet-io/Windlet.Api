@@ -48,6 +48,36 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         return (read, docs.Select(ToOrder).ToList());
     }
 
+    public async Task<(bool Success, long Live, long Queued)> TryCountLiveOrdersAsync(string tenantId)
+    {
+        Action<QueryDescriptor<PlatformDocument>>[] orders = [Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Order)];
+        var live = CountAsync("live orders", orders, Term("phase.keyword", OrderPhases.Ended));
+        var queued = CountAsync("queued orders", [.. orders, Term("phase.keyword", OrderPhases.Queued)], null);
+        return ((await live).Success && (await queued).Success, (await live).Total, (await queued).Total);
+    }
+
+    private async Task<(bool Success, long Total)> CountAsync(string what, Action<QueryDescriptor<PlatformDocument>>[] filters, Action<QueryDescriptor<PlatformDocument>>? mustNot)
+    {
+        try
+        {
+            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(0)
+                .TrackTotalHits(new global::Elastic.Clients.Elasticsearch.Core.Search.TrackHits(true))
+                .Query(q => q.Bool(b =>
+                {
+                    b.Filter(filters);
+                    if (mustNot is not null) b.MustNot(mustNot);
+                })));
+            if (response.IsValidResponse) return (true, response.Total);
+            if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, 0);
+            logger.LogError("The {What} count failed: {Status}", what, response.ApiCallDetails?.HttpStatusCode);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The {What} count failed", what);
+        }
+        return (false, 0);
+    }
+
     public async Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetOrdersOnNodeAsync(string nodeId, int limit)
     {
         var (read, docs) = await SearchAsync("node's orders", limit, "queuedAt", [Term("docType.keyword", DocTypes.Order), Term("nodeId.keyword", nodeId)]);

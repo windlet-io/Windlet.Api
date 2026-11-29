@@ -13,28 +13,32 @@ public static class WorkspaceQueries
     /// <summary>A machine of the workspace's (spec#319): a node that holds its key and that the market places on.</summary>
     private static bool Machine(NodeRecord node) => node.KeyHash is { Length: > 0 } && node.OnMarket;
 
-    /// <summary>The most live orders read of one workspace to count them.</summary>
-    public const int LiveOrdersRead = 500;
-
     /// <summary>A person's workspaces as list-workspaces answers them and the stream's Workspaces tells them (spec#379): each with its
     /// machines and the work going on in it now; null when the store could not be read, never a 0 it did not say.</summary>
-    public static async Task<object[]?> ReadAsync(Func<string, Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)>> membershipsOf, IMarketStore market, string person, DateTime now)
+    public static async Task<object[]?> ReadAsync(Func<string, Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)>> membershipsOf, string person, Func<string, Task<Work?>> workIn)
     {
         var (ok, memberships) = await membershipsOf(person);
         if (!ok) return null;
-        var fleets = await Task.WhenAll(memberships.Select(m => market.TryGetNodesAsync(m.WorkspaceId)));
-        var live = await Task.WhenAll(memberships.Select(m => market.TryGetOrdersAsync(m.WorkspaceId, null, liveOnly: true, LiveOrdersRead)));
-        if (fleets.Any(f => !f.Success) || live.Any(o => !o.Success)) return null;
-        return memberships.Select((m, i) =>
+        var work = await Task.WhenAll(memberships.Select(m => workIn(m.WorkspaceId)));
+        if (work.Any(w => w is null)) return null;
+        return memberships.Select((m, i) => (object)new
         {
-            var machines = fleets[i].Nodes.Where(Machine).ToList();
-            var queued = live[i].Orders.Count(o => o.Phase == OrderPhases.Queued);
-            return (object)new
-            {
-                workspace_id = m.WorkspaceId, name = m.WorkspaceName, role = m.Role, joined_at = m.JoinedAt, machines = machines.Count, machines_up = machines.Count(n => n.State == NodeStates.Up),
-                orders_queued = queued, orders_running = live[i].Orders.Count - queued, machines_onboarding = fleets[i].Nodes.Count(n => n.Status == NodeStatuses.Onboarding && !(n.ExpiresAt <= now))
-            };
+            workspace_id = m.WorkspaceId, name = m.WorkspaceName, role = m.Role, joined_at = m.JoinedAt, machines = work[i]!.Machines, machines_up = work[i]!.MachinesUp,
+            orders_queued = work[i]!.Queued, orders_running = work[i]!.Running, machines_onboarding = work[i]!.Onboarding
         }).ToArray();
+    }
+
+    /// <summary>A workspace's machines and the work going on in it now, whoever of its people asks: its orders counted, never listed.</summary>
+    public sealed record Work(int Machines, int MachinesUp, long Queued, long Running, int Onboarding);
+
+    public static async Task<Work?> WorkAsync(IMarketStore market, string workspace, DateTime now)
+    {
+        var fleet = market.TryGetNodesAsync(workspace);
+        var orders = market.TryCountLiveOrdersAsync(workspace);
+        if (!(await fleet).Success || !(await orders).Success) return null;
+        var machines = (await fleet).Nodes.Where(Machine).ToList();
+        return new Work(machines.Count, machines.Count(n => n.State == NodeStates.Up), (await orders).Queued, (await orders).Live - (await orders).Queued,
+            (await fleet).Nodes.Count(n => n.Status == NodeStatuses.Onboarding && !(n.ExpiresAt <= now)));
     }
 
     public static void RegisterWith(QueryEndpoint endpoint, IDataReader reader, IMarketStore market, Func<DateTime>? clock = null, Func<IEnumerable<SchemaInfo>>? schemas = null)
@@ -118,7 +122,7 @@ public static class WorkspaceQueries
                             "machines": { "type": "integer", "description": "The machines registered on the workspace that hold their key (get-nodes on its route lists them): 0 means no job runs there until one is brought on." },
                             "machines_up": { "type": "integer", "description": "How many of them the market hears now (up). A job is placed only on a machine that is up, though one draining to upgrade itself or held for its contract takes none until it is done: get-menu on the workspace's route says what is free to take a job." },
                             "orders_queued": { "type": "integer", "description": "Its orders whose phase is queued now: waiting for a machine, or just placed on one (get-orders on its route lists them)." },
-                            "orders_running": { "type": "integer", "description": "Its orders whose phase is pulling or running now. Both counts are of its 500 latest live orders at most." },
+                            "orders_running": { "type": "integer", "description": "Its orders whose phase is pulling or running now." },
                             "machines_onboarding": { "type": "integer", "description": "Its machines named with onboard-node that have not joined yet and whose startup script still works." }
                           }
                         }
@@ -133,7 +137,7 @@ public static class WorkspaceQueries
                 if (!read) return QueryResult.Unavailable("UNAVAILABLE", "The account could not be read; try again.");
                 if (account?.IsWorkspace == true)
                     return QueryResult.Error("INVALID_PARAMETER", "list-workspaces reads a PERSON's workspaces: read it on your own account's route, not a workspace's.");
-                return await ReadAsync(reader.TryGetMembershipsAsync, market, tenant, now()) is { } workspaces
+                return await ReadAsync(reader.TryGetMembershipsAsync, tenant, w => WorkAsync(market, w, now())) is { } workspaces
                     ? QueryResult.Ok(new { personal = new { tenant_id = tenant }, workspaces })
                     : QueryResult.Unavailable("UNAVAILABLE", "The workspaces could not be read; try again.");
             }));

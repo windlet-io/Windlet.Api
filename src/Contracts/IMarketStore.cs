@@ -18,6 +18,9 @@ public interface IMarketStore
     /// <summary>The account's orders, newest first; <paramref name="phase"/> narrows to one, <paramref name="liveOnly"/> to those not ended.</summary>
     Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetOrdersAsync(string tenantId, string? phase, bool liveOnly, int limit);
 
+    /// <summary>How many of the account's orders have not ended, and how many of those are still queued: counted, however many there are.</summary>
+    Task<(bool Success, long Live, long Queued)> TryCountLiveOrdersAsync(string tenantId);
+
     /// <summary>The orders placed on a node, by the node's id, whoever holds them, newest first.</summary>
     Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetOrdersOnNodeAsync(string nodeId, int limit);
 

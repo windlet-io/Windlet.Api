@@ -502,8 +502,12 @@ public sealed class FakeAccounting : IAccountStore
     /// <summary>Memberships still read after their member is gone, as a search that lags the fold reads them: held until cleared.</summary>
     public List<WorkspaceMember> MembershipsHeld { get; } = [];
 
+    /// <summary>How many times each person's workspaces were read: what a test counts to see who a fact made the host read for.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, int> MembershipReads { get; } = new();
+
     public Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)> TryGetMembershipsAsync(string personId)
     {
+        MembershipReads.AddOrUpdate(personId, 1, (_, n) => n + 1);
         if (!Readable) return Task.FromResult((false, (IReadOnlyList<WorkspaceMember>)[]));
         lock (_gate) return Task.FromResult((true, (IReadOnlyList<WorkspaceMember>)_members.Values.Concat(MembershipsHeld.Where(h => !_members.ContainsKey((h.WorkspaceId, h.MemberId)))).Where(m => m.MemberId == personId).ToList()));
     }

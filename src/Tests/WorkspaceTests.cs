@@ -205,12 +205,40 @@ public class WorkspaceTests
             TimeSpan.FromSeconds(20), telemetry: true, opened: opened, opensOn: e => e.Type() == LiveTelemetry.MenuType);
         await Task.WhenAny(opened.Task, told, Task.Delay(TimeSpan.FromSeconds(10)));
 
-        await Created(await _ownerAgent.PostAsync($"{Route(lab)}/commands", RunJob(lab)));
+        var queued = (await Created(await _ownerAgent.PostAsync($"{Route(lab)}/commands", RunJob(lab)))).GetProperty("id").GetString()!;
+        // As the Synchroniser tells the admin feed an order's fact, naming its account: what the host reads workspaces on.
+        _factory.Events.Tell(AdminFeed.Tenant, "JobQueued", new JsonObject { ["account"] = lab, ["order"] = queued }, queued);
 
         var workspaces = (await told).Last(e => e.Type() == LiveTelemetry.WorkspacesType);
         Assert.That(workspaces.Data.TryGetProperty("id", out _), Is.False, "telemetry, no id");
         var mine = workspaces.Data.GetProperty("data").GetProperty("workspaces").EnumerateArray().Single();
         Assert.That((mine.GetProperty("workspace_id").GetString(), mine.GetProperty("name").GetString(), mine.GetProperty("orders_queued").GetInt32()), Is.EqualTo((lab, "Lab", 1)), "as list-workspaces answers it (spec#379)");
+    }
+
+    [Test]
+    public async Task A_fact_on_one_account_makes_no_read_for_someone_listening_who_is_in_no_workspace_of_it()
+    {
+        var lab = await CreateAsync("Lab");
+        await Testbed.OwnCardFor(_factory, lab);
+        Task<List<Testbed.SseEvent>> Listen(HttpClient agent, string person, Func<List<Testbed.SseEvent>, bool> until, TaskCompletionSource opened) =>
+            Testbed.ReadStreamAsync(agent, $"{Route(person)}/events/stream", until, TimeSpan.FromSeconds(20), telemetry: true, opened: opened, opensOn: e => e.Type() == LiveTelemetry.MenuType);
+        var (mine, theirs) = (new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        using var done = new CancellationTokenSource();
+        var told = Listen(_ownerAgent, _owner, e => e.Any(x => x.Type() == LiveTelemetry.WorkspacesType), mine);
+        var other = Listen(_strangerAgent, _stranger, _ => done.IsCancellationRequested, theirs);
+        await Task.WhenAny(Task.WhenAll(mine.Task, theirs.Task), Task.Delay(TimeSpan.FromSeconds(10)));
+        // Past the read the host makes for everyone when its feed opens, which is not this fact's.
+        await Task.Delay(LiveTelemetryFeeder.Gather * 4);
+        var before = _factory.Accounting.MembershipReads.GetValueOrDefault(_stranger);
+
+        var queued = (await Created(await _ownerAgent.PostAsync($"{Route(lab)}/commands", RunJob(lab)))).GetProperty("id").GetString()!;
+        // As the Synchroniser tells the admin feed an order's fact, naming its account: what the host reads workspaces on.
+        _factory.Events.Tell(AdminFeed.Tenant, "JobQueued", new JsonObject { ["account"] = lab, ["order"] = queued }, queued);
+
+        Assert.That((await told).Any(e => e.Type() == LiveTelemetry.WorkspacesType), Is.True, "the workspace's own person is told");
+        Assert.That(_factory.Accounting.MembershipReads.GetValueOrDefault(_stranger), Is.EqualTo(before), "what the host reads follows what moved, not who listens (spec#382)");
+        done.Cancel();
+        Assert.That((await other).Any(e => e.Type() == LiveTelemetry.WorkspacesType), Is.False);
     }
 
     [Test]
