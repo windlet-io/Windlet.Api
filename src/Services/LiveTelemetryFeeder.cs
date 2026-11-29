@@ -188,6 +188,8 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
             // Facts told while it was not open, or while an open one was failing, may have moved the menu and anyone's workspaces.
             Concern([], everyone: true);
             await using var open = await facts.OpenAsync(AdminFeed.Tenant, null, ct);
+            // Again once it reads: a read that ran while it opened took the mark, and a fact told meanwhile is not replayed.
+            Concern([], everyone: true);
             Moved(fact: true);
             await foreach (var told in open.Events.ReadAllAsync(ct))
             {
