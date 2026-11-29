@@ -15,7 +15,7 @@ public static class Views
 
     /// <summary>
     /// An order as get-orders shows it, with what it waits for while it is queued (spec#272); null once it is not, or where the caller did not work it out.
-    /// What ran (its image, never its args) and who sent it are served as the read model holds them (spec#369), and the machine and card it
+    /// What ran (its image and the inputs it named, never its args) and who sent it are served as the read model holds them (spec#369), and the machine and card it
     /// was placed on when that node is the account's own (spec#372); another account's node, which only an order taken before spec#373 could
     /// have run on, stays opaque.
     /// </summary>
@@ -27,6 +27,7 @@ public static class Views
         size = SizeOf(o),
         asked = o.Asked,
         image = o.Image is { Length: > 0 } image ? image : null,
+        inputs = o.Inputs,
         ordered_by = o.OrderedBy,
         ordered_by_kind = o.OrderedByKind,
         ordered_by_key = o.OrderedByKey,

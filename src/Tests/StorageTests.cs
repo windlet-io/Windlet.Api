@@ -497,6 +497,12 @@ public class StorageTests
         await Ok(Send(_agent, _account, "run-job", new { CorrelationId = id, TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", Inputs = new[] { "huge.bin" }, DiskBytes = 60 * GiB + 1 }));
         var order = _factory.Market.Order(id)!;
         Assert.That((order.DiskBytes, order.PricePerSecond), Is.EqualTo((60 * GiB + 1, 0d)), "past the own card's 50 GiB, at no price");
+        var read = (await Query(_agent, _account, $"get-order?order={id}")).GetProperty("order");
+        Assert.That(read.GetProperty("inputs").EnumerateArray().Select(i => i.GetString()), Is.EqualTo(new[] { "huge.bin" }), "the order leads to the data it read (spec#374)");
+        Assert.That(read.TryGetProperty("args", out _), Is.False, "never its arguments");
+        var listed = (await Query(_agent, _account, "get-orders")).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == id);
+        Assert.That(listed.GetProperty("inputs").EnumerateArray().Select(i => i.GetString()), Is.EqualTo(new[] { "huge.bin" }));
+        Assert.That(Windlet.Services.Queries.AccountQueries.OrderSchema, Does.Contain("\"inputs\"").And.Contain("get-object-url"));
 
         var less = Guid.NewGuid().ToString();
         await Ok(Send(_agent, _account, "run-job", new { CorrelationId = less, TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", DiskBytes = 10 * GiB }));

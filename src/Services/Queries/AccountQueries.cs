@@ -19,6 +19,7 @@ public static class AccountQueries
             "size": { "type": ["string", "null"], "description": "The size an order taken before spec#373 by size names; null on any other, which names asked" },
             "asked": { "type": ["string", "null"], "description": "The offer's or the filter's id an order taken before spec#373 asked for, or own for an order by Model; null on an order by size" },
             "image": { "type": ["string", "null"], "description": "The container image it runs, as run-job named it (spec#369); never its args. Null on an order that kept none" },
+            "inputs": { "type": "array", "items": { "type": "string" }, "description": "What it reads at /input, as run-job's Inputs named them (spec#374): each a key of the account's storage, a prefix ending in / for every object under it, or orders/<order id>/ for an earlier order's output. get-storage lists the objects and get-object-url downloads one; never its args. Empty when it named none" },
             "ordered_by": { "type": ["string", "null"], "description": "Who sent the order: a person's own account id, as list-workspace-members names them; null for an order taken before senders were recorded" },
             "ordered_by_kind": { "type": ["string", "null"], "enum": ["person", "agent", null], "description": "person on a page, or their agent" },
             "ordered_by_key": { "type": ["string", "null"], "description": "Kind agent: the id of the agent key that sent it (spec#311); null for a person on a page, and for an order taken before keys were recorded" },
