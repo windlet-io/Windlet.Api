@@ -284,6 +284,12 @@ public class ManifestTests
         var ids = workflows.GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()).ToList();
         Assert.That(ids, Does.Contain("io.windlet.workflows.run-a-job").And.Contain("io.windlet.workflows.revoke-this-agent"));
         Assert.That(ids, Does.Not.Contain("io.windlet.workflows.connect-a-node"), "a recipe is published to the caller that can drive it: registering a node is the person's");
+        foreach (var id in ids)
+        {
+            var told = (await Testbed.Json(await client.GetAsync($"/api/best/tenants/acc-index/workflows/{id}"))).ToString();
+            var named = System.Text.RegularExpressions.Regex.Matches(told, @"io\.windlet\.workflows\.[a-z0-9-]+").Select(m => m.Value).Distinct();
+            Assert.That(named.Except(ids), Is.Empty, $"{id} names a workflow the index does not list, so an agent that follows it stops at a 404 (spec#375)");
+        }
         using var person = _factory.WithSession("acc-index");
         var personSees = (await Testbed.Json(await person.GetAsync("/api/best/tenants/acc-index/workflows"))).GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()).ToList();
         Assert.That(personSees, Does.Contain("io.windlet.workflows.connect-a-node"));
