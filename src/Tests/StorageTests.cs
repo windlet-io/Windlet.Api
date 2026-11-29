@@ -502,7 +502,7 @@ public class StorageTests
         Assert.That(read.TryGetProperty("args", out _), Is.False, "never its arguments");
         var listed = (await Query(_agent, _account, "get-orders")).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == id);
         Assert.That(listed.GetProperty("inputs").EnumerateArray().Select(i => i.GetString()), Is.EqualTo(new[] { "huge.bin" }));
-        Assert.That(Windlet.Services.Queries.AccountQueries.OrderSchema, Does.Contain("\"inputs\"").And.Contain("get-object-url"));
+        Assert.That(Windlet.Services.Queries.AccountQueries.OrderSchema, Does.Contain("\"inputs\"").And.Contain("get-object-url").And.Contain("get-job-output by that order"));
 
         var less = Guid.NewGuid().ToString();
         await Ok(Send(_agent, _account, "run-job", new { CorrelationId = less, TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", DiskBytes = 10 * GiB }));
