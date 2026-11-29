@@ -68,6 +68,11 @@ public class StackTests
                     contract = "1.0",
                     resume = new[] { "--resume-from", "{dir}/checkpoint.pt" },
                     resume_file = "checkpoint.pt",
+                    measures = new object[]
+                    {
+                        new { name = "val_loss", title = "Error on the held-back text", description = "How far it is from text it never trains on.", better = "lower" },
+                        new { name = "lr", title = "Learning rate", description = "A setting." }
+                    },
                     arguments = new object[]
                     {
                         new { flag = "--max-steps", title = "Training steps", description = "How long it trains.", type = "integer", min = 100, max = 20000 },
@@ -296,6 +301,37 @@ public class StackTests
         Assert.That(stack.GetProperty("arguments").GetArrayLength(), Is.Zero, "a stack's template has none to change");
         Assert.That(template.GetProperty("disk_bytes").GetInt64(), Is.EqualTo(2L * 1024 * 1024 * 1024), "the disk its run needs, run-job's DiskBytes");
         Assert.That(stack.GetProperty("disk_bytes").ValueKind, Is.EqualTo(JsonValueKind.Null), "a stack names none");
+    }
+
+    [Test]
+    public async Task A_templates_measures_are_served_with_their_title_sentence_and_which_way_is_better()
+    {
+        var person = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+
+        var templates = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("templates").EnumerateArray().ToArray();
+        var measures = templates.Single(t => t.GetProperty("name").GetString() == "train").GetProperty("measures").EnumerateArray().ToArray();
+
+        Assert.That(measures.Select(m => (m.GetProperty("name").GetString(), m.GetProperty("title").GetString(), m.GetProperty("description").GetString(), m.GetProperty("better").GetString())),
+            Is.EqualTo(new[] { ("val_loss", "Error on the held-back text", "How far it is from text it never trains on.", "lower"), ("lr", "Learning rate", "A setting.", (string?)null) }), "a setting says no way is better");
+        Assert.That(templates.Single(t => t.GetProperty("image").GetString() == Image).GetProperty("measures").GetArrayLength(), Is.Zero, "a stack's template prints none");
+    }
+
+    [TestCase("Val", "Title", "Explained.", null, "not a name a training line may hold")]
+    [TestCase("loss", "", "Explained.", null, "no title or description")]
+    [TestCase("loss", "Title", "Explained.", "up", "not one of higher, lower")]
+    public void A_template_whose_measure_cannot_be_read_names_the_fault(string name, string title, string description, string? better, string fault)
+    {
+        Assert.That((Train() with { Measures = [new(name, title, description, better)] }).Fault(), Does.Contain(fault));
+    }
+
+    [Test]
+    public void A_template_explains_a_measure_once_and_the_training_templates_explain_what_they_print()
+    {
+        Assert.That((Train() with { Measures = [new("loss", "Loss", "Explained.", "lower"), new("loss", "Loss", "Again.")] }).Fault(), Does.Contain("explained more than once"));
+        var shipped = StackCatalogue.Load(Testbed.StacksPath()).Templates.ToDictionary(t => t.Name, t => (t.Measures ?? []).Select(m => (m.Name, m.Better)).ToArray());
+        Assert.That(shipped["fine-tune"], Is.EqualTo(new[] { ("val_exact", "higher"), ("loss", "lower"), ("val_loss", "lower"), ("lr", (string?)null) }), "what Windlet.Training's fine_tune/train.py prints");
+        Assert.That(shipped["planted-bugs"].Select(m => m.Name), Is.EqualTo(new[] { "val_found", "val_false_alarm", "val_pair_ranked", "val_auc", "loss", "val_loss", "lr" }), "what planted_bugs/train.py prints");
     }
 
     private static OrderTemplate Train(params TemplateArgument[] arguments) =>

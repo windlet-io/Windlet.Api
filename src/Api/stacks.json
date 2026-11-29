@@ -48,6 +48,15 @@
       "args": ["--input-data-path", "/input/planted-bugs.jsonl", "--output-dir", "/output", "--steps", "50", "--lr", "0.0002", "--rank", "16", "--eval-interval", "0", "--patience", "3"],
       "deadline_seconds": 7200,
       "disk_bytes": 4294967296,
+      "measures": [
+        {"name": "val_found", "title": "Planted bugs found", "description": "The share of the held-back functions with a planted bug whose line it names, from 0 to 1.", "better": "higher"},
+        {"name": "val_false_alarm", "title": "False alarms", "description": "The share of the held-back clean functions in which it names a line all the same, from 0 to 1.", "better": "lower"},
+        {"name": "val_pair_ranked", "title": "Pairs ranked right", "description": "The share of pairs, a function and its twin with a planted bug, where it finds the planted one the likelier to hold a bug, from 0 to 1; 0.5 is chance.", "better": "higher"},
+        {"name": "val_auc", "title": "Bug or clean, told apart", "description": "How well its score tells every held-back function with a bug from every clean one, from 0 to 1; 0.5 is chance.", "better": "higher"},
+        {"name": "loss", "title": "Error on the examples it trains on", "description": "How far its words are from the wanted ones on the examples it trains on, averaged since the line before: it should fall, fast at first. Near 0 while the held-back error stays higher means it is learning its examples by heart.", "better": "lower"},
+        {"name": "val_loss", "title": "Error on the held-back examples", "description": "The same error on examples it never trains on, which says whether it learned the task: the adapter kept in /output as adapter.pt is the one of its lowest step, which the chart marks as best.", "better": "lower"},
+        {"name": "lr", "title": "Learning rate", "description": "A setting, not a result: how far each step may move the adapter. It climbs over the first steps and eases down to the last."}
+      ],
       "contract": "1.0",
       "resume": ["--resume", "{dir}"],
       "resume_file": "adapter-last.pt",
@@ -68,6 +77,12 @@
       "args": ["--input-data-path", "/input/examples.jsonl", "--output-dir", "/output", "--model", "qwen2.5-1.5b-instruct", "--steps", "200", "--lr", "0.0002", "--rank", "16", "--eval-interval", "0", "--patience", "3", "--max-tokens", "16384", "--val-share", "0.1", "--eval-answers", "20", "--max-length", "2048"],
       "deadline_seconds": 14400,
       "disk_bytes": 4294967296,
+      "measures": [
+        {"name": "val_exact", "title": "Answers exactly right", "description": "The share of the held-back examples it answers exactly as wanted, from 0 to 1, over the first Examples answered of them. Its first point, at step 0, is the model before any training. The score to watch when an answer is right or wrong.", "better": "higher"},
+        {"name": "loss", "title": "Error on the examples it trains on", "description": "How far its words are from the wanted ones on the examples it trains on, averaged since the line before: it should fall, fast at first. Near 0 while the held-back error stays higher means it is learning its examples by heart.", "better": "lower"},
+        {"name": "val_loss", "title": "Error on the held-back examples", "description": "The same error on examples it never trains on, which says whether it learned the task: the adapter kept in /output is the one of its lowest step, which the chart marks as best. Its first point, at step 0, is the model before any training.", "better": "lower"},
+        {"name": "lr", "title": "Learning rate", "description": "A setting, not a result: how far each step may move the adapter. It climbs over the first steps and eases down to the last."}
+      ],
       "contract": "1.0",
       "arguments": [
         { "flag": "--model", "title": "Base model", "description": "The open model it fine-tunes. qwen2.5-0.5b-instruct is the fastest, for a first try or a simple task; qwen2.5-1.5b-instruct is a general chat model and the one to start with; qwen2.5-coder-1.5b-instruct was trained on code, for answers in code or JSON. The adapter fits only the model it was trained on.", "type": "choice", "choices": ["qwen2.5-0.5b-instruct", "qwen2.5-1.5b-instruct", "qwen2.5-coder-1.5b-instruct"] },

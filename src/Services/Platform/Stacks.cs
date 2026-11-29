@@ -41,11 +41,15 @@ public sealed record Runtime(string Name, string Description, string From, strin
 /// run, the args to add to its own with <c>{dir}</c> once, filled with the folder that run's output unpacks to, and <c>ResumeFile</c>
 /// the file that output must hold for it to be continued, as get-storage's files_named finds it.
 /// </summary>
-public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds, TemplateArgument[]? Arguments = null, long? DiskBytes = null, string? Contract = null, string[]? Resume = null, string? ResumeFile = null)
+public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds, TemplateArgument[]? Arguments = null, long? DiskBytes = null, string? Contract = null, string[]? Resume = null, string? ResumeFile = null, TemplateMeasure[]? Measures = null)
 {
     public static readonly string[] ArgumentTypes = ["integer", "number", "text", "input", "choice"];
 
     public const int ChoicesMax = 20;
+
+    public static readonly string[] Betters = ["higher", "lower"];
+
+    private static readonly Regex MeasureShape = new(@"^[a-z][a-z0-9_]{0,31}\z", RegexOptions.CultureInvariant);
 
     private static readonly Regex ChoiceShape = new(@"^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127}\z", RegexOptions.CultureInvariant);
 
@@ -86,6 +90,14 @@ public sealed record OrderTemplate(string Name, string Title, string Description
             if (a.Type == "integer" && (!Integer.IsMatch(value) || (a.Min is { } lo && lo != Math.Floor(lo)) || (a.Max is { } hi && hi != Math.Floor(hi)))) return $"{Name}: {a.Flag} is an integer with a default or range that is not whole";
             if (a.Min is not { } min || a.Max is not { } max || !double.IsFinite(min) || !double.IsFinite(max) || min > max) return $"{Name}: {a.Flag} needs a min no larger than its max";
             if (number < min || number > max) return $"{Name}: {a.Flag} has the default {value} outside {min}..{max}";
+        }
+        var measures = Measures ?? [];
+        foreach (var m in measures)
+        {
+            if (string.IsNullOrEmpty(m.Name) || !MeasureShape.IsMatch(m.Name)) return $"{Name}: measure {m.Name} is not a name a training line may hold";
+            if (measures.Count(x => x.Name == m.Name) != 1) return $"{Name}: measure {m.Name} is explained more than once";
+            if (string.IsNullOrEmpty(m.Title) || string.IsNullOrEmpty(m.Description)) return $"{Name}: measure {m.Name} has no title or description";
+            if (m.Better is not null && !Betters.Contains(m.Better)) return $"{Name}: measure {m.Name} is better {m.Better}, not one of {string.Join(", ", Betters)}";
         }
         if (TemplateContract.Occurrences(Args, TemplateContract.DirPlaceholder) != 0) return $"{Name}: {TemplateContract.DirPlaceholder} is in args, where nothing fills it: only resume holds it";
         if (Resume is not null && (Resume.Length == 0 || TemplateContract.Occurrences(Resume, TemplateContract.DirPlaceholder) != 1)) return $"{Name}: resume does not hold {TemplateContract.DirPlaceholder} exactly once";
@@ -156,6 +168,9 @@ public sealed record ServerTemplate(string Name, string Title, string Descriptio
 public sealed record TemplateArgument(string Flag, string Title, string Description, string Type, double? Min = null, double? Max = null, TemplateExample? Example = null, string[]? Choices = null);
 
 public sealed record TemplateExample(string Title, string Url, long Bytes, string Sha256);
+
+/// <summary>A measure a template's training lines hold, said for a person: its name on the line, what to call it, what it measures in a sentence, and which way is better, <c>higher</c> or <c>lower</c>; none for a setting or a reading that is no score.</summary>
+public sealed record TemplateMeasure(string Name, string Title, string Description, string? Better = null);
 
 /// <summary>The platform's stacks and the runtimes the nodes keep, read from <c>stacks.json</c> beside the host.</summary>
 public sealed class StackCatalogue
