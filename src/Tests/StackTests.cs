@@ -538,6 +538,23 @@ public class StackTests
     }
 
     [Test]
+    public async Task No_template_speaks_of_a_cost_a_bill_or_a_price_while_nothing_is_charged()
+    {
+        var person = Guid.NewGuid().ToString();
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, person));
+        Assert.That((await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-menu"))).GetProperty("charged").GetBoolean(), Is.False);
+        var paying = new System.Text.RegularExpressions.Regex(@"\b(cost|costs|bill|billed|billing|price|priced|charge|charged|pay|paid)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        foreach (var template in StackCatalogue.Load(Testbed.StacksPath()).Templates)
+        {
+            var said = new[] { template.Title, template.Description }.Concat((template.Arguments ?? []).SelectMany(a => new[] { a.Title, a.Description })).Concat((template.Measures ?? []).SelectMany(m => new[] { m.Title, m.Description }));
+            Assert.That(said.Where(text => paying.IsMatch(text)), Is.Empty, $"{template.Name}: a newcomer reads that a run is paid for (spec#376)");
+        }
+        var described = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates/1.0"))).GetProperty("response").GetProperty("properties").GetProperty("templates").ToString();
+        Assert.That(paying.IsMatch(described), Is.False, "nor what get-templates says of a template's members");
+    }
+
+    [Test]
     public void The_fine_tune_offers_its_base_models_as_a_choice_and_its_example_from_this_site()
     {
         var tune = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "fine-tune");

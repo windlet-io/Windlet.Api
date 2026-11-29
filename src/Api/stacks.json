@@ -4,7 +4,7 @@
     {
       "name": "hello",
       "title": "Hello test",
-      "description": "Prints hello and ends. The quickest way to see an order run, its logs and its cost.",
+      "description": "Prints hello and ends. The quickest way to see an order run, its logs and how long it ran.",
       "image": "busybox",
       "args": ["echo", "hello"],
       "deadline_seconds": 300,
@@ -13,7 +13,7 @@
     {
       "name": "device-check",
       "title": "Device check",
-      "description": "Prints what the device you were given holds, then ends. Its first run on a node downloads the image first, which is not billed.",
+      "description": "Prints what the device you were given holds, then ends. Its first run on a node downloads the image first, which counts as no running time.",
       "image": "nvidia/cuda:13.0.1-base-ubuntu24.04",
       "args": ["nvidia-smi"],
       "deadline_seconds": 1800,

@@ -71,7 +71,7 @@ public static class StackQueries
                             "description": { "type": "string", "description": "What it does, in a sentence or two" },
                             "image": { "type": "string", "description": "run-job's Image, exactly as given" },
                             "args": { "type": "array", "items": { "type": "string" }, "description": "run-job's Args" },
-                            "deadline_seconds": { "type": "integer", "description": "run-job's DeadlineSeconds: enough for it, and what bounds its cost" },
+                            "deadline_seconds": { "type": "integer", "description": "run-job's DeadlineSeconds: enough for it, and what bounds how long it holds its card" },
                             "disk_bytes": { "type": ["integer", "null"], "description": "The disk its run needs for its inputs, what it writes and its scratch: run-job's DiskBytes; null when it names none" },
                             "memory_bytes": { "type": ["integer", "null"], "description": "The device memory it needs, a stack's: order it on a card of get-menu's own_models with at least this much; null when any card holds it" },
                             "contract": { "type": ["string", "null"], "description": "The version of the image contract it meets, read with get-contract: the training line it prints and how it resumes; null for a stack" },
