@@ -40,6 +40,8 @@ public sealed class LiveTelemetry
     public const string NodeReadingsDescribed = "NodeReadings (telemetry, no id, at most once a second a node: one of the account's own nodes' latest readings as get-node shows its node, node (its name), driver, build, observed_at, devices, host_memory_bytes, draining, job_network, job_port, job_land, contract, held, failed_build, image_bound_bytes, image_room_bytes, free_disk_bytes, download_bytes_per_second and download_measured_at (only from an older build, since nothing measures a download now) and settings_said; never its state or status, which facts move, nor another account's node)";
     public const string PlatformLogsType = "PlatformLogs";
     public const string PlatformLogsDescribed = "PlatformLogs (telemetry, no id: new lines the platform's services and nodes logged, as the log collector sent them to the log store, told as they come: lines, each as list-log-lines answers it; a stream with 8 or more of them waiting is told instead lines [] and missed, true, so it reads list-log-lines again; a stream that was away reads what it missed with list-log-lines)";
+    public const string WorkspacesType = "Workspaces";
+    public const string WorkspacesDescribed = "Workspaces (telemetry, no id: the person's workspaces as list-workspaces answers them, workspaces, each with its machines and the work going on in it now, orders_queued, orders_running and machines_onboarding, told to the person's own streams, on their account's route or a workspace's, each time it changes; a stream that opens reads list-workspaces)";
     public const string KeyUsedType = "KeyUsed";
     public const string KeyUsedDescribed = "KeyUsed (telemetry, no id, at most once a minute a key: one of the account's agent keys was used, key, its id as get-account's keys name it, and last_used_at; a node key's use is its node's NodeReadings observed_at)";
     private const int Held = 256;
@@ -71,7 +73,33 @@ public sealed class LiveTelemetry
 
     /// <summary>A stream's share: the menu; on the admin lane every node's readings and every order's inputs being fetched; on an
     /// account's its own orders' inputs being fetched, their devices' readings and its own nodes' readings. The menu as it stands is its first envelope.</summary>
-    public ILiveListener Listen(bool admin, string? account = null) => Add(new Listener(this, admin, account));
+    public ILiveListener Listen(bool admin, string? account = null, string? person = null) => Add(new Listener(this, admin, account, person));
+
+    private readonly Dictionary<string, string> _workspacesTold = new(StringComparer.Ordinal);
+
+    /// <summary>The people whose streams listen on this host, on their own account's route or a workspace's: who Workspaces is read for.</summary>
+    public IReadOnlyList<string> People()
+    {
+        lock (_gate) return _listeners.Where(l => !l.Admin && l.Person is not null).Select(l => l.Person!).Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Tells a person's streams their workspaces (spec#379), as list-workspaces answers them, when they differ from the last
+    /// told to that person; whether it was. Never kept past the person's last stream: one that opens reads list-workspaces.</summary>
+    public bool TellWorkspaces(string person, object workspaces, DateTime now)
+    {
+        var data = new JsonObject { ["workspaces"] = JsonSerializer.SerializeToNode(workspaces) };
+        var text = data.ToJsonString();
+        lock (_gate)
+        {
+            var mine = _listeners.Where(l => !l.Admin && string.Equals(l.Person, person, StringComparison.Ordinal)).ToList();
+            if (mine.Count == 0) { _workspacesTold.Remove(person); return false; }
+            if (_workspacesTold.TryGetValue(person, out var told) && told == text) return false;
+            _workspacesTold[person] = text;
+            var envelope = Envelope(WorkspacesType, data, now);
+            foreach (var l in mine) l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
+            return true;
+        }
+    }
 
     private Listener Add(Listener listener)
     {
@@ -387,11 +415,12 @@ public sealed class LiveTelemetry
         private int _logsWaiting;
         private int _platformLogsWaiting;
 
-        public Listener(LiveTelemetry live, bool admin, string? account)
+        public Listener(LiveTelemetry live, bool admin, string? account, string? person)
         {
             _live = live;
             Admin = admin;
             Account = account;
+            Person = person;
             Channel = System.Threading.Channels.Channel.CreateBounded<JsonObject>(
                 new BoundedChannelOptions(Held) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest }, Gone);
             Envelopes = new Counted(this, Channel.Reader);
@@ -399,6 +428,7 @@ public sealed class LiveTelemetry
 
         public bool Admin { get; }
         public string? Account { get; }
+        public string? Person { get; }
         public Channel<JsonObject> Channel { get; }
         public ChannelReader<JsonObject> Envelopes { get; }
         public int LogsWaiting => Volatile.Read(ref _logsWaiting);

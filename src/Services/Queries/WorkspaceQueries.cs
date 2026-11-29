@@ -13,6 +13,30 @@ public static class WorkspaceQueries
     /// <summary>A machine of the workspace's (spec#319): a node that holds its key and that the market places on.</summary>
     private static bool Machine(NodeRecord node) => node.KeyHash is { Length: > 0 } && node.OnMarket;
 
+    /// <summary>The most live orders read of one workspace to count them.</summary>
+    public const int LiveOrdersRead = 500;
+
+    /// <summary>A person's workspaces as list-workspaces answers them and the stream's Workspaces tells them (spec#379): each with its
+    /// machines and the work going on in it now; null when the store could not be read, never a 0 it did not say.</summary>
+    public static async Task<object[]?> ReadAsync(Func<string, Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)>> membershipsOf, IMarketStore market, string person)
+    {
+        var (ok, memberships) = await membershipsOf(person);
+        if (!ok) return null;
+        var fleets = await Task.WhenAll(memberships.Select(m => market.TryGetNodesAsync(m.WorkspaceId)));
+        var live = await Task.WhenAll(memberships.Select(m => market.TryGetOrdersAsync(m.WorkspaceId, null, liveOnly: true, LiveOrdersRead)));
+        if (fleets.Any(f => !f.Success) || live.Any(o => !o.Success)) return null;
+        return memberships.Select((m, i) =>
+        {
+            var machines = fleets[i].Nodes.Where(Machine).ToList();
+            var queued = live[i].Orders.Count(o => o.Phase == OrderPhases.Queued);
+            return (object)new
+            {
+                workspace_id = m.WorkspaceId, name = m.WorkspaceName, role = m.Role, joined_at = m.JoinedAt, machines = machines.Count, machines_up = machines.Count(n => n.State == NodeStates.Up),
+                orders_queued = queued, orders_running = live[i].Orders.Count - queued, machines_onboarding = fleets[i].Nodes.Count(n => n.Status == NodeStatuses.Onboarding)
+            };
+        }).ToArray();
+    }
+
     public static void RegisterWith(QueryEndpoint endpoint, IDataReader reader, IMarketStore market, Func<DateTime>? clock = null, Func<IEnumerable<SchemaInfo>>? schemas = null)
     {
         var now = clock ?? (() => DateTime.UtcNow);
@@ -72,7 +96,7 @@ public static class WorkspaceQueries
         endpoint.Register(new QueryRegistration(
             Schema: "list-workspaces",
             Version: "1.0",
-            Description: "Where this person works: their own account, and every workspace they are in, with their role there (owner or member). A workspace is an account of its own that several people work in: the same commands and queries as an account, on the workspace's own route (/api/best/tenants/{workspace_id}), billed to it; this person's key works there too (with best-cli, --tenant <workspace_id> on the same connection). Each workspace says how many machines it has (machines) and how many of them are up (machines_up): a team's GPUs are its workspace's, so when the person names none, order where machines are up. Read it on the person's own account's route. To open one: create-workspace; invitations waiting for the person: list-invitations.",
+            Description: "Where this person works: their own account, and every workspace they are in, with their role there (owner or member). A workspace is an account of its own that several people work in: the same commands and queries as an account, on the workspace's own route (/api/best/tenants/{workspace_id}), billed to it; this person's key works there too (with best-cli, --tenant <workspace_id> on the same connection). Each workspace says how many machines it has (machines) and how many of them are up (machines_up): a team's GPUs are its workspace's, so when the person names none, order where machines are up. Each also says the work going on in it now (orders_queued, orders_running, machines_onboarding), so the person is told which workspace an order or a machine being brought on is in; the stream tells it again as Workspaces each time it changes. Read it on the person's own account's route. To open one: create-workspace; invitations waiting for the person: list-invitations.",
             ParametersSchema: """
                 {
                   "description": "The person's own account and the workspaces they are in.",
@@ -92,7 +116,10 @@ public static class WorkspaceQueries
                             "role": { "type": "string", "enum": ["owner", "admin", "member"], "description": "owner = the person who created it or was handed it: only they change its settings, register its nodes, remove people, set roles, hand it over and close it. admin = works in it as a member does, and manages every machine of it with their agents, whoever brought it on. member = works in it, may invite, and brings machines of their own on and takes them off with their agents (onboard-node; open-node, close-node and retire-node for the nodes they brought on)." },
                             "joined_at": { "type": ["string", "null"], "format": "date-time" },
                             "machines": { "type": "integer", "description": "The machines registered on the workspace that hold their key (get-nodes on its route lists them): 0 means no job runs there until one is brought on." },
-                            "machines_up": { "type": "integer", "description": "How many of them the market hears now (up). A job is placed only on a machine that is up, though one draining to upgrade itself or held for its contract takes none until it is done: get-menu on the workspace's route says what is free to take a job." }
+                            "machines_up": { "type": "integer", "description": "How many of them the market hears now (up). A job is placed only on a machine that is up, though one draining to upgrade itself or held for its contract takes none until it is done: get-menu on the workspace's route says what is free to take a job." },
+                            "orders_queued": { "type": "integer", "description": "Its orders whose phase is queued now: waiting for a machine, or just placed on one (get-orders on its route lists them)." },
+                            "orders_running": { "type": "integer", "description": "Its orders whose phase is pulling or running now. Both counts are of its 500 latest live orders at most." },
+                            "machines_onboarding": { "type": "integer", "description": "Its machines named with onboard-node that have not joined yet." }
                           }
                         }
                       }
@@ -106,19 +133,9 @@ public static class WorkspaceQueries
                 if (!read) return QueryResult.Unavailable("UNAVAILABLE", "The account could not be read; try again.");
                 if (account?.IsWorkspace == true)
                     return QueryResult.Error("INVALID_PARAMETER", "list-workspaces reads a PERSON's workspaces: read it on your own account's route, not a workspace's.");
-                var (ok, memberships) = await reader.TryGetMembershipsAsync(tenant);
-                if (!ok) return QueryResult.Unavailable("UNAVAILABLE", "The workspaces could not be read; try again.");
-                var fleets = await Task.WhenAll(memberships.Select(m => market.TryGetNodesAsync(m.WorkspaceId)));
-                if (fleets.Any(f => !f.Success)) return QueryResult.Unavailable("UNAVAILABLE", "The workspaces' machines could not be read; try again.");
-                return QueryResult.Ok(new
-                {
-                    personal = new { tenant_id = tenant },
-                    workspaces = memberships.Zip(fleets, (m, f) =>
-                    {
-                        var machines = f.Nodes.Where(Machine).ToList();
-                        return new { workspace_id = m.WorkspaceId, name = m.WorkspaceName, role = m.Role, joined_at = m.JoinedAt, machines = machines.Count, machines_up = machines.Count(n => n.State == NodeStates.Up) };
-                    }).ToArray()
-                });
+                return await ReadAsync(reader.TryGetMembershipsAsync, market, tenant) is { } workspaces
+                    ? QueryResult.Ok(new { personal = new { tenant_id = tenant }, workspaces })
+                    : QueryResult.Unavailable("UNAVAILABLE", "The workspaces could not be read; try again.");
             }));
 
         endpoint.Register(new QueryRegistration(

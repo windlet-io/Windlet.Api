@@ -213,7 +213,7 @@ telemetry goes beside them with no id, never kept in the log, so a reconnect res
 again as it comes. The edge reads the telemetry back from the broker (each host its own queue on the exchange) and tells
 each stream what it may see: each account's own menu to that account (the public surface has no stream, spec#373), every node's
 readings to the admin lane, and to an account alone
-the device each of its started orders runs on, naming the order and never the node, the host or the device (spec#279). A feature that shows a
+the device each of its started orders runs on, naming the order and never the node, the host or the device (spec#279); and to a person's own streams, on their account's route or a workspace's, their workspaces with the work going on in each, as `list-workspaces` answers them, each time it changes (`Workspaces`, spec#379). A feature that shows a
 number that moves (a rate, a remaining time, a share done) names, before it is built, the telemetry that carries it and the
 stream that tells it. A timer that reads a query again in a page is a sign of the tangle.
 

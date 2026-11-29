@@ -78,6 +78,11 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                         _running = Running(placed);
                         _menu = shown;
                         live.TellMenu(answer, clock.GetUtcNow().UtcDateTime, mine);
+                        foreach (var person in live.People())
+                        {
+                            if (await WorkspaceQueries.ReadAsync(accounts.TryGetMembershipsAsync, market, person) is { } workspaces) live.TellWorkspaces(person, workspaces, clock.GetUtcNow().UtcDateTime);
+                            else again = true;
+                        }
                         ForgetNodes(clock.GetUtcNow().UtcDateTime);
                     }
                     else

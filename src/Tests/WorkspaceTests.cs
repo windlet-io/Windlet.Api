@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Windlet.Api.Controllers;
 using Windlet.Contracts;
@@ -146,6 +147,60 @@ public class WorkspaceTests
 
         _factory.Market.Readable = false;
         Assert.That((await _ownerAgent.GetAsync($"{Route(_owner)}/queries/list-workspaces")).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), "never a 0 the store did not say");
+    }
+
+    [Test]
+    public async Task List_workspaces_says_the_work_going_on_in_each_workspace_its_orders_waiting_and_placed_and_its_machines_being_brought_on()
+    {
+        var lab = await CreateAsync("Lab");
+        await CreateAsync("Paperwork");
+        var (_, node, _) = await Testbed.OwnCardFor(_factory, lab);
+        async Task<Dictionary<string, (int Queued, int Running, int Onboarding)>> Going() =>
+            (await Read(_ownerAgent, _owner, "list-workspaces")).GetProperty("workspaces").EnumerateArray()
+                .ToDictionary(w => w.GetProperty("name").GetString()!, w => (w.GetProperty("orders_queued").GetInt32(), w.GetProperty("orders_running").GetInt32(), w.GetProperty("machines_onboarding").GetInt32()));
+        Assert.That((await Going())["Lab"], Is.EqualTo((0, 0, 0)));
+
+        var first = (await Created(await _ownerAgent.PostAsync($"{Route(lab)}/commands", RunJob(lab)))).GetProperty("id").GetString()!;
+        await Created(await _ownerAgent.PostAsync($"{Route(lab)}/commands", RunJob(lab)));
+        await Created(await Send(_ownerAgent, lab, "onboard-node", "OnboardNode", new { Name = "rented-1" }));
+        _factory.Market.Place(first, lab, node);
+        _factory.Market.Start(first);
+
+        var going = await Going();
+        Assert.That(going["Lab"], Is.EqualTo((1, 1, 1)), "one order waits, one runs, one machine has not joined yet (spec#379)");
+        Assert.That(going["Paperwork"], Is.EqualTo((0, 0, 0)), "the person sees which workspace the work is in");
+    }
+
+    [Test]
+    public void A_persons_streams_are_told_their_workspaces_when_they_change_on_their_own_route_or_a_workspaces_and_nobody_elses()
+    {
+        var live = new LiveTelemetry();
+        using var own = live.Listen(admin: false, account: "riccardo", person: "riccardo");
+        using var inLab = live.Listen(admin: false, account: "lab", person: "riccardo");
+        using var other = live.Listen(admin: false, account: "lab", person: "cameron");
+        using var admin = live.Listen(admin: true);
+        static List<JsonObject> Heard(ILiveListener l)
+        {
+            var heard = new List<JsonObject>();
+            while (l.Envelopes.TryRead(out var e)) if (e["type"]!.GetValue<string>() == LiveTelemetry.WorkspacesType) heard.Add(e);
+            return heard;
+        }
+        var quiet = new object[] { new { workspace_id = "lab", orders_queued = 0, orders_running = 0, machines_onboarding = 0 } };
+        var busy = new object[] { new { workspace_id = "lab", orders_queued = 1, orders_running = 0, machines_onboarding = 0 } };
+
+        Assert.That(live.People(), Is.EquivalentTo(new[] { "riccardo", "cameron" }), "who it is read for: each person listening once, never the admin lane");
+        Assert.That(live.TellWorkspaces("riccardo", quiet, DateTime.UtcNow), Is.True);
+        Assert.That(live.TellWorkspaces("riccardo", quiet, DateTime.UtcNow), Is.False, "told only when it changed");
+        Assert.That(live.TellWorkspaces("riccardo", busy, DateTime.UtcNow), Is.True);
+
+        var mine = Heard(own);
+        Assert.That(mine, Has.Count.EqualTo(2));
+        Assert.That(mine[1]["id"], Is.Null, "telemetry, no id");
+        Assert.That(mine[1]["data"]!["workspaces"]![0]!["orders_queued"]!.GetValue<int>(), Is.EqualTo(1));
+        Assert.That(Heard(inLab), Has.Count.EqualTo(2), "while a workspace is open, the page's one stream is the workspace's: it is told there too");
+        Assert.That(Heard(other).Count + Heard(admin).Count, Is.Zero, "another person in the same workspace is told their own, never this one's");
+        Assert.That((BestEvents.Types.Contains(LiveTelemetry.WorkspacesType), BestEvents.AdminTypes.Contains(LiveTelemetry.WorkspacesType)), Is.EqualTo((true, false)));
+        Assert.That(BestEvents.Described, Does.Contain(LiveTelemetry.WorkspacesDescribed));
     }
 
     [Test]
