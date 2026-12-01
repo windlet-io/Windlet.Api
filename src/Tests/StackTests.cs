@@ -235,6 +235,15 @@ public class StackTests
         Assert.That(servers.Select(s => s.Name).Distinct().Count(), Is.EqualTo(servers.Count));
     }
 
+    [Test]
+    public void The_catalogue_beside_the_host_holds_a_server_for_what_a_fine_tune_leaves_in_its_output()
+    {
+        var servers = StackCatalogue.Load(Testbed.StacksPath()).Servers;
+        var adapters = servers.Where(s => s.Loads == "adapter.json").ToList();
+        Assert.That(adapters, Has.Count.EqualTo(1), "spec#340: what Windlet.Training's fine-tune and planted-bugs write beside adapter.pt");
+        Assert.That(adapters[0].Args, Is.EqualTo(new[] { "--adapter", "{file}" }));
+    }
+
     private static ServerTemplate Server() =>
         new("couch-gpt", "Talk", "Serves.", ServerImage, "checkpoint.pt", ["--checkpoint", "{file}"], 8000, 1800, 1L << 30, TemplateContract.Latest);
 
