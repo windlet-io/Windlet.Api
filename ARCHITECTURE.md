@@ -200,6 +200,8 @@ alone, never through what one image happens to do. The contract is versioned and
   template and server names the version it meets; `OrderTemplate.Fault` and `ServerTemplate.Fault` name an entry that names
   none, or declares a capability without what it needs (`resume` without `resume_file`, or the reverse), and the catalogue is refused at load while one does.
 
+A candidate image is held to the contract on a card before its digest enters `stacks.json`: `testbed/e2e-image-contract.py` runs it as a node runs an order and checks its training lines, its resume and its chat answers against the schemas its entry names (TESTBED.md).
+
 A change that breaks what an image could rely on is a new version beside the old, never an edit of one an entry names. A
 feature that knows a template or a server by its name, or speaks a shape the contract does not hold, is a sign of the tangle.
 
