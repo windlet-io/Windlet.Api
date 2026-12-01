@@ -1,11 +1,15 @@
 """A CANDIDATE IMAGE AGAINST THE IMAGE CONTRACT, ON A CARD, BEFORE ITS DIGEST IS PINNED (spec#356).
 
-For each catalogue entry named, read from this checkout's src/Api/stacks.json, the candidate the catalogue would pin: it runs the
-entry's image as a node runs an order (no network, a read-only root, /tmp and /work as scratch, uid 65534, every card, the
-inputs read-only under /input, /output its own) on the Docker the environment names, and holds what it does to the contract
-the entry names (src/Api/Contract/<version>/, what get-contract serves):
-- a template ends with exit 0; every line it prints that starts with windlet-training/1 is one JSON object the training line's
-  schema takes, and a template that names measures prints each at least once;
+Put the candidate's digest in this checkout's src/Api/stacks.json, run this on the entries it changes, and commit the pin only on
+E2E GREEN. For each catalogue entry named it runs the entry's image in the box a node gives an order (no network, a read-only
+root with a 1 GiB /tmp, every capability dropped, no new privileges, uid 65534, 4096 tasks, 65536 open files, no core dump,
+16 GiB of host memory, one card, the inputs read-only under /input, /output and /work writable) on the Docker the environment
+names; a server runs as an order with a port does, on a closed network of its own with /work as its HOME, and is called there by
+its address, as the node's door calls it. It holds what the image does to the contract the entry names
+(src/Api/Contract/<version>/, what get-contract serves):
+- a template ends with exit 0; every line it prints on standard output that starts with windlet-training/1 is one JSON object
+  the training line's schema takes, and a template that names measures prints each at least once; its inputs, what it leaves in
+  /output and what it leaves in /work fit its disk_bytes, the one disk a node gives the three;
 - a template that declares resume leaves its resume_file in /output, and an order of it continued from that output, its resume
   args added with {dir} as /input/orders/<id>, ends with exit 0 and charts again;
 - a server, given an output of this run that holds the file it loads (as /input/orders/<id>/, its {file} that file's path), answers
@@ -14,9 +18,10 @@ the entry names (src/Api/Contract/<version>/, what get-contract serves):
 An input with an example is downloaded and checked by its size and SHA-256; one without is given with --input.
 
 Docker is the host's own, or another's by DOCKER_HOST, such as a rented GPU machine's: DOCKER_HOST=ssh://root@<ip>, the key in the
-ssh agent. The images are pulled with this Docker's own login: an administrator's for the Playground's namespace. Its containers
-and volumes, named wic-<run>-, are removed after; the images stay. Minutes to tens of minutes, the run's own time on the card; the
-machine is whoever rents it's to give back.
+ssh agent. The images are pulled with this Docker's own login: an administrator's for the Playground's namespace. Its containers,
+volumes and network, named wic-<run>-, and its local copies of the inputs are removed after, and anything left is said as NOT
+REMOVED and turns the run red; the images stay. Minutes to tens of minutes, the run's own time on the card; the machine is whoever
+rents it's to give back. Needs jsonschema (pip install jsonschema), the one package beyond the standard library.
 
     DOCKER_HOST=ssh://root@<ip> python Windlet.Api/testbed/e2e-image-contract.py planted-bugs fine-tune adapter-chat --set planted-bugs:--steps=10 --resume-set planted-bugs:--steps=20 --set fine-tune:--steps=20
 """
@@ -25,6 +30,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -103,6 +109,8 @@ class Run:
         self.gpus = [] if gpus == "none" else ["--gpus", gpus]
         self.volumes = []
         self.containers = []
+        self.networks = []
+        self.folders = []
 
     def volume(self, role):
         name = f"wic-{self.id}-{role}"
@@ -110,24 +118,41 @@ class Run:
         self.volumes.append(name)
         return name
 
+    def network(self, role):
+        name = f"wic-{self.id}-{role}"
+        docker("network", "create", "--internal", name)
+        self.networks.append(name)
+        return name
+
+    def folder(self):
+        path = Path(tempfile.mkdtemp(prefix=f"wic-{self.id}-"))
+        self.folders.append(path)
+        return path
+
     def helper(self, *mounts_and_command, stdin=None):
         mounts = []
         command = list(mounts_and_command)
         while command and command[0] == "-v":
             mounts += command[:2]
             command = command[2:]
-        return docker("run", "--rm", *(["-i"] if stdin is not None else []), *mounts, HELPER, *command, stdin=stdin)
+        name = self.container(f"helper-{uuid.uuid4().hex[:6]}")
+        return docker("run", "--rm", "--name", name, *(["-i"] if stdin is not None else []), *mounts, HELPER, *command, stdin=stdin)
 
     def writable(self, volume):
         self.helper("-v", f"{volume}:/data", "chown", "65534:65534", "/data")
 
+    def kib(self, *volumes):
+        mounts = [m for i, v in enumerate(volumes) for m in ("-v", f"{v}:/d{i}:ro")]
+        out = self.helper(*mounts, "du", "-sk", *[f"/d{i}" for i in range(len(volumes))]).stdout.decode().split()
+        return sum(int(n) for n in out[0::2])
+
     def put_files(self, volume, files):
-        folder = Path(tempfile.mkdtemp(prefix="wic-"))
+        folder = self.folder()
         for target, local in files:
             path = folder / target.removeprefix("/input/")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(local.read_bytes())
-        name = f"wic-{self.id}-put-{uuid.uuid4().hex[:6]}"
+        name = self.container(f"put-{uuid.uuid4().hex[:6]}")
         docker("create", "--name", name, "-v", f"{volume}:/data", HELPER, "true")
         try:
             docker("cp", os.path.join(str(folder), "."), f"{name}:/data")
@@ -147,19 +172,30 @@ class Run:
         self.containers.append(name)
         return name
 
-    def boxed(self, name, inputs, output, image, args, detach=False):
-        box = ["--name", name, "--network", "none", "--read-only", "--tmpfs", "/tmp", "--tmpfs", "/work:uid=65534,gid=65534",
-               "--user", "65534:65534", *self.gpus, "-e", "HOME=/work", "-v", f"{inputs}:/input:ro", "-v", f"{output}:/output"]
-        return ["run", "-d", *box, image, *args] if detach else ["run", *box, image, *args]
+    def boxed(self, name, inputs, output, work, image, args, network=None):
+        box = ["--name", name, "--network", network or "none", "--read-only", "--tmpfs", "/tmp:size=1g", "--cap-drop", "ALL",
+               "--security-opt", "no-new-privileges", "--pids-limit", "4096", "--ulimit", "nofile=65536:65536", "--ulimit", "core=0",
+               "--memory", "16g", "--memory-swap", "16g", "--user", "65534:65534", *self.gpus, "-e", "NVIDIA_DRIVER_CAPABILITIES=compute,utility",
+               "-e", f"HOME={'/work' if network else '/tmp'}", "-v", f"{inputs}:/input:ro", "-v", f"{output}:/output", "-v", f"{work}:/work"]
+        return ["run", "-d", *box, image, *args] if network else ["run", *box, image, *args]
 
     def clean(self):
         for c in self.containers:
             docker("rm", "-f", c, check_exit=False)
         for v in self.volumes:
             docker("volume", "rm", "-f", v, check_exit=False)
+        for n in self.networks:
+            docker("network", "rm", n, check_exit=False)
+        for f in self.folders:
+            shutil.rmtree(f, ignore_errors=True)
+        left = [*docker("ps", "-aq", "--filter", f"name=wic-{self.id}-", check_exit=False).stdout.decode().split(),
+                *docker("volume", "ls", "-q", "--filter", f"name=wic-{self.id}-", check_exit=False).stdout.decode().split(),
+                *docker("network", "ls", "-q", "--filter", f"name=wic-{self.id}-", check_exit=False).stdout.decode().split(),
+                *[str(f) for f in self.folders if f.exists()]]
+        check(not left, f"removes what it made, wic-{self.id}-" + (f" (NOT REMOVED: {left})" if left else ""))
 
 
-def example_files(entry, args, given):
+def example_files(run, entry, args, given):
     files = list(given.get(entry["name"], []))
     named = {t for t, _ in files}
     for a in entry.get("arguments") or []:
@@ -174,10 +210,14 @@ def example_files(entry, args, given):
         data = urllib.request.urlopen(urllib.request.Request(example["url"], headers={"User-Agent": "windlet-e2e-image-contract"}), timeout=300).read()
         if len(data) != example["bytes"] or hashlib.sha256(data).hexdigest() != example["sha256"]:
             raise SystemExit(f"{entry['name']}: the example at {example['url']} is not the one its entry pins by size and SHA-256")
-        path = Path(tempfile.mkdtemp(prefix="wic-ex-")) / Path(a["default"]).name
+        path = run.folder() / Path(a["default"]).name
         path.write_bytes(data)
         files.append((a["default"], path))
     return files
+
+
+def not_json(constant):
+    raise ValueError(f"{constant} is not JSON")
 
 
 def training_lines(entry, text, validator):
@@ -186,8 +226,8 @@ def training_lines(entry, text, validator):
     bad = []
     for l in lines:
         try:
-            body = json.loads(l[len(LINE):])
-        except json.JSONDecodeError:
+            body = json.loads(l[len(LINE):], parse_constant=not_json)
+        except ValueError:
             bad.append(l[:120])
             continue
         if len(l) > LINE_MOST or list(validator.iter_errors(body)):
@@ -199,27 +239,34 @@ def training_lines(entry, text, validator):
 
 
 def run_template(run, entry, args, input_volume, role, timeout):
-    output = run.volume(f"{role}-out")
+    output, work = run.volume(f"{role}-out"), run.volume(f"{role}-work")
     run.writable(output)
+    run.writable(work)
     name = run.container(role)
     started = time.time()
     try:
-        r = docker(*run.boxed(name, input_volume, output, entry["image"], args), timeout=timeout, check_exit=False)
+        r = docker(*run.boxed(name, input_volume, output, work, entry["image"], args), timeout=timeout, check_exit=False)
     except subprocess.TimeoutExpired:
-        return None, f"still running at its deadline, {timeout} s", output, time.time() - started
-    text = r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
-    return r.returncode, text, output, time.time() - started
+        docker("rm", "-f", name, check_exit=False)
+        return None, "", f"still running at its deadline, {timeout} s", output, time.time() - started
+    kib = run.kib(input_volume, output, work)
+    check(kib * 1024 <= entry["disk_bytes"], f"{entry['name']}: its inputs, /output and /work fit its disk_bytes, {kib * 1024} of {entry['disk_bytes']} bytes")
+    return r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace"), output, time.time() - started
+
+
+def tail(out, err):
+    print("\n".join((out + "\n" + err).splitlines()[-25:]))
 
 
 def template(run, entry, changes, resume_changes, given, validator, outputs):
     args = args_of(entry, changes)
-    files = example_files(entry, args, given)
+    files = example_files(run, entry, args, given)
     inputs = run.volume(f"{entry['name']}-in")
     if files:
         run.put_files(inputs, files)
-    code, text, output, seconds = run_template(run, entry, args, inputs, entry["name"], entry["deadline_seconds"])
+    code, text, err, output, seconds = run_template(run, entry, args, inputs, entry["name"], entry["deadline_seconds"])
     if not check(code == 0, f"{entry['name']}: ends with exit 0 in {seconds:.0f} s"):
-        print("\n".join(text.splitlines()[-25:]))
+        tail(text, err)
         return
     lines, names = training_lines(entry, text, validator)
     measures = [m["name"] for m in entry.get("measures") or []]
@@ -240,19 +287,23 @@ def template(run, entry, changes, resume_changes, given, validator, outputs):
         run.put_files(again, files)
     run.copy(output, again, f"orders/{order}")
     resumed = args_of({"name": entry["name"], "args": args}, resume_changes) + [a.replace("{dir}", f"/input/orders/{order}") for a in resume]
-    code, text, _, seconds = run_template(run, entry, resumed, again, f"{entry['name']}-resume", entry["deadline_seconds"])
+    code, text, err, _, seconds = run_template(run, entry, resumed, again, f"{entry['name']}-resume", entry["deadline_seconds"])
     if check(code == 0, f"{entry['name']}: continued from its output ends with exit 0 in {seconds:.0f} s"):
         lines, _ = training_lines(entry, text, validator)
         if measures:
             check(bool(lines), f"{entry['name']}: continued, it charts again ({len(lines)} lines)")
     else:
-        print("\n".join(text.splitlines()[-25:]))
+        tail(text, err)
 
 
-def chat(run, server, body, port):
+def chat(run, server, network, body, port):
     data = json.dumps(body).encode()
-    r = docker("run", "--rm", "-i", "--network", f"container:{server}", CLIENT, "-s", "-m", "300", "-o", "-", "-w", "\n%{http_code}",
-               "-H", "Content-Type: application/json", "--data-binary", "@-", f"http://127.0.0.1:{port}{CHAT_PATH}", stdin=data, check_exit=False)
+    address = docker("inspect", "-f", f"{{{{(index .NetworkSettings.Networks \"{network}\").IPAddress}}}}", server, check_exit=False).stdout.decode().strip()
+    if not address:
+        return 0, f"{server} has no address on {network}"
+    name = run.container(f"client-{uuid.uuid4().hex[:6]}")
+    r = docker("run", "--rm", "--name", name, "-i", "--network", network, CLIENT, "-s", "-m", "300", "-o", "-", "-w", "\n%{http_code}",
+               "-H", "Content-Type: application/json", "--data-binary", "@-", f"http://{address}:{port}{CHAT_PATH}", stdin=data, check_exit=False)
     text = r.stdout.decode(errors="replace")
     body_text, _, code = text.rpartition("\n")
     return int(code) if code.isdigit() else 0, body_text
@@ -268,10 +319,12 @@ def server(run, entry, outputs, response):
     run.copy(output, inputs, f"orders/{order}")
     path = next(f for f in files if Path(f).name == entry["loads"])
     args = [a.replace("{file}", f"/input/orders/{order}/{path}") for a in entry["args"]]
-    out = run.volume(f"{entry['name']}-out")
+    out, work = run.volume(f"{entry['name']}-out"), run.volume(f"{entry['name']}-work")
     run.writable(out)
+    run.writable(work)
+    network = run.network(f"{entry['name']}-net")
     name = run.container(entry["name"])
-    docker(*run.boxed(name, inputs, out, entry["image"], args, detach=True))
+    docker(*run.boxed(name, inputs, out, work, entry["image"], args, network=network))
     started = time.time()
     hello = {"messages": [{"role": "user", "content": "Hello"}], "max_tokens": 16, "temperature": 0}
     code, text = 0, ""
@@ -279,7 +332,7 @@ def server(run, entry, outputs, response):
         state = docker("inspect", "-f", "{{.State.Running}}", name, check_exit=False).stdout.decode().strip()
         if state != "true":
             break
-        code, text = chat(run, name, hello, entry["port"])
+        code, text = chat(run, name, network, hello, entry["port"])
         if code:
             break
         time.sleep(3)
@@ -294,7 +347,7 @@ def server(run, entry, outputs, response):
     errors = [] if answer is None else list(response.iter_errors(answer))
     check(answer is not None and not errors and "choices" in answer and isinstance(answer["choices"][0]["message"]["content"], str),
           f"{entry['name']}: its reply is one the chat response's schema takes, choices[0].message.content text: {text[:160]}")
-    code, text = chat(run, name, {"messages": [{"role": "assistant", "content": "Hello"}]}, entry["port"])
+    code, text = chat(run, name, network, {"messages": [{"role": "assistant", "content": "Hello"}]}, entry["port"])
     try:
         refusal = json.loads(text)
     except json.JSONDecodeError:
@@ -309,7 +362,7 @@ def main():
     parser.add_argument("entries", nargs="+", help="templates and servers of this checkout's catalogue; a server takes the output of a template named before it")
     parser.add_argument("--set", action="append", default=[], help="<entry>:<flag>=<value>, a smaller run than the entry's defaults, such as planted-bugs:--steps=10")
     parser.add_argument("--resume-set", action="append", default=[], help="<entry>:<flag>=<value>, what a run continued from the first changes, such as planted-bugs:--steps=20; every template that declares resume needs one, since a continued run must go past where it stopped")
-    parser.add_argument("--gpus", default="all", help="the cards the image is given, as docker run --gpus takes them; none tries the lane's own steps on a machine without a card, with images that run on a CPU")
+    parser.add_argument("--gpus", default="device=0", help="the card the image is given, as docker run --gpus takes it: device=0, one card as a node gives an order; none tries the lane's own steps on a machine without a card, with images that run on a CPU")
     parser.add_argument("--input", action="append", default=[], help="<entry>:/input/<path>=<local file>, for an input with no example")
     parsed = parser.parse_args()
     catalogue = json.loads((ROOT / "src" / "Api" / "stacks.json").read_text(encoding="utf-8"))
