@@ -51,7 +51,7 @@ public static class StackQueries
                             "title": { "type": "string", "description": "What to show the person" },
                             "description": { "type": "string", "description": "What it serves, in a sentence or two" },
                             "image": { "type": "string", "description": "run-job's Image, exactly as given: pinned by its digest" },
-                            "loads": { "type": "string", "description": "The name of the file it loads, such as checkpoint.pt: an earlier order's output or an object of the account's storage of that name" },
+                            "loads": { "type": "string", "description": "The name of the file it loads, such as checkpoint.pt: an earlier order's output or an object of the account's storage of that name. Inputs names that file, or the order's whole output, orders/<id>/, for a server whose description says it reads files beside it" },
                             "args": { "type": "array", "items": { "type": "string" }, "description": "run-job's Args, with the literal {file}, once, to be replaced by the loaded file's path under /input" },
                             "port": { "type": "integer", "description": "run-job's Port: what it listens on" },
                             "deadline_seconds": { "type": "integer", "description": "run-job's DeadlineSeconds: how long it serves before it is stopped" },
