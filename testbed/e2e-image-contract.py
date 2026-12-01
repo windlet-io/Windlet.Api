@@ -2,14 +2,16 @@
 
 Put the candidate's digest in this checkout's src/Api/stacks.json, run this on the entries it changes, and commit the pin only on
 E2E GREEN. For each catalogue entry named it runs the entry's image in the box a node gives an order (no network, a read-only
-root with a 1 GiB /tmp, every capability dropped, no new privileges, uid 65534, 4096 tasks, 65536 open files, no core dump,
-16 GiB of host memory, one card, the inputs read-only under /input, /output and /work writable) on the Docker the environment
-names; a server runs as an order with a port does, on a closed network of its own with /work as its HOME, and is called there by
-its address, as the node's door calls it. It holds what the image does to the contract the entry names
+root with a 1 GiB /tmp, every capability dropped, no new privileges, an init, uid 65534, 4096 tasks, 65536 open files, no core
+dump, 16 GiB of host memory, half the host's cores, one card, and for an entry with disk_bytes the inputs read-only under /input,
+/output and /work writable, none of the three for one without) on the Docker the environment names; a server runs as an order with
+a port does, on a closed network of its own with /work as its HOME, is called there by its address, as the node's door calls it,
+and is stopped before the next entry runs. It holds what the image does to the contract the entry names
 (src/Api/Contract/<version>/, what get-contract serves):
 - a template ends with exit 0; every line it prints on standard output that starts with windlet-training/1 is one JSON object
   the training line's schema takes, and a template that names measures prints each at least once; its inputs, what it leaves in
-  /output and what it leaves in /work fit its disk_bytes, the one disk a node gives the three;
+  /output and what it leaves in /work at its end fit its disk_bytes, the one disk a node gives the three (what it held in /work
+  at its peak is not seen, since the lane's volumes have no size of their own);
 - a template that declares resume leaves its resume_file in /output, and an order of it continued from that output, its resume
   args added with {dir} as /input/orders/<id>, ends with exit 0 and charts again;
 - a server, given an output of this run that holds the file it loads (as /input/orders/<id>/, its {file} that file's path), answers
@@ -104,8 +106,9 @@ def args_of(entry, changes):
 
 
 class Run:
-    def __init__(self, gpus):
+    def __init__(self, gpus, cpus):
         self.id = uuid.uuid4().hex[:8]
+        self.cpus = cpus
         self.gpus = [] if gpus == "none" else ["--gpus", gpus]
         self.volumes = []
         self.containers = []
@@ -120,7 +123,7 @@ class Run:
 
     def network(self, role):
         name = f"wic-{self.id}-{role}"
-        docker("network", "create", "--internal", name)
+        docker("network", "create", "--internal", "-o", "com.docker.network.bridge.inhibit_ipv4=true", name)
         self.networks.append(name)
         return name
 
@@ -172,11 +175,12 @@ class Run:
         self.containers.append(name)
         return name
 
-    def boxed(self, name, inputs, output, work, image, args, network=None):
-        box = ["--name", name, "--network", network or "none", "--read-only", "--tmpfs", "/tmp:size=1g", "--cap-drop", "ALL",
+    def boxed(self, name, disk, image, args, network=None):
+        mounts = [] if disk is None else ["-v", f"{disk[0]}:/input:ro", "-v", f"{disk[1]}:/output", "-v", f"{disk[2]}:/work"]
+        box = ["--name", name, "--network", network or "none", "--read-only", "--tmpfs", "/tmp:size=1g", "--cap-drop", "ALL", "--init",
                "--security-opt", "no-new-privileges", "--pids-limit", "4096", "--ulimit", "nofile=65536:65536", "--ulimit", "core=0",
-               "--memory", "16g", "--memory-swap", "16g", "--user", "65534:65534", *self.gpus, "-e", "NVIDIA_DRIVER_CAPABILITIES=compute,utility",
-               "-e", f"HOME={'/work' if network else '/tmp'}", "-v", f"{inputs}:/input:ro", "-v", f"{output}:/output", "-v", f"{work}:/work"]
+               "--memory", "16g", "--memory-swap", "16g", "--cpus", str(self.cpus), "--user", "65534:65534", *self.gpus,
+               "-e", "NVIDIA_DRIVER_CAPABILITIES=compute,utility", "-e", f"HOME={'/work' if network else '/tmp'}", *mounts]
         return ["run", "-d", *box, image, *args] if network else ["run", *box, image, *args]
 
     def clean(self):
@@ -239,19 +243,22 @@ def training_lines(entry, text, validator):
 
 
 def run_template(run, entry, args, input_volume, role, timeout):
-    output, work = run.volume(f"{role}-out"), run.volume(f"{role}-work")
-    run.writable(output)
-    run.writable(work)
+    disk = None
+    if "disk_bytes" in entry:
+        disk = (input_volume, run.volume(f"{role}-out"), run.volume(f"{role}-work"))
+        run.writable(disk[1])
+        run.writable(disk[2])
     name = run.container(role)
     started = time.time()
     try:
-        r = docker(*run.boxed(name, input_volume, output, work, entry["image"], args), timeout=timeout, check_exit=False)
+        r = docker(*run.boxed(name, disk, entry["image"], args), timeout=timeout, check_exit=False)
     except subprocess.TimeoutExpired:
         docker("rm", "-f", name, check_exit=False)
-        return None, "", f"still running at its deadline, {timeout} s", output, time.time() - started
-    kib = run.kib(input_volume, output, work)
-    check(kib * 1024 <= entry["disk_bytes"], f"{entry['name']}: its inputs, /output and /work fit its disk_bytes, {kib * 1024} of {entry['disk_bytes']} bytes")
-    return r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace"), output, time.time() - started
+        return None, "", f"still running at its deadline, {timeout} s", disk and disk[1], time.time() - started
+    if disk:
+        kib = run.kib(*disk)
+        check(kib * 1024 <= entry["disk_bytes"], f"{entry['name']}: its inputs, /output and /work at its end fit its disk_bytes, {kib * 1024} of {entry['disk_bytes']} bytes")
+    return r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace"), disk and disk[1], time.time() - started
 
 
 def tail(out, err):
@@ -273,7 +280,7 @@ def template(run, entry, changes, resume_changes, given, validator, outputs):
     if measures:
         check(bool(lines), f"{entry['name']}: prints training lines ({len(lines)})")
         check(set(measures) <= names, f"{entry['name']}: prints every measure it names, {measures}" + (f" (never {sorted(set(measures) - names)})" if not set(measures) <= names else ""))
-    written = run.files(output)
+    written = run.files(output) if output else []
     outputs.append((entry["name"], output, written))
     print(f"   {entry['name']} wrote {written}")
     resume = entry.get("resume")
@@ -324,7 +331,14 @@ def server(run, entry, outputs, response):
     run.writable(work)
     network = run.network(f"{entry['name']}-net")
     name = run.container(entry["name"])
-    docker(*run.boxed(name, inputs, out, work, entry["image"], args, network=network))
+    docker(*run.boxed(name, (inputs, out, work), entry["image"], args, network=network))
+    try:
+        serve(run, entry, name, network, trained, response)
+    finally:
+        docker("rm", "-f", name, check_exit=False)
+
+
+def serve(run, entry, name, network, trained, response):
     started = time.time()
     hello = {"messages": [{"role": "user", "content": "Hello"}], "max_tokens": 16, "temperature": 0}
     code, text = 0, ""
@@ -341,16 +355,16 @@ def server(run, entry, outputs, response):
         print(text[:400])
         return
     try:
-        answer = json.loads(text)
-    except json.JSONDecodeError:
+        answer = json.loads(text, parse_constant=not_json)
+    except ValueError:
         answer = None
     errors = [] if answer is None else list(response.iter_errors(answer))
     check(answer is not None and not errors and "choices" in answer and isinstance(answer["choices"][0]["message"]["content"], str),
           f"{entry['name']}: its reply is one the chat response's schema takes, choices[0].message.content text: {text[:160]}")
     code, text = chat(run, name, network, {"messages": [{"role": "assistant", "content": "Hello"}]}, entry["port"])
     try:
-        refusal = json.loads(text)
-    except json.JSONDecodeError:
+        refusal = json.loads(text, parse_constant=not_json)
+    except ValueError:
         refusal = None
     check(code == 400 and refusal is not None and not list(response.iter_errors(refusal)) and isinstance((refusal.get("error") or {}).get("message"), str),
           f"{entry['name']}: a conversation whose last message is not the user's is answered 400 with error.message: {code} {text[:160]}")
@@ -376,9 +390,10 @@ def main():
     if unsaid:
         raise SystemExit(f"{', '.join(unsaid)} declare resume: say with --resume-set what the continued run changes, such as {unsaid[0]}:--steps=<more>")
     print(f"docker: {docker('info', '-f', '{{.Name}} {{.ServerVersion}}').stdout.decode().strip()}")
+    cores = int(docker("info", "-f", "{{.NCPU}}").stdout.decode().strip())
     for image in [HELPER, CLIENT]:
         docker("pull", "-q", image)
-    run = Run(parsed.gpus)
+    run = Run(parsed.gpus, max(1, cores // 2))
     outputs = []
     try:
         for name in parsed.entries:
