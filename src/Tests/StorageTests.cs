@@ -763,7 +763,7 @@ public class StorageTests
     {
         var recipe = await Testbed.Json(await _agent.GetAsync($"{Surface(_account)}/workflows/io.windlet.workflows.train-on-your-data"));
         var steps = recipe.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("dataschema").GetString()!.Split('/')[^2]).ToList();
-        Assert.That(steps, Is.EqualTo(new[] { "request-upload", "complete-upload", "get-open-uploads", "get-storage", "run-job", "get-order", "get-job-logs", "get-job-output", "run-job", "forget-job-output" }));
+        Assert.That(steps, Is.EqualTo(new[] { "request-upload", "complete-upload", "get-open-uploads", "get-storage", "run-job", "get-order", "get-job-logs", "get-job-training", "get-job-output", "run-job", "forget-job-output" }));
         Assert.That(recipe.GetProperty("description").GetString(), Does.Contain("node registered on an account"));
 
         using var bare = new WindletServerFactory { Settings = { ["Storage:Endpoint"] = "", ["Storage:Bucket"] = "" } };
