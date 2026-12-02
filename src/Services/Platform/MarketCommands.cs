@@ -695,7 +695,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// What the node's jobs wrote, one message per order to the logs exchange under the account that ordered it: the market never
     /// sees it. All or nothing, as the facts are: every order was placed on THIS node and runs, or ended within
     /// <see cref="LogsAfterEnd"/>, each named once, every chunk read at a time, and the text <see cref="LogsReportBytes"/> at most.
-    /// A broker that does not take them is a 503: the node sends them again, and a chunk sent twice is kept once.
+    /// A broker that does not take them, or the setting jobs.training_days not read where some hold training, is a 503: the node
+    /// sends them all again, and a chunk sent twice is kept once.
     /// </summary>
     private async Task ReportLogsAsync(JsonObject payload)
     {

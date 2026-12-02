@@ -265,13 +265,29 @@ def put_days_back(value):
     s, r = training_days(value)
     if s != 201:
         print(f"WARNING: jobs.training_days could not be put back to {value}: {s} {str(r)[:200]}; set it by hand", flush=True)
+        return
+    # The store takes the value with the next training line, so the lane's order sends one more before its account goes.
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-order-live", "type": "ReportLogs", "datacontenttype": "application/json", "dataschema": "report-logs/1.0",
+                "data": {"TenantId": renter, "Node": NODE, "Logs": [{"Order": order, "Chunks": [chunk(3, TRAINING_LINE)]}]}}
+    http("POST", f"{API}/api/best/tenants/{renter}/commands", envelope, headers={"X-Api-Key": node_key, "Content-Type": "application/cloudevents+json"})
+    for _ in range(20):
+        if store_days() == value:
+            return
+        time.sleep(0.5)
+    print(f"WARNING: the telemetry store keeps its training lines {store_days()} days, not {value}; the next job's training line puts it back", flush=True)
 
 
-# A value the platform does not hold, and longer, so nothing the testbed keeps is let go while it is in force.
-found_days = training_days()
-days = max(int(found_days), 365) + 1
+def store_days():
+    """The days the telemetry store keeps its training lines, as its policy says; None where it has none yet."""
+    s, r = http("GET", f"{TELEMETRY_ES}/_ilm/policy/{TRAINING_STREAM}")
+    return int(r[TRAINING_STREAM]["policy"]["phases"]["delete"]["min_age"].removesuffix("d")) if s == 200 else None
+
+
+# A value neither the platform nor the store holds, and longer, so nothing the testbed keeps is let go while it is in force.
+found_days, found_store = int(training_days()), store_days()
+days = max(found_days, found_store or 0, 365) + 1
 if days > 3650:
-    fail(f"jobs.training_days is {found_days}, its most: no longer value to try")
+    fail(f"jobs.training_days is {found_days} and the store keeps {found_store}: no longer value to try")
 atexit.register(put_days_back, found_days)
 s, r = training_days(days)
 if s != 201:
@@ -324,9 +340,8 @@ if s != 404:
 kept_for = (datetime.datetime.fromisoformat(kept["kept_until"]) - datetime.datetime.now(datetime.timezone.utc)).total_seconds() / 86400
 if not days - 1 < kept_for <= days:
     fail(f"get-job-training says the training is kept {kept_for:.2f} days more, not jobs.training_days' {days}")
-s, held = http("GET", f"{TELEMETRY_ES}/_ilm/policy/{TRAINING_STREAM}")
-if s != 200 or held[TRAINING_STREAM]["policy"]["phases"]["delete"]["min_age"] != f"{days}d":
-    fail(f"the telemetry store does not keep the training lines {days} days: {s} {str(held)[:300]}")
+if store_days() != days:
+    fail(f"the telemetry store keeps the training lines {store_days()} days, not {days} (it kept {found_store} before)")
 print(f"ok: with its logs let go, get-job-training still reads the run's training line alone under its seq and its last piece, kept until {kept['kept_until']}, "
       f"the {days} days an administrator set, as the store keeps them; the stranger is told there is no such order")
 
