@@ -165,7 +165,7 @@ public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, IKeyUsesFee
     /// <summary>What Windlet.Telemetry keeps of a chunk in its training stream: its whole training lines of out, or the run's last.</summary>
     private static LogChunk? TrainingOf(LogChunk chunk)
     {
-        var lines = chunk.Stream != "out" ? [] : chunk.Text.Split('\n')[..^1].Select(l => l.TrimEnd('\r'))
+        var lines = chunk.Stream != "out" ? [] : chunk.Text.Split('\n')[..^1].Select(l => l.EndsWith('\r') ? l[..^1] : l)
             .Where(l => l.StartsWith(Windlet.Services.Platform.TemplateContract.LinePrefix, StringComparison.Ordinal) && l.Length <= Windlet.Services.Platform.TemplateContract.LineMaxChars).ToArray();
         if (lines.Length == 0 && !chunk.Last) return null;
         return chunk with { Text = string.Concat(lines.Select(l => l + "\n")) };
