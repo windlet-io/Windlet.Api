@@ -216,7 +216,7 @@ public static class PageContextQueries
         };
         var says = order is null
             ? "An order's page, but this account has no such order, or it could not be read just now."
-            : "One order's page, with its phase, its logs under the tab Logs, the training its job printed as windlet-training/1 lines charted by step under the tab Training (shown only when its logs hold such lines), and its device's use under the tab Stats. \"This order\" is this one.";
+            : "One order's page, with its phase, its logs under the tab Logs, the training its job printed as windlet-training/1 lines charted by step under the tab Training (shown only when it printed such lines, read from get-job-training, which keeps them long after its logs), and its device's use under the tab Stats. \"This order\" is this one.";
         return new Page(says, shows,
             order is not null && Text(order["phase"]) != "ended" ? [Stop(id)] : [],
             [],

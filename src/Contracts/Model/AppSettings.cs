@@ -87,6 +87,10 @@ public class AppSettings
     public string LogsStream { get; set; } = "windlet-logs";
     /// <summary>How long Windlet.Telemetry keeps a job's logs, in days (its LOGS_DAYS): get-job-logs says until when.</summary>
     public int LogsDays { get; set; } = 7;
+    /// <summary>Windlet.Telemetry's data stream of the jobs' windlet-training/1 lines, kept past their logs: get-job-training reads it.</summary>
+    public string TrainingStream { get; set; } = "windlet-training";
+    /// <summary>How long Windlet.Telemetry keeps a job's training lines, in days (its TRAINING_DAYS): get-job-training says until when.</summary>
+    public int TrainingDays { get; set; } = 365;
     /// <summary>The fan-out exchange a job's logs are published to, for Windlet.Telemetry to keep: apart from the readings.</summary>
     public string LogsExchange { get; set; } = "windlet-logs";
     /// <summary>The direct exchange the log collector publishes a copy of the platform's own log lines to, as OTLP JSON, beside the log

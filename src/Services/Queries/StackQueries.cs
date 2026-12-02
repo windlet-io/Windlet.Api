@@ -84,7 +84,7 @@ public static class StackQueries
                                 "type": "object",
                                 "required": ["name", "title", "description", "better"],
                                 "properties": {
-                                  "name": { "type": "string", "description": "The member of its windlet-training/1 lines, as get-job-logs reads it" },
+                                  "name": { "type": "string", "description": "The member of its windlet-training/1 lines, as get-job-logs and get-job-training read it" },
                                   "title": { "type": "string", "description": "What to call it to the person" },
                                   "description": { "type": "string", "description": "What it measures and how to read it, in a sentence or two" },
                                   "better": { "type": ["string", "null"], "enum": ["higher", "lower", null], "description": "Which way is better; null for a setting or a reading that is no score" }

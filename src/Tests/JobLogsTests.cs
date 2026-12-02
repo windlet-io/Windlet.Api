@@ -60,6 +60,31 @@ public class JobLogsTests
         who.GetAsync($"/api/best/tenants/{tenant}/queries/get-job-logs?order={_order}{query}");
 
     [Test]
+    public async Task Its_training_lines_are_read_back_after_its_logs_are_let_go_and_by_no_other_account()
+    {
+        var line = "windlet-training/1 {\"step\": 10, \"loss\": 0.5, \"val_loss\": 0.6}";
+        Assert.That((await Report(new { Order = _order, Chunks = new[] { Chunk(0, "loading\n" + line + "\nstep 10\n"), Chunk(1, "no chart here\n"), Chunk(2, "", last: true) } })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Telemetry.ForgetLogs(_order);
+        Assert.That((await Testbed.Json(await Logs(_agent, _renter))).GetProperty("lines").GetArrayLength(), Is.Zero, "its logs are gone");
+
+        var page = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-job-training?order={_order}"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(page.GetProperty("lines").EnumerateArray().Select(l => (l.GetProperty("seq").GetInt64(), l.GetProperty("text").GetString())),
+                Is.EqualTo(new[] { (0L, line + "\n"), (2L, "") }), "only the training lines, under the seq the logs read them by, and the run's last piece");
+            Assert.That((page.GetProperty("next").GetInt64(), page.GetProperty("complete").GetBoolean()), Is.EqualTo((2L, true)));
+            Assert.That(page.GetProperty("kept_until").GetDateTime(), Is.EqualTo(_factory.Market.Order(_order)!.PlacedAt!.Value.AddDays(365)).Within(TimeSpan.FromSeconds(1)), "a year, not the logs' week");
+        });
+        var rest = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-job-training?order={_order}&after=0&limit=1"));
+        Assert.That((rest.GetProperty("lines").EnumerateArray().Single().GetProperty("seq").GetInt64(), rest.GetProperty("complete").GetBoolean()), Is.EqualTo((2L, false)), "a full page may have more after it");
+
+        var other = Guid.NewGuid().ToString();
+        using var otherAgent = _factory.WithKey(await Testbed.KeyFor(_factory, other));
+        var refused = await otherAgent.GetAsync($"/api/best/tenants/{other}/queries/get-job-training?order={_order}");
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "another account is told there is no such order");
+    }
+
+    [Test]
     public async Task What_a_job_wrote_is_published_under_the_account_that_ordered_it_and_read_back_in_order()
     {
         var sent = await Report(new { Order = _order, Chunks = new[] { Chunk(0, "GPU 0: NVIDIA RTX A6000\n"), Chunk(1, "warning\n", "err", dropped: 64) } });

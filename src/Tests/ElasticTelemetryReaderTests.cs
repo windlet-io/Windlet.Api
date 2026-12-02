@@ -24,7 +24,7 @@ public class ElasticTelemetryReaderTests
     public void SetUp()
     {
         _elastic = new ElasticAccountStoreTests.FakeElastic();
-        var settings = new AppSettings { KeyUsesStream = "windlet-key-uses-test", LogsStream = "windlet-logs-test", ReadingsHistoryStream = "windlet-readings-history-test" };
+        var settings = new AppSettings { KeyUsesStream = "windlet-key-uses-test", LogsStream = "windlet-logs-test", TrainingStream = "windlet-training-test", ReadingsHistoryStream = "windlet-readings-history-test" };
         var client = new ElasticsearchClient(new ElasticsearchClientSettings(new SingleNodePool(new Uri("http://es.test:9200")),
             new HttpRequestInvoker((_, _) => _elastic)).EnableHttpCompression(false));
         _reader = new ElasticTelemetryReader(settings, NullLogger<ElasticTelemetryReader>.Instance, client);
@@ -101,6 +101,21 @@ public class ElasticTelemetryReaderTests
             Assert.That(page.Lines[0].At.Kind, Is.EqualTo(DateTimeKind.Utc));
             Assert.That((page.LastLanded, page.DroppedBytes), Is.EqualTo((true, 4096L)));
         });
+    }
+
+    [Test]
+    public async Task The_training_is_read_from_its_own_stream_as_a_page_of_logs_is()
+    {
+        _elastic.AnswerIn["windlet-training-test"] = LogsAnswer(0, 1, Hit(5, "windlet-training/1 {\"step\": 1}\n"), Hit(9, "", last: true));
+        var (read, page) = await _reader.TryGetTrainingAsync("t-1", "o-1", 2, 2000);
+
+        Assert.That(read, Is.True);
+        Assert.That(_elastic.Requests.Single(), Is.EqualTo("POST /windlet-training-test/_search"));
+        var search = JsonNode.Parse(_elastic.Bodies.Single())!;
+        Assert.That(search["query"]!["bool"]!["filter"]!.ToJsonString(), Does.Contain("\"tenantId\":\"t-1\"").And.Contain("\"order\":\"o-1\""), "never the order alone");
+        Assert.That((search["post_filter"]!["range"]!["seq"]!["gt"]!.GetValue<long>(), search["sort"]![0]!["seq"]!.GetValue<string>(), search["size"]!.GetValue<int>()), Is.EqualTo((2L, "asc", 2000)));
+        Assert.That(page.Lines.Select(l => l.Seq), Is.EqualTo(new[] { 5L, 9L }));
+        Assert.That(page.LastLanded, Is.True);
     }
 
     [Test]

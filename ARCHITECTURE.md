@@ -147,7 +147,7 @@ Telemetry keeps what is no fact: a node's readings, what its jobs write, and whe
 - It consumes its own queue, bound to the edge's readings exchange and bounded (the oldest dropped first), and keeps each
   node's latest in its own index. It appends no event, sends no command, and never writes the Synchroniser's index.
 - It keeps a job's output the same way, from a queue of its own on the edge's logs exchange, each piece once by its order
-  and number, for a bounded time; and each device's readings as a history kept for a bounded time. Both live on a store of
+  and number, for a bounded time; its training lines again apart, for far longer, so a run's training outlives its logs; and each device's readings as a history kept for a bounded time. Both live on a store of
   telemetry's own, apart from the read models'.
 - It writes a pulse on an interval: when it last ran, and whether it had read every reading by then, served with the
   readings it keeps.
@@ -191,7 +191,7 @@ alone, never through what one image happens to do. The contract is versioned and
   named `orders/<id>/`, unpacked under `/input/orders/<id>/`; `/output`, stored when the order ends; for an order with a
   `Port`, that port reached through the relay with a token the gateway checks.
 - **Training (1.0).** A line of standard output that is `windlet-training/1 ` and one JSON object
-  (`training-line.schema.json`) is charted live and read back by `get-job-logs`. A template that can continue from an earlier
+  (`training-line.schema.json`) is charted live and read back by `get-job-logs`, and by `get-job-training` long after the logs are let go: Telemetry keeps those lines apart, for far longer (spec#388). A template that can continue from an earlier
   run declares `resume`: args added after its own, with `{dir}` once, filled with `/input/orders/<id>`, and
   `resume_file`, the file an earlier output must hold to be continued, which `get-storage`'s `files_named` finds; each template that resumes names a file of its own, since a page offers the runs to continue by that name alone. A template says what its lines measure in `measures`: each name with a title, a sentence and which way is better, so a page or an agent reads a run in the template's words, never by knowing the template.
 - **Serving (1.0).** A server answers `POST /v1/chat/completions` on its port (`chat-request.schema.json`,

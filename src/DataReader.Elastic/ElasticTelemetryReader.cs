@@ -55,10 +55,16 @@ public sealed class ElasticTelemetryReader(AppSettings settings, ILogger<Elastic
         return search;
     }
 
-    public async Task<(bool Success, LogsPage Page)> TryGetLogsAsync(string tenantId, string order, long after, bool fromEnd, int limit)
+    public Task<(bool Success, LogsPage Page)> TryGetLogsAsync(string tenantId, string order, long after, bool fromEnd, int limit) =>
+        PageAsync(settings.LogsStream, "logs", tenantId, order, after, fromEnd, limit);
+
+    public Task<(bool Success, LogsPage Page)> TryGetTrainingAsync(string tenantId, string order, long after, int limit) =>
+        PageAsync(settings.TrainingStream, "training", tenantId, order, after, false, limit);
+
+    private async Task<(bool Success, LogsPage Page)> PageAsync(string stream, string what, string tenantId, string order, long after, bool fromEnd, int limit)
     {
         var empty = new LogsPage([], false, 0);
-        var (read, answer) = await SearchAsync(settings.LogsStream, LogsSearch(tenantId, order, after, fromEnd, limit), "logs");
+        var (read, answer) = await SearchAsync(stream, LogsSearch(tenantId, order, after, fromEnd, limit), what);
         if (!read) return (false, empty);
         if (answer is null) return (true, empty);
         var lines = new List<LogChunk>();

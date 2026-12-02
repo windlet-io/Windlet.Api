@@ -119,6 +119,7 @@ public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, IKeyUsesFee
 
     private readonly object _gate = new();
     private readonly SortedDictionary<(string Tenant, string Order, long Seq), LogChunk> _chunks = new();
+    private readonly SortedDictionary<(string Tenant, string Order, long Seq), LogChunk> _training = new();
     private readonly List<JobLogs> _published = [];
 
     public bool NodeLinesTaken { get; set; } = true;
@@ -144,6 +145,7 @@ public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, IKeyUsesFee
         {
             _published.Add(logs);
             foreach (var c in logs.Chunks) _chunks.TryAdd((logs.TenantId, logs.Order, c.Seq), c);
+            foreach (var c in logs.Chunks) if (TrainingOf(c) is { } kept) _training.TryAdd((logs.TenantId, logs.Order, c.Seq), kept);
             foreach (var reader in _logReaders) reader.Writer.TryWrite(logs);
         }
         return Task.CompletedTask;
@@ -157,6 +159,30 @@ public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, IKeyUsesFee
             var run = _chunks.Where(c => c.Key.Tenant == tenantId && c.Key.Order == order).Select(c => c.Value).ToList();
             var lines = fromEnd ? run.TakeLast(limit).ToList() : run.Where(c => c.Seq > after).Take(limit).ToList();
             return Task.FromResult((true, new LogsPage(lines, run.Any(c => c.Last), run.Count == 0 ? 0 : run.Max(c => c.DroppedBytes))));
+        }
+    }
+
+    /// <summary>What Windlet.Telemetry keeps of a chunk in its training stream: its whole training lines of out, or the run's last.</summary>
+    private static LogChunk? TrainingOf(LogChunk chunk)
+    {
+        var lines = chunk.Stream != "out" ? [] : chunk.Text.Split('\n')[..^1].Where(l => l.StartsWith(Windlet.Services.Platform.TemplateContract.LinePrefix, StringComparison.Ordinal)).ToArray();
+        if (lines.Length == 0 && !chunk.Last) return null;
+        return chunk with { Text = string.Concat(lines.Select(l => l + "\n")), DroppedBytes = 0 };
+    }
+
+    /// <summary>Lets an order's logs go, as Windlet.Telemetry does past their days; its training lines stay.</summary>
+    public void ForgetLogs(string order)
+    {
+        lock (_gate) foreach (var key in _chunks.Keys.Where(k => k.Order == order).ToList()) _chunks.Remove(key);
+    }
+
+    public Task<(bool Success, LogsPage Page)> TryGetTrainingAsync(string tenantId, string order, long after, int limit)
+    {
+        if (!Readable) return Task.FromResult((false, new LogsPage([], false, 0)));
+        lock (_gate)
+        {
+            var run = _training.Where(c => c.Key.Tenant == tenantId && c.Key.Order == order).Select(c => c.Value).ToList();
+            return Task.FromResult((true, new LogsPage(run.Where(c => c.Seq > after).Take(limit).ToList(), run.Any(c => c.Last), 0)));
         }
     }
 

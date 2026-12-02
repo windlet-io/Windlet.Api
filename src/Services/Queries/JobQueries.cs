@@ -31,7 +31,7 @@ public static class JobQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-job-logs",
             Version: "1.0",
-            Description: $"What an order's job wrote to its standard output and error, each piece kept {settings.LogsDays} days at least from when it was written, in pieces numbered from 0 (seq). A job writes nothing before it starts: while the order waits for a node, and while its node gets the image and the inputs ready, which can take many minutes, the answer is empty; get-orders' started_at is null until it starts. Parameters: order (its id); after, the seq of the last line read, for the lines after it (next in the answer is the one to send); from=end for the last lines instead (a tail); limit, at most 2000 (default 500); wait_seconds, up to 25, to follow: the answer is held until lines after `after` land or the logs are complete. complete is true once the job's last line has landed, or the order ended past the time its node may still send, and this page reaches the end: a tail, or a page short of its limit (a full page may have more after it); dropped_bytes is what the node dropped past the run's bound; kept_until is when the first lines may be let go (the rest follow, each its days after it was written), null before the order is placed. As its node sends them, the account's event stream tells each report's new lines as OrderLogs telemetry (no id, data.order this order, its lines as here, each seq once; not on a stream filtered by correlationId), so a page follows them with no wait_seconds and reads here only what it missed while its stream was away, or what an OrderLogs with missed_through (the highest seq it missed, told a stream too far behind instead of the lines) or a seq past the last held says it missed.",
+            Description: $"What an order's job wrote to its standard output and error, each piece kept {settings.LogsDays} days at least from when it was written, its windlet-training/1 lines kept longer by get-job-training, in pieces numbered from 0 (seq). A job writes nothing before it starts: while the order waits for a node, and while its node gets the image and the inputs ready, which can take many minutes, the answer is empty; get-orders' started_at is null until it starts. Parameters: order (its id); after, the seq of the last line read, for the lines after it (next in the answer is the one to send); from=end for the last lines instead (a tail); limit, at most 2000 (default 500); wait_seconds, up to 25, to follow: the answer is held until lines after `after` land or the logs are complete. complete is true once the job's last line has landed, or the order ended past the time its node may still send, and this page reaches the end: a tail, or a page short of its limit (a full page may have more after it); dropped_bytes is what the node dropped past the run's bound; kept_until is when the first lines may be let go (the rest follow, each its days after it was written), null before the order is placed. As its node sends them, the account's event stream tells each report's new lines as OrderLogs telemetry (no id, data.order this order, its lines as here, each seq once; not on a stream filtered by correlationId), so a page follows them with no wait_seconds and reads here only what it missed while its stream was away, or what an OrderLogs with missed_through (the highest seq it missed, told a stream too far behind instead of the lines) or a seq past the last held says it missed.",
             ParametersSchema: $$"""
                 {
                   "description": "An order's job's logs, a page at a time.",
@@ -91,6 +91,58 @@ public static class JobQueries
                     var wait = until - now;
                     await Task.Delay(wait < FollowEvery ? wait : FollowEvery);
                 }
+            }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-job-training",
+            Version: "1.0",
+            Description: $"An order's training as its job printed it, kept {settings.TrainingDays} days from when it was written, long after get-job-logs lets its logs go ({settings.LogsDays} days): the pieces of its standard output that held {TemplateContract.LinePrefix}lines (get-contract's training line), each with only those whole lines, at most {TemplateContract.LineMaxChars} characters each, under the seq get-job-logs reads it by, in order. Read it to chart or compare a run's loss and val_loss once it ended; follow a running one with get-job-logs. A line its node cut across two pieces is not kept, so an image prints each training line in one write. Parameters: order (its id); after, the seq of the last piece read, for the pieces after it (next in the answer is the one to send); limit, at most 2000 (default 2000). complete is true once the job's last piece has landed, or the order ended past the time its node may still send, and this page is short of its limit. kept_until is when its first lines may be let go, null before the order is placed. An order of another account, or none, answers ORDER_NOT_FOUND.",
+            ParametersSchema: $$"""
+                {
+                  "description": "An order's job's training lines, kept past its logs, a page at a time.",
+                  "parameters": {
+                    "type": "object",
+                    "required": ["order"],
+                    "properties": {
+                      "order": { "type": "string", "maxLength": 64 },
+                      "after": { "type": "integer", "minimum": -1, "description": "The seq of the last piece read; -1 (the default) for the first" },
+                      "limit": { "type": "integer", "minimum": 1, "maximum": 2000 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "response": {
+                    "type": "object",
+                    "required": ["order", "lines", "next", "complete"],
+                    "properties": {
+                      "order": { "type": "string" },
+                      "lines": { "type": "array", "items": {{LineSchema}} },
+                      "next": { "type": "integer", "description": "Send as after for the pieces that follow" },
+                      "complete": { "type": "boolean" },
+                      "kept_until": { "type": ["string", "null"], "format": "date-time" }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, p) =>
+            {
+                var id = QueryParameters.Get(p, "order");
+                if (id is null) return QueryResult.Error("INVALID_PARAMETER", "order is required: the order's id (get-orders lists them).");
+                var after = QueryParameters.GetLong(p, "after", -1);
+                var limit = QueryParameters.GetInt(p, "limit", 2000);
+                var (read, order) = await market.TryGetOrderAsync(id);
+                if (!read) return Unreadable("order");
+                if (order is null || !string.Equals(order.AccountId, tenant, StringComparison.Ordinal)) return NotFound(id);
+                var (trainingRead, page) = await telemetry.TryGetTrainingAsync(tenant, order.Id, after, limit);
+                if (!trainingRead) return Unreadable("training");
+                var complete = (page.LastLanded || order.EndedAt is { } ended && DateTime.UtcNow - ended > MarketCommands.LogsAfterEnd) && page.Lines.Count < limit;
+                return QueryResult.Ok(new
+                {
+                    order = order.Id,
+                    lines = page.Lines.Select(l => new { seq = l.Seq, stream = l.Stream, at = l.At, text = l.Text }).ToArray(),
+                    next = page.Lines.Count > 0 ? page.Lines[^1].Seq : after,
+                    complete,
+                    kept_until = order.PlacedAt?.AddDays(settings.TrainingDays)
+                });
             }));
 
         endpoint.Register(new QueryRegistration(
