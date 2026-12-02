@@ -41,6 +41,7 @@ TELEMETRY_ES = os.environ.get("WINDLET_TELEMETRY_ES", "http://127.0.0.1:5188")
 TELEMETRY_INDEX = "windlet-telemetry-dev"
 HISTORY_STREAM = "windlet-readings-history"
 LOGS_STREAM = "windlet-logs"
+TRAINING_STREAM = "windlet-training"
 KEY_USES_STREAM = "windlet-key-uses"
 TELEMETRY_QUEUES = ("windlet-telemetry", "windlet-telemetry-logs", "windlet-telemetry-key-uses")
 QUEUE = "sbq-windlet-accounting"
@@ -114,14 +115,14 @@ def delete_partition(partition):
 
 def delete_telemetry(tenant):
     """What the telemetry store keeps of the account: its nodes' latest readings (a document per node, by its tenantId), their
-    devices' history (by the nodes' ids) and its jobs' logs (by its tenantId); None when any could not be deleted."""
+    devices' history (by the nodes' ids), its jobs' logs and their training lines (by its tenantId); None when any could not be deleted."""
     http("POST", f"{TELEMETRY_ES}/{TELEMETRY_INDEX}/_refresh")
     s, r = http("POST", f"{TELEMETRY_ES}/{TELEMETRY_INDEX}/_search?size=1000", {"query": {"term": {"tenantId": tenant}}, "_source": False})
     nodes = [h["_id"] for h in r["hits"]["hits"]] if s == 200 and isinstance(r, dict) else [] if s == 404 else None
     if nodes is None:
         return None
     total = 0
-    for query, index in (({"term": {"tenantId": tenant}}, TELEMETRY_INDEX), ({"terms": {"nodeId": nodes}}, HISTORY_STREAM), ({"term": {"tenantId": tenant}}, LOGS_STREAM), ({"term": {"tenantId": tenant}}, KEY_USES_STREAM)):
+    for query, index in (({"term": {"tenantId": tenant}}, TELEMETRY_INDEX), ({"terms": {"nodeId": nodes}}, HISTORY_STREAM), ({"term": {"tenantId": tenant}}, LOGS_STREAM), ({"term": {"tenantId": tenant}}, TRAINING_STREAM), ({"term": {"tenantId": tenant}}, KEY_USES_STREAM)):
         if index == HISTORY_STREAM and not nodes:
             continue
         deleted = delete_by_query(query, index, TELEMETRY_ES)

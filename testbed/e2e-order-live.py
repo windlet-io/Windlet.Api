@@ -8,7 +8,7 @@ get-job-stats charts it (utilisation, memory used of its total, power, temperatu
 It hears its own node's NodeReadings too, as get-node shows its node (driver, build, devices, contract, held, free_disk_bytes and the rest of what
 readings give, never its state or status), following the readings at most once a second. The node sends what the job wrote (report-logs),
 and the team hears each report's new lines as OrderLogs, telemetry with no id, in seq order as get-job-logs reads them, the last one saying
-so, never naming the node. The stranger hears none of it. Once the job ends, the node's readings tell the team no OrderReadings more.
+so, never naming the node. With its logs let go, as Windlet.Telemetry does past their days, get-job-training still reads its training line (spec#388). The stranger hears none of it. Once the job ends, the node's readings tell the team no OrderReadings more.
 Free, under a minute.
 
     python Windlet.Api/testbed/e2e-order-live.py
@@ -25,7 +25,7 @@ import time
 import urllib.parse
 import uuid
 
-from e2e_support import API, ES, INDEX, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, fail, http, new_account, require_consumer, sweep
+from e2e_support import API, ES, INDEX, LOGS_STREAM, MARKET_QUEUE, QUEUE, RABBIT, TELEMETRY_ES, Cleanup, delete_by_query, fail, http, new_account, require_consumer, sweep
 
 last_ms = 0
 NODE = "e2e-order-live"
@@ -274,6 +274,24 @@ def read_back():
 
 eventually("get-job-logs reading what OrderLogs told, once Windlet.Telemetry keeps it", read_back, seconds=20, every=0.5)
 print(f"ok: the node sent what the job wrote and the team heard {len(told)} OrderLogs, the lines in seq order as get-job-logs reads them, the last saying so; the stranger heard none")
+
+if delete_by_query({"term": {"order": order}}, LOGS_STREAM, TELEMETRY_ES) is None:
+    fail("the order's logs could not be let go, as Windlet.Telemetry does past their days")
+s, gone = http("GET", f"{API}/api/best/tenants/{renter}/queries/get-job-logs?order={order}", headers={"X-Api-Key": renter_key})
+if s != 200 or gone["lines"]:
+    fail(f"get-job-logs still reads the logs let go: {s} {gone}")
+
+
+def training():
+    s, kept = http("GET", f"{API}/api/best/tenants/{renter}/queries/get-job-training?order={order}", headers={"X-Api-Key": renter_key})
+    return s == 200 and [(l["seq"], l["text"]) for l in kept["lines"]] == [(1, TRAINING_LINE), (2, "")] and kept["complete"] and kept
+
+
+kept = eventually("get-job-training reading the run's training line after its logs are gone", training, seconds=20, every=0.5)
+s, other = http("GET", f"{API}/api/best/tenants/{stranger}/queries/get-job-training?order={order}", headers={"X-Api-Key": stranger_key})
+if s != 404:
+    fail(f"the stranger read the team's training: {s} {other}")
+print(f"ok: with its logs let go, get-job-training still reads the run's training line alone under its seq and its last piece, kept until {kept['kept_until']}; the stranger is told there is no such order")
 
 command(renter, "report-facts", "ReportFacts", {"TenantId": renter, "Node": NODE, "Facts": [fact("JobFinished", order, NODE, {"exit_code": 0})]}, node_key)
 eventually("the renter's stream telling JobFinished", lambda: page.fact("JobFinished", order))
