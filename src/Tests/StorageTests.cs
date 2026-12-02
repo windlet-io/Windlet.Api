@@ -611,6 +611,54 @@ public class StorageTests
         Assert.That((await _otherAgent.GetAsync($"{Surface(_other)}/queries/get-job-output?order={order}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
     }
 
+    [Test]
+    public async Task An_output_packed_as_a_plain_tar_answers_one_file_by_its_byte_range_and_refuses_one_it_does_not_list()
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        var upload = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order, Archive = "output.tar" }))).GetProperty("answer").GetProperty("upload").GetString()!;
+        Store.PutPart(upload, 1, 10_240);
+        Assert.That((await Query(_node, _host, $"get-job-output-part?order={order}&part=1")).GetProperty("url").GetString(), Does.StartWith($"https://store.test/{_account}/orders/{order}/output.tar?"));
+        await Ok(Send(_node, _host, "complete-job-output", new
+        {
+            TenantId = _host, Order = order, Parts = new[] { new { Number = 1, ETag = "\"e1\"" } }, FilesTruncated = false, Seconds = 3,
+            Files = new object[] { new { Path = "losses.json", Bytes = 1964L, Offset = 512L }, new { Path = "adapter/model.safetensors", Bytes = 4096L, Offset = 3072L }, new { Path = "empty.txt", Bytes = 0L, Offset = 7680L } }
+        }));
+        Assert.That(_factory.Market.SentOf("store-job-output").Last()["Archive"]!.GetValue<string>(), Is.EqualTo("output.tar"));
+
+        var whole = await Query(_agent, _account, $"get-job-output?order={order}");
+        var one = await Query(_agent, _account, $"get-job-output?order={order}&path=losses.json");
+        Assert.Multiple(async () =>
+        {
+            Assert.That((whole.GetProperty("archive").GetString(), whole.TryGetProperty("file", out _)), Is.EqualTo(("output.tar", false)));
+            Assert.That(whole.GetProperty("url").GetString(), Does.StartWith($"https://store.test/{_account}/orders/{order}/output.tar?"));
+            Assert.That((one.GetProperty("file").GetProperty("path").GetString(), one.GetProperty("file").GetProperty("bytes").GetInt64(), one.GetProperty("file").GetProperty("range").GetString()), Is.EqualTo(("losses.json", 1964L, "512-2475")));
+            Assert.That(one.GetProperty("url").GetString(), Does.StartWith($"https://store.test/{_account}/orders/{order}/output.tar?"), "the same archive, read by its range");
+            Assert.That((await Query(_agent, _account, $"get-job-output?order={order}&path={Uri.EscapeDataString("adapter/model.safetensors")}")).GetProperty("file").GetProperty("range").GetString(), Is.EqualTo("3072-7167"));
+            Assert.That((await Query(_agent, _account, $"get-job-output?order={order}&path=empty.txt")).GetProperty("file").GetProperty("range").ValueKind, Is.EqualTo(JsonValueKind.Null), "an empty file has nothing to read");
+        });
+        var unlisted = await _agent.GetAsync($"{Surface(_account)}/queries/get-job-output?order={order}&path=nope.json");
+        Assert.That(unlisted.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That(await unlisted.Content.ReadAsStringAsync(), Does.Contain("FILE_NOT_FOUND").And.Contain("nope.json"));
+        Assert.That((await _otherAgent.GetAsync($"{Surface(_other)}/queries/get-job-output?order={order}&path=losses.json")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+
+        var next = await Order(_agent, _account, new[] { $"orders/{order}/" });
+        Assert.That(_factory.Market.Order(next)!.ResolvedInputs.Single(), Is.EqualTo(new InputObject($"orders/{order}/output.tar", 10_240)), "a later order reads it by its own name");
+        await Ok(Send(_agent, _account, "forget-job-output", new { TenantId = _account, Order = order }));
+        Assert.That(Store.Has($"{_account}/orders/{order}/output.tar"), Is.False);
+    }
+
+    [Test]
+    public async Task An_output_stored_as_one_tar_gz_is_read_whole_and_a_file_of_it_alone_is_refused_saying_so()
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        await BeginAndComplete(order, 4096);
+        Assert.That(_factory.Market.SentOf("store-job-output").Last().ContainsKey("Archive"), Is.False, "the market records it as before");
+        Assert.That((await Query(_agent, _account, $"get-job-output?order={order}")).GetProperty("archive").GetString(), Is.EqualTo("output.tar.gz"));
+        var alone = await _agent.GetAsync($"{Surface(_account)}/queries/get-job-output?order={order}&path=checkpoint.pt");
+        Assert.That(alone.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That(await alone.Content.ReadAsStringAsync(), Does.Contain("FILE_NOT_FOUND").And.Contain("output.tar.gz").And.Contain("whole"));
+    }
+
     [TestCase("a/checkpoint.pt")]
     [TestCase("a,,b")]
     [TestCase("1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17")]

@@ -231,11 +231,11 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-job-output",
             Version: "1.0",
-            Description: "What an order's job left in its /output: state (none: it never started, or it failed where nothing could be packed: its node lost, stopping or restarted, or the container engine gone; pending: stored once its node has uploaded it; stored; failed, with reason; forgotten: deleted by forget-job-output), the archive's bytes, its files (path, bytes; files_truncated when the list was cut) and, once stored, a short-lived download url (GET it with curl, no credential; the archive is one output.tar.gz) and url_expires_at. The listing is the node's own word. Parameter: order (its id). ORDER_NOT_FOUND for an order that is not the account's.",
+            Description: "What an order's job left in its /output: state (none: it never started, or it failed where nothing could be packed: its node lost, stopping or restarted, or the container engine gone; pending: stored once its node has uploaded it; stored; failed, with reason; forgotten: deleted by forget-job-output), the archive's bytes, its files (path, bytes; files_truncated when the list was cut) and, once stored, archive, its name (output.tar, plain, or output.tar.gz from a node before spec#389), a short-lived download url of the whole archive (GET it with curl, no credential: `curl -o <archive> '<url>'`) and url_expires_at. With path, one of the files it lists, it also answers file: that file's path, bytes and range, the bytes of the archive that are the file itself, read alone with the same url (`curl -r <range> -o <its name> '<url>'`, or a GET with the header Range: bytes=<range>); an empty file has no range and nothing to read. Read a run's small files this way (its losses, its scores, which checkpoint is best) and take one model file elsewhere without the whole archive. An output.tar.gz is read whole only: path on it, and a path it does not list, answer FILE_NOT_FOUND saying why. The listing is the node's own word. Parameters: order (its id), path (optional). ORDER_NOT_FOUND for an order that is not the account's.",
             ParametersSchema: """
                 {
                   "description": "An order's output.",
-                  "parameters": { "type": "object", "required": ["order"], "properties": { "order": { "type": "string", "maxLength": 64 } }, "additionalProperties": false },
+                  "parameters": { "type": "object", "required": ["order"], "properties": { "order": { "type": "string", "maxLength": 64 }, "path": { "type": "string", "maxLength": 256, "description": "One of the files the output lists, to read alone." } }, "additionalProperties": false },
                   "response": {
                     "type": "object",
                     "required": ["order", "state", "bytes", "files", "files_truncated", "reason"],
@@ -246,8 +246,10 @@ public static class StorageQueries
                       "files": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string" }, "bytes": { "type": "integer" } } } },
                       "files_truncated": { "type": "boolean" },
                       "reason": { "type": ["string", "null"] },
+                      "archive": { "type": "string", "enum": ["output.tar", "output.tar.gz"] },
                       "url": { "type": "string" },
                       "url_expires_at": { "type": "string", "format": "date-time" },
+                      "file": { "type": "object", "description": "With path: the file, and range, the bytes of the archive at url that are the file (first-last, inclusive), null for an empty file.", "properties": { "path": { "type": "string" }, "bytes": { "type": "integer" }, "range": { "type": ["string", "null"] } } },
                       "landed": { "type": "object", "description": "For an order that asked with Land: how many files of /land are stored so far, their bytes, and the prefix get-storage lists them under. They stand whatever the order's end.", "properties": { "count": { "type": "integer" }, "bytes": { "type": "integer" }, "prefix": { "type": "string" } } }
                     }
                   }
@@ -274,7 +276,16 @@ public static class StorageQueries
                 };
                 if (order.Land) answer["landed"] = new { count = order.LandedCount, bytes = order.LandedBytes, prefix = $"{ObjectKeys.LandedPrefix}{order.Id}/" };
                 if (!stored) return QueryResult.Ok(answer);
-                answer["url"] = objects.PresignGet(ObjectKeys.OutputKey(order.AccountId, order.Id), expires);
+                if (QueryParameters.Get(p, "path") is { } path)
+                {
+                    if (order.OutputFiles.FirstOrDefault(f => f.Path == path) is not { } file)
+                        return QueryResult.Missing("FILE_NOT_FOUND", $"path: this output lists no file '{path}'. files names those it lists{(order.OutputFilesTruncated || order.OutputFiles.Count < order.OutputFileCount ? "; the list is cut, so a file past it is read in the whole archive" : "")}.");
+                    if (file.Offset is not { } offset)
+                        return QueryResult.Missing("FILE_NOT_FOUND", $"path: this output is one {order.OutputArchive ?? ObjectKeys.ArchiveName}, stored before a file could be read alone: download it whole with url and unpack '{path}' from it.");
+                    answer["file"] = new { path = file.Path, bytes = file.Bytes, range = file.Bytes > 0 ? $"{offset}-{offset + file.Bytes - 1}" : null };
+                }
+                answer["archive"] = order.OutputArchive ?? ObjectKeys.ArchiveName;
+                answer["url"] = objects.PresignGet(ObjectKeys.OutputKey(order), expires);
                 answer["url_expires_at"] = DateTime.UtcNow + expires;
                 return QueryResult.Credential(answer);
             }));
@@ -353,7 +364,7 @@ public static class StorageQueries
                 if (record is not { MultipartId: { } multipart, CompletedAt: null } || record.Kind != UploadRecord.OutputKind)
                     return QueryResult.Missing("ORDER_NOT_FOUND", "No output upload is open for this order: begin-job-output opens one.");
                 var expires = TimeSpan.FromSeconds(urlSeconds);
-                return QueryResult.Credential(new { part, url = objects.PresignPart(ObjectKeys.OutputKey(order.AccountId, order.Id), multipart, part, expires), expires_at = DateTime.UtcNow + expires });
+                return QueryResult.Credential(new { part, url = objects.PresignPart(ObjectKeys.Stored(record.Account, record.Key), multipart, part, expires), expires_at = DateTime.UtcNow + expires });
             },
             Scope: QueryLanes.Node));
     }

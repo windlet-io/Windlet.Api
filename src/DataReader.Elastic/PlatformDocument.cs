@@ -140,6 +140,7 @@ internal sealed class PlatformDocument
     public string? OutputState { get; set; }
     public long? OutputBytes { get; set; }
     public int? OutputFileCount { get; set; }
+    public string? OutputArchive { get; set; }
     public string? OutputFilesJson { get; set; }
     public bool? OutputFilesTruncated { get; set; }
     public int? OutputSeconds { get; set; }

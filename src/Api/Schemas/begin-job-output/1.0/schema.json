@@ -20,6 +20,11 @@
       "minLength": 1,
       "maxLength": 64,
       "description": "The order's id."
+    },
+    "Archive": {
+      "type": "string",
+      "enum": ["output.tar", "output.tar.gz"],
+      "description": "What the node packs (spec#389): output.tar, plain, each file listed with its Offset so one is read alone by a byte range; output.tar.gz, the default, read whole only."
     }
   },
   "required": [

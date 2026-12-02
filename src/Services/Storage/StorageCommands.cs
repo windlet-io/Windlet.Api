@@ -362,7 +362,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var order = await OrderOfAccountAsync(account, Text(data, "Order")!);
         if (order.Output != OutputStates.Stored)
             throw new InvalidPayloadException($"Order: its output is {order.Output}, so there is nothing to delete. get-job-output says which orders hold one.", new { field = "Order", state = order.Output });
-        await objects.DeleteAsync(ObjectKeys.OutputKey(account, order.Id));
+        await objects.DeleteAsync(ObjectKeys.OutputKey(order));
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "forget-job-output", new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = account });
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Forgotten }), Within))
             throw new PlatformUnavailableException("The output is deleted but its order does not say so yet: read get-job-output in a moment.");
@@ -456,10 +456,11 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             throw new InvalidPayloadException($"Order: the {outputSeconds} seconds the output has after the end are over; market-pm fails it.", new { field = "Order" });
         var recordKey = UploadRecord.KeyOfOutput(order.AccountId, order.Id);
         if (await UploadRecord.ReadAsync(objects, recordKey) is { MultipartId: { } earlier, CompletedAt: null } open)
-            await objects.AbortMultipartAsync(ObjectKeys.OutputKey(order.AccountId, order.Id), earlier);
+            await objects.AbortMultipartAsync(ObjectKeys.Stored(open.Account, open.Key), earlier);
+        var archive = Text(data, "Archive") ?? ObjectKeys.ArchiveName;
         var partBytes = PartBytesFor(order.DiskBytes ?? 1024 * OneGiB);
-        var multipart = await objects.CreateMultipartAsync(ObjectKeys.OutputKey(order.AccountId, order.Id));
-        await objects.PutAsync(recordKey, new UploadRecord(order.AccountId, $"orders/{order.Id}/{ObjectKeys.ArchiveName}", order.DiskBytes ?? 0, multipart, partBytes, UploadRecord.OutputKind, order.Id, DateTime.UtcNow).ToJson());
+        var multipart = await objects.CreateMultipartAsync(ObjectKeys.OutputKey(order.AccountId, order.Id, archive));
+        await objects.PutAsync(recordKey, new UploadRecord(order.AccountId, $"{ObjectKeys.OrdersPrefix}{order.Id}/{archive}", order.DiskBytes ?? 0, multipart, partBytes, UploadRecord.OutputKind, order.Id, DateTime.UtcNow).ToJson());
         answers.PutPlain(request.Id, new JsonObject { ["upload"] = multipart, ["part_bytes"] = partBytes, ["output_seconds"] = outputSeconds });
     }
 
@@ -468,13 +469,18 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var order = await OrderForCallerAsync(data);
         var recordKey = UploadRecord.KeyOfOutput(order.AccountId, order.Id);
         var record = await UploadRecord.ReadAsync(objects, recordKey);
-        var objectKey = ObjectKeys.OutputKey(order.AccountId, order.Id);
         if (order.Output == OutputStates.Stored && record?.CompletedAt is not null) return;
         if (record is null || record.Kind != UploadRecord.OutputKind || record.Account != order.AccountId)
             throw new InvalidPayloadException("Order: no output upload is open for this order. begin-job-output opens one.", new { field = "Order" });
         if (order.Output != OutputStates.Pending && record.CompletedAt is null)
             throw new InvalidPayloadException($"Order: its output is {order.Output}; it takes no completion.", new { field = "Order", state = order.Output });
-        var files = new JsonArray((data["Files"] as JsonArray ?? []).OfType<JsonObject>().Select(f => (JsonNode)new JsonObject { ["Path"] = Text(f, "Path"), ["Bytes"] = Whole(f, "Bytes") }).ToArray());
+        var objectKey = ObjectKeys.Stored(record.Account, record.Key);
+        var files = new JsonArray((data["Files"] as JsonArray ?? []).OfType<JsonObject>().Select(f =>
+        {
+            var file = new JsonObject { ["Path"] = Text(f, "Path"), ["Bytes"] = Whole(f, "Bytes") };
+            if (f["Offset"] is not null) file["Offset"] = Whole(f, "Offset");
+            return (JsonNode)file;
+        }).ToArray());
         var truncated = data["FilesTruncated"] is JsonValue t && t.TryGetValue<bool>(out var cut) && cut;
         var seconds = (int)Whole(data, "Seconds");
         long size;
@@ -494,10 +500,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             await objects.PutAsync(recordKey, (record with { CompletedAt = DateTime.UtcNow, Bytes = size, FilesJson = files.ToJsonString(), FilesTruncated = truncated, Seconds = seconds }).ToJson());
         }
         else size = record.Bytes;
-        await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "store-job-output", new JsonObject
-        {
-            ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Bytes"] = size, ["Files"] = files, ["FilesTruncated"] = truncated, ["Seconds"] = seconds
-        });
+        await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "store-job-output", StoreOutput(order, record, size, record.CompletedAt is null ? files : JsonNode.Parse(record.FilesJson ?? "[]")!, truncated, seconds));
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Stored }), Within))
             throw new PlatformUnavailableException("The output is stored but its order does not say so yet: read get-job-output in a moment; completing again is safe.");
     }
@@ -507,17 +510,13 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var order = await OrderForCallerAsync(data);
         var reason = Text(data, "Reason")!;
         var recordKey = UploadRecord.KeyOfOutput(order.AccountId, order.Id);
-        var archive = ObjectKeys.OutputKey(order.AccountId, order.Id);
         if (await UploadRecord.ReadAsync(objects, recordKey) is { Kind: UploadRecord.OutputKind, CompletedAt: not null } completed)
         {
+            var archive = ObjectKeys.Stored(completed.Account, completed.Key);
             if (order.Output == OutputStates.Stored) return;
             if (order.Output == OutputStates.Pending)
             {
-                await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "store-job-output", new JsonObject
-                {
-                    ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Bytes"] = completed.Bytes,
-                    ["Files"] = JsonNode.Parse(completed.FilesJson ?? "[]"), ["FilesTruncated"] = completed.FilesTruncated, ["Seconds"] = completed.Seconds
-                });
+                await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "store-job-output", StoreOutput(order, completed, completed.Bytes, JsonNode.Parse(completed.FilesJson ?? "[]")!, completed.FilesTruncated, completed.Seconds));
                 await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { } o) && o.Output != OutputStates.Pending, Within);
                 if ((await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Stored })) return;
                 if ((await market.TryGetOrderAsync(order.Id)) is not (true, { OutputState: OutputStates.Failed }))
@@ -532,14 +531,29 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         await FailAsync(request, order, reason);
     }
 
+    /// <summary>
+    /// What the market is told of a stored output: its bytes, the node's listing and, for an archive other than an output.tar.gz,
+    /// its name, so the market records where each file begins (spec#389).
+    /// </summary>
+    private static JsonObject StoreOutput(Order order, UploadRecord record, long bytes, JsonNode files, bool truncated, int seconds)
+    {
+        var told = new JsonObject
+        {
+            ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Bytes"] = bytes, ["Files"] = files.DeepClone(), ["FilesTruncated"] = truncated, ["Seconds"] = seconds
+        };
+        var archive = record.Key[(record.Key.LastIndexOf('/') + 1)..];
+        if (archive != ObjectKeys.ArchiveName) told["Archive"] = archive;
+        return told;
+    }
+
     private async Task FailAsync(CloudEventRequest request, Order order, string reason)
     {
         var recordKey = UploadRecord.KeyOfOutput(order.AccountId, order.Id);
         if (await UploadRecord.ReadAsync(objects, recordKey) is { CompletedAt: null } record)
         {
-            if (record.MultipartId is not null) await objects.AbortMultipartAsync(ObjectKeys.OutputKey(order.AccountId, order.Id), record.MultipartId);
+            if (record.MultipartId is not null) await objects.AbortMultipartAsync(ObjectKeys.Stored(record.Account, record.Key), record.MultipartId);
             await objects.DeleteAsync(recordKey);
-            await objects.DeleteAsync(ObjectKeys.OutputKey(order.AccountId, order.Id));
+            await objects.DeleteAsync(ObjectKeys.Stored(record.Account, record.Key));
         }
         await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-output-failure", new JsonObject { ["TenantId"] = order.AccountId, ["Order"] = order.Id, ["Reason"] = reason });
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "fail-job-output", new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Reason"] = reason });

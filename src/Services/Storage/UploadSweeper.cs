@@ -50,7 +50,7 @@ public sealed class UploadSweeper(IObjectStore objects, IAccountStore accounts, 
             var due = record is { Kind: UploadRecord.OutputKind } ? record.CreatedAt + outputWindow < now : item.LastModified <= cutoff;
             if (!due) continue;
             if (record is { MultipartId: { } multipart, CompletedAt: null })
-                await objects.AbortMultipartAsync(record.Kind == UploadRecord.OutputKind ? ObjectKeys.OutputKey(record.Account, record.Order!) : UploadRecord.StageKey(item.Key[(item.Key.LastIndexOf('/') + 1)..]), multipart, ct);
+                await objects.AbortMultipartAsync(record.Kind == UploadRecord.OutputKind ? ObjectKeys.Stored(record.Account, record.Key) : UploadRecord.StageKey(item.Key[(item.Key.LastIndexOf('/') + 1)..]), multipart, ct);
             if (record is { Kind: UploadRecord.ObjectKind, CompletedAt: null })
                 await objects.DeleteAsync(UploadRecord.StageKey(item.Key[(item.Key.LastIndexOf('/') + 1)..]), ct);
             await objects.DeleteAsync(item.Key, ct);

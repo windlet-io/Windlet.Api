@@ -19,7 +19,8 @@ public static class OrderOutcomes
 
 public sealed record InputObject(string Key, long Bytes);
 
-public sealed record OutputFile(string Path, long Bytes);
+/// <summary>A file of an order's output as its node listed it; <see cref="Offset"/> is where its bytes begin in a plain output.tar (spec#389), null in an output.tar.gz.</summary>
+public sealed record OutputFile(string Path, long Bytes, long? Offset = null);
 
 /// <summary>
 /// One offer an order by an offer or a filter accepts (behavioralstate/spec#252), at its price per second when the order was queued, its disk
@@ -108,6 +109,8 @@ public sealed class Order
     public string? OutputState { get; set; }
     public long? OutputBytes { get; set; }
     public int? OutputFileCount { get; set; }
+    /// <summary>The archive's name under orders/&lt;order&gt;/, output.tar or output.tar.gz; null for one stored before it was told, an output.tar.gz.</summary>
+    public string? OutputArchive { get; set; }
     public IReadOnlyList<OutputFile> OutputFiles { get; set; } = [];
     public bool OutputFilesTruncated { get; set; }
     public int? OutputSeconds { get; set; }

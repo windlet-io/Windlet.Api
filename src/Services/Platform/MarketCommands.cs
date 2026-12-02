@@ -43,7 +43,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["close-node"] = ["TenantId", "Node"],
         ["retire-node"] = ["TenantId", "Node"],
         ["set-node-setting"] = ["TenantId", "Node", "Name", "Value"],
-        ["store-job-output"] = ["CorrelationId", "TenantId", "Bytes", "Files", "FilesTruncated", "Seconds"],
+        ["store-job-output"] = ["CorrelationId", "TenantId", "Bytes", "Files", "FilesTruncated", "Seconds", "Archive"],
         ["fail-job-output"] = ["CorrelationId", "TenantId", "Reason"],
         ["forget-job-output"] = ["CorrelationId", "TenantId"],
         ["land-job-result"] = ["CorrelationId", "TenantId", "Name", "Bytes", "Sha256"]
@@ -356,7 +356,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                     throw new InvalidPayloadException($"Inputs: no order {earlier} on this account, so '{entry}' reads nothing. get-orders lists the account's orders.", new { field = "Inputs", entry });
                 if (order.Output != OutputStates.Stored)
                     throw new InvalidPayloadException($"Inputs: order {earlier}'s output is {order.Output}, not stored; get-job-output says when it is.", new { field = "Inputs", entry });
-                Add($"{Storage.ObjectKeys.OrdersPrefix}{order.Id}/{Storage.ObjectKeys.ArchiveName}", order.OutputBytes ?? 0);
+                Add(Storage.ObjectKeys.OutputEntry(order), order.OutputBytes ?? 0);
             }
             else if (entry.EndsWith('/'))
             {

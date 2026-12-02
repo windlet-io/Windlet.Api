@@ -9,6 +9,8 @@ public static partial class ObjectKeys
     public const int MaxSegments = 32;
     public const string OrdersPrefix = "orders/";
     public const string ArchiveName = "output.tar.gz";
+    /// <summary>A plain archive whose files the node says where each begins, so one is read by a byte range (spec#389).</summary>
+    public const string PlainArchiveName = "output.tar";
     public const string LandedPrefix = "landed/";
     public const int MaxLandedName = 200;
 
@@ -43,7 +45,13 @@ public static partial class ObjectKeys
 
     public static string AccountPrefix(string account) => $"{account}/";
 
-    public static string OutputKey(string account, string order) => $"{account}/{OrdersPrefix}{order}/{ArchiveName}";
+    public static string OutputKey(string account, string order, string archive = ArchiveName) => $"{account}/{OrdersPrefix}{order}/{archive}";
+
+    /// <summary>Where an order's stored output is: its archive as the market recorded it, an output.tar.gz when it named none.</summary>
+    public static string OutputKey(Windlet.Contracts.Model.Platform.Order order) => OutputKey(order.AccountId, order.Id, order.OutputArchive ?? ArchiveName);
+
+    /// <summary>The account's key of an order's output archive, under orders/.</summary>
+    public static string OutputEntry(Windlet.Contracts.Model.Platform.Order order) => $"{OrdersPrefix}{order.Id}/{order.OutputArchive ?? ArchiveName}";
 
     /// <summary>The account's key of a file an order's job landed: its own object, under the order, so it lists, reads, deletes and counts as any other.</summary>
     public static string Landed(string order, string name) => $"{LandedPrefix}{order}/{name}";

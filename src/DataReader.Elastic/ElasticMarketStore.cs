@@ -329,6 +329,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         OutputState = d.OutputState,
         OutputBytes = d.OutputBytes,
         OutputFileCount = d.OutputFileCount,
+        OutputArchive = d.OutputArchive,
         OutputFiles = OutputFilesOf(d.OutputFilesJson),
         OutputFilesTruncated = d.OutputFilesTruncated == true,
         OutputSeconds = d.OutputSeconds,
