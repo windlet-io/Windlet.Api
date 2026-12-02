@@ -276,9 +276,8 @@ def restore_days(value):
     if s != 201:
         print(f"WARNING: jobs.training_days could not be put back to {value}: {s} {str(r)[:200]}; set it by hand", flush=True)
         return
-    if store_days() in (value, None):
-        return
-    # The store takes the value with the next training line, so the lane's order sends one more before its account goes.
+    # The store takes the value with the next training line, so the lane's order sends one more before its account goes,
+    # always: it is behind the lane's own in the queue, so the store ends at this value though it has not read those yet.
     envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-order-live", "type": "ReportLogs", "datacontenttype": "application/json", "dataschema": "report-logs/1.0",
                 "data": {"TenantId": renter, "Node": NODE, "Logs": [{"Order": order, "Chunks": [chunk(3, TRAINING_LINE)]}]}}
     http("POST", f"{API}/api/best/tenants/{renter}/commands", envelope, headers={"X-Api-Key": node_key, "Content-Type": "application/cloudevents+json"})
