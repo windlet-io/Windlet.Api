@@ -503,7 +503,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                 await FailAsync(request, order, "its output was larger than its disk");
                 return;
             }
-            if (listed.Any(f => f.ContainsKey("Offset") && Whole(f, "Offset") + Whole(f, "Bytes") > size))
+            if (listed.Any(f => f.ContainsKey("Offset") && (Whole(f, "Offset") > size || Whole(f, "Bytes") > size - Whole(f, "Offset"))))
             {
                 await objects.DeleteAsync(objectKey);
                 await objects.DeleteAsync(recordKey);

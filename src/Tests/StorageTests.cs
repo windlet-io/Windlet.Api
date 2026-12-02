@@ -662,6 +662,12 @@ public class StorageTests
         Assert.That((failed.GetProperty("state").GetString(), failed.GetProperty("reason").GetString()), Is.EqualTo(("failed", "its listing named bytes past the end of its archive")));
         Assert.That(Store.Has($"{_account}/orders/{order}/output.tar"), Is.False);
 
+        var huge = await RunToEnd(await Order(_agent, _account));
+        var hugeUpload = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = huge, Archive = "output.tar" }))).GetProperty("answer").GetProperty("upload").GetString()!;
+        Store.PutPart(hugeUpload, 1, 10_240);
+        await Ok(Send(_node, _host, "complete-job-output", new { TenantId = _host, Order = huge, Parts = parts, FilesTruncated = false, Seconds = 1, Files = new object[] { new { Path = "x", Bytes = 9_000_000_000_000_000_000L, Offset = 9_000_000_000_000_000_000L } } }));
+        Assert.That((await Query(_agent, _account, $"get-job-output?order={huge}")).GetProperty("state").GetString(), Is.EqualTo("failed"), "a sum past a long fails it too");
+
         var gz = await RunToEnd(await Order(_agent, _account));
         var gzUpload = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = gz }))).GetProperty("answer").GetProperty("upload").GetString()!;
         Store.PutPart(gzUpload, 1, 4096);
