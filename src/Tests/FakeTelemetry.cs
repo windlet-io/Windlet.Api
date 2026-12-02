@@ -165,9 +165,10 @@ public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, IKeyUsesFee
     /// <summary>What Windlet.Telemetry keeps of a chunk in its training stream: its whole training lines of out, or the run's last.</summary>
     private static LogChunk? TrainingOf(LogChunk chunk)
     {
-        var lines = chunk.Stream != "out" ? [] : chunk.Text.Split('\n')[..^1].Where(l => l.StartsWith(Windlet.Services.Platform.TemplateContract.LinePrefix, StringComparison.Ordinal)).ToArray();
+        var lines = chunk.Stream != "out" ? [] : chunk.Text.Split('\n')[..^1].Select(l => l.TrimEnd('\r'))
+            .Where(l => l.StartsWith(Windlet.Services.Platform.TemplateContract.LinePrefix, StringComparison.Ordinal) && l.Length <= Windlet.Services.Platform.TemplateContract.LineMaxChars).ToArray();
         if (lines.Length == 0 && !chunk.Last) return null;
-        return chunk with { Text = string.Concat(lines.Select(l => l + "\n")), DroppedBytes = 0 };
+        return chunk with { Text = string.Concat(lines.Select(l => l + "\n")) };
     }
 
     /// <summary>Lets an order's logs go, as Windlet.Telemetry does past their days; its training lines stay.</summary>
@@ -182,7 +183,7 @@ public sealed class FakeTelemetry : ILogsBus, ILogsFeed, IKeyUseBus, IKeyUsesFee
         lock (_gate)
         {
             var run = _training.Where(c => c.Key.Tenant == tenantId && c.Key.Order == order).Select(c => c.Value).ToList();
-            return Task.FromResult((true, new LogsPage(run.Where(c => c.Seq > after).Take(limit).ToList(), run.Any(c => c.Last), 0)));
+            return Task.FromResult((true, new LogsPage(run.Where(c => c.Seq > after).Take(limit).ToList(), run.Any(c => c.Last), run.Count == 0 ? 0 : run.Max(c => c.DroppedBytes))));
         }
     }
 

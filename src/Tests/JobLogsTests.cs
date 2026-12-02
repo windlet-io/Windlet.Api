@@ -63,7 +63,7 @@ public class JobLogsTests
     public async Task Its_training_lines_are_read_back_after_its_logs_are_let_go_and_by_no_other_account()
     {
         var line = "windlet-training/1 {\"step\": 10, \"loss\": 0.5, \"val_loss\": 0.6}";
-        Assert.That((await Report(new { Order = _order, Chunks = new[] { Chunk(0, "loading\n" + line + "\nstep 10\n"), Chunk(1, "no chart here\n"), Chunk(2, "", last: true) } })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That((await Report(new { Order = _order, Chunks = new[] { Chunk(0, "loading\n" + line + "\r\nstep 10\n"), Chunk(1, "no chart here\n"), Chunk(2, "", dropped: 128, last: true) } })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         _factory.Telemetry.ForgetLogs(_order);
         Assert.That((await Testbed.Json(await Logs(_agent, _renter))).GetProperty("lines").GetArrayLength(), Is.Zero, "its logs are gone");
 
@@ -72,7 +72,7 @@ public class JobLogsTests
         {
             Assert.That(page.GetProperty("lines").EnumerateArray().Select(l => (l.GetProperty("seq").GetInt64(), l.GetProperty("text").GetString())),
                 Is.EqualTo(new[] { (0L, line + "\n"), (2L, "") }), "only the training lines, under the seq the logs read them by, and the run's last piece");
-            Assert.That((page.GetProperty("next").GetInt64(), page.GetProperty("complete").GetBoolean()), Is.EqualTo((2L, true)));
+            Assert.That((page.GetProperty("next").GetInt64(), page.GetProperty("complete").GetBoolean(), page.GetProperty("dropped_bytes").GetInt64()), Is.EqualTo((2L, true, 128L)), "what the node dropped is told, training lines among it");
             Assert.That(page.GetProperty("kept_until").GetDateTime(), Is.EqualTo(_factory.Market.Order(_order)!.PlacedAt!.Value.AddDays(365)).Within(TimeSpan.FromSeconds(1)), "a year, not the logs' week");
         });
         var rest = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-job-training?order={_order}&after=0&limit=1"));

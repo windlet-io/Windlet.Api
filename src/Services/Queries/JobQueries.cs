@@ -96,7 +96,7 @@ public static class JobQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-job-training",
             Version: "1.0",
-            Description: $"An order's training as its job printed it, kept {settings.TrainingDays} days from when it was written, long after get-job-logs lets its logs go ({settings.LogsDays} days): the pieces of its standard output that held {TemplateContract.LinePrefix}lines (get-contract's training line), each with only those whole lines, at most {TemplateContract.LineMaxChars} characters each, under the seq get-job-logs reads it by, in order. Read it to chart or compare a run's loss and val_loss once it ended; follow a running one with get-job-logs. A line its node cut across two pieces is not kept, so an image prints each training line in one write. Parameters: order (its id); after, the seq of the last piece read, for the pieces after it (next in the answer is the one to send); limit, at most 2000 (default 2000). complete is true once the job's last piece has landed, or the order ended past the time its node may still send, and this page is short of its limit. kept_until is when its first lines may be let go, null before the order is placed. An order of another account, or none, answers ORDER_NOT_FOUND.",
+            Description: $"An order's training as its job printed it, kept {settings.TrainingDays} days from when it was written, long after get-job-logs lets its logs go ({settings.LogsDays} days): the pieces of its standard output that held {TemplateContract.LinePrefix}lines (get-contract's training line), each with only those whole lines, at most {TemplateContract.LineMaxChars} characters each, under the seq get-job-logs reads it by, in order. Read it to chart or compare a run's loss and val_loss once it ended; follow a running one with get-job-logs. A line its node cut across two pieces is not kept, so an image prints each training line in one write, its newline included. A run whose lines landed before the platform kept them apart (2026-12-02) reads none here: its training is in get-job-logs while those last. Parameters: order (its id); after, the seq of the last piece read, for the pieces after it (next in the answer is the one to send); limit, at most 2000 (default 2000). complete is true once the job's last piece has landed, or the order ended past the time its node may still send, and this page is short of its limit; dropped_bytes is what the node dropped past the run's bound, training lines among them. kept_until is when its first lines may be let go, null before the order is placed. An order of another account, or none, answers ORDER_NOT_FOUND.",
             ParametersSchema: $$"""
                 {
                   "description": "An order's job's training lines, kept past its logs, a page at a time.",
@@ -112,12 +112,13 @@ public static class JobQueries
                   },
                   "response": {
                     "type": "object",
-                    "required": ["order", "lines", "next", "complete"],
+                    "required": ["order", "lines", "next", "complete", "dropped_bytes"],
                     "properties": {
                       "order": { "type": "string" },
                       "lines": { "type": "array", "items": {{LineSchema}} },
                       "next": { "type": "integer", "description": "Send as after for the pieces that follow" },
                       "complete": { "type": "boolean" },
+                      "dropped_bytes": { "type": "integer" },
                       "kept_until": { "type": ["string", "null"], "format": "date-time" }
                     }
                   }
@@ -141,6 +142,7 @@ public static class JobQueries
                     lines = page.Lines.Select(l => new { seq = l.Seq, stream = l.Stream, at = l.At, text = l.Text }).ToArray(),
                     next = page.Lines.Count > 0 ? page.Lines[^1].Seq : after,
                     complete,
+                    dropped_bytes = page.DroppedBytes,
                     kept_until = order.PlacedAt?.AddDays(settings.TrainingDays)
                 });
             }));

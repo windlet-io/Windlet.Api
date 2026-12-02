@@ -99,7 +99,8 @@ holds every change to.
   person sees change they see live). The Synchroniser writes without waiting for the index's refresh, so the menu read a
   fact starts first makes the platform index searchable (`IMarketStore.RefreshAsync`). A job's output is
   telemetry the same way, and so is an agent key's use: told by `KeyUses` at most once for a key in `KeyUseSeconds`, never in a request's way, to its exchange (`IKeyUseBus`), and read back on get-account (`ITelemetryReader`) in a bounded time, never an event nor a field of the read model. `report-logs` publishes a job's output to the logs exchange (`ILogsBus`) under the order's account, only
-  for an order placed on the sending node, live or ended within `MarketCommands.LogsAfterEnd`, and `get-job-logs` and
+  for an order placed on the sending node, live or ended within `MarketCommands.LogsAfterEnd`, and `get-job-logs`,
+  `get-job-training` (the run's `windlet-training/1 ` lines, which Windlet.Telemetry keeps apart for far longer) and
   `get-job-stats` read the telemetry's own store (`ITelemetryReader`, `TelemetryElastic_Link`), always by the asking
   account and the order together, never naming the node or the device. When the market
   acts is its process manager's (market-pm): it reads `get-market-board` and sends the `x-scope: platform` commands
