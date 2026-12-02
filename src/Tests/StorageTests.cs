@@ -648,6 +648,47 @@ public class StorageTests
     }
 
     [Test]
+    public async Task A_listing_that_does_not_fit_its_archive_is_refused_by_files_or_fails_the_output()
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        var upload = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order, Archive = "output.tar" }))).GetProperty("answer").GetProperty("upload").GetString()!;
+        Store.PutPart(upload, 1, 10_240);
+        var parts = new[] { new { Number = 1, ETag = "\"e1\"" } };
+        var unplaced = await Refused(Send(_node, _host, "complete-job-output", new { TenantId = _host, Order = order, Parts = parts, FilesTruncated = false, Seconds = 1, Files = new object[] { new { Path = "losses.json", Bytes = 10L } } }));
+        Assert.That(unplaced.Message, Does.StartWith("Files:").And.Contain("losses.json").And.Contain("Offset"));
+        Assert.That(Store.IsOpen(upload), Is.True, "nothing was assembled");
+        await Ok(Send(_node, _host, "complete-job-output", new { TenantId = _host, Order = order, Parts = parts, FilesTruncated = false, Seconds = 1, Files = new object[] { new { Path = "losses.json", Bytes = 10L, Offset = 10_235L } } }));
+        var failed = await Query(_agent, _account, $"get-job-output?order={order}");
+        Assert.That((failed.GetProperty("state").GetString(), failed.GetProperty("reason").GetString()), Is.EqualTo(("failed", "its listing named bytes past the end of its archive")));
+        Assert.That(Store.Has($"{_account}/orders/{order}/output.tar"), Is.False);
+
+        var gz = await RunToEnd(await Order(_agent, _account));
+        var gzUpload = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = gz }))).GetProperty("answer").GetProperty("upload").GetString()!;
+        Store.PutPart(gzUpload, 1, 4096);
+        var placed = await Refused(Send(_node, _host, "complete-job-output", new { TenantId = _host, Order = gz, Parts = parts, FilesTruncated = false, Seconds = 1, Files = new object[] { new { Path = "a", Bytes = 10L, Offset = 0L } } }));
+        Assert.That(placed.Message, Does.StartWith("Files:").And.Contain("output.tar.gz").And.Contain("Archive output.tar"));
+    }
+
+    [Test]
+    public async Task An_output_tar_upload_is_swept_and_kept_by_its_own_key()
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order, Archive = "output.tar" }));
+        var sweeper = new UploadSweeper(Store, _factory.Accounting, new Windlet.Contracts.Model.AppSettings { Storage = { Endpoint = "x", Bucket = "b" } }, new FakeClock(DateTime.UtcNow.AddHours(3)), Microsoft.Extensions.Logging.Abstractions.NullLogger<UploadSweeper>.Instance);
+        Assert.That(await sweeper.SweepAsync(), Is.EqualTo(1));
+        Assert.That(Store.AbortedKeys, Is.EqualTo(new[] { $"{_account}/orders/{order}/output.tar" }));
+
+        var kept = await RunToEnd(await Order(_agent, _account));
+        _factory.Market.Applies = false;
+        var begun = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = kept, Archive = "output.tar" }))).GetProperty("answer");
+        Store.PutPart(begun.GetProperty("upload").GetString()!, 1, 1024);
+        var late = await Send(_node, _host, "complete-job-output", new { TenantId = _host, Order = kept, Parts = new[] { new { Number = 1, ETag = "e" } }, Files = Array.Empty<object>(), FilesTruncated = false, Seconds = 1 });
+        Assert.That(late.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        await _platform.PostAsync($"{Surface(_account)}/commands", Testbed.Envelope("fail-job-output", "FailJobOutput", new { TenantId = _account, Order = kept, Reason = "its output was not uploaded within storage.output_seconds" }));
+        Assert.That(Store.Has($"{_account}/orders/{kept}/output.tar"), Is.True, "a failure after the completion never deletes the archive");
+    }
+
+    [Test]
     public async Task An_output_stored_as_one_tar_gz_is_read_whole_and_a_file_of_it_alone_is_refused_saying_so()
     {
         var order = await RunToEnd(await Order(_agent, _account));

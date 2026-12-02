@@ -475,7 +475,8 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (order.Output != OutputStates.Pending && record.CompletedAt is null)
             throw new InvalidPayloadException($"Order: its output is {order.Output}; it takes no completion.", new { field = "Order", state = order.Output });
         var objectKey = ObjectKeys.Stored(record.Account, record.Key);
-        var files = new JsonArray((data["Files"] as JsonArray ?? []).OfType<JsonObject>().Select(f =>
+        var listed = (data["Files"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        var files = new JsonArray(listed.Select(f =>
         {
             var file = new JsonObject { ["Path"] = Text(f, "Path"), ["Bytes"] = Whole(f, "Bytes") };
             if (f["Offset"] is not null) file["Offset"] = Whole(f, "Offset");
@@ -483,9 +484,14 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         }).ToArray());
         var truncated = data["FilesTruncated"] is JsonValue t && t.TryGetValue<bool>(out var cut) && cut;
         var seconds = (int)Whole(data, "Seconds");
+        var plain = record.Key.EndsWith($"/{ObjectKeys.PlainArchiveName}", StringComparison.Ordinal);
         long size;
         if (record.CompletedAt is null)
         {
+            if (listed.FirstOrDefault(f => f.ContainsKey("Offset") != plain) is { } unplaced)
+                throw new InvalidPayloadException(plain
+                    ? $"Files: '{Text(unplaced, "Path")}' has no Offset; an output.tar names where each file's bytes begin."
+                    : $"Files: '{Text(unplaced, "Path")}' has an Offset, which an output.tar.gz has none of; begin-job-output with Archive output.tar for a plain archive.", new { field = "Files" });
             var parts = (data["Parts"] as JsonArray ?? []).OfType<JsonObject>().Select(p => new UploadedPart((int)Whole(p, "Number"), Text(p, "ETag") ?? string.Empty)).ToList();
             if (parts.Count == 0) throw new InvalidPayloadException("Parts: send every part's Number and the ETag its PUT answered.", new { field = "Parts" });
             var assembled = await objects.CompleteMultipartAsync(objectKey, record.MultipartId!, parts);
@@ -495,6 +501,13 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                 await objects.DeleteAsync(objectKey);
                 await objects.DeleteAsync(recordKey);
                 await FailAsync(request, order, "its output was larger than its disk");
+                return;
+            }
+            if (listed.Any(f => f.ContainsKey("Offset") && Whole(f, "Offset") + Whole(f, "Bytes") > size))
+            {
+                await objects.DeleteAsync(objectKey);
+                await objects.DeleteAsync(recordKey);
+                await FailAsync(request, order, "its listing named bytes past the end of its archive");
                 return;
             }
             await objects.PutAsync(recordKey, (record with { CompletedAt = DateTime.UtcNow, Bytes = size, FilesJson = files.ToJsonString(), FilesTruncated = truncated, Seconds = seconds }).ToJson());

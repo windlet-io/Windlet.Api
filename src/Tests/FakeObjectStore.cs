@@ -17,6 +17,8 @@ public sealed class FakeObjectStore : IObjectStore
     public DateTime Now { get; set; } = DateTime.UtcNow;
     public List<string> Aborted { get; } = [];
 
+    public List<string> AbortedKeys { get; } = [];
+
     private void Check() { if (Down) throw new ObjectStoreException("down"); }
 
     public string PresignPut(string key, TimeSpan expires, long? contentLength = null) => $"{Host}/{key}?X-Amz-Expires={(int)expires.TotalSeconds}" + (contentLength is { } n ? $"&content-length={n}" : "");
@@ -59,7 +61,7 @@ public sealed class FakeObjectStore : IObjectStore
     public Task AbortMultipartAsync(string key, string uploadId, CancellationToken ct = default)
     {
         Check();
-        lock (_gate) { _multiparts.Remove(uploadId); Aborted.Add(uploadId); }
+        lock (_gate) { _multiparts.Remove(uploadId); Aborted.Add(uploadId); AbortedKeys.Add(key); }
         return Task.CompletedTask;
     }
 

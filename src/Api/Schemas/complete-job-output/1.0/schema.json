@@ -63,7 +63,7 @@
           "Offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "In an output.tar, where the file's bytes begin, past its header: its Bytes from there are the file."
+            "description": "In an output.tar, where the file's bytes begin, past its header: its Bytes from there are the file. Required on every file of an output.tar, refused on an output.tar.gz (by field Files); a file whose Offset and Bytes run past the archive fails the output."
           }
         },
         "required": [
