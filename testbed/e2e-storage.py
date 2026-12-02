@@ -7,7 +7,9 @@ paging, inputs, usage and deletion never reach. The first orders a run with that
 refused by field, the order is placed on the first's node (with the platform's credential, as market-pm would place it) and the node,
 which this lane plays with its own key, reads the inputs through get-job-inputs and downloads them from the store; a URL for
 another key opens nothing. It tells JobStarted and JobFinished, begins the output (a multipart upload), asks for each part when it is
-due, PUTs two parts, completes it with a listing, and the first account reads get-job-output and downloads the archive. A second order
+due, PUTs two parts, completes it with a listing, and the first account reads get-job-output and downloads the archive, a file of that
+tar.gz alone refused. The failed order's output is a plain output.tar whose listing names each file's offset, and one file of it is
+read alone by the byte range get-job-output answers (spec#389). A second order
 resumes from `orders/<order>/` (the node is told to unpack it). An order failed by a JobFailed saying output_follows has its output stored the same
 way, and one that says nothing has none. The outputs are forgotten, the object deleted, the store left empty.
 Last the bucket's CORS allows PUT and GET from windlet.io alone and exposes ETag, and a URL whose signed expiry was changed opens nothing.
@@ -26,8 +28,10 @@ import atexit
 import base64
 import datetime
 import hashlib
+import io
 import json
 import os
+import tarfile
 import time
 import urllib.parse
 import uuid
@@ -310,6 +314,10 @@ s, body, _ = raw("GET", output["url"])
 if s != 200 or body != part_one + part_two:
     fail(f"the renter's download of the output is not the parts uploaded: {s}")
 print(f"ok: the node uploaded the output in two parts and the renter downloaded {output['bytes']} bytes with its URL")
+s, r = query(owner, f"get-job-output?order={order}&path=checkpoint.pt", owner_key)
+if s != 404 or "FILE_NOT_FOUND" not in json.dumps(r):
+    fail(f"a file of an output.tar.gz was answered alone: {s} {r}")
+print("ok: an output stored as one tar.gz is read whole, a file of it alone refused (spec#389)")
 s, r = query(stranger, f"get-job-output?order={order}", stranger_key)
 if s != 404:
     fail(f"another account read the output: {s}")
@@ -330,16 +338,40 @@ place(failed, owner, owner, node_id, node_name)
 ok(owner, "report-facts", "ReportFacts", {"TenantId": owner, "Node": node_name, "Facts": [
     fact("JobStarted", failed), fact("JobFailed", failed, {"job": failed, "reason": "the container engine says its container failed", "output_follows": True})]}, node_key)
 eventually("a failed job's output pending", lambda: query(owner, f"get-job-output?order={failed}", owner_key)[1].get("state") == "pending")
-ok(owner, "begin-job-output", "BeginJobOutput", {"TenantId": owner, "Order": failed}, node_key)
+ok(owner, "begin-job-output", "BeginJobOutput", {"TenantId": owner, "Order": failed, "Archive": "output.tar"}, node_key)
 s, part = query(owner, f"get-job-output-part?order={failed}&part=1", node_key)
 if s != 200:
     fail(f"get-job-output-part answered {s} for a failed job's output: {part}")
-s, _, headers = raw("PUT", part["url"], b"what the job left")
+left = {"left.txt": b"what the job left", "run/losses.json": b"[0.9,0.4,0.2]"}
+packed = io.BytesIO()
+with tarfile.open(fileobj=packed, mode="w", format=tarfile.GNU_FORMAT) as t:
+    for name, body in left.items():
+        info = tarfile.TarInfo(name)
+        info.size = len(body)
+        t.addfile(info, io.BytesIO(body))
+with tarfile.open(fileobj=io.BytesIO(packed.getvalue())) as t:
+    listed = [{"Path": m.name, "Bytes": m.size, "Offset": m.offset_data} for m in t.getmembers()]
+s, _, headers = raw("PUT", part["url"], packed.getvalue())
 if s != 200 or "ETag" not in headers:
     fail(f"the store refused a failed job's output: {s} {headers}")
 ok(owner, "complete-job-output", "CompleteJobOutput", {"TenantId": owner, "Order": failed, "Parts": [{"Number": 1, "ETag": headers["ETag"]}],
-                                                          "Files": [{"Path": "left.txt", "Bytes": 17}], "FilesTruncated": False, "Seconds": 1}, node_key)
-eventually("a failed job's output stored", lambda: query(owner, f"get-job-output?order={failed}", owner_key)[1].get("state") == "stored")
+                                                          "Files": listed, "FilesTruncated": False, "Seconds": 1}, node_key)
+plain = eventually("a failed job's output stored", lambda: (lambda sr: sr[1] if sr[1].get("state") == "stored" else None)(query(owner, f"get-job-output?order={failed}", owner_key)))
+if plain.get("archive") != "output.tar" or not urllib.parse.urlsplit(plain["url"]).path.endswith(f"/orders/{failed}/output.tar"):
+    fail(f"a plain tar output reads {plain.get('archive')} at {urllib.parse.urlsplit(plain['url']).path}")
+s, one = query(owner, f"get-job-output?order={failed}&path=run/losses.json", owner_key)
+if s != 200 or one.get("file", {}).get("bytes") != len(left["run/losses.json"]) or not one["file"].get("range"):
+    fail(f"get-job-output with a path answered {s}: {one}")
+s, body, _ = raw("GET", one["url"], headers={"Range": f"bytes={one['file']['range']}"})
+if s != 206 or body != left["run/losses.json"]:
+    fail(f"the store's byte range of one file is not that file: {s} {body[:80]}")
+s, r = query(owner, f"get-job-output?order={failed}&path=nothing.json", owner_key)
+if s != 404 or "FILE_NOT_FOUND" not in json.dumps(r):
+    fail(f"a file the output does not list was answered: {s} {r}")
+s, r = query(stranger, f"get-job-output?order={failed}&path=run/losses.json", stranger_key)
+if s != 404:
+    fail(f"another account read one file of the output: {s}")
+print("ok: an output packed as a plain output.tar answers one file's byte range, which the store serves alone, and refuses a file it does not list or another account (spec#389)")
 silent, s, r = run_order(owner, owner_key, owner, node_id, node_name, DiskBytes=own["disk_bytes"])
 if s != 201:
     fail(f"run-job refused an order with its card's disk: {s} {r}")
