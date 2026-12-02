@@ -248,7 +248,8 @@ def chunk(seq, text, last=False):
     return {"Seq": seq, "Stream": "out", "At": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "Text": text, "DroppedBytes": 0, "Last": last}
 
 
-command(renter, "report-logs", "ReportLogs", {"TenantId": renter, "Node": NODE, "Logs": [{"Order": order, "Chunks": [chunk(1, "two\n"), chunk(0, "one\n")]}]}, node_key)
+TRAINING_LINE = 'windlet-training/1 {"step": 10, "loss": 0.5, "val_loss": 0.6}\n'
+command(renter, "report-logs", "ReportLogs", {"TenantId": renter, "Node": NODE, "Logs": [{"Order": order, "Chunks": [chunk(1, "two\n" + TRAINING_LINE), chunk(0, "one\n")]}]}, node_key)
 command(renter, "report-logs", "ReportLogs", {"TenantId": renter, "Node": NODE, "Logs": [{"Order": order, "Chunks": [chunk(2, "done\n", last=True)]}]}, node_key)
 told = eventually("the renter's stream telling OrderLogs", lambda: len(page.of("OrderLogs", logs_since)) >= 2 and page.of("OrderLogs", logs_since), seconds=15)
 for _, frame_id, e in told:
@@ -257,7 +258,7 @@ for _, frame_id, e in told:
     if set(e.get("data") or {}) != {"order", "lines", "dropped_bytes", "last"} or e["data"]["order"] != order:
         fail(f"OrderLogs is not the order's lines: {e}")
 heard_lines = [(l["seq"], l["text"]) for _, _, e in told for l in e["data"]["lines"]]
-if heard_lines != [(0, "one\n"), (1, "two\n"), (2, "done\n")]:
+if heard_lines != [(0, "one\n"), (1, "two\n" + TRAINING_LINE), (2, "done\n")]:
     fail(f"OrderLogs did not tell the lines in seq order, each once: {heard_lines}")
 if [e["data"]["last"] for _, _, e in told] != [False, True]:
     fail(f"OrderLogs did not say the run's last line with it: {[e['data'] for _, _, e in told]}")
