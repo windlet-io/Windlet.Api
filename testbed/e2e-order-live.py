@@ -248,6 +248,9 @@ def chunk(seq, text, last=False):
     return {"Seq": seq, "Stream": "out", "At": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "Text": text, "DroppedBytes": 0, "Last": last}
 
 
+TRAINING_LINE = 'windlet-training/1 {"step": 10, "loss": 0.5, "val_loss": 0.6}\n'
+
+
 def training_days(value=None):
     """The platform's setting jobs.training_days, as an administrator reads it; set to value when one is given."""
     admin = {"X-Api-Key": PLATFORM_KEY, "X-On-Behalf-Of": "admin:e2e-admin-testbed", "Content-Type": "application/cloudevents+json"}
@@ -262,15 +265,24 @@ def training_days(value=None):
 
 
 def put_days_back(value):
+    try:
+        restore_days(value)
+    except Exception as e:
+        print(f"WARNING: jobs.training_days may not be back at {value}: {type(e).__name__} {e}; set it by hand", flush=True)
+
+
+def restore_days(value):
     s, r = training_days(value)
     if s != 201:
         print(f"WARNING: jobs.training_days could not be put back to {value}: {s} {str(r)[:200]}; set it by hand", flush=True)
+        return
+    if store_days() in (value, None):
         return
     # The store takes the value with the next training line, so the lane's order sends one more before its account goes.
     envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-order-live", "type": "ReportLogs", "datacontenttype": "application/json", "dataschema": "report-logs/1.0",
                 "data": {"TenantId": renter, "Node": NODE, "Logs": [{"Order": order, "Chunks": [chunk(3, TRAINING_LINE)]}]}}
     http("POST", f"{API}/api/best/tenants/{renter}/commands", envelope, headers={"X-Api-Key": node_key, "Content-Type": "application/cloudevents+json"})
-    for _ in range(20):
+    for _ in range(60):
         if store_days() == value:
             return
         time.sleep(0.5)
@@ -293,7 +305,6 @@ s, r = training_days(days)
 if s != 201:
     fail(f"set-platform-setting answered {s} to jobs.training_days {days}: {str(r)[:300]}")
 
-TRAINING_LINE = 'windlet-training/1 {"step": 10, "loss": 0.5, "val_loss": 0.6}\n'
 command(renter, "report-logs", "ReportLogs", {"TenantId": renter, "Node": NODE, "Logs": [{"Order": order, "Chunks": [chunk(1, "two\n" + TRAINING_LINE), chunk(0, "one\n")]}]}, node_key)
 command(renter, "report-logs", "ReportLogs", {"TenantId": renter, "Node": NODE, "Logs": [{"Order": order, "Chunks": [chunk(2, "done\n", last=True)]}]}, node_key)
 told = eventually("the renter's stream telling OrderLogs", lambda: len(page.of("OrderLogs", logs_since)) >= 2 and page.of("OrderLogs", logs_since), seconds=15)
