@@ -75,6 +75,7 @@ public class JobLogsTests
             Assert.That((page.GetProperty("next").GetInt64(), page.GetProperty("complete").GetBoolean(), page.GetProperty("dropped_bytes").GetInt64()), Is.EqualTo((2L, true, 128L)), "what the node dropped is told, training lines among it");
             Assert.That(page.GetProperty("kept_until").GetDateTime(), Is.EqualTo(_factory.Market.Order(_order)!.PlacedAt!.Value.AddDays(365)).Within(TimeSpan.FromSeconds(1)), "a year, not the logs' week");
         });
+        Assert.That(_factory.Telemetry.Published.Single().TrainingDays, Is.EqualTo(365), "told to what keeps them");
         var rest = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-job-training?order={_order}&after=0&limit=1"));
         Assert.That((rest.GetProperty("lines").EnumerateArray().Single().GetProperty("seq").GetInt64(), rest.GetProperty("complete").GetBoolean()), Is.EqualTo((2L, false)), "a full page may have more after it");
 
@@ -82,6 +83,22 @@ public class JobLogsTests
         using var otherAgent = _factory.WithKey(await Testbed.KeyFor(_factory, other));
         var refused = await otherAgent.GetAsync($"/api/best/tenants/{other}/queries/get-job-training?order={_order}");
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "another account is told there is no such order");
+    }
+
+    [Test]
+    public async Task How_long_training_lines_are_kept_is_a_platform_setting_told_with_them_and_read_back()
+    {
+        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
+        var set = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "jobs.training_days", Value = 30 }));
+        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
+
+        await Report(new { Order = _order, Chunks = new[] { Chunk(0, "no training here\n") } });
+        await Report(new { Order = _order, Chunks = new[] { Chunk(1, "windlet-training/1 {\"step\": 1, \"loss\": 2}\n") } });
+        await Report(new { Order = _order, Chunks = new[] { Chunk(2, "", last: true) } });
+        Assert.That(_factory.Telemetry.Published.Select(p => p.TrainingDays), Is.EqualTo(new int?[] { null, 30, 30 }), "stamped where Windlet.Telemetry keeps some of it as training");
+
+        var page = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-job-training?order={_order}"));
+        Assert.That(page.GetProperty("kept_until").GetDateTime(), Is.EqualTo(_factory.Market.Order(_order)!.PlacedAt!.Value.AddDays(30)).Within(TimeSpan.FromSeconds(1)));
     }
 
     [Test]
@@ -206,6 +223,9 @@ public class JobLogsTests
         var at = new DateTime(2026, 11, 7, 12, 0, 0, 250, DateTimeKind.Utc);
         var (properties, body) = Windlet.Bus.RabbitMq.RabbitMqLogsBus.Message(new JobLogs("acct", "o-1", [new LogChunk(9_000_000_000L, "err", at, "x\n", 12, true)]));
         Assert.That(properties.Type, Is.EqualTo(Windlet.Bus.RabbitMq.RabbitMqLogsBus.LogsType));
+        Assert.That(System.Text.Json.Nodes.JsonNode.Parse(body)!["trainingDays"], Is.Null, "none told, none written");
+        var told = Windlet.Bus.RabbitMq.RabbitMqLogsBus.Message(new JobLogs("acct", "o-1", [new LogChunk(1, "out", at, "x\n", 0, true)], 30)).Body;
+        Assert.That(System.Text.Json.Nodes.JsonNode.Parse(told)!["trainingDays"]!.GetValue<int>(), Is.EqualTo(30));
         var read = Windlet.Bus.RabbitMq.RabbitMqLogsFeed.Read(body)!;
         Assert.That((read.TenantId, read.Order), Is.EqualTo(("acct", "o-1")));
         Assert.That(read.Chunks.Single(), Is.EqualTo(new LogChunk(9_000_000_000L, "err", at, "x\n", 12, true)));

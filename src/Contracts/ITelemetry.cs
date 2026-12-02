@@ -7,8 +7,11 @@ namespace Windlet.Contracts;
 /// </summary>
 public sealed record LogChunk(long Seq, string Stream, DateTime At, string Text, long DroppedBytes, bool Last);
 
-/// <summary>One order's chunks since its node last sent, under the account that ordered the job: never the node's.</summary>
-public sealed record JobLogs(string TenantId, string Order, IReadOnlyList<LogChunk> Chunks);
+/// <summary>
+/// One order's chunks since its node last sent, under the account that ordered the job: never the node's. Where they hold training
+/// lines or the run's end, the days the platform keeps training lines (its setting jobs.training_days), which Windlet.Telemetry keeps them by.
+/// </summary>
+public sealed record JobLogs(string TenantId, string Order, IReadOnlyList<LogChunk> Chunks, int? TrainingDays = null);
 
 /// <summary>
 /// The jobs' logs on their own fan-out exchange (<see cref="Model.AppSettings.LogsExchange"/>), apart from the readings, so

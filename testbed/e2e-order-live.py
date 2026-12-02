@@ -25,7 +25,7 @@ import time
 import urllib.parse
 import uuid
 
-from e2e_support import API, ES, INDEX, LOGS_STREAM, MARKET_QUEUE, QUEUE, RABBIT, TELEMETRY_ES, Cleanup, delete_by_query, fail, http, new_account, require_consumer, sweep
+from e2e_support import API, ES, INDEX, LOGS_STREAM, MARKET_QUEUE, PLATFORM, PLATFORM_KEY, QUEUE, RABBIT, TELEMETRY_ES, TRAINING_STREAM, Cleanup, delete_by_query, fail, http, new_account, require_consumer, sweep
 
 last_ms = 0
 NODE = "e2e-order-live"
@@ -248,6 +248,35 @@ def chunk(seq, text, last=False):
     return {"Seq": seq, "Stream": "out", "At": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "Text": text, "DroppedBytes": 0, "Last": last}
 
 
+def training_days(value=None):
+    """The platform's setting jobs.training_days, as an administrator reads it; set to value when one is given."""
+    admin = {"X-Api-Key": PLATFORM_KEY, "X-On-Behalf-Of": "admin:e2e-admin-testbed", "Content-Type": "application/cloudevents+json"}
+    if value is not None:
+        envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-order-live", "type": "SetPlatformSetting", "datacontenttype": "application/json",
+                    "dataschema": "set-platform-setting/1.0", "data": {"Name": "jobs.training_days", "Value": value}}
+        return http("POST", f"{API}/api/best/tenants/{PLATFORM}/commands", envelope, headers=admin)
+    s, r = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/get-platform-settings", headers=admin)
+    if s != 200:
+        fail(f"get-platform-settings answered {s}")
+    return next(x["value"] for x in r["settings"] if x["name"] == "jobs.training_days")
+
+
+def put_days_back(value):
+    s, r = training_days(value)
+    if s != 201:
+        print(f"WARNING: jobs.training_days could not be put back to {value}: {s} {str(r)[:200]}; set it by hand", flush=True)
+
+
+# A value the platform does not hold, and longer, so nothing the testbed keeps is let go while it is in force.
+found_days = training_days()
+days = max(int(found_days), 365) + 1
+if days > 3650:
+    fail(f"jobs.training_days is {found_days}, its most: no longer value to try")
+atexit.register(put_days_back, found_days)
+s, r = training_days(days)
+if s != 201:
+    fail(f"set-platform-setting answered {s} to jobs.training_days {days}: {str(r)[:300]}")
+
 TRAINING_LINE = 'windlet-training/1 {"step": 10, "loss": 0.5, "val_loss": 0.6}\n'
 command(renter, "report-logs", "ReportLogs", {"TenantId": renter, "Node": NODE, "Logs": [{"Order": order, "Chunks": [chunk(1, "two\n" + TRAINING_LINE), chunk(0, "one\n")]}]}, node_key)
 command(renter, "report-logs", "ReportLogs", {"TenantId": renter, "Node": NODE, "Logs": [{"Order": order, "Chunks": [chunk(2, "done\n", last=True)]}]}, node_key)
@@ -292,7 +321,14 @@ kept = eventually("get-job-training reading the run's training line after its lo
 s, other = http("GET", f"{API}/api/best/tenants/{stranger}/queries/get-job-training?order={order}", headers={"X-Api-Key": stranger_key})
 if s != 404:
     fail(f"the stranger read the team's training: {s} {other}")
-print(f"ok: with its logs let go, get-job-training still reads the run's training line alone under its seq and its last piece, kept until {kept['kept_until']}; the stranger is told there is no such order")
+kept_for = (datetime.datetime.fromisoformat(kept["kept_until"]) - datetime.datetime.now(datetime.timezone.utc)).total_seconds() / 86400
+if not days - 1 < kept_for <= days:
+    fail(f"get-job-training says the training is kept {kept_for:.2f} days more, not jobs.training_days' {days}")
+s, held = http("GET", f"{TELEMETRY_ES}/_ilm/policy/{TRAINING_STREAM}")
+if s != 200 or held[TRAINING_STREAM]["policy"]["phases"]["delete"]["min_age"] != f"{days}d":
+    fail(f"the telemetry store does not keep the training lines {days} days: {s} {str(held)[:300]}")
+print(f"ok: with its logs let go, get-job-training still reads the run's training line alone under its seq and its last piece, kept until {kept['kept_until']}, "
+      f"the {days} days an administrator set, as the store keeps them; the stranger is told there is no such order")
 
 command(renter, "report-facts", "ReportFacts", {"TenantId": renter, "Node": NODE, "Facts": [fact("JobFinished", order, NODE, {"exit_code": 0})]}, node_key)
 eventually("the renter's stream telling JobFinished", lambda: page.fact("JobFinished", order))

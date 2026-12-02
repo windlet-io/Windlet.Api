@@ -29,7 +29,9 @@ public sealed class RabbitMqLogsBus(AppSettings settings, ILogger<RabbitMqLogsBu
                 ["seq"] = c.Seq, ["stream"] = c.Stream, ["at"] = c.At.ToUniversalTime().ToString("O"), ["text"] = c.Text,
                 ["droppedBytes"] = c.DroppedBytes, ["last"] = c.Last
             });
-        var body = JsonSerializer.SerializeToUtf8Bytes(new JsonObject { ["tenantId"] = logs.TenantId, ["order"] = logs.Order, ["chunks"] = chunks });
+        var message = new JsonObject { ["tenantId"] = logs.TenantId, ["order"] = logs.Order, ["chunks"] = chunks };
+        if (logs.TrainingDays is { } days) message["trainingDays"] = days;
+        var body = JsonSerializer.SerializeToUtf8Bytes(message);
         return (new BasicProperties { Persistent = true, ContentType = "application/json", Type = LogsType }, body);
     }
 

@@ -26,7 +26,7 @@ public static class JobQueries
 
     private static QueryResult NotFound(string order) => QueryResult.Missing("ORDER_NOT_FOUND", $"No order {order} on this account. get-orders lists them.");
 
-    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, ITelemetryReader telemetry, AppSettings settings)
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, ITelemetryReader telemetry, IDataReader reader, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-job-logs",
@@ -96,7 +96,7 @@ public static class JobQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-job-training",
             Version: "1.0",
-            Description: $"An order's training as its job printed it, kept {settings.TrainingDays} days from when it was written, long after get-job-logs lets its logs go ({settings.LogsDays} days): the pieces of its standard output that held {TemplateContract.LinePrefix}lines (get-contract's training line), each with only those whole lines, at most {TemplateContract.LineMaxChars} characters each, under the seq get-job-logs reads it by, in order. Read it to chart or compare a run's loss and val_loss once it ended; follow a running one with get-job-logs. A line its node cut across two pieces is not kept, so an image prints each training line in one write, its newline included. Lines that landed before the platform kept them apart (2026-12-02) are not here: a run that ended before reads none, and one running then reads only its later lines, its earlier ones in get-job-logs while those last. Parameters: order (its id); after, the seq of the last piece read, for the pieces after it (next in the answer is the one to send); limit, at most 2000 (default 2000). complete is true once the job's last piece has landed, or the order ended past the time its node may still send, and this page is short of its limit; dropped_bytes is what the node dropped past the run's bound, training lines among them. kept_until is when its first lines may be let go, null before the order is placed. An order of another account, or none, answers ORDER_NOT_FOUND.",
+            Description: $"An order's training as its job printed it, kept for days the platform sets (kept_until says until when), long after get-job-logs lets its logs go ({settings.LogsDays} days): the pieces of its standard output that held {TemplateContract.LinePrefix}lines (get-contract's training line), each with only those whole lines, at most {TemplateContract.LineMaxChars} characters each, under the seq get-job-logs reads it by, in order. Read it to chart or compare a run's loss and val_loss once it ended; follow a running one with get-job-logs. A line its node cut across two pieces is not kept, so an image prints each training line in one write, its newline included. Lines that landed before the platform kept them apart (2026-12-02) are not here: a run that ended before reads none, and one running then reads only its later lines, its earlier ones in get-job-logs while those last. Parameters: order (its id); after, the seq of the last piece read, for the pieces after it (next in the answer is the one to send); limit, at most 2000 (default 2000). complete is true once the job's last piece has landed, or the order ended past the time its node may still send, and this page is short of its limit; dropped_bytes is what the node dropped past the run's bound, training lines among them. kept_until is when its first lines may be let go, as the platform's setting stands at this read, null before the order is placed. An order of another account, or none, answers ORDER_NOT_FOUND.",
             ParametersSchema: $$"""
                 {
                   "description": "An order's job's training lines, kept past its logs, a page at a time.",
@@ -135,6 +135,8 @@ public static class JobQueries
                 if (order is null || !string.Equals(order.AccountId, tenant, StringComparison.Ordinal)) return NotFound(id);
                 var (trainingRead, page) = await telemetry.TryGetTrainingAsync(tenant, order.Id, after, limit);
                 if (!trainingRead) return Unreadable("training");
+                var (settingsRead, set) = await reader.TryGetPlatformSettingsAsync();
+                if (!settingsRead) return Unreadable("platform's settings");
                 var complete = (page.LastLanded || order.EndedAt is { } ended && DateTime.UtcNow - ended > MarketCommands.LogsAfterEnd) && page.Lines.Count < limit;
                 return QueryResult.Ok(new
                 {
@@ -143,7 +145,7 @@ public static class JobQueries
                     next = page.Lines.Count > 0 ? page.Lines[^1].Seq : after,
                     complete,
                     dropped_bytes = page.DroppedBytes,
-                    kept_until = order.PlacedAt?.AddDays(settings.TrainingDays)
+                    kept_until = order.PlacedAt?.AddDays(PlatformSettings.Value(set, PlatformSettings.JobsTrainingDays))
                 });
             }));
 

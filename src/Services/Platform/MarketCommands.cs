@@ -738,6 +738,13 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             if (chunks.Count == 0) throw new InvalidPayloadException($"Logs: order {orderId} carries no chunk.", new { field = "Logs", order = orderId });
             batches.Add(new JobLogs(order.AccountId, order.Id, chunks));
         }
+        if (batches.Any(HoldsTraining))
+        {
+            var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
+            if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
+            var days = (int)PlatformSettings.Value(set, PlatformSettings.JobsTrainingDays);
+            batches = batches.ConvertAll(b => HoldsTraining(b) ? b with { TrainingDays = days } : b);
+        }
         try
         {
             foreach (var batch in batches) await logs.PublishAsync(batch);
@@ -748,6 +755,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new PlatformUnavailableException("The platform could not take the logs; send them again in a moment.");
         }
     }
+
+    /// <summary>Whether Windlet.Telemetry may keep some of these chunks as training: one that holds a training line, or the run's last.</summary>
+    private static bool HoldsTraining(JobLogs logs) =>
+        logs.Chunks.Any(c => c.Last || c.Text.Contains(TemplateContract.LinePrefix, StringComparison.Ordinal));
 
     /// <summary>A whole number the schema already held to zero or more; 0 when it was not sent.</summary>
     private static long Whole(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<double>(out var d) ? (long)d : 0;

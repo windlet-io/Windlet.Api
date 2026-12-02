@@ -144,7 +144,7 @@ public class Program
             MarketBoardQueries.RegisterWith(endpoint, market, sp.GetRequiredService<IDataReader>());
             GatewayQueries.RegisterWith(endpoint, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<Windlet.Services.Platform.KeyUses>(), settings, sp.GetRequiredService<TimeProvider>());
             FleetQueries.RegisterWith(endpoint, market, settings);
-            JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), settings);
+            JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), sp.GetRequiredService<IDataReader>(), settings);
             RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>(), sp.GetRequiredService<StackCatalogue>());
             StorageQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IStorageStore>(), sp.GetRequiredService<IObjectStore>(), sp.GetRequiredService<IDataReader>());
             StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), settings);
