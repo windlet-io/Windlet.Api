@@ -49,7 +49,7 @@ public sealed record LogOrder(string Column, bool Ascending)
 }
 
 /// <summary>
-/// This platform's stream in the log store (telemetry, never a read model): what the services logged, kept 14 days. Success
+/// This platform's stream in the log store (telemetry, never a read model): what the services logged, kept 90 days. Success
 /// false means the store did not answer, never that nothing was logged; a stream not made yet is an honest empty answer.
 /// </summary>
 public interface ILogStoreReader

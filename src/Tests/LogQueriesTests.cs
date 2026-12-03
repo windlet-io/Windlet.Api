@@ -110,7 +110,7 @@ public class LogQueriesTests
     [TestCase("from", "yesterday", "from")]
     [TestCase("to", "soon", "to")]
     [TestCase("from", "2026-11-02T00:00:00Z", "before")]
-    [TestCase("from", "2026-10-01T00:00:00Z", "15 days")]
+    [TestCase("from", "2026-07-01T00:00:00Z", "91 days")]
     [TestCase("service", "Pricing Service", "service")]
     [TestCase("excludeService", "a b", "excludeService")]
     [TestCase("level", "Debug", "level")]
@@ -195,10 +195,10 @@ public class LogQueriesTests
     }
 
     [Test]
-    public async Task A_window_of_15_days_is_taken()
+    public async Task A_window_of_91_days_is_taken()
     {
         var (endpoint, _) = Bench();
-        var result = await Read(endpoint, "get-log-summary", ("from", "2026-10-17T12:00:00Z"), ("to", "2026-11-01T12:00:00Z"));
+        var result = await Read(endpoint, "get-log-summary", ("from", "2026-08-02T12:00:00Z"), ("to", "2026-11-01T12:00:00Z"));
         Assert.That(result.IsError, Is.False, result.ErrorMessage);
     }
 
