@@ -70,8 +70,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     public const string ReportNodeLogs = "report-node-logs";
     public static readonly string[] NodeLogsFields = ["TenantId", "Node", "Lines"];
 
-    /// <summary>A node's line is of now, give or take its clock and an outage: the store keeps 14 days, and nothing later than the next day is a line yet.</summary>
-    private static readonly TimeSpan NodeLineOldest = TimeSpan.FromDays(15);
+    /// <summary>A node's line is of now, give or take its clock and an outage: the store keeps 90 days, and nothing later than the next day is a line yet.</summary>
+    private static readonly TimeSpan NodeLineOldest = TimeSpan.FromDays(91);
     private static readonly TimeSpan NodeLineLatest = TimeSpan.FromDays(1);
 
     /// <summary>The longest line of a node, in characters, measured as it is kept: after normalisation, which can lengthen it.</summary>
@@ -670,7 +670,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 || !DateTimeOffset.TryParse(rawAt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at))
                 throw new InvalidPayloadException("Lines: each line has its At and its Level.", new { field = "Lines" });
             if (at.UtcDateTime < now - NodeLineOldest || at.UtcDateTime > now + NodeLineLatest)
-                throw new InvalidPayloadException("Lines: a line's At is more than 15 days old or more than a day ahead. Set the machine's clock.", new { field = "Lines" });
+                throw new InvalidPayloadException("Lines: a line's At is more than 91 days old or more than a day ahead. Set the machine's clock.", new { field = "Lines" });
             var message = CleanLine(Text(line, "Message"));
             if (message.Length == 0) throw new InvalidPayloadException("Lines: a line's Message has no text.", new { field = "Lines" });
             if (message.Length > NodeLineLongest) throw new InvalidPayloadException($"Lines: a line's Message is {NodeLineLongest} characters at most, once normalised.", new { field = "Lines" });

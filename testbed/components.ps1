@@ -84,7 +84,7 @@ $Infra = @(
 function Start-LogsCollector {
     $store = 'http://localhost:5188'
     $dir = Join-Path $PSScriptRoot 'logs-store'
-    Invoke-RestMethod -Method Put -Uri "$store/_ilm/policy/logs-14d" -ContentType 'application/json' -InFile (Join-Path $dir 'ilm-policy.json') | Out-Null
+    Invoke-RestMethod -Method Put -Uri "$store/_ilm/policy/logs-90d" -ContentType 'application/json' -InFile (Join-Path $dir 'ilm-policy.json') | Out-Null
     Invoke-RestMethod -Method Put -Uri "$store/_component_template/logs-ecs" -ContentType 'application/json' -InFile (Join-Path $dir 'component-template.json') | Out-Null
     Invoke-RestMethod -Method Put -Uri "$store/_index_template/logs-windlet" -ContentType 'application/json' -Body '{"index_patterns":["logs-windlet"],"data_stream":{},"composed_of":["logs-ecs"],"priority":200}' | Out-Null
     docker exec rabbitmq rabbitmqctl add_user $LogsUser $LogsPassword 2>$null | Out-Null

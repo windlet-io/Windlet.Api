@@ -65,6 +65,17 @@ public class NodeLogsTests
     }
 
     [Test]
+    public async Task A_line_from_before_an_outage_the_store_still_keeps_is_taken_and_one_older_than_it_keeps_is_refused()
+    {
+        // The store keeps 90 days: a node back after a month away still reports what it logged while it was cut off.
+        var kept = await Report(Line(at: At.AddDays(-30).ToString("O")));
+        Assert.That(kept.StatusCode, Is.EqualTo(HttpStatusCode.Created), await kept.Content.ReadAsStringAsync());
+        var gone = await Report(Line(at: At.AddDays(-92).ToString("O")));
+        Assert.That(gone.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), await gone.Content.ReadAsStringAsync());
+        Assert.That(await gone.Content.ReadAsStringAsync(), Does.Contain("more than 91 days old"));
+    }
+
+    [Test]
     public async Task A_line_is_as_long_as_it_is_once_normalised()
     {
         var sent = await Report(Line(new string('\u0344', 8192)));
