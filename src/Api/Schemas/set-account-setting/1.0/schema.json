@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account's id, as the admin feed's facts and get-fleet name it." },
-    "Name": { "type": "string", "enum": ["registry.quota_bytes"], "description": "The setting, as get-account-settings lists it." },
+    "Name": { "type": "string", "enum": ["registry.quota_bytes", "storage.keep_days"], "description": "The setting, as get-account-settings lists it." },
     "Value": { "type": ["integer", "string"], "description": "The account's own value: a whole number in the setting's unit (bytes for registry.quota_bytes: 107374182400 is 100 GiB), as a JSON integer or its digits, or default to give the account the platform's value again." }
   },
   "required": ["TenantId", "Name", "Value"],

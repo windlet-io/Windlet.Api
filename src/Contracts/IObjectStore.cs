@@ -24,10 +24,14 @@ public interface IObjectStore
     Task<IReadOnlyList<ObjectInfo>> ListAsync(string prefix, CancellationToken ct = default);
 }
 
-public sealed record StoredObject(string Key, long Bytes, DateTime StoredAt, string Upload = "");
+/// <summary>An object of the account's: its key, bytes, when it was stored, the upload that stored it and its own value of how long it is kept (spec#390), null for none.</summary>
+public sealed record StoredObject(string Key, long Bytes, DateTime StoredAt, string Upload = "", int? KeepDays = null, DateTime? KeepUntil = null);
 
-/// <summary>An order's stored output: its bytes, and the files its node listed in it, cut when that list was (spec#357).</summary>
-public sealed record StoredOutput(string Order, long Bytes, IReadOnlyList<Model.Platform.OutputFile>? Files = null, bool FilesTruncated = false);
+/// <summary>An order's stored output: its bytes, and the files its node listed in it, cut when that list was (spec#357); when it was stored and its own value of how long it is kept (spec#390).</summary>
+public sealed record StoredOutput(string Order, long Bytes, IReadOnlyList<Model.Platform.OutputFile>? Files = null, bool FilesTruncated = false, DateTime? StoredAt = null, int? KeepDays = null, DateTime? KeepUntil = null);
+
+/// <summary>Something an account stores that may expire (spec#390), whichever account: an object by its Key or an order's output by its Order, with when it was stored and its own value of how long it is kept.</summary>
+public sealed record KeptItem(string Account, string? Key, string? Order, string Upload, DateTime StoredAt, int? KeepDays, DateTime? KeepUntil);
 
 public interface IStorageStore
 {
@@ -36,4 +40,11 @@ public interface IStorageStore
     Task<(bool Success, long ObjectBytes)> TryGetObjectBytesAsync(string tenantId);
     Task<(bool Success, long OutputBytes)> TryGetOutputBytesAsync(string tenantId);
     Task<(bool Success, IReadOnlyList<StoredOutput> Outputs)> TryListOutputsAsync(string tenantId, int limit);
+    /// <summary>
+    /// Across every account, what may expire (spec#390), at most <paramref name="most"/> objects and as many outputs: with
+    /// <paramref name="everything"/>, all that is stored; else only what holds a value of its own or belongs to one of <paramref name="accounts"/>.
+    /// </summary>
+    Task<(bool Success, IReadOnlyList<KeptItem> Items)> TryListKeptAsync(bool everything, IReadOnlyCollection<string> accounts, int most);
+    /// <summary>Every account that holds its own value of a platform setting, with that value as it was set.</summary>
+    Task<(bool Success, IReadOnlyDictionary<string, string> Values)> TryGetAccountValuesAsync(string setting);
 }

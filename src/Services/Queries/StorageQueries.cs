@@ -12,6 +12,9 @@ public static class StorageQueries
 
     public const int FileNamesMax = 16;
 
+    /// <summary>The most objects, and as many outputs, list-expiring-storage weighs in one read: past it the first to expire are swept and the rest read after.</summary>
+    public const int ListedMost = 10_000;
+
     /// <summary>The names files_named asks for, or why they are none get-storage can match: a name is a file's own, never a path.</summary>
     internal static (HashSet<string>? Names, string? Refusal) FileNames(string? asked)
     {
@@ -30,6 +33,8 @@ public static class StorageQueries
     {
         if (!settings.Storage.Enabled) return;
 
+        Task<StorageExpiry.Defaults?> KeepOf(string tenant) => StorageExpiry.ReadAsync(reader.TryGetPlatformSettingsAsync, () => reader.TryGetTenantSettingsAsync(tenant));
+
         async Task<(bool Read, long Quota, long UrlSeconds)> PlatformAsync()
         {
             var (read, set) = await reader.TryGetPlatformSettingsAsync();
@@ -39,7 +44,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-storage",
             Version: "1.0",
-            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at), in key order, with used_bytes (its objects and the outputs of its orders), open_uploads_bytes (on the first page: what its open uploads hold, apart from used_bytes, and counted against the quota by request-upload: get-open-uploads lists them), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). On the first page, outputs: the orders whose output is stored, the newest order first, each with its order and bytes, at most limit of them (get-orders' output_state says which others are stored); get-job-output reads one and forget-job-output deletes it. files_named: file names, comma-separated (at most 16, each 1 to 256 UTF-16 code units with no / and no space at its ends, and not . or ..), such as the loads of get-templates' servers or a template's resume_file: each output then lists, in files, its files whose name (the last part of the path) is one of them, with files_truncated when its node's list was cut, so one read finds which outputs hold a model to load or a run to continue, however many there are.",
+            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at, and expires_at with expiry: when the platform deletes it and whose value decides, own, account or platform, spec#390; expires_at null keeps it until it is deleted, and set-expiry changes it), in key order, with used_bytes (its objects and the outputs of its orders), open_uploads_bytes (on the first page: what its open uploads hold, apart from used_bytes, and counted against the quota by request-upload: get-open-uploads lists them), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). On the first page, outputs: the orders whose output is stored, the newest order first, each with its order, bytes, stored_at, expires_at and expiry, at most limit of them (get-orders' output_state says which others are stored); get-job-output reads one and forget-job-output deletes it. files_named: file names, comma-separated (at most 16, each 1 to 256 UTF-16 code units with no / and no space at its ends, and not . or ..), such as the loads of get-templates' servers or a template's resume_file: each output then lists, in files, its files whose name (the last part of the path) is one of them, with files_truncated when its node's list was cut, so one read finds which outputs hold a model to load or a run to continue, however many there are.",
             ParametersSchema: """
                 {
                   "description": "The account's objects, a page at a time.",
@@ -57,13 +62,13 @@ public static class StorageQueries
                     "type": "object",
                     "required": ["objects", "used_bytes", "open_uploads_bytes", "quota_bytes", "over_quota", "next"],
                     "properties": {
-                      "objects": { "type": "array", "items": { "type": "object", "properties": { "key": { "type": "string" }, "bytes": { "type": "integer" }, "stored_at": { "type": "string", "format": "date-time" } } } },
+                      "objects": { "type": "array", "items": { "type": "object", "properties": { "key": { "type": "string" }, "bytes": { "type": "integer" }, "stored_at": { "type": "string", "format": "date-time" }, "expires_at": { "type": ["string", "null"], "format": "date-time", "description": "When the platform deletes it; null keeps it until it is deleted" }, "expiry": { "type": "string", "enum": ["own", "account", "platform"], "description": "Whose value decides: its own (set-expiry, request-upload's KeepDays), the account's or the platform's storage.keep_days" } } } },
                       "used_bytes": { "type": "integer", "description": "What its objects and the outputs of its orders hold" },
                       "open_uploads_bytes": { "type": ["integer", "null"], "description": "What its open uploads hold, apart from used_bytes: request-upload counts them against the quota too (get-open-uploads lists them). Told on the first page, null on a page asked with after, and null when they could not be read just now, which leaves the objects listed" },
                       "quota_bytes": { "type": "integer" },
                       "over_quota": { "type": "boolean" },
                       "next": { "type": ["string", "null"], "description": "Send as after for the keys that follow; null at the end" },
-                      "outputs": { "type": ["array", "null"], "description": "On the first page: the orders whose output is stored, the newest order first, each its order and bytes (get-job-output reads one, forget-job-output deletes it), at most limit of them; null on a page asked with after", "items": { "type": "object", "properties": { "order": { "type": "string" }, "bytes": { "type": "integer" }, "files": { "type": ["array", "null"], "description": "With files_named: its files of those names (path, bytes); null without it", "items": { "type": "object", "properties": { "path": { "type": "string" }, "bytes": { "type": "integer" } } } }, "files_truncated": { "type": ["boolean", "null"], "description": "With files_named: whether its node's list of files was cut, so a file of those names may be missing from files; null without it" } } } }
+                      "outputs": { "type": ["array", "null"], "description": "On the first page: the orders whose output is stored, the newest order first, each its order and bytes (get-job-output reads one, forget-job-output deletes it), at most limit of them; null on a page asked with after", "items": { "type": "object", "properties": { "order": { "type": "string" }, "bytes": { "type": "integer" }, "stored_at": { "type": ["string", "null"], "format": "date-time" }, "expires_at": { "type": ["string", "null"], "format": "date-time", "description": "When the platform deletes it; null keeps it until it is deleted" }, "expiry": { "type": "string", "enum": ["own", "account", "platform"] }, "files": { "type": ["array", "null"], "description": "With files_named: its files of those names (path, bytes); null without it", "items": { "type": "object", "properties": { "path": { "type": "string" }, "bytes": { "type": "integer" } } } }, "files_truncated": { "type": ["boolean", "null"], "description": "With files_named: whether its node's list of files was cut, so a file of those names may be missing from files; null without it" } } } }
                     }
                   }
                 }
@@ -74,10 +79,11 @@ public static class StorageQueries
                 var (named, namesRefused) = FileNames(QueryParameters.Get(p, "files_named"));
                 if (namesRefused is not null) return QueryResult.Error("INVALID_PARAMETER", namesRefused);
                 var (platformRead, quota, _) = await PlatformAsync();
+                var keep = await KeepOf(tenant);
                 var (listed, objectsFound) = await storage.TryListObjectsAsync(tenant, QueryParameters.Get(p, "prefix"), QueryParameters.Get(p, "after"), limit + 1);
                 var (objectsRead, objectBytes) = await storage.TryGetObjectBytesAsync(tenant);
                 var (outputsRead, outputBytes) = await storage.TryGetOutputBytesAsync(tenant);
-                if (!platformRead || !listed || !objectsRead || !outputsRead) return Unreadable("storage");
+                if (!platformRead || keep is null || !listed || !objectsRead || !outputsRead) return Unreadable("storage");
                 long? openBytes = null;
                 if (string.IsNullOrEmpty(QueryParameters.Get(p, "after")))
                 {
@@ -95,7 +101,7 @@ public static class StorageQueries
                 var used = objectBytes + outputBytes;
                 return QueryResult.Ok(new
                 {
-                    objects = page.Select(o => new { key = o.Key, bytes = o.Bytes, stored_at = o.StoredAt }).ToArray(),
+                    objects = page.Select(o => new { key = o.Key, bytes = o.Bytes, stored_at = o.StoredAt, expires_at = StorageExpiry.Of(o, keep!).At, expiry = StorageExpiry.Of(o, keep!).By }).ToArray(),
                     used_bytes = used,
                     open_uploads_bytes = openBytes,
                     quota_bytes = quota,
@@ -105,11 +111,50 @@ public static class StorageQueries
                     {
                         order = o.Order,
                         bytes = o.Bytes,
+                        stored_at = o.StoredAt,
+                        expires_at = StorageExpiry.Of(o, keep!).At,
+                        expiry = StorageExpiry.Of(o, keep!).By,
                         files = named is null ? null : (o.Files ?? []).Where(f => named.Contains(f.Path[(f.Path.LastIndexOf('/') + 1)..])).Select(f => new { path = f.Path, bytes = f.Bytes }).ToArray(),
                         files_truncated = named is null ? (bool?)null : o.FilesTruncated
                     }).ToArray()
                 });
             }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "list-expiring-storage",
+            Version: "1.0",
+            Description: "For expiry-pm, on the platform's credential: across every account, what is stored and expires (spec#390), the first to expire first, at most limit: each its account, key (an object) or order (an output) and expires_at, by its own value, else the account's or the platform's storage.keep_days. What is kept until it is deleted is not listed. expire-storage deletes one once it is due. Parameter: limit (1 to 500, default 200).",
+            ParametersSchema: """
+                {
+                  "description": "What expires, the first first.",
+                  "parameters": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 500 } }, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["items"],
+                    "properties": {
+                      "items": { "type": "array", "items": { "type": "object", "required": ["account", "expires_at"], "properties": { "account": { "type": "string" }, "key": { "type": ["string", "null"] }, "order": { "type": ["string", "null"] }, "expires_at": { "type": "string", "format": "date-time" } } } }
+                    }
+                  }
+                }
+                """,
+            Execute: async (_, p) =>
+            {
+                var limit = QueryParameters.GetInt(p, "limit", 200);
+                var (platformRead, platform) = await reader.TryGetPlatformSettingsAsync();
+                var (valuesRead, values) = await storage.TryGetAccountValuesAsync(PlatformSettings.StorageKeepDays);
+                if (!platformRead || !valuesRead) return Unreadable("settings");
+                var definition = PlatformSettings.Find(PlatformSettings.StorageKeepDays)!;
+                var platformDays = PlatformSettings.Value(platform, PlatformSettings.StorageKeepDays);
+                var own = values.ToDictionary(v => v.Key, v => PlatformSettings.OwnValue(definition, [new PlatformSetting { Name = definition.Name, Value = v.Value }]), StringComparer.Ordinal);
+                var (read, items) = await storage.TryListKeptAsync(platformDays > 0, own.Where(o => o.Value > 0).Select(o => o.Key).ToList(), ListedMost);
+                if (!read) return Unreadable("storage");
+                StorageExpiry.Defaults DefaultsOf(string account) => own.GetValueOrDefault(account) is { } days ? new(days, StorageExpiry.Account) : new(platformDays, StorageExpiry.Platform);
+                var due = items.Select(i => (Item: i, At: StorageExpiry.Of(i.StoredAt, i.KeepDays, i.KeepUntil, DefaultsOf(i.Account)).At))
+                    .Where(i => i.At is not null).OrderBy(i => i.At).Take(limit)
+                    .Select(i => new { account = i.Item.Account, key = i.Item.Key, order = i.Item.Order, expires_at = i.At }).ToArray();
+                return QueryResult.Ok(new { items = due });
+            },
+            Scope: QueryLanes.Platform));
 
         endpoint.Register(new QueryRegistration(
             Schema: "get-object-url",
@@ -231,7 +276,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-job-output",
             Version: "1.0",
-            Description: "What an order's job left in its /output: state (none: it never started, or it failed where nothing could be packed: its node lost, stopping or restarted, or the container engine gone; pending: stored once its node has uploaded it; stored; failed, with reason; forgotten: deleted by forget-job-output), the archive's bytes, its files (path, bytes; files_truncated when the list was cut) and, once stored, archive, its name (output.tar, plain, or output.tar.gz from a node before spec#389), a short-lived download url of the whole archive (GET it with curl, no credential: `curl -o <archive> '<url>'`) and url_expires_at. With path, one of the files it lists, it also answers file: that file's path, bytes and range, the bytes of the archive that are the file itself, read alone with the same url (`curl -r <range> -o <its name> '<url>'`, or a GET with the header Range: bytes=<range>); an empty file has no range and nothing to read. Read a run's small files this way (its losses, its scores, which checkpoint is best) and take one model file elsewhere without the whole archive. An output.tar.gz is read whole only: path on it, and a path it does not list, answer FILE_NOT_FOUND saying why; on an output not stored (pending, failed or forgotten) path answers its state alone, with no file. The listing is the node's own word. Parameters: order (its id), path (optional). ORDER_NOT_FOUND for an order that is not the account's.",
+            Description: "What an order's job left in its /output: state (none: it never started, or it failed where nothing could be packed: its node lost, stopping or restarted, or the container engine gone; pending: stored once its node has uploaded it; stored; failed, with reason; forgotten: deleted by forget-job-output, or by the platform once it expired, which reason says), the archive's bytes, while stored expires_at and expiry (when the platform deletes it, null kept until deleted, and whose value decides: own, account or platform, spec#390; set-expiry changes it), its files (path, bytes; files_truncated when the list was cut) and, once stored, archive, its name (output.tar, plain, or output.tar.gz from a node before spec#389), a short-lived download url of the whole archive (GET it with curl, no credential: `curl -o <archive> '<url>'`) and url_expires_at. With path, one of the files it lists, it also answers file: that file's path, bytes and range, the bytes of the archive that are the file itself, read alone with the same url (`curl -r <range> -o <its name> '<url>'`, or a GET with the header Range: bytes=<range>); an empty file has no range and nothing to read. Read a run's small files this way (its losses, its scores, which checkpoint is best) and take one model file elsewhere without the whole archive. An output.tar.gz is read whole only: path on it, and a path it does not list, answer FILE_NOT_FOUND saying why; on an output not stored (pending, failed or forgotten) path answers its state alone, with no file. The listing is the node's own word. Parameters: order (its id), path (optional). ORDER_NOT_FOUND for an order that is not the account's.",
             ParametersSchema: """
                 {
                   "description": "An order's output.",
@@ -246,6 +291,8 @@ public static class StorageQueries
                       "files": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string" }, "bytes": { "type": "integer" } } } },
                       "files_truncated": { "type": "boolean" },
                       "reason": { "type": ["string", "null"] },
+                      "expires_at": { "type": ["string", "null"], "format": "date-time", "description": "While stored: when the platform deletes it; null keeps it until it is deleted" },
+                      "expiry": { "type": ["string", "null"], "enum": ["own", "account", "platform", null], "description": "While stored: whose value decides, its own (run-job's KeepDays, set-expiry), the account's or the platform's storage.keep_days" },
                       "archive": { "type": "string", "enum": ["output.tar", "output.tar.gz"] },
                       "url": { "type": "string" },
                       "url_expires_at": { "type": "string", "format": "date-time" },
@@ -272,8 +319,15 @@ public static class StorageQueries
                     ["bytes"] = order.Output is OutputStates.Stored or OutputStates.Forgotten ? order.OutputBytes : null,
                     ["files"] = stored ? order.OutputFiles.Select(f => new { path = f.Path, bytes = f.Bytes }).ToArray() : [],
                     ["files_truncated"] = stored && (order.OutputFilesTruncated || order.OutputFiles.Count < order.OutputFileCount),
-                    ["reason"] = order.OutputState == OutputStates.Failed ? order.OutputReason : null
+                    ["reason"] = order.OutputState is OutputStates.Failed or OutputStates.Forgotten ? order.OutputReason : null
                 };
+                if (stored)
+                {
+                    if (await KeepOf(tenant) is not { } keep) return Unreadable("settings");
+                    var (expiresAt, expiry) = StorageExpiry.OfOutput(order, keep);
+                    answer["expires_at"] = expiresAt;
+                    answer["expiry"] = expiry;
+                }
                 if (order.Land) answer["landed"] = new { count = order.LandedCount, bytes = order.LandedBytes, prefix = $"{ObjectKeys.LandedPrefix}{order.Id}/" };
                 if (!stored) return QueryResult.Ok(answer);
                 if (QueryParameters.Get(p, "path") is { } path)

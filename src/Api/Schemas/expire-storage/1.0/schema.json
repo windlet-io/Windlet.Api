@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ExpireStorage",
+  "description": "Deletes one item an account stores once it was kept as long as it was to be (spec#390), sent by expiry-pm with the platform's credential: an object by Key (recorded as deleted, as by delete-objects) or an order's stored output by Order (forgotten, with a reason saying it expired). The edge reads again when it expires, its own value over the account's and the platform's storage.keep_days: NOT_DUE when it is not due, and nothing is deleted.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account that stores it." },
+    "Key": { "type": "string", "minLength": 1, "maxLength": 256, "description": "The object's key." },
+    "Order": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The order whose stored output it is." }
+  },
+  "required": ["TenantId"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "platform"
+}

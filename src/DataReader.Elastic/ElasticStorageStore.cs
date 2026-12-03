@@ -48,7 +48,9 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
         }
     }
 
-    private static StoredObject ToObject(PlatformDocument d) => new(d.Name!, d.ObjectBytes ?? 0, DateTime.SpecifyKind(d.StoredAt ?? default, DateTimeKind.Utc), d.ObjectUpload ?? string.Empty);
+    private static StoredObject ToObject(PlatformDocument d) => new(d.Name!, d.ObjectBytes ?? 0, DateTime.SpecifyKind(d.StoredAt ?? default, DateTimeKind.Utc), d.ObjectUpload ?? string.Empty, d.KeepDays, Utc(d.KeepUntil));
+
+    private static DateTime? Utc(DateTime? at) => at is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Utc) : null;
 
     public async Task<(bool Success, StoredObject? Object)> TryGetObjectAsync(string tenantId, string key)
     {
@@ -95,13 +97,79 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
             return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Select(d =>
             {
                 var files = ElasticMarketStore.OutputFilesOf(d.OutputFilesJson);
-                return new StoredOutput(d.Id, d.OutputBytes ?? 0, files, d.OutputFilesTruncated == true || files.Count < d.OutputFileCount);
+                return new StoredOutput(d.Id, d.OutputBytes ?? 0, files, d.OutputFilesTruncated == true || files.Count < d.OutputFileCount, Utc(d.OutputAt ?? d.EndedAt), d.KeepDays, Utc(d.KeepUntil));
             }).ToList());
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "The outputs search failed");
             return (false, []);
+        }
+    }
+
+    public async Task<(bool Success, IReadOnlyList<KeptItem> Items)> TryListKeptAsync(bool everything, IReadOnlyCollection<string> accounts, int most)
+    {
+        // No range and no sort on storedAt, outputAt or keepUntil: an index made before them maps them as text (spec#344), so what is due is worked out here.
+        Action<QueryDescriptor<PlatformDocument>> Candidates(string docType, string? outputState)
+        {
+            return f => f.Bool(b =>
+            {
+                var filters = new List<Action<QueryDescriptor<PlatformDocument>>> { Term("docType.keyword", docType) };
+                if (outputState is not null) filters.Add(Term("outputState.keyword", outputState));
+                if (!everything)
+                    filters.Add(k => k.Bool(o => o.MinimumShouldMatch(1).Should(
+                        s => s.Exists(e => e.Field("keepUntil")),
+                        s => s.Range(r => r.Number(n => n.Field("keepDays").Gt(0))),
+                        s => s.Terms(t => t.Field("partition.keyword").Terms(new TermsQueryField(accounts.Select(a => (FieldValue)a).ToArray()))))));
+                b.Filter(filters.ToArray());
+            });
+        }
+        async Task<(bool, IReadOnlyList<PlatformDocument>)> SearchAsync(string what, Action<QueryDescriptor<PlatformDocument>> query)
+        {
+            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(Math.Clamp(most, 1, Window)).Query(query));
+            if (response.IsValidResponse) return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().ToList());
+            if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
+            logger.LogError("The {What} kept search failed: {Status}", what, response.ApiCallDetails?.HttpStatusCode);
+            return (false, []);
+        }
+        try
+        {
+            var (objectsRead, objects) = await SearchAsync("objects", Candidates(DocTypes.StorageObject, null));
+            var (outputsRead, outputs) = await SearchAsync("outputs", Candidates(DocTypes.Order, OutputStates.Stored));
+            if (!objectsRead || !outputsRead) return (false, []);
+            var items = objects.Where(d => d.Name is { Length: > 0 } && d.Partition is { Length: > 0 } && d.StoredAt is not null)
+                .Select(d => new KeptItem(d.Partition!, d.Name, null, d.ObjectUpload ?? string.Empty, Utc(d.StoredAt)!.Value, d.KeepDays, Utc(d.KeepUntil)))
+                .Concat(outputs.Where(d => d.Partition is { Length: > 0 } && (d.OutputAt ?? d.EndedAt) is not null)
+                    .Select(d => new KeptItem(d.Partition!, null, d.Id, string.Empty, Utc(d.OutputAt ?? d.EndedAt)!.Value, d.KeepDays, Utc(d.KeepUntil))))
+                .ToList();
+            return (true, items);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The kept search failed");
+            return (false, []);
+        }
+    }
+
+    public async Task<(bool Success, IReadOnlyDictionary<string, string> Values)> TryGetAccountValuesAsync(string setting)
+    {
+        try
+        {
+            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(Window)
+                .Query(q => q.Bool(b => b.Filter(Term("docType.keyword", DocTypes.TenantSetting), Term("name.keyword", setting)))));
+            if (!response.IsValidResponse)
+            {
+                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, new Dictionary<string, string>());
+                logger.LogError("The account values search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+                return (false, new Dictionary<string, string>());
+            }
+            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Where(d => d.Partition is { Length: > 0 } && d.SettingValue is { Length: > 0 })
+                .GroupBy(d => d.Partition!).ToDictionary(g => g.Key, g => g.First().SettingValue!));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The account values search failed");
+            return (false, new Dictionary<string, string>());
         }
     }
 

@@ -24,7 +24,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["run-job"] = ["CorrelationId", "TenantId", "Asked", "Accepted", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Network", "Sites", "Port", "Endpoint", "Land", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
+        ["run-job"] = ["CorrelationId", "TenantId", "Asked", "Accepted", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Network", "Sites", "Port", "Endpoint", "Land", "KeepDays", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
         ["stop-job"] = ["CorrelationId", "TenantId"],
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
@@ -46,6 +46,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["store-job-output"] = ["CorrelationId", "TenantId", "Bytes", "Files", "FilesTruncated", "Seconds", "Archive"],
         ["fail-job-output"] = ["CorrelationId", "TenantId", "Reason"],
         ["forget-job-output"] = ["CorrelationId", "TenantId"],
+        ["set-job-output-keep"] = ["CorrelationId", "TenantId", "Days", "Until"],
+        ["expire-job-output"] = ["CorrelationId", "TenantId", "Reason"],
         ["land-job-result"] = ["CorrelationId", "TenantId", "Name", "Bytes", "Sha256"]
     };
 

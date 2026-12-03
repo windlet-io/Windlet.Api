@@ -18,7 +18,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
 
     public static readonly IReadOnlySet<string> Commands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "request-upload", "complete-upload", "abort-upload", "delete-objects", "forget-job-output", "begin-job-output", "complete-job-output", "fail-job-output", "begin-job-landing", "complete-job-landing"
+        "request-upload", "complete-upload", "abort-upload", "delete-objects", "forget-job-output", "begin-job-output", "complete-job-output", "fail-job-output", "begin-job-landing", "complete-job-landing", "set-expiry", "expire-storage"
     };
 
     public static bool Takes(string? schema) => schema is not null && Commands.Contains(schema);
@@ -56,6 +56,8 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                 case "fail-job-output": await FailOutputAsync(request, data); break;
                 case "begin-job-landing": await BeginLandingAsync(request, data); break;
                 case "complete-job-landing": await CompleteLandingAsync(request, data); break;
+                case "set-expiry": await SetExpiryAsync(request, data); break;
+                case "expire-storage": await ExpireAsync(request, data); break;
             }
         }
         catch (ObjectStoreException ex)
@@ -129,6 +131,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (ObjectKeys.Refusal(key, "Key") is { } refused) throw new InvalidPayloadException(refused, new { field = "Key" });
         var bytes = Whole(data, "Bytes");
         var single = Text(data, "Shape") == "single";
+        int? keepDays = data["KeepDays"] is JsonValue keep && keep.TryGetValue<int>(out var days) ? days : null;
         await EnsureOpenAsync(account);
         var urlSeconds = await RoomForAsync(account, key!, bytes);
 
@@ -141,7 +144,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         UploadRecord record;
         if (bytes <= limit)
         {
-            record = new UploadRecord(account, key!, bytes, null, 0, UploadRecord.ObjectKind, null, DateTime.UtcNow);
+            record = new UploadRecord(account, key!, bytes, null, 0, UploadRecord.ObjectKind, null, DateTime.UtcNow, KeepDays: keepDays);
             answer["single"] = new JsonObject { ["url"] = objects.PresignPut(objectKey, expires, bytes) };
         }
         else
@@ -149,7 +152,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             var partBytes = PartBytesFor(bytes);
             var total = (int)((bytes + partBytes - 1) / partBytes);
             var multipart = await objects.CreateMultipartAsync(objectKey);
-            record = new UploadRecord(account, key!, bytes, multipart, partBytes, UploadRecord.ObjectKind, null, DateTime.UtcNow);
+            record = new UploadRecord(account, key!, bytes, multipart, partBytes, UploadRecord.ObjectKind, null, DateTime.UtcNow, KeepDays: keepDays);
             answer["multipart"] = new JsonObject
             {
                 ["part_bytes"] = partBytes,
@@ -246,8 +249,9 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                 });
             }
         }
-        await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-object-stored",
-            new JsonObject { ["TenantId"] = account, ["Key"] = record.Key, ["Bytes"] = record.Bytes, ["Upload"] = upload });
+        var recorded = new JsonObject { ["TenantId"] = account, ["Key"] = record.Key, ["Bytes"] = record.Bytes, ["Upload"] = upload };
+        if (record.KeepDays is { } keepDays) recorded["KeepDays"] = keepDays;
+        await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-object-stored", recorded);
         if (!await Settle.UntilAsync(async () => (await storage.TryGetObjectAsync(account, record.Key)) is (true, { } stored) && stored.Bytes == record.Bytes, Within))
             throw new PlatformUnavailableException("The object is stored but get-storage does not list it yet: read it in a moment; completing again is safe.");
     }
@@ -368,6 +372,104 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             throw new PlatformUnavailableException("The output is deleted but its order does not say so yet: read get-job-output in a moment.");
     }
 
+    // ── how long it is kept (spec#390) ──
+
+    /// <summary>The longest set-expiry keeps an item ahead, as storage.keep_days's own bound.</summary>
+    public const int ExpiryMostDays = 3650;
+    public const string NotDue = "NOT_DUE";
+
+    private async Task<StorageExpiry.Defaults> KeepDefaultsAsync(string account) =>
+        await StorageExpiry.ReadAsync(accounts.TryGetPlatformSettingsAsync, () => accounts.TryGetTenantSettingsAsync(account)) ?? throw new PlatformUnavailableException("The platform's and the account's settings could not be read; try again in a moment.");
+
+    /// <summary>One item's own value: Until a moment, deleted (kept until it is deleted) or default (the account's value again), on an object by Key or a stored output by Order.</summary>
+    private async Task SetExpiryAsync(CloudEventRequest request, JsonObject data)
+    {
+        var account = Text(data, "TenantId")!;
+        var (key, orderId) = (Text(data, "Key"), Text(data, "Order"));
+        if ((key is null) == (orderId is null)) throw new InvalidPayloadException("Key: name either an object's Key or an Order whose output is stored, not both and not neither.", new { field = "Key" });
+        var until = Text(data, "Until");
+        int? days = null;
+        DateTime? at = null;
+        if (until == "deleted") days = 0;
+        else if (until != "default")
+        {
+            if (!DateTime.TryParse(until, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed))
+                throw new InvalidPayloadException("Until: a moment such as 2027-03-01T12:00:00Z, or deleted to keep it until it is deleted, or default for the account's value.", new { field = "Until" });
+            var now = DateTime.UtcNow;
+            if (parsed <= now) throw new InvalidPayloadException("Until: a moment still to come. To delete it now, send delete-objects or forget-job-output.", new { field = "Until" });
+            if (parsed > now.AddDays(ExpiryMostDays)) throw new InvalidPayloadException($"Until: at most {ExpiryMostDays} days ahead; deleted keeps it until it is deleted.", new { field = "Until" });
+            at = new DateTime(parsed.Ticks - parsed.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
+        }
+        var defaults = await KeepDefaultsAsync(account);
+        (DateTime? At, string By) expiry;
+        if (key is not null)
+        {
+            var (read, held) = await storage.TryGetObjectAsync(account, key);
+            if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
+            if (held is null) throw new InvalidPayloadException($"Key: no object {key} is stored. get-storage lists them.", new { field = "Key" });
+            await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "set-object-keep",
+                new JsonObject { ["TenantId"] = account, ["Key"] = key, ["Upload"] = held.Upload, ["Days"] = days, ["Until"] = at?.ToString("O") });
+            if (!await Settle.UntilAsync(async () => (await storage.TryGetObjectAsync(account, key)) is (true, { } o) && (o.Upload != held.Upload || Same(o.KeepDays, o.KeepUntil, days, at)), Within))
+                throw new PlatformUnavailableException("The expiry is set but get-storage does not say so yet: read it in a moment.");
+            expiry = StorageExpiry.Of(held with { KeepDays = days, KeepUntil = at }, defaults);
+        }
+        else
+        {
+            var order = await OrderOfAccountAsync(account, orderId!);
+            if (order.Output != OutputStates.Stored)
+                throw new InvalidPayloadException($"Order: its output is {order.Output}; set-expiry changes a stored one. run-job's KeepDays says how long an order's output is kept before it is stored.", new { field = "Order", state = order.Output });
+            await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "set-job-output-keep",
+                new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = account, ["Days"] = days, ["Until"] = at?.ToString("O") });
+            if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { } o) && (o.Output != OutputStates.Stored || Same(o.KeepDays, o.KeepUntil, days, at)), Within))
+                throw new PlatformUnavailableException("The expiry is set but get-job-output does not say so yet: read it in a moment.");
+            order.KeepDays = days;
+            order.KeepUntil = at;
+            expiry = StorageExpiry.OfOutput(order, defaults);
+        }
+        answers.PutPlain(request.Id, new JsonObject { ["expires_at"] = expiry.At?.ToString("O"), ["expiry"] = expiry.By });
+    }
+
+    private static bool Same(int? days, DateTime? until, int? wantDays, DateTime? wantUntil) =>
+        days == wantDays && (until is null) == (wantUntil is null) && (until is null || Math.Abs((until.Value - wantUntil!.Value).TotalSeconds) < 1);
+
+    /// <summary>
+    /// For expiry-pm: one item kept as long as it was to be is deleted, an object by Key or an order's stored output by Order. The edge reads
+    /// again whether it is due, by its own reading, so a value changed since the process manager read it is never cut short: NOT_DUE says so.
+    /// </summary>
+    private async Task ExpireAsync(CloudEventRequest request, JsonObject data)
+    {
+        var account = Text(data, "TenantId")!;
+        var (key, orderId) = (Text(data, "Key"), Text(data, "Order"));
+        if ((key is null) == (orderId is null)) throw new InvalidPayloadException("Key: name either an object's Key or an Order, not both and not neither.", new { field = "Key" });
+        var defaults = await KeepDefaultsAsync(account);
+        var now = DateTime.UtcNow;
+        if (key is not null)
+        {
+            var (read, held) = await storage.TryGetObjectAsync(account, key);
+            if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
+            if (held is null) throw new InvalidPayloadException($"Key: no object {key} is stored.", new { field = "Key" });
+            var (at, _) = StorageExpiry.Of(held, defaults);
+            if (at is null || at > now) throw new CommandRefusedException(NotDue, $"Key: {key} is kept {(at is null ? "until it is deleted" : $"until {at:O}")}; nothing expired.", new { field = "Key", expires_at = at });
+            await objects.DeleteAsync(ObjectKeys.Stored(account, key));
+            await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-object-deleted", new JsonObject { ["TenantId"] = account, ["Key"] = key, ["Upload"] = held.Upload });
+            if (!await Settle.UntilAsync(async () => (await storage.TryGetObjectAsync(account, key)) is (true, var o) && o?.Upload != held.Upload, Within))
+                throw new PlatformUnavailableException("The object is deleted but get-storage lists it still: read it in a moment.");
+            return;
+        }
+        var order = await OrderOfAccountAsync(account, orderId!);
+        if (order.Output != OutputStates.Stored)
+            throw new InvalidPayloadException($"Order: its output is {order.Output}, so nothing is left to expire.", new { field = "Order", state = order.Output });
+        var (due, _) = StorageExpiry.OfOutput(order, defaults);
+        if (due is null || due > now) throw new CommandRefusedException(NotDue, $"Order: its output is kept {(due is null ? "until it is deleted" : $"until {due:O}")}; nothing expired.", new { field = "Order", expires_at = due });
+        await objects.DeleteAsync(ObjectKeys.OutputKey(order));
+        await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "expire-job-output", new JsonObject
+        {
+            ["CorrelationId"] = order.Id, ["TenantId"] = account, ["Reason"] = StorageExpiry.Reason((order.OutputAt ?? order.EndedAt)!.Value, order.KeepDays, order.KeepUntil, defaults)
+        });
+        if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Forgotten }), Within))
+            throw new PlatformUnavailableException("The output is deleted but its order does not say so yet: read get-job-output in a moment.");
+    }
+
     private static bool IsNode(JsonObject data) => Text(data, CommandSender.KindField) == CommandSender.Node;
 
     private async Task<Order> OrderForCallerAsync(JsonObject data)
@@ -427,7 +529,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var urlSeconds = await RoomForAsync(order.AccountId, key, bytes);
         var upload = UploadRecord.NewId();
         var expires = TimeSpan.FromSeconds(urlSeconds);
-        await objects.PutAsync(UploadRecord.KeyOf(order.AccountId, upload), new UploadRecord(order.AccountId, key, bytes, null, 0, UploadRecord.ObjectKind, order.Id, DateTime.UtcNow).ToJson());
+        await objects.PutAsync(UploadRecord.KeyOf(order.AccountId, upload), new UploadRecord(order.AccountId, key, bytes, null, 0, UploadRecord.ObjectKind, order.Id, DateTime.UtcNow, KeepDays: order.KeepDays).ToJson());
         answers.PutPlain(request.Id, new JsonObject { ["upload"] = upload, ["url"] = objects.PresignPut(UploadRecord.StageKey(upload), expires, bytes), ["expires_at"] = (DateTime.UtcNow + expires).ToString("O") });
     }
 

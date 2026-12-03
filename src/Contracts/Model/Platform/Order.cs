@@ -115,6 +115,11 @@ public sealed class Order
     public bool OutputFilesTruncated { get; set; }
     public int? OutputSeconds { get; set; }
     public string? OutputReason { get; set; }
+    /// <summary>When its output was stored (or failed, or was forgotten); null for none yet.</summary>
+    public DateTime? OutputAt { get; set; }
+    /// <summary>The order's own value of how long its output and what it lands are kept (spec#390): days from the store (0 until deleted), or a moment; null for none.</summary>
+    public int? KeepDays { get; set; }
+    public DateTime? KeepUntil { get; set; }
 
     public string Phase { get; set; } = OrderPhases.Queued;
     public int Attempt { get; set; } = 1;

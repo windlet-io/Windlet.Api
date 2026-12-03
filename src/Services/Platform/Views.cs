@@ -19,7 +19,7 @@ public static class Views
     /// was placed on when that node is the account's own (spec#372); another account's node, which only an order taken before spec#373 could
     /// have run on, stays opaque.
     /// </summary>
-    public static object Order(Order o, IReadOnlyList<string>? waitsFor) => new
+    public static object Order(Order o, IReadOnlyList<string>? waitsFor, DateTime? outputExpiresAt = null) => new
     {
         job = o.Job ?? o.Id,
         order = o.Id,
@@ -51,6 +51,7 @@ public static class Views
         billed = Metered(o) is var (billedSeconds, billedCost) ? new { seconds = (long)billedSeconds, cost = billedCost, cause = o.MeteredCause } : null,
         landed_bytes = o.LandedBytes,
         output_state = o.Output,
+        output_expires_at = outputExpiresAt,
         node = OnOwnNode(o) ? o.Node : null,
         device = OnOwnNode(o) ? o.Device : null,
         receipt = Receipt(o)

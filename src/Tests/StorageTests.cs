@@ -858,7 +858,7 @@ public class StorageTests
     {
         var recipe = await Testbed.Json(await _agent.GetAsync($"{Surface(_account)}/workflows/io.windlet.workflows.train-on-your-data"));
         var steps = recipe.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("dataschema").GetString()!.Split('/')[^2]).ToList();
-        Assert.That(steps, Is.EqualTo(new[] { "request-upload", "complete-upload", "get-open-uploads", "get-storage", "run-job", "get-order", "get-job-logs", "get-job-training", "get-job-output", "run-job", "forget-job-output" }));
+        Assert.That(steps, Is.EqualTo(new[] { "request-upload", "complete-upload", "get-open-uploads", "get-storage", "set-expiry", "run-job", "get-order", "get-job-logs", "get-job-training", "get-job-output", "run-job", "forget-job-output" }));
         Assert.That(recipe.GetProperty("description").GetString(), Does.Contain("node registered on an account"));
 
         using var bare = new WindletServerFactory { Settings = { ["Storage:Endpoint"] = "", ["Storage:Bucket"] = "" } };
@@ -1057,5 +1057,126 @@ public class StorageTests
         _factory.Market.Fail(second, "its output was not uploaded within storage.output_seconds");
         await _platform.PostAsync($"{Surface(_account)}/commands", Testbed.Envelope("fail-job-output", "FailJobOutput", new { TenantId = _account, Order = second, Reason = "the store refused its output" }));
         Assert.That(Store.Has($"{_account}/orders/{second}/output.tar.gz"), Is.False);
+    }
+
+    private async Task SetAccountKeep(string account, object value)
+    {
+        using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
+        var r = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-account-setting", "SetAccountSetting", new { TenantId = account, Name = "storage.keep_days", Value = value }));
+        Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.Created), await r.Content.ReadAsStringAsync());
+    }
+
+    private string StoredOutput(string account, DateTime storedAt, long bytes = 1000)
+    {
+        var id = Guid.NewGuid().ToString();
+        _factory.Market.Seed(new Windlet.Contracts.Model.Platform.Order
+        {
+            Id = id, AccountId = account, Size = "own", Image = "i", Currency = "EUR", DiskBytes = GiB, Phase = OrderPhases.Ended, EndedAt = storedAt,
+            OutputState = OutputStates.Stored, OutputAt = storedAt, OutputBytes = bytes, OutputArchive = "output.tar", QueuedAt = storedAt.AddMinutes(-5)
+        });
+        Store.PutSize($"{account}/orders/{id}/output.tar", bytes);
+        return id;
+    }
+
+    private static (string? At, string By) Expiry(JsonElement item) =>
+        (item.GetProperty("expires_at").ValueKind == JsonValueKind.Null ? null : item.GetProperty("expires_at").GetDateTime().ToString("yyyy-MM-dd"), item.GetProperty("expiry").GetString()!);
+
+    [Test]
+    public async Task An_items_own_value_wins_over_the_accounts_and_the_accounts_over_the_platforms_and_zero_keeps_until_deleted()
+    {
+        var stored = DateTime.UtcNow.AddDays(-10);
+        _factory.Accounting.Seed(_account, "data/a.csv", 100, stored);
+        var order = StoredOutput(_account, stored);
+        JsonElement Object(JsonElement storage) => storage.GetProperty("objects")[0];
+        JsonElement Output(JsonElement storage) => storage.GetProperty("outputs")[0];
+
+        var storage = await Query(_agent, _account, "get-storage");
+        Assert.That(new[] { Expiry(Object(storage)), Expiry(Output(storage)) }, Is.EqualTo(new[] { ((string?)null, "platform"), ((string?)null, "platform") }), "the platform keeps until deleted by default");
+
+        await SetSetting("storage.keep_days", 30);
+        storage = await Query(_agent, _account, "get-storage");
+        Assert.That(Expiry(Object(storage)), Is.EqualTo((stored.AddDays(30).ToString("yyyy-MM-dd"), "platform")));
+        Assert.That(Expiry(Output(storage)), Is.EqualTo((stored.AddDays(30).ToString("yyyy-MM-dd"), "platform")));
+        Assert.That(Expiry((await Query(_agent, _account, $"get-job-output?order={order}"))), Is.EqualTo((stored.AddDays(30).ToString("yyyy-MM-dd"), "platform")));
+        var listed = (await Query(_agent, _account, "get-orders")).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order);
+        Assert.That(listed.GetProperty("output_expires_at").GetDateTime().ToString("yyyy-MM-dd"), Is.EqualTo(stored.AddDays(30).ToString("yyyy-MM-dd")));
+
+        await SetAccountKeep(_account, 0);
+        storage = await Query(_agent, _account, "get-storage");
+        Assert.That(Expiry(Object(storage)), Is.EqualTo(((string?)null, "account")), "the account's own 0 keeps until deleted whatever the platform's");
+
+        var until = DateTime.UtcNow.AddDays(100);
+        var set = (await Ok(Send(_agent, _account, "set-expiry", new { Key = "data/a.csv", Until = until.ToString("O") }))).GetProperty("answer");
+        Assert.That(set.GetProperty("expiry").GetString(), Is.EqualTo("own"));
+        await Ok(Send(_agent, _account, "set-expiry", new { Order = order, Until = "deleted" }));
+        storage = await Query(_agent, _account, "get-storage");
+        Assert.That(Expiry(Object(storage)), Is.EqualTo((until.ToString("yyyy-MM-dd"), "own")));
+        Assert.That(Expiry(Output(storage)), Is.EqualTo(((string?)null, "own")));
+
+        await Ok(Send(_agent, _account, "set-expiry", new { Key = "data/a.csv", Until = "default" }));
+        await SetAccountKeep(_account, "default");
+        Assert.That(Expiry(Object(await Query(_agent, _account, "get-storage"))), Is.EqualTo((stored.AddDays(30).ToString("yyyy-MM-dd"), "platform")));
+    }
+
+    [Test]
+    public async Task Set_expiry_is_refused_by_the_field_for_what_it_cannot_set()
+    {
+        _factory.Accounting.Seed(_account, "data/a.csv", 100);
+        Assert.That((await Refused(Send(_agent, _account, "set-expiry", new { Key = "data/none.csv", Until = "deleted" }))).Message, Does.StartWith("Key:"));
+        Assert.That((await Refused(Send(_agent, _account, "set-expiry", new { Key = "data/a.csv", Until = DateTime.UtcNow.AddMinutes(-1).ToString("O") }))).Message, Does.StartWith("Until:").And.Contain("delete-objects"));
+        Assert.That((await Refused(Send(_agent, _account, "set-expiry", new { Key = "data/a.csv", Until = DateTime.UtcNow.AddDays(3651).ToString("O") }))).Message, Does.StartWith("Until:"));
+        Assert.That((await Refused(Send(_agent, _account, "set-expiry", new { Key = "data/a.csv", Until = "soon" }))).Message, Does.StartWith("Until:"));
+        Assert.That((await Refused(Send(_agent, _account, "set-expiry", new { Key = "data/a.csv", Order = "x", Until = "deleted" }))).Message, Does.StartWith("Key:"));
+        var pending = await RunToEnd(await Order(_agent, _account));
+        Assert.That((await Refused(Send(_agent, _account, "set-expiry", new { Order = pending, Until = "deleted" }))).Message, Does.StartWith("Order:").And.Contain("KeepDays"));
+        var others = StoredOutput(_other, DateTime.UtcNow);
+        Assert.That((await Refused(Send(_agent, _account, "set-expiry", new { Order = others, Until = "deleted" }))).Message, Does.StartWith("Order:"));
+    }
+
+    [Test]
+    public async Task What_is_due_is_listed_first_on_the_platforms_lane_and_expires_once_due_freeing_the_quota_and_never_before()
+    {
+        var old = DateTime.UtcNow.AddDays(-10);
+        _factory.Accounting.Seed(_account, "data/old.csv", 400, old);
+        _factory.Accounting.Seed(_account, "data/new.csv", 100);
+        _factory.Accounting.Seed(_other, "data/theirs.csv", 100, old);
+        var order = StoredOutput(_account, old.AddDays(1), 1000);
+        Assert.That((await Query(_platform, "platform-001", "list-expiring-storage")).GetProperty("items").GetArrayLength(), Is.Zero, "nothing expires while every value is 0");
+        Assert.That((await _agent.GetAsync($"{Surface(_account)}/queries/list-expiring-storage")).IsSuccessStatusCode, Is.False, "the platform's lane only");
+
+        await SetAccountKeep(_account, 7);
+        var items = (await Query(_platform, "platform-001", "list-expiring-storage")).GetProperty("items").EnumerateArray().ToList();
+        Assert.That(items.Select(i => (i.GetProperty("account").GetString(), i.GetProperty("key").GetString() ?? i.GetProperty("order").GetString())),
+            Is.EqualTo(new[] { (_account, "data/old.csv"), (_account, order), (_account, "data/new.csv") }), "the first to expire first; another account keeps the platform's 0");
+
+        var early = await Refused(Send(_platform, _account, "expire-storage", new { TenantId = _account, Key = "data/new.csv" }));
+        Assert.That((early.Code, early.Message), Is.EqualTo(("NOT_DUE", early.Message)));
+        Assert.That(_factory.Accounting.ObjectsOf(_account).Select(o => o.Key), Does.Contain("data/new.csv"));
+
+        var before = (await Query(_agent, _account, "get-storage")).GetProperty("used_bytes").GetInt64();
+        await Ok(Send(_platform, _account, "expire-storage", new { TenantId = _account, Key = "data/old.csv" }));
+        await Ok(Send(_platform, _account, "expire-storage", new { TenantId = _account, Order = order }));
+        Assert.That(Store.Has($"{_account}/data/old.csv"), Is.False);
+        Assert.That(Store.Has($"{_account}/orders/{order}/output.tar"), Is.False);
+        Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("used_bytes").GetInt64(), Is.EqualTo(before - 1400));
+        var output = await Query(_agent, _account, $"get-job-output?order={order}");
+        Assert.That((output.GetProperty("state").GetString(), output.GetProperty("reason").GetString()), Is.EqualTo(("forgotten", "it expired 7 days after it was stored, as the account keeps what it stores (storage.keep_days)")));
+        Assert.That((await Refused(Send(_platform, _account, "expire-storage", new { TenantId = _account, Order = order }))).Message, Does.StartWith("Order:"), "expired once");
+        Assert.That((await Send(_agent, _account, "expire-storage", new { TenantId = _account, Key = "data/new.csv" })).StatusCode, Is.Not.EqualTo(HttpStatusCode.Created), "the platform's alone");
+    }
+
+    [Test]
+    public async Task An_uploads_and_an_orders_KeepDays_are_each_items_own_value_and_an_order_lands_its_files_with_it()
+    {
+        var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "data/k.csv", Bytes = 10L, KeepDays = 3 }))).GetProperty("answer");
+        Store.PutSize(Stage(answer), 10);
+        await Ok(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = answer.GetProperty("upload").GetString() }));
+        var kept = _factory.Accounting.ObjectsOf(_account).Single();
+        Assert.That(kept.KeepDays, Is.EqualTo(3));
+        Assert.That(Expiry((await Query(_agent, _account, "get-storage")).GetProperty("objects")[0]), Is.EqualTo((kept.StoredAt.AddDays(3).ToString("yyyy-MM-dd"), "own")));
+
+        var id = Guid.NewGuid().ToString();
+        await Ok(Send(_agent, _account, "run-job", new { CorrelationId = id, TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", DeadlineSeconds = 600, KeepDays = 0, Land = true, DiskBytes = 10 * GiB }));
+        Assert.That(_factory.Market.Order(id)!.KeepDays, Is.EqualTo(0));
     }
 }

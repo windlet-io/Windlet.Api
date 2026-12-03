@@ -23,6 +23,12 @@
       "maximum": 5497558138880,
       "description": "The exact size of the bytes you will upload."
     },
+    "KeepDays": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3650,
+      "description": "How long the object is kept, in days from when it is stored, 0 until it is deleted: its own value over the account's storage.keep_days (get-storage says when each object expires; set-expiry changes it later). Leave it out to keep it as the account keeps what it stores."
+    },
     "Shape": {
       "type": "string",
       "enum": [

@@ -149,6 +149,8 @@ internal sealed class PlatformDocument
     public long? ObjectBytes { get; set; }
     public string? ObjectUpload { get; set; }
     public DateTime? StoredAt { get; set; }
+    public int? KeepDays { get; set; }
+    public DateTime? KeepUntil { get; set; }
 
     public string? Name { get; set; }
     public string? State { get; set; }

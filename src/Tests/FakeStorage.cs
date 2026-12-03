@@ -27,6 +27,19 @@ public sealed class FakeStorage(FakeAccounting accounting, FakeMarket market) : 
     {
         var (read, orders) = await market.TryGetOrdersAsync(tenantId, null, false, int.MaxValue);
         return (Readable && read, orders.Where(o => o.OutputState == OutputStates.Stored).Take(limit)
-            .Select(o => new StoredOutput(o.Id, o.OutputBytes ?? 0, o.OutputFiles, o.OutputFilesTruncated || o.OutputFiles.Count < o.OutputFileCount)).ToList());
+            .Select(o => new StoredOutput(o.Id, o.OutputBytes ?? 0, o.OutputFiles, o.OutputFilesTruncated || o.OutputFiles.Count < o.OutputFileCount, o.OutputAt, o.KeepDays, o.KeepUntil)).ToList());
     }
+
+    public async Task<(bool Success, IReadOnlyList<KeptItem> Items)> TryListKeptAsync(bool everything, IReadOnlyCollection<string> accounts, int most)
+    {
+        var objects = accounting.AllObjects().Where(o => everything || o.Object.KeepUntil is not null || o.Object.KeepDays > 0 || accounts.Contains(o.Account)).Take(most)
+            .Select(o => new KeptItem(o.Account, o.Object.Key, null, o.Object.Upload, o.Object.StoredAt, o.Object.KeepDays, o.Object.KeepUntil));
+        var outputs = market.AllOrders().Where(o => o.OutputState == OutputStates.Stored && (everything || o.KeepUntil is not null || o.KeepDays > 0 || accounts.Contains(o.AccountId))).Take(most)
+            .Select(o => new KeptItem(o.AccountId, null, o.Id, string.Empty, o.OutputAt ?? o.EndedAt ?? DateTime.UtcNow, o.KeepDays, o.KeepUntil));
+        await Task.CompletedTask;
+        return (Readable, objects.Concat(outputs).ToList());
+    }
+
+    public Task<(bool Success, IReadOnlyDictionary<string, string> Values)> TryGetAccountValuesAsync(string setting) =>
+        Task.FromResult<(bool, IReadOnlyDictionary<string, string>)>((Readable, accounting.AccountValuesOf(setting)));
 }

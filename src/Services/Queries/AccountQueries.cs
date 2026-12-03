@@ -2,6 +2,7 @@ using Windlet.Contracts;
 using Windlet.Contracts.Model;
 using Windlet.Contracts.Model.Platform;
 using Windlet.Services.Platform;
+using Windlet.Services.Storage;
 
 namespace Windlet.Services.Queries;
 
@@ -40,6 +41,7 @@ public static class AccountQueries
               "seconds": { "type": "integer", "description": "The seconds billed" },
               "cost": { "type": "number", "description": "In its receipt's currency" },
               "cause": { "type": "string", "enum": ["job", "client", "node"], "description": "What ended it: job (finished or failed on its own), client (stopped, or past its deadline), node (its node lost or failed it after the start: billed nothing)" } } },
+            "output_expires_at": { "type": ["string", "null"], "format": "date-time", "description": "When its stored output expires and the platform deletes it (spec#390), by its own value, else the account's or the platform's storage.keep_days; null when it is kept until deleted or none is stored. get-job-output says whose value decides; set-expiry changes it" },
             "landed_count": { "type": "integer", "description": "How many files of /land are stored, as objects under landed/<order>/" },
             "landed_bytes": { "type": "integer", "description": "Their bytes" },
             "network": { "type": "string", "enum": ["none", "sites"], "description": "What the order asked to reach: none, or the sites get-menu's job_network lists" },
@@ -153,6 +155,9 @@ public static class AccountQueries
     /// <summary>The most jobs get-usage's team view reads of one node in its window; a node that ran as many reads null, so a shorter window is asked rather than a count cut short.</summary>
     internal const int RunsPerNode = 10_000;
 
+    private static Task<StorageExpiry.Defaults?> KeepOf(IDataReader reader, string tenant) =>
+        StorageExpiry.ReadAsync(reader.TryGetPlatformSettingsAsync, () => reader.TryGetTenantSettingsAsync(tenant));
+
     public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader, ITelemetryReader telemetry, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
@@ -245,7 +250,8 @@ public static class AccountQueries
                 var (read, orders) = await market.TryGetOrdersAsync(tenant, phase, liveOnly: false, limit);
                 if (!read) return Unreadable();
                 var waits = await WaitsAsync(market, orders);
-                return waits is null ? Unreadable() : QueryResult.Ok(new { orders = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id))).ToArray() });
+                var keep = await KeepOf(reader, tenant);
+                return waits is null || keep is null ? Unreadable() : QueryResult.Ok(new { orders = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id), StorageExpiry.OfOutput(o, keep!).At)).ToArray() });
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -268,7 +274,8 @@ public static class AccountQueries
                 if (order is null || !string.Equals(order.AccountId, tenant, StringComparison.Ordinal))
                     return QueryResult.Missing("ORDER_NOT_FOUND", $"order: no order {id} on this account. get-orders lists them.");
                 var waits = await WaitsAsync(market, [order]);
-                return waits is null ? Unreadable() : QueryResult.Ok(new { order = Views.Order(order, waits.GetValueOrDefault(order.Id)) });
+                var keep = await KeepOf(reader, tenant);
+                return waits is null || keep is null ? Unreadable() : QueryResult.Ok(new { order = Views.Order(order, waits.GetValueOrDefault(order.Id), StorageExpiry.OfOutput(order, keep).At) });
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -287,7 +294,8 @@ public static class AccountQueries
                 var (read, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: true, 500);
                 if (!read) return Unreadable();
                 var waits = await WaitsAsync(market, orders);
-                return waits is null ? Unreadable() : QueryResult.Ok(new { workloads = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id))).ToArray() });
+                var keep = await KeepOf(reader, tenant);
+                return waits is null || keep is null ? Unreadable() : QueryResult.Ok(new { workloads = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id), StorageExpiry.OfOutput(o, keep!).At)).ToArray() });
             }));
 
         endpoint.Register(new QueryRegistration(

@@ -64,7 +64,11 @@ public sealed class FakeAccounting : IAccountStore
 
     public IReadOnlyList<(string Account, string Order, string Reason)> OutputFailures { get { lock (_gate) return _outputFailures.ToList(); } }
 
-    public void Seed(string account, string key, long bytes) { lock (_gate) _objects[(account, key)] = new StoredObject(key, bytes, DateTime.UtcNow, "seed"); }
+    public void Seed(string account, string key, long bytes, DateTime? storedAt = null) { lock (_gate) _objects[(account, key)] = new StoredObject(key, bytes, storedAt ?? DateTime.UtcNow, "seed"); }
+
+    public IReadOnlyList<(string Account, StoredObject Object)> AllObjects() { lock (_gate) return _objects.Select(o => (o.Key.Account, o.Value)).ToList(); }
+
+    public IReadOnlyDictionary<string, string> AccountValuesOf(string setting) { lock (_gate) return _tenantSettings.Where(s => s.Key.Name == setting).ToDictionary(s => s.Key.Tenant, s => s.Value.Value); }
 
     /// <summary>Off: the command waits in the queue and nothing of it shows in the store (a component down, a fold stuck).</summary>
     public bool Applies { get; set; } = true;
@@ -256,7 +260,11 @@ public sealed class FakeAccounting : IAccountStore
                     break;
                 case "record-object-stored":
                     if (_accounts.TryGetValue(Text(data, "TenantId")!, out var storing) && storing.ClosedAt is null && _uploads.Add(Text(data, "Upload")!))
-                        _objects[(storing.Id, Text(data, "Key")!)] = new StoredObject(Text(data, "Key")!, data["Bytes"]!.GetValue<long>(), now, Text(data, "Upload")!);
+                        _objects[(storing.Id, Text(data, "Key")!)] = new StoredObject(Text(data, "Key")!, data["Bytes"]!.GetValue<long>(), now, Text(data, "Upload")!, data["KeepDays"]?.GetValue<int>());
+                    break;
+                case "set-object-keep":
+                    if (_objects.TryGetValue((Text(data, "TenantId")!, Text(data, "Key")!), out var kept) && kept.Upload == Text(data, "Upload"))
+                        _objects[(Text(data, "TenantId")!, Text(data, "Key")!)] = kept with { KeepDays = data["Days"]?.GetValue<int>(), KeepUntil = Text(data, "Until") is { } until ? DateTime.Parse(until, null, System.Globalization.DateTimeStyles.AdjustToUniversal) : null };
                     break;
                 case "record-object-deleted":
                     if (_objects.TryGetValue((Text(data, "TenantId")!, Text(data, "Key")!), out var current) && current.Upload == Text(data, "Upload")) _objects.Remove((Text(data, "TenantId")!, Text(data, "Key")!));

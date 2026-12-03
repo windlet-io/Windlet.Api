@@ -79,6 +79,7 @@ public static partial class PlatformSettings
     public const string StorageOutputSeconds = "storage.output_seconds";
     public const string StorageInputSeconds = "storage.input_seconds";
     public const string StorageMaxOpenUploads = "storage.max_open_uploads";
+    public const string StorageKeepDays = "storage.keep_days";
     public const string FundingMinTopUp = "funding.min_top_up";
     public const string FundingMaxTopUp = "funding.max_top_up";
     public const string JobsAllowedSites = "jobs.allowed_sites";
@@ -121,6 +122,8 @@ public static partial class PlatformSettings
             "How long a node has, once an order is placed on it, to fetch its inputs and start it; market-pm fails a placed order not started past it."),
         new(StorageMaxOpenUploads, "Open uploads per account", "uploads", 100, 1, 10000,
             "How many uploads an account may have open (requested, not completed or aborted) at once; each reserves its declared bytes of the account's quota until it is completed, aborted or swept after 24 hours."),
+        new(StorageKeepDays, "How long storage is kept", "days", 0, 0, 3650,
+            "How long what an account stores is kept, from when each item was stored: the objects it uploaded, the files its orders landed and its orders' outputs (spec#390). Past it the platform deletes the item, which stops counting toward the quota; an output so deleted reads forgotten, with a reason saying it expired. 0 keeps everything until it is deleted. An item's own value (run-job's or request-upload's KeepDays, or set-expiry) wins over this, and an account's own value too. A new value holds at once for what is stored already, so a smaller one lets older items go in the next sweep. get-storage, get-job-output and get-orders say when each item expires."),
         new(FundingMinTopUp, "Smallest top-up", Millionths, 5_000_000, 500_000, MostOneCharge,
             "The least start-top-up opens a payment page for, before tax, in millionths of the menu's currency (5000000 is 5.00), a whole cent and never above the largest top-up; less is refused naming the bounds."),
         new(FundingMaxTopUp, "Largest top-up", Millionths, 1_000_000_000, 500_000, MostOneCharge,
@@ -155,7 +158,7 @@ public static partial class PlatformSettings
     /// set-account-setting: the registry quota first. The account holds the platform's value until then, and reads its own where the
     /// setting applies (get-registry), never setting it.
     /// </summary>
-    public static IReadOnlyList<PlatformSettingDefinition> AccountOwn => [Find(RegistryQuotaBytes)!];
+    public static IReadOnlyList<PlatformSettingDefinition> AccountOwn => [Find(RegistryQuotaBytes)!, Find(StorageKeepDays)!];
 
     public static PlatformSettingDefinition? FindAccountOwn(string? name) => AccountOwn.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));
 

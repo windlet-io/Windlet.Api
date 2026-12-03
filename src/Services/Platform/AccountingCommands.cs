@@ -51,7 +51,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["record-cash-taken-back"] = ["TenantId", "Ref", "PaymentRef", "Amount", "Reason", "At"],
         ["record-cash-restored"] = ["TenantId", "Ref", "Amount", "Reason", "At"],
         ["refund-cash"] = ["TenantId", "RefundId", "PaymentRef", "Amount", "Reason"],
-        ["record-object-stored"] = ["TenantId", "Key", "Bytes", "Upload"],
+        ["record-object-stored"] = ["TenantId", "Key", "Bytes", "Upload", "KeepDays"],
+        ["set-object-keep"] = ["TenantId", "Key", "Upload", "Days", "Until"],
         ["record-object-deleted"] = ["TenantId", "Key", "Upload"],
         ["record-output-failure"] = ["TenantId", "Order", "Reason"],
         // A workspace's people (spec#200): on its own Collaborating stream, the people's ids written by the edge from the credential.
