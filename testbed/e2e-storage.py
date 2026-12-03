@@ -11,7 +11,10 @@ due, PUTs two parts, completes it with a listing, and the first account reads ge
 tar.gz alone refused. The failed order's output is a plain output.tar whose listing names each file's offset, and one file of it is
 read alone by the byte range get-job-output answers (spec#389). A second order
 resumes from `orders/<order>/` (the node is told to unpack it). An order failed by a JobFailed saying output_follows has its output stored the same
-way, and one that says nothing has none. The outputs are forgotten, the object deleted, the store left empty.
+way, and one that says nothing has none. An object uploaded with KeepDays and the failed order's output are each set to expire a few
+seconds ahead with set-expiry, and market-pm's expiry-pm deletes both once due, the output reading forgotten with the reason it expired
+(spec#390; its ProcessManager:ExpiryEnabled is on in the testbed's appsettings.Development.json). The outputs are forgotten, the object
+deleted, the store left empty.
 Last the bucket's CORS allows PUT and GET from windlet.io alone and exposes ETag, and a URL whose signed expiry was changed opens nothing.
 Free, a few minutes.
 
@@ -324,10 +327,10 @@ if s != 404:
 s, storage = query(owner, "get-storage", owner_key)
 if storage["used_bytes"] != len(data) + output["bytes"]:
     fail(f"the output does not count toward the storage: {storage}")
-if storage.get("outputs") != [{"order": order, "bytes": output["bytes"], "files": None, "files_truncated": None}]:
+if [{k: o.get(k) for k in ("order", "bytes", "files", "files_truncated", "expires_at", "expiry")} for o in storage.get("outputs") or []] != [{"order": order, "bytes": output["bytes"], "files": None, "files_truncated": None, "expires_at": None, "expiry": "platform"}]:
     fail(f"get-storage does not list the stored output beside the objects (spec#344): {storage.get('outputs')}")
 s, named = query(owner, "get-storage?files_named=model.gguf,checkpoint.pt", owner_key)
-if s != 200 or named.get("outputs") != [{"order": order, "bytes": output["bytes"], "files": [{"path": "checkpoint.pt", "bytes": output["bytes"]}], "files_truncated": False}]:
+if s != 200 or [{k: o.get(k) for k in ("order", "bytes", "files", "files_truncated")} for o in named.get("outputs") or []] != [{"order": order, "bytes": output["bytes"], "files": [{"path": "checkpoint.pt", "bytes": output["bytes"]}], "files_truncated": False}]:
     fail(f"get-storage with files_named does not list the output's files of those names (spec#357): {s} {named.get('outputs')}")
 print("ok: another account reads none of it, and the output counts toward the storage, listed by its order (spec#344) with its files of the names asked (spec#357)")
 
@@ -397,8 +400,48 @@ if [(i["key"], i["unpack"]) for i in chained] != [(f"orders/{order}/output.tar.g
     fail(f"the resumed order reads {chained}")
 print("ok: an order resumes from an earlier order's output, the node told to unpack it")
 
+short = b"kept a moment"
+asked = ok(owner, "request-upload", "RequestUpload", {"TenantId": owner, "Key": "keep/short.bin", "Bytes": len(short), "KeepDays": 30}, owner_key)["answer"]
+if raw("PUT", asked["single"]["url"], short)[0] != 200:
+    fail("the store refused the short-lived object's PUT")
+ok(owner, "complete-upload", "CompleteUpload", {"TenantId": owner, "Upload": asked["upload"]}, owner_key)
+
+
+def kept(key):
+    return next((o for o in query(owner, "get-storage?prefix=keep/", owner_key)[1].get("objects", []) if o["key"] == key), None)
+
+
+stored_short = eventually("the short-lived object listed", lambda: kept("keep/short.bin"))
+if stored_short.get("expiry") != "own" or not stored_short.get("expires_at", "").startswith(
+        (datetime.datetime.fromisoformat(stored_short["stored_at"].replace("Z", "+00:00")) + datetime.timedelta(days=30)).strftime("%Y-%m-%d")):
+    fail(f"an upload's KeepDays is not its own expiry: {stored_short}")
+s, output = query(owner, f"get-job-output?order={failed}", owner_key)
+if output.get("expiry") not in ("account", "platform") or "expires_at" not in output:
+    fail(f"get-job-output says nothing of when the output expires: {output}")
+print("ok: an upload's KeepDays is its own expiry, and an output says when it expires and whose value decides")
+s, r = command(stranger, "set-expiry", "SetExpiry", {"TenantId": stranger, "Key": "keep/short.bin", "Until": "deleted"}, stranger_key)
+if s == 201:
+    fail("another account set how long the owner's object is kept")
+soon = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=20)).isoformat().replace("+00:00", "Z")
+answer = ok(owner, "set-expiry", "SetExpiry", {"TenantId": owner, "Key": "keep/short.bin", "Until": soon}, owner_key)["answer"]
+if answer.get("expiry") != "own" or not answer.get("expires_at"):
+    fail(f"set-expiry's answer says no new expiry: {answer}")
+ok(owner, "set-expiry", "SetExpiry", {"TenantId": owner, "Order": failed, "Until": soon}, owner_key)
+before = query(owner, "get-storage", owner_key)[1]["used_bytes"]
+eventually("expiry-pm to delete the object once due", lambda: kept("keep/short.bin") is None, seconds=120)
+expired = eventually("expiry-pm to delete the output once due",
+                     lambda: (lambda o: o if o.get("state") == "forgotten" else None)(query(owner, f"get-job-output?order={failed}", owner_key)[1]), seconds=120)
+if "expired" not in (expired.get("reason") or ""):
+    fail(f"an expired output gives no reason it was deleted: {expired}")
+after = query(owner, "get-storage", owner_key)[1]["used_bytes"]
+if after >= before - len(short):
+    fail(f"what expired still counts toward the quota: {before} then {after}")
+for key in ("keep/short.bin", f"orders/{failed}/output.tar"):
+    if s3("HEAD", f"/{BUCKET}/{owner}/{key}")[0] != 404:
+        fail(f"the store still holds {key} after it expired")
+print(f"ok: an object and an output set to expire are deleted by expiry-pm once due, from the facts and the store, the output forgotten: {expired['reason']}")
+
 ok(owner, "forget-job-output", "ForgetJobOutput", {"TenantId": owner, "Order": order}, owner_key)
-ok(owner, "forget-job-output", "ForgetJobOutput", {"TenantId": owner, "Order": failed}, owner_key)
 s, output = query(owner, f"get-job-output?order={order}", owner_key)
 if output["state"] != "forgotten":
     fail(f"a forgotten output reads {output}")
@@ -439,4 +482,4 @@ if s == 200 or longer == again["single"]["url"]:
 print("ok: a URL whose expiry was changed opens nothing: the expiry is signed")
 
 print("E2E GREEN: an account uploads, lists and downloads its own storage; another reads none of it; an order names its own disk; the node reads one order's inputs and writes its output in parts; "
-      "the output is downloaded, chained and forgotten; the CORS holds windlet.io alone")
+      "the output is downloaded, chained, expired and forgotten; the CORS holds windlet.io alone")
