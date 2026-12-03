@@ -1100,6 +1100,8 @@ public class StorageTests
         Assert.That(Expiry((await Query(_agent, _account, $"get-job-output?order={order}"))), Is.EqualTo((stored.AddDays(30).ToString("yyyy-MM-dd"), "platform")));
         var listed = (await Query(_agent, _account, "get-orders")).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order);
         Assert.That(listed.GetProperty("output_expires_at").GetDateTime().ToString("yyyy-MM-dd"), Is.EqualTo(stored.AddDays(30).ToString("yyyy-MM-dd")));
+        var stats = (await Query(_agent, _account, $"get-job-stats?order={order}")).GetProperty("order");
+        Assert.That(stats.GetProperty("output_expires_at").GetDateTime().ToString("yyyy-MM-dd"), Is.EqualTo(stored.AddDays(30).ToString("yyyy-MM-dd")), "get-job-stats says it as get-orders does");
 
         await SetAccountKeep(_account, 0);
         storage = await Query(_agent, _account, "get-storage");
@@ -1161,7 +1163,10 @@ public class StorageTests
         Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("used_bytes").GetInt64(), Is.EqualTo(before - 1400));
         var output = await Query(_agent, _account, $"get-job-output?order={order}");
         Assert.That((output.GetProperty("state").GetString(), output.GetProperty("reason").GetString()), Is.EqualTo(("forgotten", "it expired 7 days after it was stored, as the account keeps what it stores (storage.keep_days)")));
-        Assert.That((await Refused(Send(_platform, _account, "expire-storage", new { TenantId = _account, Order = order }))).Message, Does.StartWith("Order:"), "expired once");
+        await Ok(Send(_platform, _account, "expire-storage", new { TenantId = _account, Order = order }));
+        await Ok(Send(_platform, _account, "expire-storage", new { TenantId = _account, Key = "data/old.csv" }));
+        Assert.That(((await Query(_agent, _account, $"get-job-output?order={order}")).GetProperty("state").GetString(), (await Query(_agent, _account, "get-storage")).GetProperty("used_bytes").GetInt64()),
+            Is.EqualTo(("forgotten", before - 1400)), "sent again, it is answered as done and deletes nothing more");
         Assert.That((await Send(_agent, _account, "expire-storage", new { TenantId = _account, Key = "data/new.csv" })).StatusCode, Is.Not.EqualTo(HttpStatusCode.Created), "the platform's alone");
     }
 
@@ -1173,6 +1178,10 @@ public class StorageTests
         await Ok(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = answer.GetProperty("upload").GetString() }));
         var kept = _factory.Accounting.ObjectsOf(_account).Single();
         Assert.That(kept.KeepDays, Is.EqualTo(3));
+        var written = (await Ok(Send(_agent, _account, "request-upload", System.Text.Json.Nodes.JsonNode.Parse($$"""{"TenantId":"{{_account}}","Key":"data/k2.csv","Bytes":10,"KeepDays":3.0}""")!))).GetProperty("answer");
+        Store.PutSize(Stage(written), 10);
+        await Ok(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = written.GetProperty("upload").GetString() }));
+        Assert.That(_factory.Accounting.ObjectsOf(_account).Single(o => o.Key == "data/k2.csv").KeepDays, Is.EqualTo(3), "3.0 is the whole number 3, never dropped");
         Assert.That(Expiry((await Query(_agent, _account, "get-storage")).GetProperty("objects")[0]), Is.EqualTo((kept.StoredAt.AddDays(3).ToString("yyyy-MM-dd"), "own")));
 
         var id = Guid.NewGuid().ToString();

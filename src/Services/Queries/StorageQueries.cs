@@ -12,7 +12,7 @@ public static class StorageQueries
 
     public const int FileNamesMax = 16;
 
-    /// <summary>The most objects, and as many outputs, list-expiring-storage weighs in one read: past it the first to expire are swept and the rest read after.</summary>
+    /// <summary>The most objects, and as many outputs, list-expiring-storage weighs in one read, in no order: past it, what it lists first is the first of those it read (spec#392).</summary>
     public const int ListedMost = 10_000;
 
     /// <summary>The names files_named asks for, or why they are none get-storage can match: a name is a file's own, never a path.</summary>
@@ -146,7 +146,7 @@ public static class StorageQueries
                 var definition = PlatformSettings.Find(PlatformSettings.StorageKeepDays)!;
                 var platformDays = PlatformSettings.Value(platform, PlatformSettings.StorageKeepDays);
                 var own = values.ToDictionary(v => v.Key, v => PlatformSettings.OwnValue(definition, [new PlatformSetting { Name = definition.Name, Value = v.Value }]), StringComparer.Ordinal);
-                var (read, items) = await storage.TryListKeptAsync(platformDays > 0, own.Where(o => o.Value > 0).Select(o => o.Key).ToList(), ListedMost);
+                var (read, items) = await storage.TryListKeptAsync(platformDays > 0, own.Where(o => o.Value > 0).Select(o => o.Key).ToList(), own.Where(o => o.Value == 0).Select(o => o.Key).ToList(), ListedMost);
                 if (!read) return Unreadable("storage");
                 StorageExpiry.Defaults DefaultsOf(string account) => own.GetValueOrDefault(account) is { } days ? new(days, StorageExpiry.Account) : new(platformDays, StorageExpiry.Platform);
                 var due = items.Select(i => (Item: i, At: StorageExpiry.Of(i.StoredAt, i.KeepDays, i.KeepUntil, DefaultsOf(i.Account)).At))

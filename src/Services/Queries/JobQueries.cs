@@ -2,6 +2,7 @@ using Windlet.Contracts;
 using Windlet.Contracts.Model;
 using Windlet.Contracts.Model.Platform;
 using Windlet.Services.Platform;
+using Windlet.Services.Storage;
 
 namespace Windlet.Services.Queries;
 
@@ -202,9 +203,11 @@ public static class JobQueries
                     (var readingsRead, readings) = await telemetry.TryGetDeviceReadingsAsync(node, device, started, order.EndedAt ?? now, points);
                     if (!readingsRead) return Unreadable("readings");
                 }
+                var keep = await StorageExpiry.ReadAsync(reader.TryGetPlatformSettingsAsync, () => reader.TryGetTenantSettingsAsync(tenant));
+                if (keep is null) return Unreadable("settings");
                 return QueryResult.Ok(new
                 {
-                    order = Views.Order(order),
+                    order = Views.Order(order, null, StorageExpiry.OfOutput(order, keep).At),
                     run_seconds = order.MeteredSeconds is { } ran ? ran : seconds,
                     billed_seconds = seconds,
                     cost,

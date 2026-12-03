@@ -131,7 +131,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (ObjectKeys.Refusal(key, "Key") is { } refused) throw new InvalidPayloadException(refused, new { field = "Key" });
         var bytes = Whole(data, "Bytes");
         var single = Text(data, "Shape") == "single";
-        int? keepDays = data["KeepDays"] is JsonValue keep && keep.TryGetValue<int>(out var days) ? days : null;
+        int? keepDays = data["KeepDays"] is JsonValue keep && keep.TryGetValue<double>(out var days) ? (int)days : null;
         await EnsureOpenAsync(account);
         var urlSeconds = await RoomForAsync(account, key!, bytes);
 
@@ -447,7 +447,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         {
             var (read, held) = await storage.TryGetObjectAsync(account, key);
             if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
-            if (held is null) throw new InvalidPayloadException($"Key: no object {key} is stored.", new { field = "Key" });
+            if (held is null) return;
             var (at, _) = StorageExpiry.Of(held, defaults);
             if (at is null || at > now) throw new CommandRefusedException(NotDue, $"Key: {key} is kept {(at is null ? "until it is deleted" : $"until {at:O}")}; nothing expired.", new { field = "Key", expires_at = at });
             await objects.DeleteAsync(ObjectKeys.Stored(account, key));
@@ -457,6 +457,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             return;
         }
         var order = await OrderOfAccountAsync(account, orderId!);
+        if (order.Output == OutputStates.Forgotten) return;
         if (order.Output != OutputStates.Stored)
             throw new InvalidPayloadException($"Order: its output is {order.Output}, so nothing is left to expire.", new { field = "Order", state = order.Output });
         var (due, _) = StorageExpiry.OfOutput(order, defaults);

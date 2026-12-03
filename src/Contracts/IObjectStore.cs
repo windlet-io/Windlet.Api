@@ -41,10 +41,11 @@ public interface IStorageStore
     Task<(bool Success, long OutputBytes)> TryGetOutputBytesAsync(string tenantId);
     Task<(bool Success, IReadOnlyList<StoredOutput> Outputs)> TryListOutputsAsync(string tenantId, int limit);
     /// <summary>
-    /// Across every account, what may expire (spec#390), at most <paramref name="most"/> objects and as many outputs: with
-    /// <paramref name="everything"/>, all that is stored; else only what holds a value of its own or belongs to one of <paramref name="accounts"/>.
+    /// Across every account, what may expire (spec#390), at most <paramref name="most"/> objects and as many outputs, in no order: what holds a
+    /// value of its own above 0 days or a moment, and what holds none and belongs to one of <paramref name="keeping"/> or, with
+    /// <paramref name="everything"/> (the platform's value above 0), to any account but <paramref name="keepingNothing"/>.
     /// </summary>
-    Task<(bool Success, IReadOnlyList<KeptItem> Items)> TryListKeptAsync(bool everything, IReadOnlyCollection<string> accounts, int most);
+    Task<(bool Success, IReadOnlyList<KeptItem> Items)> TryListKeptAsync(bool everything, IReadOnlyCollection<string> keeping, IReadOnlyCollection<string> keepingNothing, int most);
     /// <summary>Every account that holds its own value of a platform setting, with that value as it was set.</summary>
     Task<(bool Success, IReadOnlyDictionary<string, string> Values)> TryGetAccountValuesAsync(string setting);
 }

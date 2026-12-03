@@ -107,20 +107,26 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
         }
     }
 
-    public async Task<(bool Success, IReadOnlyList<KeptItem> Items)> TryListKeptAsync(bool everything, IReadOnlyCollection<string> accounts, int most)
+    public async Task<(bool Success, IReadOnlyList<KeptItem> Items)> TryListKeptAsync(bool everything, IReadOnlyCollection<string> keeping, IReadOnlyCollection<string> keepingNothing, int most)
     {
-        // No range and no sort on storedAt, outputAt or keepUntil: an index made before them maps them as text (spec#344), so what is due is worked out here.
+        // No range and no sort on storedAt, outputAt or keepUntil: an index made before them maps them as text (spec#344), so what is due is worked out
+        // by the caller, from at most most of each in no order.
         Action<QueryDescriptor<PlatformDocument>> Candidates(string docType, string? outputState)
         {
             return f => f.Bool(b =>
             {
                 var filters = new List<Action<QueryDescriptor<PlatformDocument>>> { Term("docType.keyword", docType) };
                 if (outputState is not null) filters.Add(Term("outputState.keyword", outputState));
-                if (!everything)
-                    filters.Add(k => k.Bool(o => o.MinimumShouldMatch(1).Should(
-                        s => s.Exists(e => e.Field("keepUntil")),
-                        s => s.Range(r => r.Number(n => n.Field("keepDays").Gt(0))),
-                        s => s.Terms(t => t.Field("partition.keyword").Terms(new TermsQueryField(accounts.Select(a => (FieldValue)a).ToArray()))))));
+                Action<QueryDescriptor<PlatformDocument>> Accounts(IReadOnlyCollection<string> named) => t => t.Terms(s => s.Field("partition.keyword").Terms(new TermsQueryField(named.Select(a => (FieldValue)a).ToArray())));
+                Action<QueryDescriptor<PlatformDocument>> NoOwn(Action<QueryDescriptor<PlatformDocument>> accounts, bool but) => n => n.Bool(o =>
+                {
+                    if (but) o.MustNot(e => e.Exists(x => x.Field("keepDays")), e => e.Exists(x => x.Field("keepUntil")), accounts);
+                    else o.MustNot(e => e.Exists(x => x.Field("keepDays")), e => e.Exists(x => x.Field("keepUntil"))).Filter(accounts);
+                });
+                filters.Add(k => k.Bool(o => o.MinimumShouldMatch(1).Should(
+                    s => s.Exists(e => e.Field("keepUntil")),
+                    s => s.Range(r => r.Number(n => n.Field("keepDays").Gt(0))),
+                    everything ? NoOwn(Accounts(keepingNothing), but: true) : NoOwn(Accounts(keeping), but: false))));
                 b.Filter(filters.ToArray());
             });
         }
