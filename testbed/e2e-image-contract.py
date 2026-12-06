@@ -16,7 +16,10 @@ and is stopped before the next entry runs. It holds what the image does to the c
   args added with {dir} as /input/orders/<id>, ends with exit 0 and charts again;
 - a server, given an output of this run that holds the file it loads (as /input/orders/<id>/, its {file} that file's path), answers
   POST /v1/chat/completions on its port with a reply the chat response's schema takes, and a conversation whose last message is not
-  the user's with a 400 and error.message.
+  the user's with a 400 and error.message;
+- a scorer (spec#395), given such an output as a server is and an evaluation file at /input/<key>, its {eval} (the file given with
+  --input for it, else the first input of the template that wrote that output), ends with exit 0 and prints one training line
+  holding every measure it names.
 An input with an example is downloaded and checked by its size and SHA-256; one without is given with --input.
 
 Docker is the host's own, or another's by DOCKER_HOST, such as a rented GPU machine's: DOCKER_HOST=ssh://root@<ip>, the key in the
@@ -281,7 +284,7 @@ def template(run, entry, changes, resume_changes, given, validator, outputs):
         check(bool(lines), f"{entry['name']}: prints training lines ({len(lines)})")
         check(set(measures) <= names, f"{entry['name']}: prints every measure it names, {measures}" + (f" (never {sorted(set(measures) - names)})" if not set(measures) <= names else ""))
     written = run.files(output) if output else []
-    outputs.append((entry["name"], output, written))
+    outputs.append((entry["name"], output, written, files))
     print(f"   {entry['name']} wrote {written}")
     resume = entry.get("resume")
     if not resume:
@@ -303,6 +306,32 @@ def template(run, entry, changes, resume_changes, given, validator, outputs):
         tail(text, err)
 
 
+def scorer(run, entry, changes, given, outputs, validator):
+    found = next((o for o in outputs if any(Path(f).name == entry["loads"] for f in o[2])), None)
+    if not check(found is not None, f"{entry['name']}: an output of this run holds {entry['loads']}, its file to score"):
+        return
+    trained, output, files, examples = found
+    evaluation = (given.get(entry["name"]) or examples or [None])[0]
+    if evaluation is None:
+        raise SystemExit(f"{entry['name']}: {trained} read no input to score on; give one with --input {entry['name']}:/input/<key>=<file>")
+    order = str(uuid.uuid4())
+    inputs = run.volume(f"{entry['name']}-in")
+    run.copy(output, inputs, f"orders/{order}")
+    run.put_files(inputs, [evaluation])
+    path = next(f for f in files if Path(f).name == entry["loads"])
+    placed = [f"/input/orders/{order}/{path}" if a == "{file}" else evaluation[0] if a == "{eval}" else a for a in entry["args"]]
+    args = args_of({"name": entry["name"], "args": placed}, changes)
+    code, text, err, _, seconds = run_template(run, entry, args, inputs, entry["name"], entry["deadline_seconds"])
+    if not check(code == 0, f"{entry['name']}: scores {trained}'s {entry['loads']} on {evaluation[0]} and ends with exit 0 in {seconds:.0f} s"):
+        tail(text, err)
+        return
+    lines, names = training_lines(entry, text, validator)
+    measures = [m["name"] for m in entry["measures"]]
+    check(len(lines) == 1, f"{entry['name']}: prints one training line ({len(lines)})")
+    check(set(measures) <= names, f"{entry['name']}: its line holds every measure it names, {measures}" + (f" (never {sorted(set(measures) - names)})" if not set(measures) <= names else ""))
+    print(f"   {entry['name']}: {lines[-1] if lines else 'no line'}")
+
+
 def chat(run, server, network, body, port):
     data = json.dumps(body).encode()
     address = docker("inspect", "-f", f"{{{{(index .NetworkSettings.Networks \"{network}\").IPAddress}}}}", server, check_exit=False).stdout.decode().strip()
@@ -317,10 +346,10 @@ def chat(run, server, network, body, port):
 
 
 def server(run, entry, outputs, response):
-    found = next(((name, out, files) for name, out, files in outputs if any(Path(f).name == entry["loads"] for f in files)), None)
+    found = next((o for o in outputs if any(Path(f).name == entry["loads"] for f in o[2])), None)
     if not check(found is not None, f"{entry['name']}: an output of this run holds {entry['loads']}, its file to load"):
         return
-    trained, output, files = found
+    trained, output, files, _ = found
     order = str(uuid.uuid4())
     inputs = run.volume(f"{entry['name']}-in")
     run.copy(output, inputs, f"orders/{order}")
@@ -373,7 +402,7 @@ def serve(run, entry, name, network, trained, response):
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("entries", nargs="+", help="templates and servers of this checkout's catalogue; a server takes the output of a template named before it")
+    parser.add_argument("entries", nargs="+", help="templates, servers and scorers of this checkout's catalogue; a server or a scorer takes the output of a template named before it")
     parser.add_argument("--set", action="append", default=[], help="<entry>:<flag>=<value>, a smaller run than the entry's defaults, such as planted-bugs:--steps=10")
     parser.add_argument("--resume-set", action="append", default=[], help="<entry>:<flag>=<value>, what a run continued from the first changes, such as planted-bugs:--steps=20; every template that declares resume needs one, since a continued run must go past where it stopped")
     parser.add_argument("--gpus", default="device=0", help="the card the image is given, as docker run --gpus takes it: device=0, one card as a node gives an order; none tries the lane's own steps on a machine without a card, with images that run on a CPU")
@@ -382,9 +411,10 @@ def main():
     catalogue = json.loads((ROOT / "src" / "Api" / "stacks.json").read_text(encoding="utf-8"))
     templates = {t["name"]: t for t in catalogue["templates"]}
     servers = {s["name"]: s for s in catalogue["servers"]}
-    unknown = [n for n in parsed.entries if n not in templates and n not in servers]
+    scorers = {s["name"]: s for s in catalogue.get("scorers", [])}
+    unknown = [n for n in parsed.entries if n not in templates and n not in servers and n not in scorers]
     if unknown:
-        raise SystemExit(f"no template or server of the catalogue is named {', '.join(unknown)}")
+        raise SystemExit(f"no template, server or scorer of the catalogue is named {', '.join(unknown)}")
     sets, resume_sets, given = parse_sets(parsed.set), parse_sets(parsed.resume_set), parse_inputs(parsed.input)
     unsaid = [n for n in parsed.entries if n in templates and templates[n].get("resume") and n not in resume_sets]
     if unsaid:
@@ -397,7 +427,7 @@ def main():
     outputs = []
     try:
         for name in parsed.entries:
-            entry = templates.get(name) or servers[name]
+            entry = templates.get(name) or servers.get(name) or scorers[name]
             if not check(bool(entry.get("contract")), f"{name}: names the contract it meets"):
                 continue
             started = time.time()
@@ -406,6 +436,8 @@ def main():
             print(f"== {name}: {entry['image']} pulled in {time.time() - started:.0f} s ({digest or 'no digest'})", flush=True)
             if name in templates:
                 template(run, entry, sets.get(name, []), resume_sets.get(name, []), given, schema(entry["contract"], "training-line"), outputs)
+            elif name in scorers:
+                scorer(run, entry, sets.get(name, []), given, outputs, schema(entry["contract"], "training-line"))
             else:
                 server(run, entry, outputs, schema(entry["contract"], "chat-response"))
     finally:
