@@ -35,7 +35,7 @@ public static class ModelNames
             if (value is not null && value != template.DefaultOf(argument)) parts.Add($"{argument.Title} {value}");
         }
         var made = parts.Count == 0 ? template.Title : string.Join(Joint, parts);
-        return InputText.Sanitise(Cut(made), NameMaxLength) ?? template.Title;
+        return InputText.Sanitise(Cut(made.Normalize(System.Text.NormalizationForm.FormC)), NameMaxLength) ?? template.Title;
     }
 
     private static string Cut(string text)
