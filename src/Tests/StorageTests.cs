@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Windlet.Contracts;
 using Windlet.Contracts.Model.Platform;
+using Windlet.Services.Platform;
 using Windlet.Services.Storage;
 
 namespace Windlet.Tests;
@@ -1076,6 +1077,60 @@ public class StorageTests
         });
         Store.PutSize($"{account}/orders/{id}/output.tar", bytes);
         return id;
+    }
+
+    private string TrainedModel(string account, string image, params string[] args)
+    {
+        var (id, at) = (Guid.NewGuid().ToString(), DateTime.UtcNow);
+        _factory.Market.Seed(new Windlet.Contracts.Model.Platform.Order
+        {
+            Id = id, AccountId = account, Size = "own", Image = image, Args = args, Currency = "EUR", DiskBytes = GiB, Phase = OrderPhases.Ended, EndedAt = at,
+            OutputState = OutputStates.Stored, OutputAt = at, OutputBytes = 1010, OutputArchive = "output.tar", QueuedAt = at.AddMinutes(-5),
+            OutputFiles = [new("20261126-161634/checkpoint.pt", 1000), new("20261126-161634/losses.json", 10)], OutputFileCount = 2
+        });
+        Store.PutSize($"{account}/orders/{id}/output.tar", 1010);
+        return id;
+    }
+
+    private async Task<(string? Name, string? Named)> ModelName(string order)
+    {
+        var output = (await Query(_agent, _account, "get-storage?files_named=checkpoint.pt")).GetProperty("outputs").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order);
+        var file = output.GetProperty("files")[0];
+        return (file.GetProperty("name").GetString(), file.GetProperty("named").GetString());
+    }
+
+    [Test]
+    public async Task A_trained_model_reads_a_name_made_from_its_order_until_a_person_names_it_and_back_when_they_clear_it()
+    {
+        var couch = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "couch");
+        var order = TrainedModel(_account, couch.Image, "--input-data-path", "/input/data/tiny.txt", "--output-dir", "/output", "--max-steps", "2000", "--learning-rate", "0.001");
+        Assert.That(await ModelName(order), Is.EqualTo(("tiny.txt · Training steps 2000", "made")), "the input file, then what differs from the template, by its title");
+        var plain = TrainedModel(_account, couch.Image, couch.Args);
+        Assert.That(await ModelName(plain), Is.EqualTo(("shakespeare.txt", "made")), "as the template ran it");
+        var other = TrainedModel(_account, "ghcr.io/example/own:1", "--anything", "1");
+        Assert.That(await ModelName(other), Is.EqualTo(($"Order {other[..6]}", "made")), "no template: its short id");
+
+        var named = (await Ok(Send(_agent, _account, "name-model", new { Order = order, Path = "20261126-161634/checkpoint.pt", Name = "  Shakespeare, small  " }))).GetProperty("answer");
+        Assert.That((named.GetProperty("name").GetString(), named.GetProperty("named").GetString()), Is.EqualTo(("Shakespeare, small", "own")));
+        Assert.That(await ModelName(order), Is.EqualTo(("Shakespeare, small", "own")));
+        Assert.That(await ModelName(plain), Is.EqualTo(("shakespeare.txt", "made")), "another order's model keeps its own");
+
+        var cleared = (await Ok(Send(_agent, _account, "name-model", new { Order = order, Path = "20261126-161634/checkpoint.pt", Name = " " }))).GetProperty("answer");
+        Assert.That(cleared.GetProperty("named").GetString(), Is.EqualTo("made"));
+        Assert.That(await ModelName(order), Is.EqualTo(("tiny.txt · Training steps 2000", "made")));
+    }
+
+    [Test]
+    public async Task Name_model_is_refused_by_the_field_for_what_it_cannot_name()
+    {
+        var order = TrainedModel(_account, "i");
+        const string path = "20261126-161634/checkpoint.pt";
+        Assert.That((await Refused(Send(_agent, _account, "name-model", new { Order = order, Path = "elsewhere/checkpoint.pt", Name = "x" }))).Message, Does.StartWith("Path:"));
+        Assert.That((await Refused(Send(_agent, _account, "name-model", new { Order = order, Path = path, Name = new string('a', 81) }))).Message, Does.StartWith("Name:"));
+        var pending = await RunToEnd(await Order(_agent, _account));
+        Assert.That((await Refused(Send(_agent, _account, "name-model", new { Order = pending, Path = path, Name = "x" }))).Message, Does.StartWith("Order:"));
+        var others = TrainedModel(_other, "i");
+        Assert.That((await Refused(Send(_agent, _account, "name-model", new { Order = others, Path = path, Name = "x" }))).Message, Does.StartWith("Order:"));
     }
 
     private static (string? At, string By) Expiry(JsonElement item) =>

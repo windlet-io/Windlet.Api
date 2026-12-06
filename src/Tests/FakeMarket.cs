@@ -154,7 +154,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 {
                     Id = id, AccountId = tenant, Size = Text(data, "Size") ?? string.Empty, Asked = Text(data, "Asked"),
                     Accepted = (data["Accepted"] as JsonArray ?? []).OfType<JsonObject>().Select(a => new AcceptedOffer(Text(a, "Offer")!, a["PricePerSecond"]!.GetValue<double>(), Text(a, "Model"),
-                        (a["DeviceNames"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList())).ToList(), Image = Text(data, "Image")!, DeadlineSeconds = data["DeadlineSeconds"]?.GetValue<int>(),
+                        (a["DeviceNames"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList())).ToList(), Image = Text(data, "Image")!, Args = (data["Args"] as JsonArray ?? []).Select(a => a!.GetValue<string>()).ToList(), DeadlineSeconds = data["DeadlineSeconds"]?.GetValue<int>(),
                     PricePerSecond = data["PricePerSecond"]!.GetValue<double>(), Currency = Text(data, "Currency")!, QueuedAt = now,
                     OrderedBy = Text(data, CommandSender.IdField), OrderedByKind = Text(data, CommandSender.KindField),
                     OrderedByKey = Text(data, CommandSender.KeyField), OrderedByKeyLabel = Text(data, CommandSender.KeyLabelField),
@@ -289,6 +289,15 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                     keeping.KeepDays = data["Days"]?.GetValue<int>();
                     keeping.KeepUntil = Text(data, "Until") is { } until ? DateTime.Parse(until, null, System.Globalization.DateTimeStyles.AdjustToUniversal) : null;
                     Feed.Tell(tenant, "OrderChanged", new JsonObject { ["order"] = keeping.Id, ["event"] = "OutputKeepSet" }, keeping.Id, now);
+                }
+                break;
+            case "set-job-output-name":
+                if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var naming) && naming.AccountId == tenant && naming.OutputState == OutputStates.Stored)
+                {
+                    var path = Text(data, "Path")!;
+                    var others = naming.OutputNames.Where(n => n.Path != path);
+                    naming.OutputNames = (Text(data, "Name") is { } name ? others.Append(new OutputName(path, name)) : others).OrderBy(n => n.Path, StringComparer.Ordinal).ToList();
+                    Feed.Tell(tenant, "OrderChanged", new JsonObject { ["order"] = naming.Id, ["event"] = "OutputFileNamed" }, naming.Id, now);
                 }
                 break;
             case "expire-job-output":
@@ -588,10 +597,10 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
 
     private static Order? Copy(Order? o) => o is null ? null : new Order
     {
-        Id = o.Id, AccountId = o.AccountId, Size = o.Size, Asked = o.Asked, Accepted = o.Accepted, Offer = o.Offer, Model = o.Model, Image = o.Image, DeadlineSeconds = o.DeadlineSeconds, PricePerSecond = o.PricePerSecond, Currency = o.Currency,
+        Id = o.Id, AccountId = o.AccountId, Size = o.Size, Asked = o.Asked, Accepted = o.Accepted, Offer = o.Offer, Model = o.Model, Image = o.Image, Args = o.Args, DeadlineSeconds = o.DeadlineSeconds, PricePerSecond = o.PricePerSecond, Currency = o.Currency,
         MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion, HostMemoryBytes = o.HostMemoryBytes,
         DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Network = o.Network, Land = o.Land, LandedCount = o.LandedCount, ExitCode = o.ExitCode, LandedBytes = o.LandedBytes, Sites = o.Sites, Port = o.Port, Endpoint = o.Endpoint, ListeningAt = o.ListeningAt, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount, OutputArchive = o.OutputArchive,
-        OutputFiles = o.OutputFiles, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason, OutputAt = o.OutputAt, KeepDays = o.KeepDays, KeepUntil = o.KeepUntil,
+        OutputFiles = o.OutputFiles, OutputNames = o.OutputNames, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason, OutputAt = o.OutputAt, KeepDays = o.KeepDays, KeepUntil = o.KeepUntil,
         OrderedBy = o.OrderedBy, OrderedByKind = o.OrderedByKind, OrderedByKey = o.OrderedByKey, OrderedByKeyLabel = o.OrderedByKeyLabel, Phase = o.Phase, Attempt = o.Attempt, Attempts = o.Attempts, RequeuedAt = o.RequeuedAt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, MeteredSeconds = o.MeteredSeconds, BilledSeconds = o.BilledSeconds, BilledMillionths = o.BilledMillionths, MeteredCause = o.MeteredCause, DrawnMillionths = o.DrawnMillionths, Outcome = o.Outcome,
         Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince
     };

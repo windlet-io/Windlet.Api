@@ -97,7 +97,8 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
             return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Select(d =>
             {
                 var files = ElasticMarketStore.OutputFilesOf(d.OutputFilesJson);
-                return new StoredOutput(d.Id, d.OutputBytes ?? 0, files, d.OutputFilesTruncated == true || files.Count < d.OutputFileCount, Utc(d.OutputAt ?? d.EndedAt), d.KeepDays, Utc(d.KeepUntil));
+                return new StoredOutput(d.Id, d.OutputBytes ?? 0, files, d.OutputFilesTruncated == true || files.Count < d.OutputFileCount, Utc(d.OutputAt ?? d.EndedAt), d.KeepDays, Utc(d.KeepUntil),
+                    d.Image, ElasticMarketStore.Parse<List<string>>(d.ArgsJson), ElasticMarketStore.Parse<List<string>>(d.InputsJson), ElasticMarketStore.OutputNamesOf(d.OutputNamesJson));
             }).ToList());
         }
         catch (Exception ex)

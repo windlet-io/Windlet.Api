@@ -1,0 +1,47 @@
+using Windlet.Contracts.Model.Platform;
+using Windlet.Services.Platform;
+
+namespace Windlet.Services.Storage;
+
+/// <summary>
+/// The name of a file an order's output holds (spec#394): the one a person gave it with name-model, else one made from what the order
+/// ran, the input file it read and then each of its template's arguments set otherwise than the template's own, by its title.
+/// </summary>
+public static class ModelNames
+{
+    public const int NameMaxLength = 80;
+
+    public const string Own = "own";
+
+    public const string Made = "made";
+
+    private const string Joint = " · ";
+
+    public static (string Name, string Named) Of(string path, IReadOnlyList<OutputName>? names, string order, string? image, IReadOnlyList<string>? args, IReadOnlyList<string>? inputs, StackCatalogue catalogue) =>
+        names?.FirstOrDefault(n => n.Path == path) is { } own ? (own.Name, Own) : (MadeOf(order, image, args ?? [], inputs ?? [], catalogue), Made);
+
+    public static string MadeOf(string order, string? image, IReadOnlyList<string> args, IReadOnlyList<string> inputs, StackCatalogue catalogue)
+    {
+        var template = catalogue.Templates.FirstOrDefault(t => t.Image == image);
+        if (template is null) return $"Order {order[..Math.Min(6, order.Length)]}";
+        var arguments = template.Arguments ?? [];
+        var input = arguments.FirstOrDefault(a => a.Type == "input") is { } file ? ValueOf(args, file.Flag) : null;
+        input ??= inputs.FirstOrDefault();
+        var parts = new List<string>();
+        if (input?[(input.LastIndexOf('/') + 1)..] is { Length: > 0 } fileName) parts.Add(fileName);
+        foreach (var argument in arguments.Where(a => a.Type != "input"))
+        {
+            var value = ValueOf(args, argument.Flag);
+            if (value is not null && value != template.DefaultOf(argument)) parts.Add($"{argument.Title} {value}");
+        }
+        var made = parts.Count == 0 ? template.Title : string.Join(Joint, parts);
+        return made.Length <= NameMaxLength ? made : made[..(NameMaxLength - 1)].TrimEnd() + "…";
+    }
+
+    private static string? ValueOf(IReadOnlyList<string> args, string flag)
+    {
+        for (var i = args.Count - 2; i >= 0; i--)
+            if (args[i] == flag) return args[i + 1];
+        return null;
+    }
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NameModel",
+  "description": "USE THIS TO NAME A MODEL AN ORDER TRAINED: gives one file of an order's stored output (Order, and Path as get-storage with files_named lists it, such as a checkpoint.pt) a name of the person's, at most 80 characters (spec#394). Name left out or blank gives it back the name made from its order: the input file it read, then each of its template's arguments set otherwise than the template's own. get-storage then gives that file this name, named own, or made. The 201's answer holds name and named. Refused, naming the field: an order not the account's, an output not stored, a path its output does not list, a name too long.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account: the route this is sent on, which the platform writes when it is left out." },
+    "Order": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The order whose stored output holds the file." },
+    "Path": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "The file's path in the output, as get-storage's files list it." },
+    "Name": { "type": ["string", "null"], "maxLength": 200, "description": "The name, at most 80 characters once trimmed; left out, null or blank for the name made from its order." }
+  },
+  "required": ["Order", "Path"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant"
+}

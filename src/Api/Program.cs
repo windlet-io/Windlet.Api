@@ -146,7 +146,7 @@ public class Program
             FleetQueries.RegisterWith(endpoint, market, settings);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), sp.GetRequiredService<IDataReader>(), settings);
             RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>(), sp.GetRequiredService<StackCatalogue>());
-            StorageQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IStorageStore>(), sp.GetRequiredService<IObjectStore>(), sp.GetRequiredService<IDataReader>());
+            StorageQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IStorageStore>(), sp.GetRequiredService<IObjectStore>(), sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<StackCatalogue>());
             StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), settings);
             ContractQueries.RegisterWith(endpoint, contracts);
             if (!string.IsNullOrWhiteSpace(settings.LogStore_Link))

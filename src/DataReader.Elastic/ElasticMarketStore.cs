@@ -306,6 +306,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         OrderedByKey = d.SenderKey,
         OrderedByKeyLabel = d.SenderKeyLabel,
         Image = d.Image ?? string.Empty,
+        Args = Parse<List<string>>(d.ArgsJson) ?? [],
         DeadlineSeconds = d.DeadlineSeconds,
         PricePerSecond = d.PricePerSecond ?? 0,
         Currency = d.Currency ?? "EUR",
@@ -331,6 +332,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         OutputFileCount = d.OutputFileCount,
         OutputArchive = d.OutputArchive,
         OutputFiles = OutputFilesOf(d.OutputFilesJson),
+        OutputNames = OutputNamesOf(d.OutputNamesJson),
         OutputFilesTruncated = d.OutputFilesTruncated == true,
         OutputSeconds = d.OutputSeconds,
         OutputReason = d.OutputReason,
@@ -365,7 +367,9 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
     /// <summary>The files an order's node listed in its output, as its document keeps them.</summary>
     internal static List<OutputFile> OutputFilesOf(string? json) => Parse<List<OutputFile>>(json) ?? [];
 
-    private static T? Parse<T>(string? json) where T : class
+    internal static List<OutputName> OutputNamesOf(string? json) => Parse<List<OutputName>>(json) ?? [];
+
+    internal static T? Parse<T>(string? json) where T : class
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
         try { return System.Text.Json.JsonSerializer.Deserialize<T>(json, Lenient); }

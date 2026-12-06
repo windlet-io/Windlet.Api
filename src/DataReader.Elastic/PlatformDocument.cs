@@ -142,6 +142,8 @@ internal sealed class PlatformDocument
     public int? OutputFileCount { get; set; }
     public string? OutputArchive { get; set; }
     public string? OutputFilesJson { get; set; }
+    public string? OutputNamesJson { get; set; }
+    public string? ArgsJson { get; set; }
     public bool? OutputFilesTruncated { get; set; }
     public int? OutputSeconds { get; set; }
     public string? OutputReason { get; set; }

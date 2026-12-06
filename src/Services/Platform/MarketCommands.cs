@@ -47,6 +47,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["fail-job-output"] = ["CorrelationId", "TenantId", "Reason"],
         ["forget-job-output"] = ["CorrelationId", "TenantId"],
         ["set-job-output-keep"] = ["CorrelationId", "TenantId", "Days", "Until"],
+        ["set-job-output-name"] = ["CorrelationId", "TenantId", "Path", "Name"],
         ["expire-job-output"] = ["CorrelationId", "TenantId", "Reason"],
         ["land-job-result"] = ["CorrelationId", "TenantId", "Name", "Bytes", "Sha256"]
     };

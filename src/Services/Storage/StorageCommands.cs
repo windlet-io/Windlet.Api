@@ -9,7 +9,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Services.Storage;
 
 public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStorageStore storage, IMarketStore market, IAccountStore accounts, CommandAnswers answers,
-    AppSettings settings, ILogger<StorageCommands> logger) : IMessageSender
+    AppSettings settings, StackCatalogue catalogue, ILogger<StorageCommands> logger) : IMessageSender
 {
     /// <summary>How long a completion waits for its object to move into place before it says to ask again: less than a client waits.</summary>
     public static TimeSpan FinishWait { get; set; } = TimeSpan.FromSeconds(20);
@@ -18,7 +18,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
 
     public static readonly IReadOnlySet<string> Commands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "request-upload", "complete-upload", "abort-upload", "delete-objects", "forget-job-output", "begin-job-output", "complete-job-output", "fail-job-output", "begin-job-landing", "complete-job-landing", "set-expiry", "expire-storage"
+        "request-upload", "complete-upload", "abort-upload", "delete-objects", "forget-job-output", "begin-job-output", "complete-job-output", "fail-job-output", "begin-job-landing", "complete-job-landing", "set-expiry", "expire-storage", "name-model"
     };
 
     public static bool Takes(string? schema) => schema is not null && Commands.Contains(schema);
@@ -58,6 +58,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                 case "complete-job-landing": await CompleteLandingAsync(request, data); break;
                 case "set-expiry": await SetExpiryAsync(request, data); break;
                 case "expire-storage": await ExpireAsync(request, data); break;
+                case "name-model": await NameModelAsync(request, data); break;
             }
         }
         catch (ObjectStoreException ex)
@@ -427,6 +428,34 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             expiry = StorageExpiry.OfOutput(order, defaults);
         }
         answers.PutPlain(request.Id, new JsonObject { ["expires_at"] = expiry.At?.ToString("O"), ["expiry"] = expiry.By });
+    }
+
+    /// <summary>
+    /// A person's name for one file of an order's stored output, a model it trained (spec#394), or Name left out or blank to give the file back
+    /// the name made from its order. The market records it on the order; the answer is the name get-storage now gives it.
+    /// </summary>
+    private async Task NameModelAsync(CloudEventRequest request, JsonObject data)
+    {
+        var account = Text(data, "TenantId")!;
+        var path = Text(data, "Path") ?? throw new InvalidPayloadException("Path: the file's path in the order's output, as get-storage's files list it.", new { field = "Path" });
+        string? name = null;
+        if (data["Name"] is JsonValue given && given.TryGetValue<string>(out var raw) && raw.Trim().Length > 0)
+            name = InputText.Sanitise(raw, ModelNames.NameMaxLength)
+                ?? throw new InvalidPayloadException($"Name: at most {ModelNames.NameMaxLength} characters, or none to give it back the name made from its order.", new { field = "Name" });
+        var order = await OrderOfAccountAsync(account, Text(data, "Order")!);
+        if (order.OutputState != OutputStates.Stored)
+            throw new InvalidPayloadException($"Order: its output is {order.OutputState ?? "not stored"}; name-model names a file of a stored one.", new { field = "Order", state = order.OutputState });
+        if (order.OutputFiles.All(f => f.Path != path))
+            throw new InvalidPayloadException($"Path: the output of order {order.Id} lists no file {path}. get-storage with files_named lists them.", new { field = "Path" });
+        if (order.OutputNames.FirstOrDefault(n => n.Path == path)?.Name != name)
+        {
+            await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "set-job-output-name",
+                new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = account, ["Path"] = path, ["Name"] = name });
+            if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { } o) && (o.OutputState != OutputStates.Stored || o.OutputNames.FirstOrDefault(n => n.Path == path)?.Name == name), Within))
+                throw new PlatformUnavailableException("The name is set but get-storage does not say so yet: read it in a moment.");
+        }
+        var (made, named) = ModelNames.Of(path, name is null ? [] : [new OutputName(path, name)], order.Id, order.Image, order.Args, order.Inputs, catalogue);
+        answers.PutPlain(request.Id, new JsonObject { ["name"] = made, ["named"] = named });
     }
 
     private static bool Same(int? days, DateTime? until, int? wantDays, DateTime? wantUntil) =>

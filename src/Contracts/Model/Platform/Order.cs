@@ -22,6 +22,9 @@ public sealed record InputObject(string Key, long Bytes);
 /// <summary>A file of an order's output as its node listed it; <see cref="Offset"/> is where its bytes begin in a plain output.tar (spec#389), null in an output.tar.gz.</summary>
 public sealed record OutputFile(string Path, long Bytes, long? Offset = null);
 
+/// <summary>The name a person gave one file of an order's stored output (spec#394), by its path as the output lists it.</summary>
+public sealed record OutputName(string Path, string Name);
+
 /// <summary>
 /// One offer an order by an offer or a filter accepts (behavioralstate/spec#252), at its price per second when the order was queued, its disk
 /// included, with its model and the device names its cards were matched by then (spec#253). The device names are market-pm's to place by,
@@ -112,6 +115,10 @@ public sealed class Order
     /// <summary>The archive's name under orders/&lt;order&gt;/, output.tar or output.tar.gz; null for one stored before it was told, an output.tar.gz.</summary>
     public string? OutputArchive { get; set; }
     public IReadOnlyList<OutputFile> OutputFiles { get; set; } = [];
+    /// <summary>The names people gave files of its stored output (spec#394); a file not here reads its made name.</summary>
+    public IReadOnlyList<OutputName> OutputNames { get; set; } = [];
+    /// <summary>The arguments its job ran with, as it was ordered.</summary>
+    public IReadOnlyList<string> Args { get; init; } = [];
     public bool OutputFilesTruncated { get; set; }
     public int? OutputSeconds { get; set; }
     public string? OutputReason { get; set; }
