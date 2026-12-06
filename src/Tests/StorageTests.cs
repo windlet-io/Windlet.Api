@@ -1113,6 +1113,8 @@ public class StorageTests
         Assert.That(longName, Does.EndWith("…").And.Not.Contain("\uD83D…"), "cut at a whole character, never half of one");
         var earlier = TrainedModel(_account, couch.Image.Split('@')[0] + "@sha256:" + new string('0', 64), "--input-data-path", "/input/data/tiny.txt");
         Assert.That(await ModelName(earlier), Is.EqualTo(("tiny.txt", "made")), "an earlier build of the template's image is read by the template");
+        var busybox = TrainedModel(_account, "busybox:1.37", "--anything", "1");
+        Assert.That(await ModelName(busybox), Is.EqualTo(($"Order {busybox[..6]}", "made")), "a public image a template runs too is not that template's");
         var other = TrainedModel(_account, "ghcr.io/example/own:1", "--anything", "1");
         Assert.That(await ModelName(other), Is.EqualTo(($"Order {other[..6]}", "made")), "no template: its short id");
 
