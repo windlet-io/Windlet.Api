@@ -35,8 +35,26 @@ public static class ModelNames
             if (value is not null && value != template.DefaultOf(argument)) parts.Add($"{argument.Title} {value}");
         }
         var made = parts.Count == 0 ? template.Title : string.Join(Joint, parts);
-        return made.Length <= NameMaxLength ? made : made[..(NameMaxLength - 1)].TrimEnd() + "…";
+        return InputText.Sanitise(Cut(made), NameMaxLength) ?? template.Title;
     }
+
+    private static string Cut(string text)
+    {
+        if (text.Length <= NameMaxLength) return text;
+        var info = new System.Globalization.StringInfo(text);
+        var kept = new System.Text.StringBuilder();
+        for (var i = 0; i < info.LengthInTextElements; i++)
+        {
+            var element = info.SubstringByTextElements(i, 1);
+            if (kept.Length + element.Length > NameMaxLength - 1) break;
+            kept.Append(element);
+        }
+        return kept.ToString().TrimEnd() + "…";
+    }
+
+    /// <summary>A path the market names: relative, with no backslash, control character, or empty, . or .. segment (its Ordering's own rule).</summary>
+    public static bool Nameable(string path) =>
+        path.Length is > 0 and <= 1024 && !path.Contains('\\') && !path.Any(char.IsControl) && path.Split('/').All(segment => segment is not ("" or "." or ".."));
 
     private static string? ValueOf(IReadOnlyList<string> args, string flag)
     {

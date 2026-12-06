@@ -445,6 +445,8 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var order = await OrderOfAccountAsync(account, Text(data, "Order")!);
         if (order.OutputState != OutputStates.Stored)
             throw new InvalidPayloadException($"Order: its output is {order.OutputState ?? "not stored"}; name-model names a file of a stored one.", new { field = "Order", state = order.OutputState });
+        if (!ModelNames.Nameable(path))
+            throw new InvalidPayloadException("Path: a file of the output by its relative path, with no backslash and no empty, . or .. part; this one cannot be named.", new { field = "Path" });
         if (order.OutputFiles.All(f => f.Path != path))
             throw new InvalidPayloadException($"Path: the output of order {order.Id} lists no file {path}. get-storage with files_named lists them.", new { field = "Path" });
         if (order.OutputNames.FirstOrDefault(n => n.Path == path)?.Name != name)

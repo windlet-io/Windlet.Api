@@ -1107,6 +1107,10 @@ public class StorageTests
         Assert.That(await ModelName(order), Is.EqualTo(("tiny.txt · Training steps 2000", "made")), "the input file, then what differs from the template, by its title");
         var plain = TrainedModel(_account, couch.Image, couch.Args);
         Assert.That(await ModelName(plain), Is.EqualTo(("shakespeare.txt", "made")), "as the template ran it");
+        var long_ = TrainedModel(_account, couch.Image, "--input-data-path", "/input/" + new string('a', 78) + "\U0001F600.txt", "--max-steps", "7");
+        var (longName, _) = await ModelName(long_);
+        Assert.That(longName!.Length, Is.LessThanOrEqualTo(80));
+        Assert.That(longName, Does.EndWith("…").And.Not.Contain("\uD83D…"), "cut at a whole character, never half of one");
         var other = TrainedModel(_account, "ghcr.io/example/own:1", "--anything", "1");
         Assert.That(await ModelName(other), Is.EqualTo(($"Order {other[..6]}", "made")), "no template: its short id");
 
@@ -1126,6 +1130,7 @@ public class StorageTests
         var order = TrainedModel(_account, "i");
         const string path = "20261126-161634/checkpoint.pt";
         Assert.That((await Refused(Send(_agent, _account, "name-model", new { Order = order, Path = "elsewhere/checkpoint.pt", Name = "x" }))).Message, Does.StartWith("Path:"));
+        Assert.That((await Refused(Send(_agent, _account, "name-model", new { Order = order, Path = "./20261126-161634/checkpoint.pt", Name = "x" }))).Message, Does.Contain("cannot be named"), "a path the market would drop is refused in words, not left to time out");
         Assert.That((await Refused(Send(_agent, _account, "name-model", new { Order = order, Path = path, Name = new string('a', 81) }))).Message, Does.StartWith("Name:"));
         var pending = await RunToEnd(await Order(_agent, _account));
         Assert.That((await Refused(Send(_agent, _account, "name-model", new { Order = pending, Path = path, Name = "x" }))).Message, Does.StartWith("Order:"));
