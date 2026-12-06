@@ -40,7 +40,7 @@ public static class ModelNames
         return InputText.Sanitise(Cut(made.Normalize(System.Text.NormalizationForm.FormC)), NameMaxLength) ?? template.Title;
     }
 
-    private static bool SameRepository(string template, string? image) =>
+    internal static bool SameRepository(string template, string? image) =>
         image is { Length: > 0 } && StackCatalogue.IsPlaygroundRepository(template) && ImageRegistry.Of(template) == ImageRegistry.Of(image) && ImageRegistry.Repository(template) == ImageRegistry.Repository(image);
 
     private static string Cut(string text)

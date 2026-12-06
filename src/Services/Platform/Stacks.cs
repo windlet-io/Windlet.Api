@@ -91,14 +91,7 @@ public sealed record OrderTemplate(string Name, string Title, string Description
             if (a.Min is not { } min || a.Max is not { } max || !double.IsFinite(min) || !double.IsFinite(max) || min > max) return $"{Name}: {a.Flag} needs a min no larger than its max";
             if (number < min || number > max) return $"{Name}: {a.Flag} has the default {value} outside {min}..{max}";
         }
-        var measures = Measures ?? [];
-        foreach (var m in measures)
-        {
-            if (string.IsNullOrEmpty(m.Name) || !MeasureShape.IsMatch(m.Name)) return $"{Name}: measure {m.Name} is not a name a training line may hold";
-            if (measures.Count(x => x.Name == m.Name) != 1) return $"{Name}: measure {m.Name} is explained more than once";
-            if (string.IsNullOrEmpty(m.Title) || string.IsNullOrEmpty(m.Description)) return $"{Name}: measure {m.Name} has no title or description";
-            if (m.Better is not null && !Betters.Contains(m.Better)) return $"{Name}: measure {m.Name} is better {m.Better}, not one of {string.Join(", ", Betters)}";
-        }
+        if (MeasuresFault(Name, Measures ?? []) is { } measureFault) return measureFault;
         if (TemplateContract.Occurrences(Args, TemplateContract.DirPlaceholder) != 0) return $"{Name}: {TemplateContract.DirPlaceholder} is in args, where nothing fills it: only resume holds it";
         if (Resume is not null && (Resume.Length == 0 || TemplateContract.Occurrences(Resume, TemplateContract.DirPlaceholder) != 1)) return $"{Name}: resume does not hold {TemplateContract.DirPlaceholder} exactly once";
         if (Resume is not null && Resume.FirstOrDefault(r => r is not null && r.StartsWith('-') && Args.Contains(r)) is { } twice) return $"{Name}: resume's {twice} is in args already";
@@ -132,6 +125,19 @@ public sealed record OrderTemplate(string Name, string Title, string Description
         value.StartsWith(InputRoot, StringComparison.Ordinal)
         && value[InputRoot.Length..] is var key
         && Storage.ObjectKeys.Refusal(key, "Inputs") is null;
+
+    internal static string? MeasuresFault(string name, TemplateMeasure[] measures)
+    {
+        foreach (var m in measures)
+        {
+            if (m is null) return $"{name}: a measure is null";
+            if (string.IsNullOrEmpty(m.Name) || !MeasureShape.IsMatch(m.Name)) return $"{name}: measure {m.Name} is not a name a training line may hold";
+            if (measures.Count(x => x?.Name == m.Name) != 1) return $"{name}: measure {m.Name} is explained more than once";
+            if (string.IsNullOrEmpty(m.Title) || string.IsNullOrEmpty(m.Description)) return $"{name}: measure {m.Name} has no title or description";
+            if (m.Better is not null && !Betters.Contains(m.Better)) return $"{name}: measure {m.Name} is better {m.Better}, not one of {string.Join(", ", Betters)}";
+        }
+        return null;
+    }
 }
 
 /// <summary>A model server: loads one file, named in its args by <c>{file}</c>, and answers the chat shape of the contract it names on its port.</summary>
@@ -165,6 +171,33 @@ public sealed record ServerTemplate(string Name, string Title, string Descriptio
     }
 }
 
+/// <summary>
+/// A model scorer (spec#395): loads one file, named in its args by <c>{file}</c>, scores it on an evaluation file named by <c>{eval}</c>,
+/// and prints its score as one training line of the contract it names, with the measures it lists.
+/// </summary>
+public sealed record ScorerTemplate(string Name, string Title, string Description, string Image, string Loads, string[] Args, int DeadlineSeconds, long DiskBytes, TemplateMeasure[] Measures, string? Contract = null)
+{
+    public const string EvalPlaceholder = "{eval}";
+
+    public string? Fault()
+    {
+        var asServer = new ServerTemplate(Name, Title, Description, Image, Loads, (Args ?? []).Where(a => a != EvalPlaceholder).ToArray(), ServerTemplate.LowestPort, DeadlineSeconds, DiskBytes, Contract).Fault();
+        if (asServer is not null) return asServer.Replace("a server's", "a scorer's");
+        if (TemplateContract.Occurrences(Args!, EvalPlaceholder) != 1) return $"{Name}: {EvalPlaceholder} is not in args exactly once";
+        if (Measures is null || Measures.Length == 0) return $"{Name}: a scorer lists its measures";
+        if (OrderTemplate.MeasuresFault(Name, Measures) is { } measureFault) return measureFault;
+        if (Measures[0].Better is null) return $"{Name}: its first measure, the score models are compared by, is not better higher or lower";
+        return null;
+    }
+
+    /// <summary>The value an order of this scorer gave the placeholder, read from the order's args at the placeholder's place; null when they do not line up.</summary>
+    public string? ValueIn(IReadOnlyList<string> orderArgs, string placeholder)
+    {
+        var at = Array.IndexOf(Args, placeholder);
+        return at >= 0 && orderArgs.Count == Args.Length ? orderArgs[at] : null;
+    }
+}
+
 public sealed record TemplateArgument(string Flag, string Title, string Description, string Type, double? Min = null, double? Max = null, TemplateExample? Example = null, string[]? Choices = null);
 
 public sealed record TemplateExample(string Title, string Url, long Bytes, string Sha256);
@@ -189,6 +222,8 @@ public sealed class StackCatalogue
 
     public List<ServerTemplate> Servers { get; init; } = [];
 
+    public List<ScorerTemplate> Scorers { get; init; } = [];
+
     /// <summary>Whether a recipe step reading <paramref name="query"/> leads anywhere: get-stacks only while a stack is listed, so run-a-model is not published over an empty list (spec#345).</summary>
     public bool Leads(string query) => query != "get-stacks" || Stacks.Count > 0;
 
@@ -197,7 +232,7 @@ public sealed class StackCatalogue
     {
         if (!File.Exists(path)) return new StackCatalogue();
         var catalogue = JsonSerializer.Deserialize<StackCatalogue>(File.ReadAllText(path), Menu.Json) ?? new StackCatalogue();
-        var faults = catalogue.Stacks.Select(s => s.Fault()).Concat(catalogue.Templates.Select(t => t.Fault())).Concat(catalogue.Servers.Select(s => s.Fault())).OfType<string>().ToList();
+        var faults = catalogue.Stacks.Select(s => s.Fault()).Concat(catalogue.Templates.Select(t => t.Fault())).Concat(catalogue.Servers.Select(s => s.Fault())).Concat(catalogue.Scorers.Select(s => s.Fault())).OfType<string>().ToList();
         if (faults.Count > 0) throw new InvalidDataException($"{path}: {string.Join("; ", faults)}");
         return catalogue;
     }
@@ -245,7 +280,7 @@ public sealed class StackCatalogue
 
     /// <summary>Whether a template or a server runs exactly <paramref name="reference"/>, pinned by its digest, the registry's host compared as Docker does.</summary>
     public bool PinsPlayground(string reference) =>
-        Templates.Select(t => t.Image).Concat(Servers.Select(s => s.Image))
+        Templates.Select(t => t.Image).Concat(Servers.Select(s => s.Image)).Concat(Scorers.Select(s => s.Image))
             .Any(image => ServerTemplate.Pinned.IsMatch(image) && string.Equals(Normalised(image), Normalised(reference), StringComparison.Ordinal));
 
     private static bool Within(string repository, string space) =>

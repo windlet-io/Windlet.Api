@@ -1,0 +1,145 @@
+using System.Net;
+using System.Text.Json;
+using Windlet.Contracts;
+using Windlet.Contracts.Model.Platform;
+using Windlet.Services.Platform;
+
+namespace Windlet.Tests;
+
+/// <summary>
+/// A model's scores (spec#395): an order of a scorer that get-templates lists scores one file on an evaluation file and prints
+/// one training line; get-model-scores lists every such order of the account with the model it scored, the evaluation file and
+/// share, and the line's measures, so models trained differently compare on one scale. Another account's scores are not listed.
+/// </summary>
+[TestFixture]
+public class ScoreTests
+{
+    private WindletServerFactory _factory = null!;
+    private string _account = null!;
+    private HttpClient _agent = null!;
+    private ScorerTemplate _scorer = null!;
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _factory = new WindletServerFactory();
+        _account = Guid.NewGuid().ToString();
+        _agent = _factory.WithKey(await Testbed.KeyFor(_factory, _account));
+        _scorer = StackCatalogue.Load(Testbed.StacksPath()).Scorers.Single();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _agent.Dispose();
+        _factory.Dispose();
+    }
+
+    private string[] Args(string file, string eval, string? heldOut = "0.1") =>
+        _scorer.Args.Select(a => a == ServerTemplate.FilePlaceholder ? file : a == ScorerTemplate.EvalPlaceholder ? eval : a).Select((a, i) => i > 0 && _scorer.Args[i - 1] == "--held-out" && heldOut is not null ? heldOut : a).ToArray();
+
+    private async Task<string> Scored(string account, string image, string[] args, string? line, string outcome = OrderOutcomes.Finished, int minutesAgo = 0)
+    {
+        var (id, at) = (Guid.NewGuid().ToString(), DateTime.UtcNow.AddMinutes(-minutesAgo));
+        _factory.Market.Seed(new Order
+        {
+            Id = id, AccountId = account, Size = "own", Image = image, Args = args, Currency = "EUR", Phase = OrderPhases.Ended, Outcome = outcome,
+            QueuedAt = at.AddMinutes(-2), EndedAt = at
+        });
+        if (line is not null)
+            await _factory.Telemetry.PublishAsync(new JobLogs(account, id, [new LogChunk(0, "out", at, "loading\n" + line + "\n", 0, true)]));
+        return id;
+    }
+
+    private async Task<JsonElement[]> Scores(string query = "")
+    {
+        var response = await _agent.GetAsync($"/api/best/tenants/{_account}/queries/get-model-scores{query}");
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
+        return (await Testbed.Json(response)).GetProperty("scores").EnumerateArray().ToArray();
+    }
+
+    [Test]
+    public async Task The_catalogue_lists_its_scorer_with_the_measures_its_line_holds()
+    {
+        var templates = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_account}/queries/get-templates"));
+        var scorer = templates.GetProperty("scorers").EnumerateArray().Single();
+
+        Assert.That(scorer.GetProperty("name").GetString(), Is.EqualTo(_scorer.Name));
+        Assert.That(scorer.GetProperty("args").EnumerateArray().Select(a => a.GetString()), Does.Contain("{file}").And.Contain("{eval}"));
+        Assert.That(scorer.GetProperty("measures")[0].GetProperty("name").GetString(), Is.EqualTo("bits_per_byte"));
+        Assert.That(scorer.GetProperty("measures")[0].GetProperty("better").GetString(), Is.EqualTo("lower"));
+        Assert.That(new StackCatalogue { Scorers = [_scorer] }.PinsPlayground(_scorer.Image), Is.True, "run-job takes the scorer's image");
+    }
+
+    [Test]
+    public async Task Each_score_names_its_model_its_evaluation_file_and_its_measures_newest_first()
+    {
+        var model = Guid.NewGuid().ToString();
+        var older = await Scored(_account, _scorer.Image, Args($"/input/orders/{model}/20261206-140000/checkpoint.pt", "/input/shakespeare.txt"),
+            "windlet-training/1 {\"step\": 0, \"bits_per_byte\": 2.25, \"coverage\": 1, \"characters\": 1000, \"unexplained\": 7}", minutesAgo: 10);
+        var newer = await Scored(_account, _scorer.Image, Args("/input/models/mine.pt", "/input/other.txt", heldOut: "1"),
+            "windlet-training/1 {\"step\": 0, \"bits_per_byte\": 3.5, \"coverage\": 0.98, \"characters\": 40}");
+        await Scored(_account, "busybox:1.37", ["--model", "/input/x", "--eval-data-path", "/input/y"], "windlet-training/1 {\"step\": 0, \"bits_per_byte\": 1}");
+
+        var scores = await Scores();
+
+        Assert.That(scores.Select(s => s.GetProperty("order").GetString()), Is.EqualTo(new[] { newer, older }), "another image's order is no score");
+        var first = scores[1];
+        Assert.That(first.GetProperty("scorer").GetString(), Is.EqualTo(_scorer.Name));
+        Assert.That(first.GetProperty("model_order").GetString(), Is.EqualTo(model));
+        Assert.That(first.GetProperty("model_path").GetString(), Is.EqualTo("20261206-140000/checkpoint.pt"));
+        Assert.That(first.GetProperty("model_key").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(first.GetProperty("eval_key").GetString(), Is.EqualTo("shakespeare.txt"));
+        Assert.That(first.GetProperty("held_out").GetDouble(), Is.EqualTo(0.1));
+        Assert.That(first.GetProperty("outcome").GetString(), Is.EqualTo(OrderOutcomes.Finished));
+        var measures = first.GetProperty("measures");
+        Assert.That(measures.GetProperty("bits_per_byte").GetDouble(), Is.EqualTo(2.25));
+        Assert.That(measures.GetProperty("characters").GetDouble(), Is.EqualTo(1000));
+        Assert.That(measures.TryGetProperty("unexplained", out _), Is.False, "only what the scorer explains");
+        Assert.That(scores[0].GetProperty("model_key").GetString(), Is.EqualTo("models/mine.pt"));
+        Assert.That(scores[0].GetProperty("model_order").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(scores[0].GetProperty("held_out").GetDouble(), Is.EqualTo(1));
+
+        var onOne = await Scores("?eval_key=shakespeare.txt");
+        Assert.That(onOne.Select(s => s.GetProperty("order").GetString()), Is.EqualTo(new[] { older }));
+        Assert.That(await Scores("?limit=1"), Has.Length.EqualTo(1));
+    }
+
+    [Test]
+    public async Task A_failed_run_an_unreadable_line_and_an_earlier_release_read_as_they_are()
+    {
+        var failed = await Scored(_account, _scorer.Image, Args("/input/a.pt", "/input/t.txt"), null, OrderOutcomes.Failed, minutesAgo: 3);
+        var garbled = await Scored(_account, _scorer.Image, Args("/input/b.pt", "/input/t.txt"), "windlet-training/1 {\"step\": 0, \"bits_per_byte\": \"low\"", minutesAgo: 2);
+        var earlier = await Scored(_account, _scorer.Image.Split('@')[0] + "@sha256:" + new string('0', 64), Args("/input/c.pt", "/input/t.txt"),
+            "windlet-training/1 {\"step\": 0, \"bits_per_byte\": 2.5}", minutesAgo: 1);
+
+        var scores = (await Scores()).ToDictionary(s => s.GetProperty("order").GetString()!);
+
+        Assert.That(scores[failed].GetProperty("measures").EnumerateObject(), Is.Empty);
+        Assert.That(scores[failed].GetProperty("outcome").GetString(), Is.EqualTo(OrderOutcomes.Failed));
+        Assert.That(scores[garbled].GetProperty("measures").EnumerateObject(), Is.Empty);
+        Assert.That(scores[earlier].GetProperty("scorer").GetString(), Is.EqualTo(_scorer.Name), "a score made before a release still reads");
+        Assert.That(scores[earlier].GetProperty("measures").GetProperty("bits_per_byte").GetDouble(), Is.EqualTo(2.5));
+    }
+
+    [Test]
+    public async Task Another_accounts_scores_are_not_listed()
+    {
+        await Scored(Guid.NewGuid().ToString(), _scorer.Image, Args("/input/a.pt", "/input/t.txt"), "windlet-training/1 {\"step\": 0, \"bits_per_byte\": 2}");
+
+        Assert.That(await Scores(), Is.Empty);
+    }
+
+    [Test]
+    public void A_scorer_names_both_files_once_and_its_score_first()
+    {
+        Assert.That(_scorer.Fault(), Is.Null);
+        Assert.That((_scorer with { Args = ["--model", "{file}", "--eval-data-path", "/input/t.txt"] }).Fault(), Does.Contain("{eval}"));
+        Assert.That((_scorer with { Args = ["--model", "{file}", "{eval}", "{eval}"] }).Fault(), Does.Contain("{eval}"));
+        Assert.That((_scorer with { Args = ["--eval-data-path", "{eval}"] }).Fault(), Does.Contain("{file}"));
+        Assert.That((_scorer with { Image = "registry.windlet.io/playground/score:1" }).Fault(), Does.Contain("pinned"));
+        Assert.That((_scorer with { Measures = [] }).Fault(), Does.Contain("measures"));
+        Assert.That((_scorer with { Measures = [_scorer.Measures[2], _scorer.Measures[0]] }).Fault(), Does.Contain("first measure"));
+        Assert.That((_scorer with { Measures = [_scorer.Measures[0] with { Name = "Bits" }] }).Fault(), Does.Contain("Bits"));
+    }
+}
