@@ -190,11 +190,20 @@ public sealed record ScorerTemplate(string Name, string Title, string Descriptio
         return null;
     }
 
-    /// <summary>The value an order of this scorer gave the placeholder, read from the order's args at the placeholder's place; null when they do not line up.</summary>
+    /// <summary>
+    /// The value an order of this scorer gave the placeholder: the value after the flag the placeholder follows in its args, wherever
+    /// the order put that flag, or for a placeholder that follows no flag the order's arg at its place when both hold as many; else null.
+    /// </summary>
     public string? ValueIn(IReadOnlyList<string> orderArgs, string placeholder)
     {
         var at = Array.IndexOf(Args, placeholder);
-        return at >= 0 && orderArgs.Count == Args.Length ? orderArgs[at] : null;
+        if (at < 0) return null;
+        if (at > 0 && Args[at - 1].StartsWith('-'))
+        {
+            var flag = orderArgs.ToList().IndexOf(Args[at - 1]);
+            return flag >= 0 && flag + 1 < orderArgs.Count ? orderArgs[flag + 1] : null;
+        }
+        return orderArgs.Count == Args.Length ? orderArgs[at] : null;
     }
 }
 

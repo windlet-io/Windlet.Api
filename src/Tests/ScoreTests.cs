@@ -123,6 +123,21 @@ public class ScoreTests
     }
 
     [Test]
+    public async Task An_order_that_added_reordered_or_left_out_args_still_reads_its_files_by_their_flags()
+    {
+        var model = Guid.NewGuid().ToString();
+        var reordered = await Scored(_account, _scorer.Image, ["--eval-data-path", "/input/t.txt", "--output-dir", "/output", "--model", $"/input/orders/{model}/run/checkpoint.pt", "--seed", "1"],
+            "windlet-training/1 {\"step\": 0, \"bits_per_byte\": 2}");
+
+        var score = (await Scores()).Single(s => s.GetProperty("order").GetString() == reordered);
+
+        Assert.That(score.GetProperty("model_order").GetString(), Is.EqualTo(model));
+        Assert.That(score.GetProperty("model_path").GetString(), Is.EqualTo("run/checkpoint.pt"));
+        Assert.That(score.GetProperty("eval_key").GetString(), Is.EqualTo("t.txt"));
+        Assert.That(score.GetProperty("held_out").ValueKind, Is.EqualTo(JsonValueKind.Null), "no --held-out: the image's own default, which the platform does not guess");
+    }
+
+    [Test]
     public async Task Another_accounts_scores_are_not_listed()
     {
         await Scored(Guid.NewGuid().ToString(), _scorer.Image, Args("/input/a.pt", "/input/t.txt"), "windlet-training/1 {\"step\": 0, \"bits_per_byte\": 2}");

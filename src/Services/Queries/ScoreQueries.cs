@@ -51,12 +51,12 @@ public static class ScoreQueries
                           "required": ["order", "scorer", "model_order", "model_path", "model_key", "eval_key", "held_out", "phase", "outcome", "queued_at", "ended_at", "measures"],
                           "properties": {
                             "order": { "type": "string", "description": "The scoring order's id" },
-                            "scorer": { "type": ["string", "null"], "description": "The scorer's name in get-templates; null for an image no scorer lists now" },
+                            "scorer": { "type": "string", "description": "The scorer's name in get-templates" },
                             "model_order": { "type": ["string", "null"], "description": "The order whose output holds the scored file" },
                             "model_path": { "type": ["string", "null"], "description": "The scored file's path in that output" },
                             "model_key": { "type": ["string", "null"], "description": "The scored file's key in the account's storage, for a file not of an output" },
                             "eval_key": { "type": ["string", "null"], "description": "The evaluation file's key in the account's storage" },
-                            "held_out": { "type": ["number", "null"], "description": "The share of the evaluation file it read, from its end" },
+                            "held_out": { "type": ["number", "null"], "description": "The share of the evaluation file it read, from its end, as its --held-out said; null when its args set none, which the scorer's image reads as its own default" },
                             "phase": { "type": "string" },
                             "outcome": { "type": ["string", "null"] },
                             "queued_at": { "type": "string", "format": "date-time" },
@@ -89,7 +89,7 @@ public static class ScoreQueries
                     scores = scored.Select((s, i) => new
                     {
                         order = s.Order.Id,
-                        scorer = catalogue.Scorers.Contains(s.Scorer!) ? s.Scorer!.Name : null,
+                        scorer = s.Scorer!.Name,
                         model_order = s.Score.ModelOrder,
                         model_path = s.Score.ModelPath,
                         model_key = s.Score.ModelKey,
@@ -124,14 +124,7 @@ public static class ScoreQueries
         }
         var at = order.Args.ToList().IndexOf(HeldOutFlag);
         double? heldOut = at >= 0 && at + 1 < order.Args.Count && double.TryParse(order.Args[at + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var share) && double.IsFinite(share) ? share : null;
-        if (heldOut is null && at < 0) heldOut = DefaultHeldOut(scorer);
         return new Scored(modelOrder, modelPath, modelKey, InputKey(eval), heldOut);
-    }
-
-    private static double? DefaultHeldOut(ScorerTemplate scorer)
-    {
-        var at = Array.IndexOf(scorer.Args, HeldOutFlag);
-        return at >= 0 && at + 1 < scorer.Args.Length && double.TryParse(scorer.Args[at + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var share) ? share : null;
     }
 
     private static string? InputKey(string? path) =>
