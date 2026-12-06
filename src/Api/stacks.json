@@ -135,7 +135,7 @@
       "name": "couch-score",
       "title": "Score a small GPT",
       "description": "Scores a checkpoint the couch template trained on a text, in bits per byte: how many bits it needs, on average, to predict each byte of the text, over every character of it. Lower is better, and it is one scale for every model, however it was trained, as long as each is scored on the same file and the same share of it. --held-out 0.1 scores the last tenth of the file, what couch held back from training on that same file; to compare models trained on different texts, score them all on one text. A character the model never learned is charged 8 bits per byte, so a model that knows less of the text scores worse; coverage says what share of it the model knew. Takes a minute or two for a file of a few megabytes.",
-      "image": "registry.windlet.io/playground/score@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "image": "registry.windlet.io/playground/score@sha256:0e66152f881521e85e5767e3931cf5ea2e50261fe1aa8556df928b5339da402a",
       "loads": "checkpoint.pt",
       "args": ["--model", "{file}", "--eval-data-path", "{eval}", "--held-out", "0.1", "--output-dir", "/output"],
       "deadline_seconds": 1800,
