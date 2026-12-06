@@ -330,9 +330,36 @@ if storage["used_bytes"] != len(data) + output["bytes"]:
 if [{k: o.get(k) for k in ("order", "bytes", "files", "files_truncated", "expires_at", "expiry")} for o in storage.get("outputs") or []] != [{"order": order, "bytes": output["bytes"], "files": None, "files_truncated": None, "expires_at": None, "expiry": "platform"}]:
     fail(f"get-storage does not list the stored output beside the objects (spec#344): {storage.get('outputs')}")
 s, named = query(owner, "get-storage?files_named=model.gguf,checkpoint.pt", owner_key)
-if s != 200 or [{k: o.get(k) for k in ("order", "bytes", "files", "files_truncated")} for o in named.get("outputs") or []] != [{"order": order, "bytes": output["bytes"], "files": [{"path": "checkpoint.pt", "bytes": output["bytes"]}], "files_truncated": False}]:
+def listed_files(outputs):
+    return [{"order": o.get("order"), "bytes": o.get("bytes"), "files": [{k: f.get(k) for k in ("path", "bytes")} for f in o.get("files") or []], "files_truncated": o.get("files_truncated")} for o in outputs or []]
+
+
+if s != 200 or listed_files(named.get("outputs")) != [{"order": order, "bytes": output["bytes"], "files": [{"path": "checkpoint.pt", "bytes": output["bytes"]}], "files_truncated": False}]:
     fail(f"get-storage with files_named does not list the output's files of those names (spec#357): {s} {named.get('outputs')}")
 print("ok: another account reads none of it, and the output counts toward the storage, listed by its order (spec#344) with its files of the names asked (spec#357)")
+
+
+def model_name():
+    s, r = query(owner, "get-storage?files_named=checkpoint.pt", owner_key)
+    files = (r.get("outputs") or [{}])[0].get("files") or [{}] if s == 200 else [{}]
+    return files[0].get("name"), files[0].get("named")
+
+
+if model_name() != (f"Order {order[:6]}", "made"):
+    fail(f"a file of an order of no template is not named by its order's short id (spec#394): {model_name()}")
+ok(owner, "name-model", "NameModel", {"Order": order, "Path": "checkpoint.pt", "Name": "Lane model"}, owner_key)
+if model_name() != ("Lane model", "own"):
+    fail(f"name-model's name is not what get-storage reads (spec#394): {model_name()}")
+s, r = command(owner, "name-model", "NameModel", {"Order": order, "Path": "./checkpoint.pt", "Name": "x"}, owner_key)
+if s != 400 or "Path" not in str(r):
+    fail(f"name-model took a path the market would drop: {s} {str(r)[:300]}")
+s, r = command(stranger, "name-model", "NameModel", {"Order": order, "Path": "checkpoint.pt", "Name": "theirs"}, stranger_key)
+if s != 400 or model_name() != ("Lane model", "own"):
+    fail(f"another account named this account's model: {s} {str(r)[:300]} {model_name()}")
+ok(owner, "name-model", "NameModel", {"Order": order, "Path": "checkpoint.pt"}, owner_key)
+if model_name() != (f"Order {order[:6]}", "made"):
+    fail(f"name-model with no name does not give the file back its made name (spec#394): {model_name()}")
+print("ok: a model reads its order's made name, the name its account gives it through the market and the projector, and the made name again once cleared; another account and a path the market drops are refused (spec#394)")
 
 failed, s, r = run_order(owner, owner_key, owner, node_id, node_name, DiskBytes=own["disk_bytes"])
 if s != 201:
