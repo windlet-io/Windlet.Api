@@ -25,7 +25,7 @@ public class ScoreTests
         _factory = new WindletServerFactory();
         _account = Guid.NewGuid().ToString();
         _agent = _factory.WithKey(await Testbed.KeyFor(_factory, _account));
-        _scorer = StackCatalogue.Load(Testbed.StacksPath()).Scorers.Single();
+        _scorer = StackCatalogue.Load(Testbed.StacksPath()).Scorers.Single(s => s.Name == "couch-score");
     }
 
     [TearDown]
@@ -62,13 +62,35 @@ public class ScoreTests
     public async Task The_catalogue_lists_its_scorer_with_the_measures_its_line_holds()
     {
         var templates = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_account}/queries/get-templates"));
-        var scorer = templates.GetProperty("scorers").EnumerateArray().Single();
+        var scorer = templates.GetProperty("scorers").EnumerateArray().Single(s => s.GetProperty("name").GetString() == _scorer.Name);
 
         Assert.That(scorer.GetProperty("name").GetString(), Is.EqualTo(_scorer.Name));
         Assert.That(scorer.GetProperty("args").EnumerateArray().Select(a => a.GetString()), Does.Contain("{file}").And.Contain("{eval}"));
         Assert.That(scorer.GetProperty("measures")[0].GetProperty("name").GetString(), Is.EqualTo("bits_per_byte"));
         Assert.That(scorer.GetProperty("measures")[0].GetProperty("better").GetString(), Is.EqualTo("lower"));
         Assert.That(new StackCatalogue { Scorers = [_scorer] }.PinsPlayground(_scorer.Image), Is.True, "run-job takes the scorer's image");
+    }
+
+    [Test]
+    public async Task A_fine_tuned_adapter_is_scored_on_the_scale_of_a_couch_checkpoint()
+    {
+        var adapters = StackCatalogue.Load(Testbed.StacksPath()).Scorers.Single(s => s.Name == "adapter-score");
+        Assert.That(adapters.Loads, Is.EqualTo("adapter.json"));
+        Assert.That(adapters.Measures[0].Name, Is.EqualTo(_scorer.Measures[0].Name));
+        Assert.That(adapters.Measures[0].Better, Is.EqualTo(_scorer.Measures[0].Better));
+        var model = Guid.NewGuid().ToString();
+        var args = adapters.Args.Select(a => a == ServerTemplate.FilePlaceholder ? $"/input/orders/{model}/adapter.json" : a == ScorerTemplate.EvalPlaceholder ? "/input/shakespeare.txt" : a).ToArray();
+        var order = await Scored(_account, adapters.Image, args, "windlet-training/1 {\"step\": 0, \"bits_per_byte\": 1.47, \"coverage\": 1, \"characters\": 22308}");
+
+        var score = (await Scores()).Single();
+
+        Assert.That(score.GetProperty("order").GetString(), Is.EqualTo(order));
+        Assert.That(score.GetProperty("scorer").GetString(), Is.EqualTo("adapter-score"));
+        Assert.That(score.GetProperty("model_order").GetString(), Is.EqualTo(model));
+        Assert.That(score.GetProperty("model_path").GetString(), Is.EqualTo("adapter.json"));
+        Assert.That(score.GetProperty("eval_key").GetString(), Is.EqualTo("shakespeare.txt"));
+        Assert.That(score.GetProperty("held_out").GetDouble(), Is.EqualTo(0.1));
+        Assert.That(score.GetProperty("measures").GetProperty("bits_per_byte").GetDouble(), Is.EqualTo(1.47));
     }
 
     [Test]

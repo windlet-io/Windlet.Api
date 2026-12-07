@@ -146,6 +146,22 @@
         { "name": "characters", "title": "Characters scored", "description": "How many characters of the file it scored." }
       ],
       "contract": "1.0"
+    },
+    {
+      "name": "adapter-score",
+      "title": "Score a fine-tuned model",
+      "description": "Scores an adapter a fine-tune or planted-bugs run trained, on the small open model it was trained on, on a text, in bits per byte, the scale couch-score scores a small GPT on: score a fine-tuned model and a small GPT on the same file and the same share and the lower one predicts that text better, whatever each was trained on. It counts the bits the model needs for each token of its own tokeniser, from at most 1024 tokens before it, over every byte of the text, so a model that saw more text in its pretraining starts ahead. --held-out 0.1 scores the last tenth of the file. It reads files beside adapter.json, so Inputs is the run's whole output, orders/<order id>/, with the evaluation file. It shares its image's layers with fine-tune and adapter-serve; a few minutes for a file of a megabyte on a card. Needs a driver that supports CUDA 13.",
+      "image": "registry.windlet.io/playground/adapter-score@sha256:d082573db0984959154b3fc145700bc8b251a9e368262b1f4f35f1e51ccc2bc9",
+      "loads": "adapter.json",
+      "args": ["--adapter", "{file}", "--eval-data-path", "{eval}", "--held-out", "0.1", "--output-dir", "/output"],
+      "deadline_seconds": 1800,
+      "disk_bytes": 2147483648,
+      "measures": [
+        { "name": "bits_per_byte", "title": "Bits per byte", "description": "How many bits the model needs, on average, to predict each byte of the scored text: the score models are compared by, on the same file and share.", "better": "lower" },
+        { "name": "coverage", "title": "Characters it knew", "description": "The share of the scored text's characters the model's tokeniser holds: every one, for these models." , "better": "higher" },
+        { "name": "characters", "title": "Characters scored", "description": "How many characters of the file it scored." }
+      ],
+      "contract": "1.0"
     }
   ],
   "runtimes": [
