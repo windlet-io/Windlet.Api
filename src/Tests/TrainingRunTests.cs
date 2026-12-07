@@ -176,6 +176,13 @@ public class TrainingRunTests
             TrainingRunQueries.PieceLimit = 2000;
             var whole = (await Runs($"?orders={id}")).Single();
             Assert.That((whole.GetProperty("cut").GetBoolean(), whole.GetProperty("points").GetArrayLength()), Is.EqualTo((false, steps + 1)));
+
+            TrainingRunQueries.PieceLimit = 2;
+            var exact = Guid.NewGuid().ToString();
+            _factory.Market.Seed(new Order { Id = exact, AccountId = _account, Size = "own", Image = _couch.Image, Args = _couch.Args, Currency = "EUR", Phase = OrderPhases.Ended, Outcome = OrderOutcomes.Finished, QueuedAt = at.AddMinutes(-5), EndedAt = at });
+            await _factory.Telemetry.PublishAsync(new JobLogs(_account, exact, Enumerable.Range(0, steps).Select(i => new LogChunk(i, "out", at, Line(i, 2, 3), 0, i == steps - 1)).ToList()));
+            var full = (await Runs($"?orders={exact}")).Single();
+            Assert.That((full.GetProperty("cut").GetBoolean(), full.GetProperty("points").GetArrayLength()), Is.EqualTo((false, steps)), "a run of exactly its pages is read whole");
         }
         finally
         {

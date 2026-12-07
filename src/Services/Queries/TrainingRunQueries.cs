@@ -151,7 +151,9 @@ public static class TrainingRunQueries
             if (lines.Lines.Count < PieceLimit) return (PointsOf(texts), false);
             after = lines.Lines[^1].Seq;
         }
-        return (PointsOf(texts), true);
+        var (more, past) = await telemetry.TryGetTrainingAsync(tenant, order, after, 1);
+        if (!more) return null;
+        return (PointsOf(texts), past.Lines.Count > 0);
     }
 
     /// <summary>The steps of the training lines, in step order, each with its finite measures of a measure's shape; a step printed twice keeps both lines' measures, the later winning.</summary>
