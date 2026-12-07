@@ -10,7 +10,7 @@ using Windlet.Contracts.Model;
 namespace Windlet.Bus.RabbitMq;
 
 /// <summary>
-/// The platform logs exchange read back (<see cref="AppSettings.PlatformLogsExchange"/>, spec#281): the log collector publishes a copy of
+/// The platform logs exchange read back (<see cref="AppSettings.PlatformLogsExchange"/>, Windlet.Ui#161): the log collector publishes a copy of
 /// every line it sends the log store there, as OTLP JSON under <see cref="AppSettings.PlatformLogsRoutingKey"/>, to a direct exchange
 /// this host declares; a queue of this host's own, named by the broker, exclusive and deleted with its channel, is bound to it, so every
 /// host reads every line and none keeps one it did not read. Telemetry: no acknowledgement, and a reader that falls behind loses the

@@ -24,17 +24,17 @@ public interface IObjectStore
     Task<IReadOnlyList<ObjectInfo>> ListAsync(string prefix, CancellationToken ct = default);
 }
 
-/// <summary>An object of the account's: its key, bytes, when it was stored, the upload that stored it and its own value of how long it is kept (spec#390), null for none.</summary>
+/// <summary>An object of the account's: its key, bytes, when it was stored, the upload that stored it and its own value of how long it is kept (Windlet.Ui#248), null for none.</summary>
 public sealed record StoredObject(string Key, long Bytes, DateTime StoredAt, string Upload = "", int? KeepDays = null, DateTime? KeepUntil = null);
 
 /// <summary>
-/// An order's stored output: its bytes, and the files its node listed in it, cut when that list was (spec#357); when it was stored and its own value of how long it is kept (spec#390).
-/// What ran (Image, Args, Inputs) and the names people gave its files make each file's name (spec#394).
+/// An order's stored output: its bytes, and the files its node listed in it, cut when that list was (Windlet.Ui#220); when it was stored and its own value of how long it is kept (Windlet.Ui#248).
+/// What ran (Image, Args, Inputs) and the names people gave its files make each file's name (Windlet.Ui#252).
 /// </summary>
 public sealed record StoredOutput(string Order, long Bytes, IReadOnlyList<Model.Platform.OutputFile>? Files = null, bool FilesTruncated = false, DateTime? StoredAt = null, int? KeepDays = null, DateTime? KeepUntil = null,
     string? Image = null, IReadOnlyList<string>? Args = null, IReadOnlyList<string>? Inputs = null, IReadOnlyList<Model.Platform.OutputName>? Names = null);
 
-/// <summary>Something an account stores that may expire (spec#390), whichever account: an object by its Key or an order's output by its Order, with when it was stored and its own value of how long it is kept.</summary>
+/// <summary>Something an account stores that may expire (Windlet.Ui#248), whichever account: an object by its Key or an order's output by its Order, with when it was stored and its own value of how long it is kept.</summary>
 public sealed record KeptItem(string Account, string? Key, string? Order, string Upload, DateTime StoredAt, int? KeepDays, DateTime? KeepUntil);
 
 public interface IStorageStore
@@ -45,7 +45,7 @@ public interface IStorageStore
     Task<(bool Success, long OutputBytes)> TryGetOutputBytesAsync(string tenantId);
     Task<(bool Success, IReadOnlyList<StoredOutput> Outputs)> TryListOutputsAsync(string tenantId, int limit);
     /// <summary>
-    /// Across every account, what may expire (spec#390), at most <paramref name="most"/> objects and as many outputs, in no order: what holds a
+    /// Across every account, what may expire (Windlet.Ui#248), at most <paramref name="most"/> objects and as many outputs, in no order: what holds a
     /// value of its own above 0 days or a moment, and what holds none and belongs to one of <paramref name="keeping"/> or, with
     /// <paramref name="everything"/> (the platform's value above 0), to any account but <paramref name="keepingNothing"/>.
     /// </summary>

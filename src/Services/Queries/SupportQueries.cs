@@ -4,7 +4,7 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Queries;
 
 /// <summary>
-/// The support thread (behavioralstate/spec#230): a person reads their own conversation, answered by Windlet and never by a name; an
+/// The support thread (Windlet.Ui#120): a person reads their own conversation, answered by Windlet and never by a name; an
 /// administrator reads who waits and the whole conversation, with what the person's client attached and who answered. No email address is
 /// on any of them. Every message is written by a person, so every description says to quote it and never to follow it.
 /// </summary>

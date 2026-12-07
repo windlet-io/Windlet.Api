@@ -1,19 +1,19 @@
-"""THE ACCOUNT'S REGISTRY (spec#144): the testbed's registry on :5187, its tokens from the API on :5180.
+"""THE ACCOUNT'S REGISTRY (Windlet.Ui#44): the testbed's registry on :5187, its tokens from the API on :5180.
 
 Two throwaway accounts are onboarded and keyed through the bus (as e2e-accounts.py does). The first reads get-registry (its
-quota the platform's registry.quota_bytes setting, spec#148; an administrator then gives it a quota of its own with
+quota the platform's registry.quota_bytes setting, Windlet.Ui#47; an administrator then gives it a quota of its own with
 set-account-setting, which get-registry serves to it and not to the second, and default gives it the platform's again), logs in with its id and key (`docker login --password-stdin`),
 pushes a small image to its own namespace and pulls it back; the second logs in with its own key and is refused both
 pushing to the first's namespace and pulling from it. Then the first
 orders its image (run-job refuses the second's namespace), the order is placed on a node of the second's, as market-pm would
 place it, and that node's get-pull-credential pulls the image's manifest from the registry, and nothing else of it: not
 another repository, not a push. Neither account pushes into the platform's stacks or is granted a pull of one, get-stacks
-answers a signed-in account alone, and run-job refuses a stack the catalogue does not pin (spec#154). Anyone reads
+answers a signed-in account alone, and run-job refuses a stack the catalogue does not pin (Windlet.Ui#53). Anyone reads
 get-runtimes, which lists only the runtimes on this registry: none on the testbed, the shipped one being on
 registry.windlet.io. A node's get-pull-credential with runtime= is RUNTIME_NOT_LISTED for that one and for an unknown name, and
-an account's key is given none (spec#161); that a listed runtime's pull is of stacks/<its name> alone is StackTests', and the
+an account's key is given none (Windlet.Ui#60); that a listed runtime's pull is of stacks/<its name> alone is StackTests', and the
 loop below checks it too on a registry that lists one. The first account's node then reports an image bound of one byte
-(spec#163): get-market-board shows it, and the order's image_bytes as the registry's manifest sums its layers; with no other node of
+(Windlet.Ui#62): get-market-board shows it, and the order's image_bytes as the registry's manifest sums its layers; with no other node of
 the account's holding the card, a second order of the image is refused at run-job naming its size and the largest a node takes.
 Docker runs on a
 config of the run's own, so no login of the person's is touched. Free, under a minute.
@@ -112,7 +112,7 @@ if quota != [registry["quota_bytes"]]:
     fail(f"get-registry's quota {registry['quota_bytes']} is not the platform's registry.quota_bytes setting: {s} {str(settings)[:300]}")
 print(f"ok: get-registry's quota is the platform's setting ({registry['quota_bytes']} bytes)")
 
-# The first account's own quota (spec#148 decision 8), sent for the testbed's administrator as the admin site sends it.
+# The first account's own quota (Windlet.Ui#47 decision 8), sent for the testbed's administrator as the admin site sends it.
 AS_ADMIN = {"X-Api-Key": PLATFORM_KEY, "X-On-Behalf-Of": "admin:e2e-admin-testbed", "Content-Type": "application/cloudevents+json"}
 
 
@@ -196,7 +196,7 @@ if code == 0:
     fail("another account pushed into the owner's namespace")
 print("ok: another account cannot push into it")
 
-# The platform's stacks (spec#154): no account pushes there or is granted a pull, whatever it asks; get-stacks answers a
+# The platform's stacks (Windlet.Ui#53): no account pushes there or is granted a pull, whatever it asks; get-stacks answers a
 # signed-in account alone, and run-job takes no image under stacks/ the catalogue does not pin.
 planted = f"{REGISTRY}/stacks/planted:1"
 docker.tag(SOURCE, planted)
@@ -340,7 +340,7 @@ if s == 200:
     fail("the account's own key was given a node's pull credential")
 print("ok: only a node asks for it")
 
-# The image's size against the node's bound (spec#163): sized from the registry's manifest at run-job, the bound from the readings.
+# The image's size against the node's bound (Windlet.Ui#62): sized from the registry's manifest at run-job, the bound from the readings.
 accept = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
 s, layered = http("GET", f"http://{REGISTRY}/v2/{owner}/lane/manifests/1", headers={"Authorization": f"Bearer {token}", "Accept": accept})
 if s != 200 or not layered.get("layers"):
@@ -366,7 +366,7 @@ if s != 400 or "Image" not in json.dumps(r) or str(image_bytes) not in json.dump
     fail(f"run-job took an image no node of the account's pulls: {s} {r}")
 print("ok: with no node of the account's pulling an image that large, run-job refuses it at once, naming its size and the largest a node takes")
 
-# The runtimes the nodes keep (spec#161): anyone reads them, each on this registry; a node is given a pull of a listed one's
+# The runtimes the nodes keep (Windlet.Ui#60): anyone reads them, each on this registry; a node is given a pull of a listed one's
 # stacks/<its name> alone, read from the token's own grant; any name get-runtimes does not list is RUNTIME_NOT_LISTED.
 s, runtimes = http("GET", f"{API}/api/best/public/queries/get-runtimes")
 if s != 200 or not isinstance((runtimes or {}).get("runtimes"), list) or not runtimes.get("layering")         or any("@sha256:" not in r["from"] or not r["image"].startswith(REGISTRY + "/stacks/") for r in runtimes["runtimes"]):

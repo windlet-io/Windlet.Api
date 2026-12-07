@@ -17,14 +17,14 @@ holds every change to.
   other); a market's command is Windlet.Market's, its fields in `MarketCommands.Fields`, the edge writing what it alone
   knows (the own card's floors at no price, a node key's hash). Every command either component is sent also carries its sender,
   `SenderId` and `SenderKind` from the credential (`CommandSender.Carry`), which no schema declares: the component lifts
-  them into its facts' metadata as `sender-id` and `sender-kind` (behavioralstate/spec#149), the one record of who did
+  them into its facts' metadata as `sender-id` and `sender-kind` (amarcode-studios/Windlet.Ui#48), the one record of who did
   it, never an event's field; an agent's also carries the key it was sent with, `SenderKey` and `SenderKeyLabel` (its id and
-  label, from the key door's claims, spec#311), recorded as `sender-key` and `sender-key-label`, never the key or its hash. A query
+  label, from the key door's claims, Windlet.Ui#184), recorded as `sender-key` and `sender-key-label`, never the key or its hash. A query
   is one registration in `Services/Queries` and one line in `Program.cs`. A recipe step references a live operation by
   its dataschema. A recipe is published to a caller that can take every step; one it cannot drive only for where it stands or
   its role there (a member of a workspace, a workspace's recipe read on the person's own route) is named in the
   route's entry (`GET /api/best/tenants/{account}`, its `note`), with the words its command is refused with, and answers 403 with
-  them by its id, never a 404 (spec#337); the workflow index keeps BEST's shape and lists only what the caller drives.
+  them by its id, never a 404 (Windlet.Ui#208); the workflow index keeps BEST's shape and lists only what the caller drives.
 - Two deny-by-default gates in front of every command: the host allow-list and the schema's scope against the
   credential. A person's act (approving an agent, minting a key, registering a node) is sent by the person's session,
   never by a key. A node speaks for itself alone: the node a node command names is the key's own.
@@ -47,33 +47,33 @@ holds every change to.
   args, the nodes' registration and lifecycle, and the platform's settings as set), on the admin lane's events and nowhere else: no account's credential,
   the platform's included, reads it, and every authenticated route that names `admin-001` as a tenant is refused (the anonymous `/.well-known/best/{tenantId}` manifest names no data).
 - Facts are events on the account's stream, under the order's correlation, with an id that is their place in the
-  stream. A node's facts are re-told verbatim. Nothing an account reads names a host or another account's node or device; it reads its own nodes and their devices by name (get-nodes, and an order placed on one, spec#372), and an order names the account's own card by its GPU model (get-menu's own_models, spec#291; run-job's Model).
+  stream. A node's facts are re-told verbatim. Nothing an account reads names a host or another account's node or device; it reads its own nodes and their devices by name (get-nodes, and an order placed on one, Windlet.Ui#233), and an order names the account's own card by its GPU model (get-menu's own_models, Windlet.Ui#171; run-job's Model).
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from
   the environment or from the placeholders in `appsettings.Development.json`.
-- A node takes only orders of the account it is registered on, a person's or a workspace's (spec#290, #373; the setting
+- A node takes only orders of the account it is registered on, a person's or a workspace's (Windlet.Ui#170, #373; the setting
   `market.own_nodes_only` is retired): every reading of an account's own market goes through `Placement.Own` (its `get-menu`,
   its stream's `Menu`, `short_of`, `job_port`, `job_network`, `job_land`, `waits_for` and `run-job`'s image check), the same
-  rule market-pm places by. The admin lane reads every node; the public surface's menu, query and stream list nothing (spec#295).
-  No view names a size or a node floor (spec#373).
-- An order by an account's own card (spec#291: `run-job`'s `Model`, a card name `get-menu`'s `own_models` lists) is written
+  rule market-pm places by. The admin lane reads every node; the public surface's menu, query and stream list nothing (Windlet.Ui#175).
+  No view names a size or a node floor (Windlet.Ui#234).
+- An order by an account's own card (Windlet.Ui#171: `run-job`'s `Model`, a card name `get-menu`'s `own_models` lists) is written
   with the reserved accepted offer `own` (`Placement.OwnOffer`) at no price, and goes only to the account's own nodes
   (`Placement.Own`, market-pm's `MarketDecisions`); menu.json names no size, offer or filter
-  (spec#373). Its disk is the `DiskBytes` it names, which may be less than the default and is at most
+  (Windlet.Ui#234). Its disk is the `DiskBytes` it names, which may be less than the default and is at most
   `max_disk_bytes`, held against the node's free disk, or else `Placement.OwnDisk`, which `own_models` states and counts by.
 - A device meets a card's device memory floor 3% short of it at most (`Placement.MemoryTolerancePercent`), what the driver
   and the system keep, the same rule as market-pm's `Fit`: get-menu's `own_models` (`devices_free`, each node's capped by the
   jobs its host memory and disk still hold), `short_of`, `disk_most_bytes` and placement never differ. A card's floors hold
   it to its name as well (`Placement.OwnCard`), matched whole, case and the whitespace at either end aside (`CardFloorsTests`).
-  menu.json holds the currency, kept for the hidden cash, and `max_disk_bytes` alone (spec#373); `Menu.SetBy` lays the
-  settings on. An order taken before spec#373 by a size, an offer or a filter keeps what it was taken with (`JobQueuedV9`) and
+  menu.json holds the currency, kept for the hidden cash, and `max_disk_bytes` alone (Windlet.Ui#234); `Menu.SetBy` lays the
+  settings on. An order taken before Windlet.Ui#234 by a size, an offer or a filter keeps what it was taken with (`JobQueuedV9`) and
   reads by it; market-pm places none. The device names go to market-pm on `get-market-board` alone; no account's read names
   them. What an order accepts is the edge's to write, never the sender's. A `SmallestSize` a node of an earlier release still
-  sends is taken and ignored (spec#255).
-- A node's contract (spec#134) is `Services/Platform/NodeContract.cs` alone: the platform serves `Current` and the one before; a
+  sends is taken and ignored (Windlet.Ui#144).
+- A node's contract (Windlet.Ui#34) is `Services/Platform/NodeContract.cs` alone: the platform serves `Current` and the one before; a
   node below is held, up and counted, never placed on, and told why in words its owner acts on (the readings' answer, get-nodes,
   get-node, get-fleet-node). The edge puts `held` on the readings exchange and the board, so market-pm never reads the contract.
   Raising `Current` holds every node of the oldest contract still served: it ships after a Windlet.Node release that speaks it.
-- The account's storage (spec#150) is one platform credential held by this host alone (`Storage:` configuration, sealed in production, never a
+- The account's storage (Windlet.Ui#49) is one platform credential held by this host alone (`Storage:` configuration, sealed in production, never a
   platform setting, never on an event or in a log). An account's objects are under `<account id>/` and nothing else is ever granted: a key is at
   most 256 bytes (the index's `ignore_above`), never under `orders/`, and every reference by the caller is checked against its own prefix by field
   name. A renter's upload goes to a staging key (`_uploads/stage/`) with its declared size signed into the URL, and is copied into place only at
@@ -95,7 +95,7 @@ holds every change to.
   host's memory. A node's readings are telemetry, never a market command or an event: `report-readings` publishes them
   to the readings exchange (`IReadingsBus`) for Windlet.Telemetry, and the reads join its index in. Each host reads the
   exchange back (`IReadingsFeed`, a queue of its own) and tells the streams what moves live (`LiveTelemetry`, fed by
-  `LiveTelemetryFeeder`): each account's own menu to that account (the public surface has no stream and no menu, spec#373), the readings to the admin lane, the device each started order runs on to that order's account alone (`OrderReadings`, at most once a second an order, naming the order, never the node, the host or the device; on `BestEvents.Types`, off `AdminTypes`), and each node's readings to its own account too (`NodeReadings` in `get-node`'s shape, `Views.NodeReadingsView`: what readings give, never state or status, which facts move; at most once a second a node, never older than the last told, spec#280), and each order's new log lines to its account (`OrderLogs`, read back off the logs exchange by `ILogsFeed`, a queue of each host's own as for the readings, bounded at 128 messages, the oldest dropped, each seq told once (a report sent again tells nothing; remembered only where a stream hears the order) and to a stream with `LiveTelemetry.LogsBehind` OrderLogs waiting (counted as written, read or dropped) only `missed_through`, the highest seq it missed: what it drops Windlet.Telemetry still keeps for `get-job-logs`; spec#281), a person's workspaces with the work going on in each to that person's streams alone, whichever route they listen on (`Workspaces`, the `workspaces` of `list-workspaces`, read by the same `WorkspaceQueries.ReadAsync` after a batch of facts, only for the people listening on the host (`LiveTelemetry.People`) who are in an account those facts concern (the admin feed's `data.account`, its people read once with `TryGetMembersAsync`; everyone listening when a fact names no account, as a node's do, or facts may have been missed), each workspace's work read once a batch whoever of its people listen (`WorkspaceQueries.WorkAsync`) and its orders counted, never listed (`IMarketStore.TryCountLiveOrdersAsync`, spec#382), and told only when it differs from the last told to them; on `BestEvents.Types`, off `AdminTypes`; spec#379), each agent key's use to its account alone (`KeyUsed`, read back off the key uses exchange by `IKeyUsesFeed`, the key named by its id as `get-account` names it, the account read only when a stream of it listens on the host, at most once a minute a key; spec#284), and the platform's own new log lines to the admin lane alone (`PlatformLogs`, read back off the platform logs exchange by `IPlatformLogsFeed`: the log collector publishes there a copy of what it sends the log store, as OTLP JSON, which `RabbitMqPlatformLogsFeed.Read` turns into the lines `list-log-lines` answers; a queue of each host's own, bounded at 128 messages, the oldest dropped; told only while an admin stream listens, and to a stream with `LiveTelemetry.PlatformLogsBehind` of them waiting only `missed`, so it reads `list-log-lines` again; on `AdminTypes`, never `Types`; spec#281), with no id and never on a stream filtered by a correlation id (ARCHITECTURE.md, what a
+  `LiveTelemetryFeeder`): each account's own menu to that account (the public surface has no stream and no menu, Windlet.Ui#234), the readings to the admin lane, the device each started order runs on to that order's account alone (`OrderReadings`, at most once a second an order, naming the order, never the node, the host or the device; on `BestEvents.Types`, off `AdminTypes`), and each node's readings to its own account too (`NodeReadings` in `get-node`'s shape, `Views.NodeReadingsView`: what readings give, never state or status, which facts move; at most once a second a node, never older than the last told, Windlet.Ui#160), and each order's new log lines to its account (`OrderLogs`, read back off the logs exchange by `ILogsFeed`, a queue of each host's own as for the readings, bounded at 128 messages, the oldest dropped, each seq told once (a report sent again tells nothing; remembered only where a stream hears the order) and to a stream with `LiveTelemetry.LogsBehind` OrderLogs waiting (counted as written, read or dropped) only `missed_through`, the highest seq it missed: what it drops Windlet.Telemetry still keeps for `get-job-logs`; Windlet.Ui#161), a person's workspaces with the work going on in each to that person's streams alone, whichever route they listen on (`Workspaces`, the `workspaces` of `list-workspaces`, read by the same `WorkspaceQueries.ReadAsync` after a batch of facts, only for the people listening on the host (`LiveTelemetry.People`) who are in an account those facts concern (the admin feed's `data.account`, its people read once with `TryGetMembersAsync`; everyone listening when a fact names no account, as a node's do, or facts may have been missed), each workspace's work read once a batch whoever of its people listen (`WorkspaceQueries.WorkAsync`) and its orders counted, never listed (`IMarketStore.TryCountLiveOrdersAsync`, Windlet.Ui#242), and told only when it differs from the last told to them; on `BestEvents.Types`, off `AdminTypes`; Windlet.Ui#240), each agent key's use to its account alone (`KeyUsed`, read back off the key uses exchange by `IKeyUsesFeed`, the key named by its id as `get-account` names it, the account read only when a stream of it listens on the host, at most once a minute a key; Windlet.Ui#164), and the platform's own new log lines to the admin lane alone (`PlatformLogs`, read back off the platform logs exchange by `IPlatformLogsFeed`: the log collector publishes there a copy of what it sends the log store, as OTLP JSON, which `RabbitMqPlatformLogsFeed.Read` turns into the lines `list-log-lines` answers; a queue of each host's own, bounded at 128 messages, the oldest dropped; told only while an admin stream listens, and to a stream with `LiveTelemetry.PlatformLogsBehind` of them waiting only `missed`, so it reads `list-log-lines` again; on `AdminTypes`, never `Types`; Windlet.Ui#161), with no id and never on a stream filtered by a correlation id (ARCHITECTURE.md, what a
   person sees change they see live). The Synchroniser writes without waiting for the index's refresh, so the menu read a
   fact starts first makes the platform index searchable (`IMarketStore.RefreshAsync`). A job's output is
   telemetry the same way, and so is an agent key's use: told by `KeyUses` at most once for a key in `KeyUseSeconds`, never in a request's way, to its exchange (`IKeyUseBus`), and read back on get-account (`ITelemetryReader`) in a bounded time, never an event nor a field of the read model. `report-logs` publishes a job's output to the logs exchange (`ILogsBus`) under the order's account, only
@@ -108,7 +108,7 @@ holds every change to.
   a caller waits on answers once the store shows the effect, 503 past `SettleSeconds` (the token endpoint: pending,
   and the same one key on the next poll). A store that cannot be read is a 503, never "invalid key". A change keeps the seams and the
   shapes the UI reads (snake_case, best-peer's where they match, no other account's node on an
-  order: an order names the account's own machine and card it was placed on, spec#372).
+  order: an order names the account's own machine and card it was placed on, Windlet.Ui#233).
 - A low-level dependency (the broker, Elasticsearch) sits behind a seam the code owns, in a thin adapter project
   (`Bus.RabbitMq`, `DataReader.Elastic`); tests use a fake of the seam, or of the wire for the adapter itself.
 

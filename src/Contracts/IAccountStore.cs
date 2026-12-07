@@ -29,16 +29,16 @@ public interface IAccountStore
     /// <summary>Every administrator who has held a key, the current key's hash included (never served).</summary>
     Task<(bool Success, IReadOnlyList<Administrator> Administrators)> TryGetAdministratorsAsync();
 
-    /// <summary>Every platform setting an administrator has set (spec#148); one never set is not among them.</summary>
+    /// <summary>Every platform setting an administrator has set (Windlet.Ui#47); one never set is not among them.</summary>
     Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetPlatformSettingsAsync();
 
-    /// <summary>Every one of the account's own settings it has set (spec#148 decision 9), in a platform setting's shape; one never set holds its catalogue default.</summary>
+    /// <summary>Every one of the account's own settings it has set (Windlet.Ui#47 decision 9), in a platform setting's shape; one never set holds its catalogue default.</summary>
     Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)> TryGetTenantSettingsAsync(string tenantId);
 
     /// <summary>The account's own keys for model providers, encrypted: one per provider it holds a key for.</summary>
     Task<(bool Success, IReadOnlyList<ModelProviderKey> Keys)> TryGetModelProviderKeysAsync(string tenantId);
 
-    // ── the support thread (spec#230): one document per message and one saying where it stands, in the account's partition ──
+    // ── the support thread (Windlet.Ui#120): one document per message and one saying where it stands, in the account's partition ──
 
     /// <summary>One message of the account's thread by its id, read at once, whoever wrote it; null when it holds none.</summary>
     Task<(bool Success, SupportMessage? Message)> TryGetSupportMessageAsync(string tenantId, string messageId);
@@ -58,7 +58,7 @@ public interface IAccountStore
     /// <summary>The answers posted since then whose email was neither sent nor refused, oldest first.</summary>
     Task<(bool Success, IReadOnlyList<SupportMessage> Replies)> TryGetUnsentSupportRepliesAsync(DateTime since, int limit);
 
-    // ── workspaces (spec#200): the people of one, in its partition and each person's, and the invitations, in the platform's ──
+    // ── workspaces (Windlet.Ui#93): the people of one, in its partition and each person's, and the invitations, in the platform's ──
 
     /// <summary>The person's Member document in the workspace: what every gate reads, by id, so it is current at once.</summary>
     Task<(bool Success, WorkspaceMember? Member)> TryGetMemberAsync(string workspaceId, string personId);
@@ -83,7 +83,7 @@ public interface IAccountStore
     /// <summary>The invitations still waiting whose email was neither sent nor refused, oldest first.</summary>
     Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetUnsentInvitationsAsync(DateTime now, int limit);
 
-    /// <summary>What the account holds; null for one that never held any (spec#203).</summary>
+    /// <summary>What the account holds; null for one that never held any (Windlet.Ui#96).</summary>
     Task<(bool Success, AccountCash? Cash)> TryGetCashAsync(string tenantId);
 
     /// <summary>The account's cash facts, newest first: from and to included, older than after (the page before's key).</summary>

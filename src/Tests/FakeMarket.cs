@@ -624,7 +624,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
 
 /// <summary>
 /// The components' queues: Accounting's to its fake, the market's to its own. Every command the API sends either carries who
-/// sent it (spec#149), which the component records in its facts' metadata: one that does not fails the test that sent it.
+/// sent it (Windlet.Ui#48), which the component records in its facts' metadata: one that does not fails the test that sent it.
 /// </summary>
 public sealed class FakeQueues(FakeAccounting accounting, FakeMarket market) : ICommandBus
 {

@@ -6,7 +6,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Services.Queries;
 
 /// <summary>
-/// The admin lane's reads of the nodes (spec#129): every node, the fleet's and those registered on an account, with where it is
+/// The admin lane's reads of the nodes (Windlet.Ui#29): every node, the fleet's and those registered on an account, with where it is
 /// on the market, whether it is heard, its hardware as it last reported it and the orders on it. The hardware is the
 /// administrator's to read: no account's lane serves it here. An order's args, an email and a key's hash are on no answer.
 /// </summary>
@@ -17,7 +17,7 @@ public static class FleetQueries
 
     private const string OrderSchema = """
         { "type": "object", "properties": {
-          "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size an order taken before spec#373 by size was ordered by; null on any other" }, "asked": { "type": ["string", "null"], "description": "own for an order by one of the account's own cards; the offer or filter an order taken before spec#373 asked for; null for one taken by size" }, "phase": { "type": "string", "enum": ["queued", "pulling", "running"] },
+          "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size an order taken before Windlet.Ui#234 by size was ordered by; null on any other" }, "asked": { "type": ["string", "null"], "description": "own for an order by one of the account's own cards; the offer or filter an order taken before Windlet.Ui#234 asked for; null for one taken by size" }, "phase": { "type": "string", "enum": ["queued", "pulling", "running"] },
           "device": { "type": ["string", "null"] }, "started_at": { "type": ["string", "null"], "format": "date-time" } } }
         """;
 
@@ -30,20 +30,20 @@ public static class FleetQueries
             "on_market": { "type": "boolean" }, "holds_key": { "type": "boolean" },
             "expires_at": { "type": ["string", "null"], "format": "date-time", "description": "while onboarding: when its startup script stops working" },
             "registered_at": { "type": "string", "format": "date-time" }, "onboarded_at": { "type": ["string", "null"], "format": "date-time" },
-            "retired_at": { "type": ["string", "null"], "format": "date-time" }, "idle_since": { "type": ["string", "null"], "format": "date-time", "description": "Since when the node has been idle: open and up with no order placed on it for longer than market.idle_node_seconds (spec#333). Null while it is not." }, "observed_at": { "type": ["string", "null"], "format": "date-time" },
+            "retired_at": { "type": ["string", "null"], "format": "date-time" }, "idle_since": { "type": ["string", "null"], "format": "date-time", "description": "Since when the node has been idle: open and up with no order placed on it for longer than market.idle_node_seconds (Windlet.Ui#204). Null while it is not." }, "observed_at": { "type": ["string", "null"], "format": "date-time" },
             "driver": { "type": ["string", "null"] }, "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha: which build of the node the readings came from. Null: the node did not say (one built before it did)." },
             "host_memory_bytes": { "type": ["integer", "null"] }, "devices": { "type": "array" },
-            "download_bytes_per_second": { "type": ["integer", "null"], "description": "How fast the node downloaded from the platform's registry when it started, in bytes a second, as an older build measured it. Null: nothing measures it since spec#373, so a current node says none" },
+            "download_bytes_per_second": { "type": ["integer", "null"], "description": "How fast the node downloaded from the platform's registry when it started, in bytes a second, as an older build measured it. Null: nothing measures it since Windlet.Ui#234, so a current node says none" },
             "download_measured_at": { "type": ["string", "null"], "format": "date-time", "description": "When that download ended" },
             "link_mbps": { "type": ["integer", "null"], "description": "The nominal speed of the node's network interface, in megabits a second: the ceiling, not what the path gives. Null: the node's system does not say." },
             "free_disk_bytes": { "type": ["integer", "null"], "description": "The room for order disks (/input, /output and /work), as its latest readings said: what an order's disk is held to, less what the orders on it hold. It need say nothing of images, which the engine may pull to a disk of its own: image_room_bytes says that. Null: the node did not say (one built before it did), and no order's disk is checked on it." },
             "job_land": { "type": "boolean", "description": "Whether the node takes what a job moves into /land as it runs, as its latest readings said" },
             "job_network": { "type": "boolean", "description": "Whether the node offers an order a network, as its latest readings said (its WINDLET_JOB_NETWORK, on an engine that holds it closed): an order with Network sites goes only to a node that does" },
             "job_port": { "type": "boolean", "description": "Whether the node offers an order a port, as its latest readings said, which it says while it holds its tunnel to the gateway: an order with Port goes only to a node that does" },
-            "draining": { "type": "boolean", "description": "Whether the node is draining to upgrade itself, as its latest readings said (spec#134): no new order is placed on it, the ones it runs run to their end" },
-            "contract": { "type": ["integer", "null"], "description": "The node's contract its latest readings spoke (spec#134): 1 for a build that names none but its build, 0 for one that names neither. Null before its first readings." },
+            "draining": { "type": "boolean", "description": "Whether the node is draining to upgrade itself, as its latest readings said (Windlet.Ui#34): no new order is placed on it, the ones it runs run to their end" },
+            "contract": { "type": ["integer", "null"], "description": "The node's contract its latest readings spoke (Windlet.Ui#34): 1 for a build that names none but its build, 0 for one that names neither. Null before its first readings." },
             "held": { "type": ["string", "null"], "description": "Why no order is placed on the node, in words its owner acts on: its build speaks a contract below the two the platform serves, so it waits for its owner to run the install command again. Null while it is served." },
-            "failed_build": { "type": ["string", "null"], "description": "The last build the node's installer put back because it did not come up with its readings accepted, as its latest readings said (spec#134); the node never upgrades itself to it again, though the install command run by hand does not ask, and it stays named once the node has moved on to a later build. Null: none." },
+            "failed_build": { "type": ["string", "null"], "description": "The last build the node's installer put back because it did not come up with its readings accepted, as its latest readings said (Windlet.Ui#34); the node never upgrades itself to it again, though the install command run by hand does not ask, and it stays named once the node has moved on to a later build. Null: none." },
             "image_room_bytes": { "type": ["integer", "null"], "description": "The room left for images on the disk the node's container engine pulls to, as its latest readings said, once its disk floor is taken off: what an image may still grow into before the node gives its pull up. An image takes more unpacked than its layers. Null: the node did not say (one built before it did)." },
             "image_bound_bytes": { "type": ["integer", "null"], "description": "The most an order's image may take on the node, as its latest readings said (its WINDLET_IMAGE_BOUND): an order whose image's layers are larger is never placed on it, and a pull that grows past it on the node is given up. Null: the node set no bound, or did not say (one built before it did)." },
             "orders": { "type": "array", "items": {{OrderSchema}}, "description": "the orders placed on it and not ended" } } }
@@ -102,7 +102,7 @@ public static class FleetQueries
                       "orders": { "type": "array" },
                       "jobs_truncated": { "type": "boolean", "description": "True only when an ended order is left out: jobs lists every live order and the newest 200 orders of the node" },
                       "jobs": { "type": "array", "items": { "type": "object", "properties": {
-                        "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size an order taken before spec#373 by size was ordered by; null on any other" }, "asked": { "type": ["string", "null"], "description": "own for an order by one of the account's own cards; the offer or filter an order taken before spec#373 asked for; null for one taken by size" }, "phase": { "type": "string" }, "device": { "type": ["string", "null"] },
+                        "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size an order taken before Windlet.Ui#234 by size was ordered by; null on any other" }, "asked": { "type": ["string", "null"], "description": "own for an order by one of the account's own cards; the offer or filter an order taken before Windlet.Ui#234 asked for; null for one taken by size" }, "phase": { "type": "string" }, "device": { "type": ["string", "null"] },
                         "image": { "type": "string" }, "queued_at": { "type": "string", "format": "date-time" }, "placed_at": { "type": ["string", "null"], "format": "date-time" },
                         "started_at": { "type": ["string", "null"], "format": "date-time" }, "ended_at": { "type": ["string", "null"], "format": "date-time" },
                         "outcome": { "type": ["string", "null"] }, "reason": { "type": ["string", "null"] } } } },

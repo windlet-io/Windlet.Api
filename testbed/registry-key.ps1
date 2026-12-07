@@ -1,4 +1,4 @@
-# The registry's signing key (spec#144): a P-256 key the API signs the registry's tokens with, and the JWKS the registry trusts
+# The registry's signing key (Windlet.Ui#44): a P-256 key the API signs the registry's tokens with, and the JWKS the registry trusts
 # them by, its public half under its RFC 7638 thumbprint (the kid every token names). The key is a secret: written to a file
 # only, never printed. The testbed makes one into testbed\registry (git-ignored); on the cluster its PEM goes straight into a
 # sealed secret and the JWKS into the registry's config map.

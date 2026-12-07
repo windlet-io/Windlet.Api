@@ -6,7 +6,7 @@ using Windlet.Contracts;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// What a verified notification of the payment provider becomes (spec#203): the platform's commands to Windlet.Accounting, each fact taken once by the provider's
+/// What a verified notification of the payment provider becomes (Windlet.Ui#96): the platform's commands to Windlet.Accounting, each fact taken once by the provider's
 /// own reference, so a redelivery appends nothing. The balance is what the cash cost before tax, so what left a charge, tax included, is brought back to its share
 /// of the cash, rounded down so it never takes more than was bought. A failure throws and the host answers 503, so the provider sends it again; what is
 /// not the platform's is logged and answered as taken.

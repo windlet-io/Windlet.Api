@@ -1,4 +1,4 @@
-"""AN IDLE NODE (spec#333): through the API, Windlet.Accounting, Windlet.Market, Windlet.Synchroniser and market-pm.
+"""AN IDLE NODE (Windlet.Ui#204): through the API, Windlet.Accounting, Windlet.Market, Windlet.Synchroniser and market-pm.
 
 An administrator sets market.idle_node_seconds to 15. One throwaway account is onboarded and keyed through the bus, with a node of its own
 that this lane plays with its key.

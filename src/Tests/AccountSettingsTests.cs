@@ -8,7 +8,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// An account's own value of a platform setting (spec#148 decision 8): an administrator gives one account its own registry quota
+/// An account's own value of a platform setting (Windlet.Ui#47 decision 8): an administrator gives one account its own registry quota
 /// with set-account-setting, get-registry serves it to that account alone, and default gives it the platform's again.
 /// </summary>
 [TestFixture]
@@ -59,7 +59,7 @@ public class AccountSettingsTests
         var schema = JsonNode.Parse(File.ReadAllText(Path.Combine(Testbed.SchemasDir(), "set-account-setting", "1.0", "schema.json")))!;
         var names = schema["properties"]!["Name"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>());
         Assert.That(names, Is.EquivalentTo(PlatformSettings.AccountOwn.Select(d => d.Name)));
-        Assert.That(PlatformSettings.AccountOwn.Select(d => d.Name), Is.All.Not.StartWith("price."), "no price is an account's own setting (spec#373)");
+        Assert.That(PlatformSettings.AccountOwn.Select(d => d.Name), Is.All.Not.StartWith("price."), "no price is an account's own setting (Windlet.Ui#234)");
     }
 
     [Test]
@@ -118,7 +118,7 @@ public class AccountSettingsTests
         Assert.That(await unknown.Content.ReadAsStringAsync(), Does.Contain("TenantId"));
 
         var price = await Give(session, person, "price.small.datacenter.base", 1);
-        Assert.That(price.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "no price is an account's own setting (spec#373)");
+        Assert.That(price.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "no price is an account's own setting (Windlet.Ui#234)");
         Assert.That(await price.Content.ReadAsStringAsync(), Does.Contain("Name"));
 
         var high = await Give(session, person, Quota, 11L * 1024 * GiB);

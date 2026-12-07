@@ -76,7 +76,7 @@ public class AdminFleetTests
         Assert.That(answer.GetProperty("startup_script").GetString(), Does.Contain("WINDLET_JOB_NETWORK=on"));
         Assert.That(answer.GetProperty("note").GetString(), Does.Contain(NodeOnboarding.Offers));
         var schema = File.ReadAllText(Path.Combine(Testbed.SrcDir(), "Api", "Schemas", "onboard-node", "1.0", "schema.json"));
-        Assert.That(System.Text.Json.JsonDocument.Parse(schema).RootElement.GetProperty("description").GetString(), Does.Contain(NodeOnboarding.Offers), "an agent reads it before it sends the command (spec#272)");
+        Assert.That(System.Text.Json.JsonDocument.Parse(schema).RootElement.GetProperty("description").GetString(), Does.Contain(NodeOnboarding.Offers), "an agent reads it before it sends the command (Windlet.Ui#153)");
     }
 
     [Test]
@@ -88,7 +88,7 @@ public class AdminFleetTests
         var own = answer.GetProperty("needs").EnumerateArray().Single();
         Assert.Multiple(() =>
         {
-            Assert.That((own.GetProperty("offer").GetString(), own.GetProperty("model").ValueKind), Is.EqualTo(("own", JsonValueKind.Null)), "no entry per offer (spec#373)");
+            Assert.That((own.GetProperty("offer").GetString(), own.GetProperty("model").ValueKind), Is.EqualTo(("own", JsonValueKind.Null)), "no entry per offer (Windlet.Ui#234)");
             Assert.That(own.GetProperty("disk_gib").GetInt64(), Is.EqualTo(50 + 25 + 50), "the system's, the images up to the 25 GiB bound, and the larger of the 50 GiB floor and market.own_disk_bytes");
             Assert.That((own.GetProperty("memory_gib").GetInt64(), own.GetProperty("job_memory_gib").GetInt64(), own.GetProperty("image_bound_gib").GetInt64()), Is.EqualTo((12L, 4L, 25L)));
             Assert.That(own.TryGetProperty("link_bytes_per_second", out _), Is.False, "no link is asked");
@@ -116,7 +116,7 @@ public class AdminFleetTests
         Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("DiskFloorGiB"));
 
         var little = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-no-memory", JobMemoryGiB = 3 }));
-        Assert.That(little.StatusCode, Is.EqualTo(HttpStatusCode.Created), "no size refuses a job memory (spec#373)");
+        Assert.That(little.StatusCode, Is.EqualTo(HttpStatusCode.Created), "no size refuses a job memory (Windlet.Ui#234)");
         Assert.That((await Testbed.Json(little)).GetProperty("answer").GetProperty("note").GetString(), Does.Contain("With JobMemoryGiB 3").And.Contain("market.own_job_memory_bytes"),
             "under what one job of an own card holds, its note says so");
     }
@@ -124,7 +124,7 @@ public class AdminFleetTests
     private string? _renterKey;
     private Testbed.OwnCard? _renterCard;
 
-    /// <summary>An order of the renter's, by the card of its own node renter-c1 (spec#373); the fake market places it where a test says.</summary>
+    /// <summary>An order of the renter's, by the card of its own node renter-c1 (Windlet.Ui#234); the fake market places it where a test says.</summary>
     private async Task<string> Order(string image = "ghcr.io/example/render:1")
     {
         var key = _renterKey ??= await Testbed.KeyFor(_factory, _renter);
@@ -196,7 +196,7 @@ public class AdminFleetTests
             Assert.That(read.GetProperty("free_disk_bytes").GetInt64(), Is.EqualTo(125_000_000_000L));
             Assert.That(read.GetProperty("image_bound_bytes").GetInt64(), Is.EqualTo(25L << 30), "the largest image it pulls, as its readings said");
             Assert.That(read.GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(40 * GiB));
-            Assert.That(read.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("sizes", "floors"), "every card is its account's own, ordered by its model (spec#373)");
+            Assert.That(read.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("sizes", "floors"), "every card is its account's own, ordered by its model (Windlet.Ui#234)");
         }
     }
 

@@ -5,18 +5,18 @@ using Windlet.Services.Platform;
 
 namespace Windlet.Services.Queries;
 
-/// <summary>The menu, an account's own (spec#373), and the public read of what a person should hear before they approve an agent.</summary>
+/// <summary>The menu, an account's own (Windlet.Ui#234), and the public read of what a person should hear before they approve an agent.</summary>
 public static class MenuQueries
 {
     /// <summary>get-menu's answer: what the streams push as the menu too (<see cref="LiveTelemetry"/>). With an account, of that
-    /// account's own nodes alone (spec#290), with the cards on its own nodes (spec#291).</summary>
+    /// account's own nodes alone (Windlet.Ui#170), with the cards on its own nodes (Windlet.Ui#171).</summary>
     public static async Task<object> ReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, string? account = null) => (await TryReadAsync(menu, market, accounts, account)).Answer;
 
     /// <summary>The menu, and whether the store answered. A store that cannot answer leaves the menu readable for a query (nothing
     /// is said to be free that was not seen), but it is not the market's state, so the streams never tell it. With it, the disk each node's
     /// orders hold (<see cref="Placement.HeldDisk"/>), by node id, which the streams' feeder weighs a node's next free disk by, the menu as
     /// the settings hold it, and the live orders placed on a node, which the feeder tells each started one's device readings to its account
-    /// by (spec#279). An account's answer lists the cards on its own nodes (own_models, spec#291); with no account it lists none. Mine gives
+    /// by (Windlet.Ui#159). An account's answer lists the cards on its own nodes (own_models, Windlet.Ui#171); with no account it lists none. Mine gives
     /// any account's answer from the same read, which the feeder tells each account's stream; null when the store could not be read.</summary>
     public static async Task<(bool Read, object Answer, IReadOnlyDictionary<string, long> HeldDisk, Menu Shown, IReadOnlyList<Order> Placed, Func<string, object>? Mine)> TryReadAsync(Menu menu, IMarketStore market, IAccountStore accounts, string? account = null)
     {
@@ -34,7 +34,7 @@ public static class MenuQueries
         Func<string, object>? mine = read ? a => ViewOf(a) : null;
         return (read, ViewOf(account), held, shown, read ? placed : [], mine);
 
-        // The cards on the account's own nodes (spec#291), each counted by the floors run-job's Model holds an order of it to.
+        // The cards on the account's own nodes (Windlet.Ui#171), each counted by the floors run-job's Model holds an order of it to.
         IReadOnlyList<object> OwnModelsOf(string a)
         {
             var own = Placement.Own(nodes, a);
@@ -43,7 +43,7 @@ public static class MenuQueries
                 var disk = Placement.OwnDisk(shown);
                 var card = Placement.OwnCard(m, disk, shown.OwnJobMemoryBytes);
                 var (devices, free) = read ? Placement.Count(card, own, placed, outputs) : (0, 0);
-                // Why none is free and the most disk an order may name now, as a size says them (spec#346): a card free on a node short of
+                // Why none is free and the most disk an order may name now, as a size says them (Windlet.Ui#217): a card free on a node short of
                 // disk_bytes reads none free, and an order naming less still goes there.
                 return (object)new
                 {
@@ -56,7 +56,7 @@ public static class MenuQueries
     }
 
     /// <summary>
-    /// The most disk an order by Model may name and not be held by disk (spec#346): the free disk of the account's node with the most of it,
+    /// The most disk an order by Model may name and not be held by disk (Windlet.Ui#217): the free disk of the account's node with the most of it,
     /// less what its orders hold, never past what run-job takes. To the byte, with no step: the nodes are the account's own, and a step
     /// under the figure would read as none. Null when no node of its with the card is up, or one of them has not said its free disk.
     /// </summary>
@@ -73,7 +73,7 @@ public static class MenuQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-menu",
             Version: "1.0",
-            Description: "The account's own cards and what an order may ask of its box (spec#373). own_models lists the cards on the nodes registered on the account, a person's or a workspace's, one per model, which run-job's Model orders by: an order runs only on those nodes, at no price. With them, the most disk an order may ask for, the sites an order with Network may download from, how much one order's port may carry, and how long an order has to fetch its inputs. charged is false: no order is charged and no price is told. It is told again as it changes, as Menu telemetry on the account's events stream; a page or an agent that watches it opens the stream rather than reading it again. The platform credential reads it with no own_models. Takes no parameters.",
+            Description: "The account's own cards and what an order may ask of its box (Windlet.Ui#234). own_models lists the cards on the nodes registered on the account, a person's or a workspace's, one per model, which run-job's Model orders by: an order runs only on those nodes, at no price. With them, the most disk an order may ask for, the sites an order with Network may download from, how much one order's port may carry, and how long an order has to fetch its inputs. charged is false: no order is charged and no price is told. It is told again as it changes, as Menu telemetry on the account's events stream; a page or an agent that watches it opens the stream rather than reading it again. The platform credential reads it with no own_models. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The account's own cards (own_models), and the windows and bounds an order is sized against. Each field below says what it means. Takes no parameters.",
@@ -83,10 +83,10 @@ public static class MenuQueries
                     "required": ["cloud", "charged", "currency", "own_models"],
                     "properties": {
                       "cloud": { "type": "string" },
-                      "charged": { "type": "boolean", "description": "Whether an order is charged: false, since every order runs on the account's own cards at no price, so tell the person no price and quote none (spec#315, #373)" },
+                      "charged": { "type": "boolean", "description": "Whether an order is charged: false, since every order runs on the account's own cards at no price, so tell the person no price and quote none (Windlet.Ui#188, #373)" },
                       "own_models": {
                         "type": ["array", "null"],
-                        "description": "The cards on the nodes registered on the account, a person's or a workspace's, one per model as the nodes report it, up or not (spec#291, the private fleet); null for the platform credential. run-job's Model orders one by its model, placed only on those nodes and at no price. devices: how many of its cards are up on the account's nodes; devices_free: how many of them could start an order at once. Empty when the account has no node with a card: bring one on first (io.windlet.workflows.onboard-a-machine).",
+                        "description": "The cards on the nodes registered on the account, a person's or a workspace's, one per model as the nodes report it, up or not (Windlet.Ui#171, the private fleet); null for the platform credential. run-job's Model orders one by its model, placed only on those nodes and at no price. devices: how many of its cards are up on the account's nodes; devices_free: how many of them could start an order at once. Empty when the account has no node with a card: bring one on first (io.windlet.workflows.onboard-a-machine).",
                         "items": {
                           "type": "object",
                           "required": ["model", "memory_bytes", "compute", "disk_bytes", "devices", "devices_free"],

@@ -262,7 +262,7 @@ def workspace_told(person, tenant, events):
 
 workspace_told("e2e-maria", None, ["MemberInvited", "MemberJoined"])
 workspace_told("e2e-owner", workspace, ["WorkspaceOnboarded", "MemberInvited", "MemberJoined"])
-print("ok: the invitation and the join are told as WorkspaceChanged on the invited person's own stream and the workspace's, by name alone (spec#246)")
+print("ok: the invitation and the join are told as WorkspaceChanged on the invited person's own stream and the workspace's, by name alone (Windlet.Ui#136)")
 
 # 3. A member is neither offered nor let do what is the owner's.
 owners = {"remove-member", "hand-over-workspace", "close-workspace", "set-setting"}
@@ -353,7 +353,7 @@ def keep_reporting():
 
 
 threading.Thread(target=keep_reporting, daemon=True).start()
-# The owner's own stream, open before the order: it is told the work going on in their workspaces (spec#379). To a file, as below.
+# The owner's own stream, open before the order: it is told the work going on in their workspaces (Windlet.Ui#240). To a file, as below.
 told = os.path.join(home, "told.txt")
 with open(told, "w", encoding="utf-8") as out:
     listening = subprocess.Popen([BEST, "events", "e2e-owner", "--follow"], stdout=out, stderr=subprocess.STDOUT,

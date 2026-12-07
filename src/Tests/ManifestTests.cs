@@ -42,7 +42,7 @@ public class ManifestTests
         Assert.That(services.GetProperty("io.windlet.public").GetProperty("authentication").GetProperty("type").GetString(), Is.EqualTo("none"));
         Assert.That(best.GetProperty("tenants").GetProperty("manifest").GetString(), Does.EndWith("/.well-known/best/{tenantId}"));
         var capabilities = best.GetProperty("capabilities").EnumerateArray().ToList();
-        Assert.That(capabilities.Select(c => c.GetProperty("name").GetString()), Is.EqualTo(new[] { "io.best.agents.queries" }), "no events: the menu is an account's own (spec#373)");
+        Assert.That(capabilities.Select(c => c.GetProperty("name").GetString()), Is.EqualTo(new[] { "io.best.agents.queries" }), "no events: the menu is an account's own (Windlet.Ui#234)");
         Assert.That(capabilities.Select(c => c.GetProperty("service").GetString()), Is.All.EqualTo("io.windlet.public"), "the root's own capabilities sit on the public service");
         Assert.That(capabilities[0].GetProperty("description").GetString(), Does.Not.Contain("menu"));
         foreach (var c in capabilities)
@@ -50,7 +50,7 @@ public class ManifestTests
         foreach (var service in services.EnumerateObject())
             Assert.That(service.Value.GetProperty("description").GetString()!.Length, Is.LessThanOrEqualTo(500));
         Assert.That(services.GetProperty("io.windlet.platform").GetProperty("description").GetString(), Does.Contain("your group's own GPUs").And.Contain("by its card"),
-            "it says what Windlet is now (spec#295)");
+            "it says what Windlet is now (Windlet.Ui#175)");
         Assert.That(services.GetProperty("io.windlet.public").GetProperty("description").GetString(), Does.Contain("before they approve an agent").And.Not.Contain("menu"));
     }
 
@@ -128,7 +128,7 @@ public class ManifestTests
             Assert.That(description, Does.Not.Contain("http").And.Not.Contain("X-Api-Key"), "manifest discipline: no mechanics in a description");
         }
         var events = best.GetProperty("capabilities").EnumerateArray().Single(c => c.GetProperty("name").GetString() == "io.best.agents.events").GetProperty("description").GetString();
-        Assert.That(events, Does.Contain("AccountChanged").And.Contain("NodeChanged (get-node)").And.Contain("OrderChanged (get-order)").And.Contain("StorageChanged (get-storage)").And.Contain("RegistrationChanged and AccountChanged (get-account;").And.Contain("WorkspaceChanged (list-workspace-members on a workspace, list-workspaces or list-invitations on yours)").And.Contain("TenantSettingSet: get-settings, get-registry").And.Contain("ModelProviderKey*: get-model-keys").And.Contain("on opening and each change").And.Contain("The log answers newest first"), "an agent learns the account's own change from the manifest (spec#246)");
+        Assert.That(events, Does.Contain("AccountChanged").And.Contain("NodeChanged (get-node)").And.Contain("OrderChanged (get-order)").And.Contain("StorageChanged (get-storage)").And.Contain("RegistrationChanged and AccountChanged (get-account;").And.Contain("WorkspaceChanged (list-workspace-members on a workspace, list-workspaces or list-invitations on yours)").And.Contain("TenantSettingSet: get-settings, get-registry").And.Contain("ModelProviderKey*: get-model-keys").And.Contain("on opening and each change").And.Contain("The log answers newest first"), "an agent learns the account's own change from the manifest (Windlet.Ui#136)");
     }
 
     [Test]
@@ -150,7 +150,7 @@ public class ManifestTests
     {
         var index = await Testbed.Json(await _http.GetAsync("/api/best/public"));
         Assert.That(index.GetProperty("service").GetString(), Is.EqualTo("io.windlet.public"));
-        Assert.That(index.GetProperty("paths").EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "queries" }), "no events: the menu is an account's own (spec#373)");
+        Assert.That(index.GetProperty("paths").EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "queries" }), "no events: the menu is an account's own (Windlet.Ui#234)");
 
         var catalogue = await Testbed.Json(await _http.GetAsync("/api/best/public/queries"));
         var names = catalogue.GetProperty("queries").EnumerateArray().Select(q => q.GetProperty("schema").GetString()).ToList();
@@ -182,7 +182,7 @@ public class ManifestTests
         {
             var menu = await Testbed.Json(await person.GetAsync($"/api/best/tenants/{operatorAccount}/queries/get-menu"));
             Assert.That(menu.GetProperty("currency").GetString(), Is.EqualTo("EUR"));
-            Assert.That(menu.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("sizes", "offers", "filters", "extra_disk_price_per_gib_second"), "no marketplace (spec#373)");
+            Assert.That(menu.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("sizes", "offers", "filters", "extra_disk_price_per_gib_second"), "no marketplace (Windlet.Ui#234)");
             var card = menu.GetProperty("own_models").EnumerateArray().Single();
             Assert.That((card.GetProperty("model").GetString(), card.GetProperty("devices").GetInt32(), card.GetProperty("devices_free").GetInt32()), Is.EqualTo(("a test device", 1, 1)));
             Assert.That(card.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(32L * 1024 * 1024 * 1024));
@@ -196,7 +196,7 @@ public class ManifestTests
 
         var facts = await Testbed.Json(await _http.GetAsync("/api/best/public/queries/get-onboarding-info"));
         Assert.That(facts.GetProperty("keyModel").GetString(), Does.StartWith("several-keys"));
-        Assert.That(facts.GetProperty("service").GetString(), Does.Contain("a group's own GPUs").And.Contain("by its card"), "what Windlet is now (spec#295)");
+        Assert.That(facts.GetProperty("service").GetString(), Does.Contain("a group's own GPUs").And.Contain("by its card"), "what Windlet is now (Windlet.Ui#175)");
     }
 
     [Test]
@@ -233,7 +233,7 @@ public class ManifestTests
         foreach (var w in index.GetProperty("workflows").EnumerateArray())
             read.Add(await client.GetStringAsync($"/api/best/tenants/acc-ordering/workflows/{w.GetProperty("id").GetString()}"));
         Assert.That(read, Has.None.Match(@"(?i)((ordered|order it|order a job) by (a )?size\b|on a size of the menu|for a size of the menu|choose a size from the menu|a job is ordered by a size|until (run-job|it) takes an offer|choose a size whose|pick a size that)"),
-            "run-job takes a Model alone (spec#373)");
+            "run-job takes a Model alone (Windlet.Ui#234)");
 
         var described = (await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-ordering/commands/run-job/1.0"))).GetProperty("description").GetString()!;
         Assert.That(described, Does.Contain("Model").And.Contain("own cards"), "run-job orders one of the account's own cards by its model");
@@ -246,7 +246,7 @@ public class ManifestTests
             var steps = (await Testbed.Json(await client.GetAsync($"/api/best/tenants/acc-ordering/workflows/{w}"))).GetProperty("steps").EnumerateArray().ToList();
             var run = steps.Where(s => s.GetProperty("dataschema").GetString()!.Contains("/run-job/")).Select(s => s.GetProperty("guidance").GetString()!).ToList();
             Assert.That(run, Has.All.Match(@"\bModel\b|^As in io\.windlet\.workflows\.run-a-job"), $"{w}: a run-job step orders by Model or as run-a-job does");
-            Assert.That(run, Has.None.Match(@"\b(Offer|Filter|MaxPricePerSecond|Size)\b"), $"{w}: a run-job step names no retired field (spec#373)");
+            Assert.That(run, Has.None.Match(@"\b(Offer|Filter|MaxPricePerSecond|Size)\b"), $"{w}: a run-job step names no retired field (Windlet.Ui#234)");
         }
         foreach (var recipe in new[] { runAJob, pushAndRun })
         {
@@ -288,7 +288,7 @@ public class ManifestTests
         {
             var told = (await Testbed.Json(await client.GetAsync($"/api/best/tenants/acc-index/workflows/{id}"))).ToString();
             var named = System.Text.RegularExpressions.Regex.Matches(told, @"io\.windlet\.workflows\.[a-z0-9-]+").Select(m => m.Value).Distinct();
-            Assert.That(named.Except(ids), Is.Empty, $"{id} names a workflow the index does not list, so an agent that follows it stops at a 404 (spec#375)");
+            Assert.That(named.Except(ids), Is.Empty, $"{id} names a workflow the index does not list, so an agent that follows it stops at a 404 (Windlet.Ui#236)");
         }
         using var person = _factory.WithSession("acc-index");
         var personSees = (await Testbed.Json(await person.GetAsync("/api/best/tenants/acc-index/workflows"))).GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()).ToList();
@@ -297,7 +297,7 @@ public class ManifestTests
         var recipe = await Testbed.Json(await client.GetAsync("/api/best/tenants/acc-index/workflows/io.windlet.workflows.run-a-job"));
         var steps = recipe.GetProperty("steps").EnumerateArray().ToList();
         Assert.That(steps[0].GetProperty("kind").GetString(), Is.EqualTo("query"));
-        Assert.That(steps[0].GetProperty("dataschema").GetString(), Does.EndWith("/queries/list-workspaces/1.0"), "where the person works comes first (spec#317)");
+        Assert.That(steps[0].GetProperty("dataschema").GetString(), Does.EndWith("/queries/list-workspaces/1.0"), "where the person works comes first (Windlet.Ui#190)");
         Assert.That(steps[1].GetProperty("dataschema").GetString(), Does.EndWith("/queries/get-menu/1.0"));
         // The blind pass: every step resolves through its dataschema alone.
         foreach (var step in steps)

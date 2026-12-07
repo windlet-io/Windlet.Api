@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "PlaceJob",
-  "description": "Places a queued order on a free device of a node that is up and holds a key. It is sent by the market's process manager, which found the device free. Nothing happens to an order that is placed already, ended, of another account, or one this node failed before (it is never placed there again). An order is placed only as one of the offers it accepts, at that offer's queued price (spec#253). An order by size, taken before spec#373, accepts none and is placed no more. Produces: JobPlacedV3.",
+  "description": "Places a queued order on a free device of a node that is up and holds a key. It is sent by the market's process manager, which found the device free. Nothing happens to an order that is placed already, ended, of another account, or one this node failed before (it is never placed there again). An order is placed only as one of the offers it accepts, at that offer's queued price (Windlet.Ui#142). An order by size, taken before Windlet.Ui#234, accepts none and is placed no more. Produces: JobPlacedV3.",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The order's id, the CorrelationId of its run-job." },
@@ -10,7 +10,7 @@
     "Node": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The node's name." },
     "NodeTenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The node's operator's account." },
     "Device": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 128, "description": "The device's id, as the node reported it." },
-    "Offer": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The accepted offer whose device names the device's name matched, which sets its price from what the order accepted (spec#253): own for the account's own card." }
+    "Offer": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)", "description": "The accepted offer whose device names the device's name matched, which sets its price from what the order accepted (Windlet.Ui#142): own for the account's own card." }
   },
   "required": ["CorrelationId", "TenantId", "NodeId", "Node", "NodeTenantId", "Device", "Offer"],
   "additionalProperties": false,

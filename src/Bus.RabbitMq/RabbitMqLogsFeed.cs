@@ -10,7 +10,7 @@ using Windlet.Contracts.Model;
 namespace Windlet.Bus.RabbitMq;
 
 /// <summary>
-/// The logs exchange read back (<see cref="AppSettings.LogsExchange"/>, spec#281): a queue of this host's own, named by the broker,
+/// The logs exchange read back (<see cref="AppSettings.LogsExchange"/>, Windlet.Ui#161): a queue of this host's own, named by the broker,
 /// exclusive and deleted with its channel, bound to the fan-out beside Windlet.Telemetry's, so every host reads every order's logs and
 /// none keeps one it did not read. Telemetry: no acknowledgement, and a reader that falls behind loses the oldest, never the newest;
 /// what it loses Windlet.Telemetry still keeps.

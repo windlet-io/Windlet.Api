@@ -6,7 +6,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Services.Queries;
 
 /// <summary>
-/// The platform's settings on the admin lane (behavioralstate/spec#148): every setting of the catalogue with the value it holds,
+/// The platform's settings on the admin lane (Windlet.Ui#47): every setting of the catalogue with the value it holds,
 /// its default, its bounds, and who set it and when. Read with an administrator's session or admin key; an account's credential
 /// never sees them, and reads what concerns it where it applies (the registry quota on get-registry).
 /// </summary>
@@ -90,7 +90,7 @@ public static class SettingsQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-account-settings",
             Version: "1.0",
-            Description: "One account's own values of the platform's settings (spec#148): each setting set-account-setting can give it its own value of, the registry quota first, with the platform's value get-platform-settings holds, the account's own when an administrator gave it one, the value that holds for it, its unit and bounds, and who set it and when. The account reads what holds for it where the setting applies (get-registry's quota_bytes). Parameter: account= the account's id, as the admin feed's facts and get-fleet name it.",
+            Description: "One account's own values of the platform's settings (Windlet.Ui#47): each setting set-account-setting can give it its own value of, the registry quota first, with the platform's value get-platform-settings holds, the account's own when an administrator gave it one, the value that holds for it, its unit and bounds, and who set it and when. The account reads what holds for it where the setting applies (get-registry's quota_bytes). Parameter: account= the account's id, as the admin feed's facts and get-fleet name it.",
             ParametersSchema: """
                 {
                   "description": "One account's own values of the platform's settings.",
@@ -173,7 +173,7 @@ public static class SettingsQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-settings",
             Version: "1.0",
-            Description: "The account's own settings: how it behaves, chosen by its person (spec#148). Each with its name, what it governs, the values it takes, the value it holds now, its default (held until the account sets one), and who set it and when. Change one with set-setting. node.upgrades says how the nodes this account hosts move to a newer build: manual (the default) or automatic. Takes no parameters.",
+            Description: "The account's own settings: how it behaves, chosen by its person (Windlet.Ui#47). Each with its name, what it governs, the values it takes, the value it holds now, its default (held until the account sets one), and who set it and when. Change one with set-setting. node.upgrades says how the nodes this account hosts move to a newer build: manual (the default) or automatic. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The account's own settings. Takes no parameters.",

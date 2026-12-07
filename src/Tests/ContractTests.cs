@@ -11,7 +11,7 @@ using Windlet.Services.Queries;
 
 namespace Windlet.Tests;
 
-/// <summary>The contract between the platform and the images an order runs (spec#356), served by get-contract as JSON Schemas.</summary>
+/// <summary>The contract between the platform and the images an order runs (Windlet.Ui#219), served by get-contract as JSON Schemas.</summary>
 [TestFixture]
 public class ContractTests
 {

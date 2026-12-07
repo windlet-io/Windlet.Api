@@ -1,6 +1,6 @@
 namespace Windlet.Contracts.Model.Platform;
 
-/// <summary>What an account holds (spec#203), in whole millionths of the menu's currency, when a fact last changed it, and the provider's customer from its last purchase, never served. An account that never held any has none.</summary>
+/// <summary>What an account holds (Windlet.Ui#96), in whole millionths of the menu's currency, when a fact last changed it, and the provider's customer from its last purchase, never served. An account that never held any has none.</summary>
 public sealed record AccountCash(long Balance, DateTime? ChangedAt, string? CustomerRef = null);
 
 /// <summary>
@@ -10,7 +10,7 @@ public sealed record AccountCash(long Balance, DateTime? ChangedAt, string? Cust
 /// </summary>
 public sealed record CashFact(string Type, string Ref, long Amount, long Balance, string? Reason, DateTime At, string Key, string? PaymentRef = null, string? BoughtBy = null, string? SenderId = null, string? SenderKind = null);
 
-/// <summary>The legal entity an account's invoices name (spec#203), as Windlet.Accounting normalised it: the country upper case, the email lower case.</summary>
+/// <summary>The legal entity an account's invoices name (Windlet.Ui#96), as Windlet.Accounting normalised it: the country upper case, the email lower case.</summary>
 public sealed record BillingIdentity(string LegalName, string? RegistrationNumber, IReadOnlyList<string> AddressLines, string Country, string BillingEmail, DateTime? SetAt, string? PostalCode = null, string? State = null)
 {
     public bool Same(BillingIdentity? other) =>

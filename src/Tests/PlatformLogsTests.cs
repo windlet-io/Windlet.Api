@@ -11,7 +11,7 @@ using Windlet.Services.Platform;
 
 namespace Windlet.Tests;
 
-/// <summary>The platform's own new log lines, live on the admin lane's stream (spec#281): read off the collector's copy, told to no one else.</summary>
+/// <summary>The platform's own new log lines, live on the admin lane's stream (Windlet.Ui#161): read off the collector's copy, told to no one else.</summary>
 [TestFixture]
 public class PlatformLogsTests
 {

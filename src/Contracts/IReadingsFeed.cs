@@ -9,7 +9,7 @@ public interface IReadingsSubscription : IAsyncDisposable
 }
 
 /// <summary>
-/// The readings exchange read back live by this host (behavioralstate/spec#151): every node's readings as an edge published them,
+/// The readings exchange read back live by this host (Windlet.Ui#50): every node's readings as an edge published them,
 /// whichever host took them, so a page open on this host follows a node another host heard. Telemetry: read from now on, never
 /// replayed, and a reading missed is said again by the node's next one.
 /// </summary>

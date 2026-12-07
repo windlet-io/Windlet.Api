@@ -18,7 +18,7 @@ namespace Windlet.Api.Auth;
 ///     that person, the workspace and their role granted on this request.
 ///   • The admin feed's id (<see cref="AdminFeed.Tenant"/>) is no account's: every credential is refused on a route that names it.
 ///   • Platform key: trusted platform identity, bypasses.
-///   • Admin session or admin key (spec#129): the admin route only, the platform tenant's; on an account's route it is refused,
+///   • Admin session or admin key (Windlet.Ui#29): the admin route only, the platform tenant's; on an account's route it is refused,
 ///     and nothing but these and the platform key opens the admin route.
 ///   • <c>[AllowAnonymous]</c> endpoints and routes without <c>{tenantId}</c> are ignored; unauthenticated requests pass
 ///     through so the auth pipeline answers 401 (not a masked 403).

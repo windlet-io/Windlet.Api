@@ -1,14 +1,14 @@
-"""AN ORDER LIVE ON ITS ACCOUNT'S STREAM (spec#279), A NODE'S READINGS ON ITS OWNER'S (spec#280), AND AN ORDER'S LOGS ON ITS ACCOUNT'S (spec#281): through the API, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry and market-pm.
+"""AN ORDER LIVE ON ITS ACCOUNT'S STREAM (Windlet.Ui#159), A NODE'S READINGS ON ITS OWNER'S (Windlet.Ui#160), AND AN ORDER'S LOGS ON ITS ACCOUNT'S (Windlet.Ui#161): through the API, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry and market-pm.
 
 A throwaway team opens its account's events stream, as the order page does once signed in, and so does a throwaway stranger. The team's
-own node, played by the lane, comes up with an A100 80GB; the team's order by that card's model (spec#373) is placed on it, and the team
+own node, played by the lane, comes up with an A100 80GB; the team's order by that card's model (Windlet.Ui#234) is placed on it, and the team
 hears JobPlaced, then JobStarted, as the node tells them, each with the order as its correlation id and with no read again. While the job
 runs the node reports its readings, and the team hears OrderReadings: telemetry with no id, naming the order and the device's point as
 get-job-stats charts it (utilisation, memory used of its total, power, temperature), never the node or the device, at most once a second.
 It hears its own node's NodeReadings too, as get-node shows its node (driver, build, devices, contract, held, free_disk_bytes and the rest of what
 readings give, never its state or status), following the readings at most once a second. The node sends what the job wrote (report-logs),
 and the team hears each report's new lines as OrderLogs, telemetry with no id, in seq order as get-job-logs reads them, the last one saying
-so, never naming the node. With its logs let go, as Windlet.Telemetry does past their days, get-job-training still reads its training line (spec#388). The stranger hears none of it. Once the job ends, the node's readings tell the team no OrderReadings more.
+so, never naming the node. With its logs let go, as Windlet.Telemetry does past their days, get-job-training still reads its training line (Windlet.Ui#246). The stranger hears none of it. Once the job ends, the node's readings tell the team no OrderReadings more.
 Free, under a minute.
 
     python Windlet.Api/testbed/e2e-order-live.py
@@ -217,7 +217,7 @@ for use in (41, 52, 63):
 time.sleep(1)
 own = page.of("NodeReadings", host_since)
 if len(own) < 2:
-    fail(f"the team heard {len(own)} NodeReadings of its own node while it reported three times, over a second apart: its page cannot follow them (spec#280)")
+    fail(f"the team heard {len(own)} NodeReadings of its own node while it reported three times, over a second apart: its page cannot follow them (Windlet.Ui#160)")
 for _, frame_id, e in own:
     if frame_id is not None or "id" in e:
         fail("NodeReadings carries an id: it is telemetry, never a fact to resume from")

@@ -10,8 +10,8 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// A workspace's roles and permissions (spec#292, Remundo's pattern) and what they open: anyone in it brings a machine of their own on with one command
-/// and manages the nodes they brought on (spec#360); its owner, admins and their agents manage every node, and a member is told who may.
+/// A workspace's roles and permissions (Windlet.Ui#172, Remundo's pattern) and what they open: anyone in it brings a machine of their own on with one command
+/// and manages the nodes they brought on (Windlet.Ui#223); its owner, admins and their agents manage every node, and a member is told who may.
 /// </summary>
 [TestFixture]
 public class WorkspaceRoleTests

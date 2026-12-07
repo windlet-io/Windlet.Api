@@ -217,7 +217,7 @@ public class AdminFeedTests
     }
 
     [Test]
-    [NonParallelizable] // it changes a process-wide static the other fixtures read (spec#320)
+    [NonParallelizable] // it changes a process-wide static the other fixtures read (Windlet.Ui#193)
     public async Task The_admin_stream_closes_when_the_session_that_opened_it_ends()
     {
         var was = EventsController.KeepAlive;

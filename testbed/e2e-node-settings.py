@@ -1,4 +1,4 @@
-"""NODE SETTINGS (spec#273): through the API, Windlet.Market, Windlet.Synchroniser and Windlet.Telemetry.
+"""NODE SETTINGS (Windlet.Ui#154): through the API, Windlet.Market, Windlet.Synchroniser and Windlet.Telemetry.
 
 An account's agent changes a setting of its own node with no edit on the machine, the node played by the lane:
 1. A node saying nothing of its settings reads takes_settings false, and set-node-setting says how to upgrade it.

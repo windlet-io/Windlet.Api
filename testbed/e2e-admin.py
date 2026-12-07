@@ -1,10 +1,10 @@
-"""THE ADMIN LANE THROUGH THE API (spec#129): an administrator's agent keyed by the admin device flow, over Windlet.Accounting
+"""THE ADMIN LANE THROUGH THE API (Windlet.Ui#29): an administrator's agent keyed by the admin device flow, over Windlet.Accounting
 and Windlet.Synchroniser, no person.
 
 An agent registers at the admin device endpoint; the registration is approved for the testbed's administrator
 (`e2e-admin-testbed`); the token endpoint hands the agent its admin
 key, which opens the admin lane on the platform tenant's route and no account's; the agent cannot approve an agent, sets the
-platform's registry quota (spec#148), pushes to the registry's stacks namespace and to no account's (spec#154), and revokes
+platform's registry quota (Windlet.Ui#47), pushes to the registry's stacks namespace and to no account's (Windlet.Ui#53), and revokes
 its own key. The administrator's approval is sent with the platform's dev credential, the one thing here that
 stands in for them. Every answer comes from Accounting's store, never the API's memory. Free, seconds.
 
@@ -233,7 +233,7 @@ if s != 403:
 print("ok: the admin feed's id is no account's route")
 command("approve-admin-registration", "ApproveAdminRegistration", {"CorrelationId": registration_id, "UserCode": user_code}, key=key, expect=403)
 
-# 6. The agent sets the registry quota (spec#148): read back as set by its administrator, told on the admin feed, one fact on
+# 6. The agent sets the registry quota (Windlet.Ui#47): read back as set by its administrator, told on the admin feed, one fact on
 # the platform's settings stream, none for the same value again, a value out of bounds refused; the run's value restored after.
 held = quota(key)
 restore["value"] = held["value"]
@@ -250,7 +250,7 @@ if after != before + 1:
 fact = settings_newest()
 data, meta = json.loads(fact["data"]), json.loads(fact["metaData"])
 if (meta.get("sender-id"), meta.get("sender-kind")) != (ADMIN, "admin") or "AdminId" in data:
-    fail(f"the fact does not name its administrator as its sender in its metadata alone (spec#149): {data} {meta}")
+    fail(f"the fact does not name its administrator as its sender in its metadata alone (Windlet.Ui#48): {data} {meta}")
 new = [e for i, e in settings_told(key).items() if i not in told]
 if [(e["data"].get("name"), e["data"].get("value"), e["data"].get("set_by")) for e in new] != [(QUOTA, str(value), ADMIN)]:
     fail(f"the admin feed did not tell this run's setting once: {str(new)[:300]}")
@@ -264,7 +264,7 @@ command("set-platform-setting", "SetPlatformSetting", {"Name": QUOTA, "Value": s
 if quota(key)["value"] != value:
     fail("a value out of bounds changed the setting")
 
-# 6b. The admin key pushes the platform's stacks (spec#154): logged in as the platform, granted stacks/ and no account's namespace.
+# 6b. The admin key pushes the platform's stacks (Windlet.Ui#53): logged in as the platform, granted stacks/ and no account's namespace.
 code, out = docker("pull", "-q", "busybox:1.36")
 if code != 0:
     fail(f"could not pull busybox: {out}")

@@ -17,7 +17,7 @@ public interface IEventSubscription : IAsyncDisposable
 
 /// <summary>
 /// The account's event stream: the facts of its orders and nodes, appended as they happen, kept so a reader resumes from the
-/// id it last saw (Last-Event-ID). Windlet.Synchroniser appends it to a RabbitMQ stream (behavioralstate/spec#124), kept a day;
+/// id it last saw (Last-Event-ID). Windlet.Synchroniser appends it to a RabbitMQ stream (Windlet.Ui#24), kept a day;
 /// the API reads it behind this seam.
 /// </summary>
 public interface IEventFeed

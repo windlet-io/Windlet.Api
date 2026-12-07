@@ -3,7 +3,7 @@ using Windlet.Services.Platform;
 
 namespace Windlet.Services.Queries;
 
-/// <summary>A node's settings as its account reads them (spec#273): what each one means, what the node runs on, what the account set, and what the node made of it.</summary>
+/// <summary>A node's settings as its account reads them (Windlet.Ui#154): what each one means, what the node runs on, what the account set, and what the node made of it.</summary>
 public static class NodeSettingsQueries
 {
     public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market)

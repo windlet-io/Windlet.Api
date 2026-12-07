@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// A node's onboarding as whoever sent onboard-node receives it once (spec#129, spec#292): the machine's startup script, holding the one-time token
+/// A node's onboarding as whoever sent onboard-node receives it once (Windlet.Ui#29, Windlet.Ui#172): the machine's startup script, holding the one-time token
 /// and where the node joins. The edge keeps only the token's hash; the script is shown in the 201 of onboard-node and never again.
 /// The machine runs it as its user-data, makes its own key, and claims the onboarding with the token and the key's hash
 /// (<c>POST /api/best/auth/node-onboarding</c>): its key never leaves it.
@@ -21,7 +21,7 @@ public static class NodeOnboarding
     private const string NeedsField = "needs";
     private const string OpensField = "opens_on_claim";
 
-    /// <summary>What the system, Docker and the NVIDIA runtime take of a machine's disk, with room to spare: the node of spec#272 reported 144 GiB free on a 200 GB (186 GiB) disk.</summary>
+    /// <summary>What the system, Docker and the NVIDIA runtime take of a machine's disk, with room to spare: the node of Windlet.Ui#153 reported 144 GiB free on a 200 GB (186 GiB) disk.</summary>
     public const long SystemGiB = 50;
 
     /// <summary>What a node keeps free on its engine's disk while it pulls when its env names nothing: Windlet.Node's WINDLET_DISK_FLOOR default.</summary>
@@ -53,11 +53,11 @@ public static class NodeOnboarding
     public const long DefaultImageBoundGiB = 25;
 
     /// <summary>
-    /// What a machine needs for its node to take run-job's Model orders on any card of its account's own (spec#272, #310), from the
+    /// What a machine needs for its node to take run-job's Model orders on any card of its account's own (Windlet.Ui#153, #310), from the
     /// platform's settings: one entry, offer own with no model. Its disk is <see cref="SystemGiB"/>, the images it holds up to the image
     /// bound the script writes, and the larger of the disk floor and market.own_disk_bytes (Windlet.Node holds the floor only while it pulls,
     /// and makes the order's disk after the pull, beside the image); its memory is <see cref="ReservedGiB"/> for the host and what each job
-    /// holds (market.own_job_memory_bytes, spec#312). In whole GiB, rounded up.
+    /// holds (market.own_job_memory_bytes, Windlet.Ui#185). In whole GiB, rounded up.
     /// </summary>
     public static JsonArray NeedsOf(Menu shown, OwnerSettings owner)
     {
@@ -106,7 +106,7 @@ public static class NodeOnboarding
         };
     }
 
-    /// <summary>What the node the script makes offers orders (spec#272): it turns WINDLET_JOB_NETWORK on.</summary>
+    /// <summary>What the node the script makes offers orders (Windlet.Ui#153): it turns WINDLET_JOB_NETWORK on.</summary>
     public const string Offers = "The script turns WINDLET_JOB_NETWORK on, so the node offers orders a network (on Docker 26 or later) and, while its tunnel to the gateway is up, a port, and lands results while it makes disks; the node's job_network, job_port and job_land in get-node, or get-fleet-node on the administrators' lane, say what it offers.";
 
     public static string Script(string origin, string account, string node, string token, string expiresAt, OwnerSettings? owner = null) => $"""

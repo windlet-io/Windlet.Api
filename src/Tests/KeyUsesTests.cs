@@ -200,7 +200,7 @@ public class KeyUsesTests
     }
 
     [Test]
-    [NonParallelizable] // it changes a process-wide static the other fixtures read (spec#320)
+    [NonParallelizable] // it changes a process-wide static the other fixtures read (Windlet.Ui#193)
     public async Task A_stream_held_open_keeps_its_key_in_use_though_nothing_else_is_asked()
     {
         var was = Windlet.Api.Controllers.EventsController.KeepAlive;

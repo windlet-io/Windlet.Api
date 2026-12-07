@@ -5,8 +5,8 @@ namespace Windlet.Contracts;
 /// person's agent (the account's key), a node (its node key), an administrator (their session on the admin lane, or their
 /// agent's admin key), or the platform itself. Written into the payload AFTER validation
 /// so no caller can claim another sender, and forwarded on every command sent to Windlet.Accounting or Windlet.Market, which
-/// records it in its events' metadata as <c>sender-id</c> and <c>sender-kind</c> (behavioralstate/spec#149). An agent's also names the
-/// key it was sent with, its id on the account and its label (<see cref="Key"/>, <see cref="KeyLabel"/>, spec#311), recorded as
+/// records it in its events' metadata as <c>sender-id</c> and <c>sender-kind</c> (Windlet.Ui#48). An agent's also names the
+/// key it was sent with, its id on the account and its label (<see cref="Key"/>, <see cref="KeyLabel"/>, Windlet.Ui#184), recorded as
 /// <c>sender-key</c> and <c>sender-key-label</c>, never the key or its hash. A node's readings and logs go to Windlet.Telemetry's buses,
 /// not to a component, and carry none.
 /// </summary>

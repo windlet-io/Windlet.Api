@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # The weights, split by llama.cpp's own tool into shards of at most 1 GB: each shard is a layer of its own, so a node
-# downloads them side by side, one connection each, instead of the whole file on one (spec#161).
+# downloads them side by side, one connection each, instead of the whole file on one (Windlet.Ui#60).
 FROM ghcr.io/ggml-org/llama.cpp:full@sha256:846ee6837e29060357252abcc084b1c51e7f8f8f9081acebfd5ba50a461566b9 AS weights
 
 ADD --checksum=sha256:509287f78cb4d4cf6b3843734733b914b2c158e43e22a7f4bf5e963800894d3c \

@@ -7,7 +7,7 @@ namespace Windlet.Services.Platform;
 /// <summary>How a value is written for the node: as its env file would hold it.</summary>
 public enum NodeSettingForm { Digits, Span, Flag }
 
-/// <summary>One setting of a node its account may change (spec#273): its name on the surface, the node's name for it, the group it is read in, its unit and bounds.</summary>
+/// <summary>One setting of a node its account may change (Windlet.Ui#154): its name on the surface, the node's name for it, the group it is read in, its unit and bounds.</summary>
 public sealed record NodeSettingDefinition(string Name, string Env, string Group, string Label, string Unit, long Minimum, long Maximum, string Description, NodeSettingForm Form = NodeSettingForm.Digits)
 {
     /// <summary>The value as the node reads it from its env file.</summary>
@@ -29,7 +29,7 @@ public sealed record NodeSettingDefinition(string Name, string Env, string Group
 }
 
 /// <summary>
-/// The settings of a node its account changes from the platform (spec#273), and what the node said of them. The list is the edge's: Windlet.Market
+/// The settings of a node its account changes from the platform (Windlet.Ui#154), and what the node said of them. The list is the edge's: Windlet.Market
 /// records what is set, and Windlet.Node takes these names and no others from its readings' answer. What stays on the machine (its
 /// address, its key, the registries it may pull from) is trust or bootstrap, and is never here.
 /// </summary>

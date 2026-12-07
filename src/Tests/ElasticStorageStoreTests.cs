@@ -74,14 +74,14 @@ public class ElasticStorageStoreTests
         var (read, outputs) = await _store.TryListOutputsAsync("t-1", 2);
         Assert.That(read, Is.True);
         Assert.That(outputs.Select(o => (o.Order, o.Bytes)), Is.EqualTo(new[] { ("o-1", 3L) }));
-        Assert.That(outputs[0].Files, Is.EqualTo(new[] { new OutputFile("run/checkpoint.pt", 2), new OutputFile("losses.json", 1) }), "its files as the node listed them, read in the same search (spec#357)");
+        Assert.That(outputs[0].Files, Is.EqualTo(new[] { new OutputFile("run/checkpoint.pt", 2), new OutputFile("losses.json", 1) }), "its files as the node listed them, read in the same search (Windlet.Ui#220)");
         Assert.That(outputs[0].FilesTruncated, Is.True, "two listed of three");
         var body = JsonNode.Parse(_elastic.Bodies.Single())!;
         Assert.That(Filters(body.ToJsonString()), Is.EquivalentTo(new[]
         {
             Term("partition.keyword", "t-1"), Term("docType.keyword", DocTypes.Order), Term("outputState.keyword", OutputStates.Stored)
-        }), "another account's order ids never listed (spec#344)");
-        Assert.That(body["sort"]!.ToJsonString(), Does.Contain("placedAt").And.Contain("desc").And.Not.Contain("outputAt"), "never outputAt, text in an index older than it (spec#344)");
+        }), "another account's order ids never listed (Windlet.Ui#215)");
+        Assert.That(body["sort"]!.ToJsonString(), Does.Contain("placedAt").And.Contain("desc").And.Not.Contain("outputAt"), "never outputAt, text in an index older than it (Windlet.Ui#215)");
         Assert.That(body["size"]!.GetValue<int>(), Is.EqualTo(2), "the index cuts the list after sorting it, never before");
     }
 

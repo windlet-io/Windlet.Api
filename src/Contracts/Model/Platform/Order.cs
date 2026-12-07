@@ -19,15 +19,15 @@ public static class OrderOutcomes
 
 public sealed record InputObject(string Key, long Bytes);
 
-/// <summary>A file of an order's output as its node listed it; <see cref="Offset"/> is where its bytes begin in a plain output.tar (spec#389), null in an output.tar.gz.</summary>
+/// <summary>A file of an order's output as its node listed it; <see cref="Offset"/> is where its bytes begin in a plain output.tar (Windlet.Ui#247), null in an output.tar.gz.</summary>
 public sealed record OutputFile(string Path, long Bytes, long? Offset = null);
 
-/// <summary>The name a person gave one file of an order's stored output (spec#394), by its path as the output lists it.</summary>
+/// <summary>The name a person gave one file of an order's stored output (Windlet.Ui#252), by its path as the output lists it.</summary>
 public sealed record OutputName(string Path, string Name);
 
 /// <summary>
-/// One offer an order by an offer or a filter accepts (behavioralstate/spec#252), at its price per second when the order was queued, its disk
-/// included, with its model and the device names its cards were matched by then (spec#253). The device names are market-pm's to place by,
+/// One offer an order by an offer or a filter accepts (Windlet.Ui#141), at its price per second when the order was queued, its disk
+/// included, with its model and the device names its cards were matched by then (Windlet.Ui#142). The device names are market-pm's to place by,
 /// on get-market-board alone: no account's view serves them.
 /// </summary>
 public sealed record AcceptedOffer(
@@ -53,7 +53,7 @@ public static class OutputStates
 }
 
 /// <summary>
-/// An order by size (behavioralstate/spec#64): what an account asked for, where it went, and what it is being billed.
+/// An order by size (Windlet.Ui#10): what an account asked for, where it went, and what it is being billed.
 /// The hardware never appears on it; the receipt names the size and its price.
 /// </summary>
 public sealed class Order
@@ -63,11 +63,11 @@ public sealed class Order
     public string Cloud { get; set; } = "windlet";
     /// <summary>The size ordered; empty on an order by an offer or a filter.</summary>
     public required string Size { get; init; }
-    /// <summary>The offer's or the filter's id an order by one asked for (spec#252); null on an order by size.</summary>
+    /// <summary>The offer's or the filter's id an order by one asked for (Windlet.Ui#141); null on an order by size.</summary>
     public string? Asked { get; init; }
     /// <summary>The offers an order by an offer or a filter accepts, at their queued prices; empty on an order by size. Its <see cref="PricePerSecond"/> is the highest of them.</summary>
     public IReadOnlyList<AcceptedOffer> Accepted { get; init; } = [];
-    /// <summary>The accepted offer an order by an offer or a filter was placed as (spec#253), and its model; null until it is placed.</summary>
+    /// <summary>The accepted offer an order by an offer or a filter was placed as (Windlet.Ui#142), and its model; null until it is placed.</summary>
     public string? Offer { get; set; }
     public string? Model { get; set; }
     public string Image { get; init; } = string.Empty;
@@ -76,7 +76,7 @@ public sealed class Order
     /// <summary>Who sent the order: the person (their own account's id) and how (person, agent), what a workspace's usage names.</summary>
     public string? OrderedBy { get; init; }
     public string? OrderedByKind { get; init; }
-    /// <summary>The agent key an agent's order was sent with, its id on the person's account and its label then (spec#311); null for a person's, or one taken before.</summary>
+    /// <summary>The agent key an agent's order was sent with, its id on the person's account and its label then (Windlet.Ui#184); null for a person's, or one taken before.</summary>
     public string? OrderedByKey { get; init; }
     public string? OrderedByKeyLabel { get; init; }
     public string Currency { get; init; } = "EUR";
@@ -89,11 +89,11 @@ public sealed class Order
     public string? ComputeVersion { get; init; }
     public long? HostMemoryBytes { get; init; }
     public long? DiskBytes { get; init; }
-    /// <summary>The image's layers as the platform's registry holds them, when the image is there (spec#163): what a node's image bound is held to.</summary>
+    /// <summary>The image's layers as the platform's registry holds them, when the image is there (Windlet.Ui#62): what a node's image bound is held to.</summary>
     public long? ImageBytes { get; init; }
-    /// <summary>What the order asked to reach (spec#211): sites; null for no network at all.</summary>
+    /// <summary>What the order asked to reach (Windlet.Ui#104): sites; null for no network at all.</summary>
     public string? Network { get; init; }
-    /// <summary>Whether what the order's job moves into /land reaches the account's storage as it runs (spec#218), and how many files and bytes have.</summary>
+    /// <summary>Whether what the order's job moves into /land reaches the account's storage as it runs (Windlet.Ui#108), and how many files and bytes have.</summary>
     public bool Land { get; init; }
     public int LandedCount { get; set; }
     /// <summary>What its job exited with, as its node told it. Null: it did not finish, or its node said none.</summary>
@@ -101,7 +101,7 @@ public sealed class Order
     public long LandedBytes { get; set; }
     /// <summary>The sites the order may reach, as the platform listed them when it was taken.</summary>
     public IReadOnlyList<string> Sites { get; init; } = [];
-    /// <summary>The one port the order's job answers on (spec#211); null for none.</summary>
+    /// <summary>The one port the order's job answers on (Windlet.Ui#104); null for none.</summary>
     public int? Port { get; init; }
     /// <summary>The address the gateway answers the order at, as the edge wrote it; null without a port.</summary>
     public string? Endpoint { get; init; }
@@ -115,7 +115,7 @@ public sealed class Order
     /// <summary>The archive's name under orders/&lt;order&gt;/, output.tar or output.tar.gz; null for one stored before it was told, an output.tar.gz.</summary>
     public string? OutputArchive { get; set; }
     public IReadOnlyList<OutputFile> OutputFiles { get; set; } = [];
-    /// <summary>The names people gave files of its stored output (spec#394); a file not here reads its made name.</summary>
+    /// <summary>The names people gave files of its stored output (Windlet.Ui#252); a file not here reads its made name.</summary>
     public IReadOnlyList<OutputName> OutputNames { get; set; } = [];
     /// <summary>The arguments its job ran with, as it was ordered.</summary>
     public IReadOnlyList<string> Args { get; init; } = [];
@@ -124,7 +124,7 @@ public sealed class Order
     public string? OutputReason { get; set; }
     /// <summary>When its output was stored (or failed, or was forgotten); null for none yet.</summary>
     public DateTime? OutputAt { get; set; }
-    /// <summary>The order's own value of how long its output and what it lands are kept (spec#390): days from the store (0 until deleted), or a moment; null for none.</summary>
+    /// <summary>The order's own value of how long its output and what it lands are kept (Windlet.Ui#248): days from the store (0 until deleted), or a moment; null for none.</summary>
     public int? KeepDays { get; set; }
     public DateTime? KeepUntil { get; set; }
 
@@ -139,14 +139,14 @@ public sealed class Order
     public DateTime? StartedAt { get; set; }
     public DateTime? EndedAt { get; set; }
     /// <summary>
-    /// The order's end, metered by the market (spec#201): the whole seconds it ran, those billed, the amount billed in whole millionths
+    /// The order's end, metered by the market (Windlet.Ui#94): the whole seconds it ran, those billed, the amount billed in whole millionths
     /// of its currency and what ended it (job, client or node). Null on an order that ended before metering, or has not ended.
     /// </summary>
     public long? MeteredSeconds { get; set; }
     public long? BilledSeconds { get; set; }
     public long? BilledMillionths { get; set; }
     public string? MeteredCause { get; set; }
-    /// <summary>What Accounting drew from the account's cash for it (spec#203), in whole millionths; null until drawn, and on a run that cost nothing.</summary>
+    /// <summary>What Accounting drew from the account's cash for it (Windlet.Ui#96), in whole millionths; null until drawn, and on a run that cost nothing.</summary>
     public long? DrawnMillionths { get; set; }
     public string? Outcome { get; set; }
     public string? Reason { get; set; }

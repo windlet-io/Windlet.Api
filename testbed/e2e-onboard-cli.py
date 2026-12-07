@@ -1,9 +1,9 @@
-"""A WORKSPACE'S MEMBER BRINGS A MACHINE OF THEIR OWN ON, WITH best-cli (spec#292, spec#360), as outsiders signed in with `best login`: a member is
+"""A WORKSPACE'S MEMBER BRINGS A MACHINE OF THEIR OWN ON, WITH best-cli (Windlet.Ui#172, Windlet.Ui#223), as outsiders signed in with `best login`: a member is
 offered the node commands and not set-member-role (the API says who may to a client that sends it anyway); list-workspace-roles says what each role may
 do; the member's agent sends onboard-node on the workspace's route and has the startup script once; the lane plays the machine, which claims the node
 with the script's token and the hash of a key it made (another account's name refused); the node is open at once, listed in the workspace's get-nodes
 with the member as brought_on_by, up on its own key and placed the workspace's order by market-pm, whose run the owner's get-usage counts on the node
-and names the member for (spec#294); the member closes and retires it. Then a node the owner brought on: the member is refused it and told who may,
+and names the member for (Windlet.Ui#174); the member closes and retires it. Then a node the owner brought on: the member is refused it and told who may,
 the owner's set-member-role makes them admin, who closes it, and taken back holds on their next call. The script's token is never printed. Seconds,
 with market-pm running.
 """
@@ -266,7 +266,7 @@ if lab is None or lab["seconds"] <= 0 or not any(g["seconds"] > 0 and g["busy_sh
     fail(f"get-usage's team view does not count the job on {NODE}: {json.dumps(usage.get('nodes'))[:400]}")
 if maria is None or (maria["email"], maria["kind"], maria["jobs"]) != (MARIA_EMAIL, "agent", 1):
     fail(f"get-usage's members do not name the member who ran it: {json.dumps(usage.get('members'))[:400]}")
-print("ok: the owner's get-usage names the node, its card's run time and busy share, and the member who ran the job (spec#294)")
+print("ok: the owner's get-usage names the node, its card's run time and busy share, and the member who ran the job (Windlet.Ui#174)")
 send("e2e-maria", "close-node", {"TenantId": workspace, "Node": NODE}, tenant=workspace)
 eventually("the node closed", lambda: ask("e2e-maria", "get-node", tenant=workspace, node=NODE)["node"]["status"] == "closed")
 stop_reporting.set()

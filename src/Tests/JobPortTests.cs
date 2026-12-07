@@ -6,7 +6,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// An order that answers on a port (spec#211): run-job takes Port, requires a named disk and writes the address the gateway answers it at;
+/// An order that answers on a port (Windlet.Ui#104): run-job takes Port, requires a named disk and writes the address the gateway answers it at;
 /// a node says it offers ports in its readings; get-orders gives the address once the job answers and until the order ends; and the gateway's
 /// two queries say which node a caller's key reaches, refusing anyone else the same as an order that does not exist.
 /// </summary>
@@ -135,14 +135,14 @@ public class JobPortTests
         const long GiB = 1024L * 1024 * 1024;
         using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
         var retired = await admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "market.own_nodes_only", Value = 1 }));
-        Assert.That(retired.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "market.own_nodes_only is retired: nodes take their own account's orders alone, always (spec#373)");
+        Assert.That(retired.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "market.own_nodes_only is retired: nodes take their own account's orders alone, always (Windlet.Ui#234)");
 
         var (_, roomy) = await Node("roomy", true, freeDiskBytes: 400 * GiB);
         _factory.Market.Up(_operator, roomy);
         var refused = await RunJob(Guid.NewGuid().ToString(), new { Port = 11434, DiskBytes = Disk });
         var said = await refused.Content.ReadAsStringAsync();
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
-        Assert.That(said, Does.Contain("Model"), "the operator's free card is another account's (spec#290, spec#373)");
+        Assert.That(said, Does.Contain("Model"), "the operator's free card is another account's (Windlet.Ui#170, Windlet.Ui#234)");
 
         static int Devices(JsonElement menu) => menu.GetProperty("own_models").EnumerateArray().Sum(m => m.GetProperty("devices").GetInt32());
         var mine = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"));
@@ -206,7 +206,7 @@ public class JobPortTests
         await Node("no-ports", false);
         await Node("ports", true);
         var menu = await Menu();
-        Assert.That(menu.GetProperty("job_port").EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "relay_gib_per_order" }), "no size or offer: get-node says which of the account's nodes give ports (spec#373)");
+        Assert.That(menu.GetProperty("job_port").EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "relay_gib_per_order" }), "no size or offer: get-node says which of the account's nodes give ports (Windlet.Ui#234)");
         Assert.That(menu.GetProperty("job_port").GetProperty("relay_gib_per_order").GetInt64(), Is.EqualTo(100));
 
         var board = await Testbed.Json(await _factory.AsPlatform().GetAsync($"{Lane}/queries/get-market-board"));

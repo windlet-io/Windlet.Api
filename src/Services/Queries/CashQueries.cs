@@ -6,7 +6,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Services.Queries;
 
 /// <summary>
-/// An account's cash on its own lane, a person's and a workspace's alike (behavioralstate/spec#203): what it holds and every fact that
+/// An account's cash on its own lane, a person's and a workspace's alike (Windlet.Ui#96): what it holds and every fact that
 /// changed it, granted, bought or drawn by an order that ended, in whole millionths of the menu's currency, never a double. Holds are a later slice, so what is
 /// available is the balance, and nothing says how fast it goes or when it runs out until something does. An administrator reads any account's
 /// on the admin lane with who sent each fact, which an account never reads (get-account-cash).
@@ -23,7 +23,7 @@ public static class CashQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-account-cash",
             Version: "1.0",
-            Description: "One account's cash, read by an administrator (spec#203): what get-cash answers it, and its facts as get-cash-history lists them, each grant with the administrator who gave it (granted_by; granted_by_self: you), which the account never reads. A closed account's is read too, since its cash can still be refunded. Parameters: account= the account's id, as the admin feed's facts and get-fleet name it; from, to, after and limit page the facts as get-cash-history's do, and the balance is the whole account's on every page.",
+            Description: "One account's cash, read by an administrator (Windlet.Ui#96): what get-cash answers it, and its facts as get-cash-history lists them, each grant with the administrator who gave it (granted_by; granted_by_self: you), which the account never reads. A closed account's is read too, since its cash can still be refunded. Parameters: account= the account's id, as the admin feed's facts and get-fleet name it; from, to, after and limit page the facts as get-cash-history's do, and the balance is the whole account's on every page.",
             ParametersSchema: $$"""
                 {
                   "description": "One account's cash and its facts, newest first.",

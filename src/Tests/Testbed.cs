@@ -35,7 +35,7 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
         Windlet.Services.LiveTelemetryFeeder.Settle = TimeSpan.FromMilliseconds(100);
         Windlet.Services.LiveTelemetryFeeder.Confirm = TimeSpan.FromMilliseconds(800);
         Windlet.Services.LiveTelemetryFeeder.Reopen = TimeSpan.FromMilliseconds(400);
-        // A followed get-job-logs asks again every 50 ms, set once for the process, since the fixtures run in parallel (spec#320).
+        // A followed get-job-logs asks again every 50 ms, set once for the process, since the fixtures run in parallel (Windlet.Ui#193).
         Windlet.Services.Queries.JobQueries.FollowEvery = TimeSpan.FromMilliseconds(50);
     }
     public static readonly RsaSecurityKey Key = new(RSA.Create(2048)) { KeyId = "hanko-test" };
@@ -229,7 +229,7 @@ public static partial class Testbed
     /// </summary>
     /// <summary>The stream's facts, as they come; with <paramref name="telemetry"/>, the telemetry between them too (the menu, the readings: an event with no id).
     /// With <paramref name="quiet"/>, once <paramref name="until"/> holds it reads on for that long, so an event that should not come
-    /// after it is still caught, and returns then rather than at the timeout (spec#320). <paramref name="opened"/> is set once the stream
+    /// after it is still caught, and returns then rather than at the timeout (Windlet.Ui#193). <paramref name="opened"/> is set once the stream
     /// has told its first event (with <paramref name="opensOn"/>, the first that holds it), so a test acts after it is attached rather than
     /// after a guess at how long that takes.</summary>
     public static async Task<List<SseEvent>> ReadStreamAsync(HttpClient client, string url, Func<List<SseEvent>, bool> until, TimeSpan timeout, string? lastEventId = null, bool telemetry = false, TimeSpan? quiet = null, TaskCompletionSource? opened = null, Func<SseEvent, bool>? opensOn = null)

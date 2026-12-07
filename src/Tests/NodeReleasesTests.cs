@@ -6,7 +6,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The build every node is wanted on, read from Windlet.Node's release store (spec#134): its latest, a sha, read at most once every few
+/// The build every node is wanted on, read from Windlet.Node's release store (Windlet.Ui#34): its latest, a sha, read at most once every few
 /// minutes; what it last read held while the store fails or answers no sha; none when no store is configured.
 /// </summary>
 [TestFixture]

@@ -5,7 +5,7 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Queries;
 
 /// <summary>
-/// The admin lane's reads (spec#129): what an administrator is about to approve, and who holds an admin key. Read on the
+/// The admin lane's reads (Windlet.Ui#29): what an administrator is about to approve, and who holds an admin key. Read on the
 /// platform tenant's route with an administrator's session or admin key (the platform's own key reads them too); an
 /// account's credential never sees them. A code names someone's pending request, so a wrong one counts against the
 /// administrator as a wrong decision does (<see cref="WrongCodes"/>).

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "DrawCash",
-  "description": "Draws from an account's cash what an order that ended was billed, as the market metered it (spec#203). The funding process manager sends it for each run list-undrawn-runs names; a person or an agent never does. Draws once per Ref, on an account open or closed, and can leave the balance below zero. Produces: CashDrawnV1.",
+  "description": "Draws from an account's cash what an order that ended was billed, as the market metered it (Windlet.Ui#96). The funding process manager sends it for each run list-undrawn-runs names; a person or an agent never does. Draws once per Ref, on an account open or closed, and can leave the balance below zero. Produces: CashDrawnV1.",
   "type": "object",
   "properties": {
     "TenantId": {

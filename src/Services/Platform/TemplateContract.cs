@@ -4,7 +4,7 @@ using Json.Schema;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// The contract between the platform and the images an order runs (spec#356, ARCHITECTURE.md "The image contract"): what an image
+/// The contract between the platform and the images an order runs (Windlet.Ui#219, ARCHITECTURE.md "The image contract"): what an image
 /// prints for the live chart, how a template continues from an earlier run, and the chat shape a server answers. Each version is
 /// three JSON Schemas under <c>Contract/&lt;version&gt;/</c> beside the host, served by get-contract; every catalogue entry names the
 /// version it meets, and the platform's features read only the contract, never an image's own internals.

@@ -5,7 +5,7 @@ namespace Windlet.Services.Platform;
 
 /// <summary>
 /// What get-menu's own_models says of a card, from its floors (<see cref="OwnCard"/>), read off the account's nodes the index holds: offered when some node holding a key has the floors' host memory in the pool its jobs share and a device that meets its floors, available now when such a device is on a node that is up
-/// and neither draining to upgrade itself nor held for a contract below the platform's (spec#134), is free and runs no live order, and the node's pool, less the host memory floors of its live orders, still holds the floors'. The
+/// and neither draining to upgrade itself nor held for a contract below the platform's (Windlet.Ui#34), is free and runs no live order, and the node's pool, less the host memory floors of its live orders, still holds the floors'. The
 /// same rules market-pm places by (Windlet.ProcessManagers, its Fit), on the nodes on the market (a node of the fleet once opened, one
 /// registered on an account until closed); market-pm decides, this only answers the menu.
 /// </summary>
@@ -23,35 +23,35 @@ public static class Placement
         node.OnMarket && node.KeyHash is not null && Gives(node, size) && node.Devices.OfType<JsonObject>().Any(d => Fits(d, size));
 
     /// <summary>
-    /// Whether a node has the disk a size includes free, with nothing held (spec#272): what <see cref="ShortOf"/> counts as <see cref="ShortDisk"/>,
+    /// Whether a node has the disk a size includes free, with nothing held (Windlet.Ui#153): what <see cref="ShortOf"/> counts as <see cref="ShortDisk"/>,
     /// and market-pm's Fit.HasDisk for an order of the size's own disk. A node that said no free disk is not held to it, as Fit does not hold it.
     /// </summary>
     public static bool HasDiskRoom(NodeRecord node, Size size) => size.DiskBytes is not > 0 || node.FreeDiskBytes is not { } free || free >= size.DiskBytes;
 
     /// <summary>
-    /// Whether a node pulls an image of this size (spec#163): one that said no image bound pulls any; one that did, an image whose layers,
+    /// Whether a node pulls an image of this size (Windlet.Ui#62): one that said no image bound pulls any; one that did, an image whose layers,
     /// as the platform's registry holds them, are not larger. The same as market-pm's Fit.
     /// </summary>
     public static bool HoldsImage(NodeRecord node, long? imageBytes) => imageBytes is not > 0 || node.ImageBoundBytes is not { } bound || bound >= imageBytes;
 
     /// <summary>
-    /// Whether a node gives an order the network it asked for (spec#211): any node for an order that asked for none; for one that did, only a
+    /// Whether a node gives an order the network it asked for (Windlet.Ui#104): any node for an order that asked for none; for one that did, only a
     /// node whose readings said it offers one. A node that said nothing offers nothing. The same as market-pm's Fit.
     /// </summary>
     public static bool GivesNetwork(NodeRecord node, string? network) => network is null || node.JobNetwork;
 
-    /// <summary>Whether a node gives an order the landing it asked for (spec#218): any node for an order that did not ask; for one that did, only a node whose readings said so. The same as market-pm's Fit.</summary>
+    /// <summary>Whether a node gives an order the landing it asked for (Windlet.Ui#108): any node for an order that did not ask; for one that did, only a node whose readings said so. The same as market-pm's Fit.</summary>
     public static bool GivesLand(NodeRecord node, bool land) => !land || node.JobLand;
 
     /// <summary>
-    /// Whether a node gives an order the port it asked for (spec#211): any node for an order that asked for none; for one that did, only a
+    /// Whether a node gives an order the port it asked for (Windlet.Ui#104): any node for an order that asked for none; for one that did, only a
     /// node whose readings said it offers ports, which it says while it holds its tunnel to the gateway. A node that said nothing offers none.
     /// The same as market-pm's Fit.
     /// </summary>
     public static bool GivesPort(NodeRecord node, int? port) => port is null || node.JobPort;
 
     /// <summary>
-    /// How much room a card's floors have now, what own_models' devices_free is made of (behavioralstate/spec#187): the devices that serve
+    /// How much room a card's floors have now, what own_models' devices_free is made of (Windlet.Ui#80): the devices that serve
     /// them, on the nodes on the market that are up, and of those the ones that could start an order at once, as market-pm places. A free
     /// device is not busy with its owner and runs no live order, and its node's host memory and disk, less what its live orders hold,
     /// still hold one more of the size: two free cards on a node whose pool holds one more job are one free.
@@ -80,7 +80,7 @@ public static class Placement
         && !livePlaced.Any(o => o.NodeId == node.Id && o.Device == BestEvents.Text(d, "id")));
 
     /// <summary>
-    /// Why an offered size has no free device, what get-menu's short_of tells (spec#240): empty when it has one or is not offered. Reasons
+    /// Why an offered size has no free device, what get-menu's short_of tells (Windlet.Ui#130): empty when it has one or is not offered. Reasons
     /// only, never a node or a figure. <see cref="ShortBooked"/> and <see cref="ShortOwner"/> pass by themselves; <see cref="ShortDisk"/> is a
     /// node's free disk under the size's with nothing held, which waits on its host. Host memory is no reason of its own: a node whose pool
     /// is under the size's floor does not serve it (<see cref="Gives"/>), so only its running orders can hold it short, which is booked, as
@@ -115,7 +115,7 @@ public static class Placement
     }
 
     /// <summary>
-    /// What a queued order waits for (spec#272), in get-menu's words, from the floors it was queued with (its device memory, compute, host
+    /// What a queued order waits for (Windlet.Ui#153), in get-menu's words, from the floors it was queued with (its device memory, compute, host
     /// memory and disk, and the device names of the offers it accepts) and what it asked, on the nodes it has not tried (a
     /// node that failed an earlier attempt is never given it again, as market-pm's Tried): <see cref="WaitNotOffered"/> when no such
     /// node on the market serves those floors; else each of <see cref="WaitNetwork"/>, <see cref="WaitPort"/>, <see cref="WaitLand"/> and
@@ -145,20 +145,20 @@ public static class Placement
     }
 
     /// <summary>
-    /// The nodes an account's orders may go to (spec#290, #373): only those registered on the account, a person's or a workspace's.
+    /// The nodes an account's orders may go to (Windlet.Ui#170, #373): only those registered on the account, a person's or a workspace's.
     /// market-pm places by the same rule.
     /// </summary>
     public static IReadOnlyList<NodeRecord> Own(IReadOnlyList<NodeRecord> nodes, string account) =>
         [.. nodes.Where(n => string.Equals(n.AccountId, account, StringComparison.Ordinal))];
 
     /// <summary>
-    /// The accepted offer an order by its account's own card is written with (spec#291): run-job's Model, a card a node of the account
+    /// The accepted offer an order by its account's own card is written with (Windlet.Ui#171): run-job's Model, a card a node of the account
     /// reports, at no price. An order is placed only on a node of its own account (<see cref="Own"/>), as market-pm places it.
     /// </summary>
     public const string OwnOffer = "own";
 
     /// <summary>
-    /// The card models on an account's own nodes (spec#291), what get-menu's own_models lists and run-job's Model takes: one per device name the
+    /// The card models on an account's own nodes (Windlet.Ui#171), what get-menu's own_models lists and run-job's Model takes: one per device name the
     /// nodes on the market that hold a key report, whitespace at either end and case aside, with the least device memory and the compute API
     /// those cards report, up or not. A device that reports no id, name or compute API is none.
     /// </summary>
@@ -176,15 +176,15 @@ public static class Placement
     ];
 
     /// <summary>
-    /// The floors an order by an own card is held to (spec#291): the card by its name, its device memory and compute API as its readings say,
-    /// the host memory its job holds of the node's job memory (market.own_job_memory_bytes, spec#312), which the node gives it and placement
+    /// The floors an order by an own card is held to (Windlet.Ui#171): the card by its name, its device memory and compute API as its readings say,
+    /// the host memory its job holds of the node's job memory (market.own_job_memory_bytes, Windlet.Ui#185), which the node gives it and placement
     /// counts as it counts any order's, the disk the order holds and no price.
     /// </summary>
     public static Size OwnCard(OwnModel model, long? diskBytes, long hostMemoryBytes) =>
         new(OwnOffer, null, model.MemoryBytes, new Compute(model.Api, null), hostMemoryBytes, 1, 0, diskBytes, [model.Name]);
 
     /// <summary>
-    /// The disk an order by an own card takes unless its DiskBytes names another (spec#291): market.own_disk_bytes (spec#308). get-menu's
+    /// The disk an order by an own card takes unless its DiskBytes names another (Windlet.Ui#171): market.own_disk_bytes (Windlet.Ui#181). get-menu's
     /// own_models states it and counts by it.
     /// </summary>
     public static long OwnDisk(Menu menu) => menu.OwnDiskBytes;
@@ -236,7 +236,7 @@ public static class Placement
 
     /// <summary>
     /// How far short of a size's device memory floor a device may report and still meet it, in percent: what the driver and the
-    /// system reserve never keeps a card from its size (a 32 GB card reports 31.84 GiB, an 80 GB one 79 GiB; behavioralstate/spec#153),
+    /// system reserve never keeps a card from its size (a 32 GB card reports 31.84 GiB, an 80 GB one 79 GiB; Windlet.Ui#52),
     /// and the menu keeps its round numbers. The same as market-pm's Fit.
     /// </summary>
     public const int MemoryTolerancePercent = 3;
@@ -282,5 +282,5 @@ public static class Placement
     }
 }
 
-/// <summary>A card model on an account's own nodes (spec#291): its name as they report it, the least device memory of its cards and their compute API.</summary>
+/// <summary>A card model on an account's own nodes (Windlet.Ui#171): its name as they report it, the least device memory of its cards and their compute API.</summary>
 public sealed record OwnModel(string Name, long MemoryBytes, string Api);

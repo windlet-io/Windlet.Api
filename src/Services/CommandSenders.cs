@@ -24,7 +24,7 @@ public static class AuthTypes
 /// </summary>
 public static class CommandSenders
 {
-    /// <summary>The claims an account key's door adds: which of the account's agent keys it is, by its id and its label (spec#311).</summary>
+    /// <summary>The claims an account key's door adds: which of the account's agent keys it is, by its id and its label (Windlet.Ui#184).</summary>
     public const string KeyIdClaim = "KeyId";
     public const string KeyLabelClaim = "KeyLabel";
 

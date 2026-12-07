@@ -8,22 +8,22 @@ public static class BestEvents
     /// <summary>The platform's own facts come from the service the manifest names; a node's facts keep the node's source.</summary>
     public const string Source = "io.windlet.platform";
 
-    /// <summary>A change to the account itself, told on its own stream alone (spec#246): never on the admin feed.</summary>
+    /// <summary>A change to the account itself, told on its own stream alone (Windlet.Ui#136): never on the admin feed.</summary>
     public const string AccountChanged = "AccountChanged";
 
-    /// <summary>A change to one of the account's nodes but its state, told on the account's stream alone (spec#246): the admin feed has NodeRegistered and NodeStatusChanged.</summary>
+    /// <summary>A change to one of the account's nodes but its state, told on the account's stream alone (Windlet.Ui#136): the admin feed has NodeRegistered and NodeStatusChanged.</summary>
     public const string NodeChanged = "NodeChanged";
 
-    /// <summary>A change to a workspace's people, told on the workspace's stream and those of whom it concerns (spec#246): never on the admin feed.</summary>
+    /// <summary>A change to a workspace's people, told on the workspace's stream and those of whom it concerns (Windlet.Ui#136): never on the admin feed.</summary>
     public const string WorkspaceChanged = "WorkspaceChanged";
 
-    /// <summary>An order's fold that tells no fact of its own (its inputs resolved, its output's list grown), told on the ordering account's stream alone (spec#246).</summary>
+    /// <summary>An order's fold that tells no fact of its own (its inputs resolved, its output's list grown), told on the ordering account's stream alone (Windlet.Ui#136).</summary>
     public const string OrderChanged = "OrderChanged";
 
-    /// <summary>An agent's registration decided or claimed, told on the deciding account's stream alone (spec#246): never its id nor its code.</summary>
+    /// <summary>An agent's registration decided or claimed, told on the deciding account's stream alone (Windlet.Ui#136): never its id nor its code.</summary>
     public const string RegistrationChanged = "RegistrationChanged";
 
-    /// <summary>An object of the account's storage stored or deleted, told on its stream alone (spec#246): never the object's key.</summary>
+    /// <summary>An object of the account's storage stored or deleted, told on its stream alone (Windlet.Ui#136): never the object's key.</summary>
     public const string StorageChanged = "StorageChanged";
 
     /// <summary>What a stream may carry; a <c>?type=</c> filter names some of these.</summary>

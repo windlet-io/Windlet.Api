@@ -10,7 +10,7 @@ using Windlet.Contracts.Model;
 namespace Windlet.Bus.RabbitMq;
 
 /// <summary>
-/// The key uses exchange read back (<see cref="AppSettings.KeyUsesExchange"/>, spec#284): a queue of this host's own, named by the
+/// The key uses exchange read back (<see cref="AppSettings.KeyUsesExchange"/>, Windlet.Ui#164): a queue of this host's own, named by the
 /// broker, exclusive and deleted with its channel, bound to the fan-out beside Windlet.Telemetry's, so every host reads every key's use.
 /// Telemetry: no acknowledgement, and a reader that falls behind loses the oldest; what it loses Windlet.Telemetry still keeps.
 /// </summary>

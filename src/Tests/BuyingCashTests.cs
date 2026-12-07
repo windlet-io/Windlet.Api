@@ -9,7 +9,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// Buying cash on the surface (behavioralstate/spec#203, its second slice): a top-up opens a page and moves nothing, the provider's signed word brings the fact, once,
+/// Buying cash on the surface (Windlet.Ui#96, its second slice): a top-up opens a page and moves nothing, the provider's signed word brings the fact, once,
 /// and a refund and a dispute take cash back. On the real pipeline over a fake of the provider's seam.
 /// </summary>
 [TestFixture]

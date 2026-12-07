@@ -84,7 +84,7 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
     {
         try
         {
-            // By placedAt, a date in every index: outputAt is text in one created before it was added, and Elasticsearch refuses to sort it (spec#344).
+            // By placedAt, a date in every index: outputAt is text in one created before it was added, and Elasticsearch refuses to sort it (Windlet.Ui#215).
             var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(Math.Clamp(limit, 1, Window))
                 .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Order), Term("outputState.keyword", OutputStates.Stored))))
                 .Sort(so => so.Field("placedAt", f => f.Order(SortOrder.Desc).UnmappedType(global::Elastic.Clients.Elasticsearch.Mapping.FieldType.Date))));
@@ -110,7 +110,7 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
 
     public async Task<(bool Success, IReadOnlyList<KeptItem> Items)> TryListKeptAsync(bool everything, IReadOnlyCollection<string> keeping, IReadOnlyCollection<string> keepingNothing, int most)
     {
-        // No range and no sort on storedAt, outputAt or keepUntil: an index made before them maps them as text (spec#344), so what is due is worked out
+        // No range and no sort on storedAt, outputAt or keepUntil: an index made before them maps them as text (Windlet.Ui#215), so what is due is worked out
         // by the caller, from at most most of each in no order.
         Action<QueryDescriptor<PlatformDocument>> Candidates(string docType, string? outputState)
         {

@@ -26,7 +26,7 @@ namespace Windlet.Api.Controllers;
 /// exposes) and the schema's own <c>x-scope</c> against the credential (which commands THIS credential may send: an account's
 /// key or session sends tenant commands, a node key sends node commands, the platform sends anything; and <c>x-sender: person</c>
 /// keeps a command to the signed-in person, so no agent approves itself, mints a key or registers a node).
-/// The admin lane (spec#129) is the platform tenant's route opened by an administrator's credential, their session or their
+/// The admin lane (Windlet.Ui#29) is the platform tenant's route opened by an administrator's credential, their session or their
 /// agent's admin key: it sends admin commands and reads admin queries, and nothing an account's credential opens.
 /// Adding a query: register it at startup. Adding a command: a schema file in Schemas plus an allow-list entry.
 /// </summary>
@@ -111,7 +111,7 @@ public class BestController(
         note = "The administrators' lane: get-administrators says who holds an admin key (you among them), get-admin-registration reads an agent's pending request by the code it showed. Approving or denying an agent is the administrator's own, signed in on the admin site; an agent may revoke its own admin key. Every command is asynchronous: a 201 acknowledges, and the outcome is read through the queries."
     });
 
-    /// <summary>A workspace's member opens, closes and retires only the nodes they brought on, and sends onboard-node again only for their own still onboarding (spec#360).</summary>
+    /// <summary>A workspace's member opens, closes and retires only the nodes they brought on, and sends onboard-node again only for their own still onboarding (Windlet.Ui#223).</summary>
     private async Task<IActionResult?> NodeOwnerEdgeAsync(string? schemaName, CloudEventRequest ce, string tenantId)
     {
         if (IsPlatformCaller || IsAdminCaller || IsNodeCaller || !WorkspaceGate.IsNodeCommand(schemaName) || !WorkspaceGate.ManagesOnlyOwnNodes(WorkspaceAccess.Standing(User, tenantId))) return null;
@@ -187,7 +187,7 @@ public class BestController(
         var normalized = envelopeNormalizer.Normalize(ce);
 
         if (CheckGates(ce, normalized.SchemaName) is { } refused) return refused;
-        // The platform names who a flow it carries is for (spec#149); a name it cannot read is refused, never recorded as the platform.
+        // The platform names who a flow it carries is for (Windlet.Ui#48); a name it cannot read is refused, never recorded as the platform.
         var named = Request.Headers.TryGetValue(CommandSender.OnBehalfOfHeader, out var onBehalfOfValues);
         var onBehalfOf = onBehalfOfValues.Count == 1 ? onBehalfOfValues[0] : null;
         if (IsPlatformCaller && named && CommandSender.Parse(onBehalfOf) is null)
@@ -213,7 +213,7 @@ public class BestController(
         // Whatever shape the payload came in (a JsonElement from a plain JSON body, a JsonObject once an edge above rewrote it), so a
         // command that names no account never falls to a component's own default, such as onboard-node's platform fleet. The platform
         // credential gets the same for an account's own command (x-scope tenant) on an account's route, since none of those schemas
-        // requires TenantId (spec#309); a tenant-or-admin command it leaves TenantId out of stays the fleet's, as on the administrators' lane.
+        // requires TenantId (Windlet.Ui#182); a tenant-or-admin command it leaves TenantId out of stays the fleet's, as on the administrators' lane.
         var writesRoute = !IsPlatformCaller && !IsAdminCaller
             || IsPlatformCaller && !string.Equals(tenantId, settings.PlatformTenantId, StringComparison.Ordinal) && string.Equals(SchemaScope(normalized.SchemaName), CommandScopes.Tenant, StringComparison.OrdinalIgnoreCase);
         if (writesRoute && CloudEventTenant.AsObject((object?)ce.Data) is { } payload
@@ -436,7 +436,7 @@ public class BestController(
     }
 
     /// <summary>
-    /// The recipes this caller cannot drive here only for where it stands or its role (spec#337), each with the words a command of it is
+    /// The recipes this caller cannot drive here only for where it stands or its role (Windlet.Ui#208), each with the words a command of it is
     /// refused with: a member of a workspace learns a recipe exists and who drives it, rather than finding nothing. Told on the route's
     /// entry and by the recipe's id, never in the workflow index, whose shape is BEST's.
     /// </summary>

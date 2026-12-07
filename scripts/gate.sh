@@ -12,7 +12,7 @@ echo "== build"
 dotnet build "$src/Windlet.Api.slnx" --configuration Release --nologo -v q || red "build failed"
 echo "== test"
 # The fixtures run in parallel (src/Tests/Parallel.cs): one worker a core, and at least 8, since many tests wait on the live stream's
-# windows rather than compute, so a runner of two cores still runs eight at once (spec#320).
+# windows rather than compute, so a runner of two cores still runs eight at once (Windlet.Ui#193).
 workers=$(nproc 2>/dev/null || echo 8); [ "$workers" -lt 8 ] && workers=8
 dotnet test "$src/Windlet.Api.slnx" --configuration Release --no-build --nologo -v q --logger "console;verbosity=minimal" -- NUnit.NumberOfTestWorkers="$workers" || red "tests failed"
 

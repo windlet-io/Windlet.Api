@@ -7,7 +7,7 @@ using Windlet.Services.Queries;
 namespace Windlet.Tests;
 
 /// <summary>
-/// Why a card has no room (behavioralstate/spec#240, #346): what an agent reads off get-menu's own_models to tell a booking that
+/// Why a card has no room (Windlet.Ui#130, #346): what an agent reads off get-menu's own_models to tell a booking that
 /// ends from a node that will not free up.
 /// </summary>
 public class MenuRoomTests

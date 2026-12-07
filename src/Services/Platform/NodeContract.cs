@@ -3,7 +3,7 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// The node's contract with the platform (spec#134): what its readings, its facts and the placements it reads mean, by a version the
+/// The node's contract with the platform (Windlet.Ui#34): what its readings, its facts and the placements it reads mean, by a version the
 /// node sends as its readings' Contract. The platform serves <see cref="Current"/> and the one before it; a node below is held: up and
 /// counted, never placed on, and its owner reads why (get-nodes, get-node, get-fleet-node) and its log says it (the readings' answer).
 /// A node that names no contract speaks 1 when its readings name its build, which every build since the host memory floors does, and 0

@@ -6,7 +6,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Services.Storage;
 
 /// <summary>
-/// When something an account stores expires (spec#390): its own value (days from its store, 0 until it is deleted, or a moment) wins
+/// When something an account stores expires (Windlet.Ui#248): its own value (days from its store, 0 until it is deleted, or a moment) wins
 /// over the account's own storage.keep_days, and that over the platform's; 0 at the level that decides keeps it until it is deleted.
 /// The projector holds an item's own value only, so the edge works the rest out where it answers.
 /// </summary>

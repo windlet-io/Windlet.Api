@@ -22,7 +22,7 @@ public sealed record TenantSettingDefinition(string Name, string Label, IReadOnl
 }
 
 /// <summary>
-/// An account's own settings (behavioralstate/spec#148 decision 9): what its person or agent chooses for it, set on its own lane
+/// An account's own settings (Windlet.Ui#47 decision 9): what its person or agent chooses for it, set on its own lane
 /// (<c>set-setting</c>) and read there (<c>get-settings</c>). Each is a fact on the account's stream in Windlet.Accounting; this
 /// catalogue is what each one means, the values it takes and the one it holds until set. A new setting is one entry here and its
 /// name in set-setting's Name enum (a test holds the two equal).
@@ -36,7 +36,7 @@ public static class TenantSettings
     public static readonly IReadOnlyList<TenantSettingDefinition> All =
     [
         new(NodeUpgrades, "How the account's nodes upgrade", [Manual, Automatic], Manual,
-            "How the nodes this account hosts move to a newer build of the node (spec#134). manual: a node stays on its build until its owner runs the installer again on its host (curl -fsSL https://erske.upcloudobjects.com/windlet-releases/windlet-node/install.sh | sudo sh); the node's log says when a newer build is released. automatic: a node upgrades itself to the build the platform wants, only while no order runs or is placed on it, verified against Windlet's release key, and back to its last build if the new one does not come up. A node whose installer is older than self-upgrading does not: it stays on its build until its owner runs the install command again once, and upgrades itself from then on.")
+            "How the nodes this account hosts move to a newer build of the node (Windlet.Ui#34). manual: a node stays on its build until its owner runs the installer again on its host (curl -fsSL https://erske.upcloudobjects.com/windlet-releases/windlet-node/install.sh | sudo sh); the node's log says when a newer build is released. automatic: a node upgrades itself to the build the platform wants, only while no order runs or is placed on it, verified against Windlet's release key, and back to its last build if the new one does not come up. A node whose installer is older than self-upgrading does not: it stays on its build until its owner runs the install command again once, and upgrades itself from then on.")
     ];
 
     public static TenantSettingDefinition? Find(string? name) => All.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));

@@ -93,7 +93,7 @@ public class UnitTests
         Assert.Multiple(() =>
         {
             Assert.That((ownUsage.GetProperty("jobs")[0].GetProperty("seconds").GetDouble(), ownUsage.GetProperty("jobs")[0].GetProperty("cost").GetDouble()), Is.EqualTo((100d, 0d)),
-                "running on its own account's node: its seconds count and cost nothing (spec#293)");
+                "running on its own account's node: its seconds count and cost nothing (Windlet.Ui#173)");
             Assert.That(ownUsage.GetProperty("cap").GetProperty("spent").GetDouble(), Is.Zero);
             Assert.That(ownUsage.GetProperty("jobs")[0].GetProperty("held").GetDouble(), Is.Zero);
             Assert.That(Views.Billed(own, t0.AddSeconds(200)), Is.EqualTo((100d, 0d)));
@@ -111,7 +111,7 @@ public class UnitTests
         };
         var receipt = JsonSerializer.SerializeToElement(Views.Receipt(byFilter), JsonSerializerOptions.Web);
         Assert.That((receipt.GetProperty("price_per_second").GetDouble(), receipt.GetProperty("accepted")[0].GetProperty("price_per_second").GetDouble()), Is.EqualTo((0d, 0d)),
-            "placed on its own account's node, its receipt names no price (spec#293)");
+            "placed on its own account's node, its receipt names no price (Windlet.Ui#173)");
         var usage = JsonSerializer.SerializeToElement(Views.Usage([finished, lost], null, t0.AddSeconds(200), t0.AddSeconds(200), 50, "EUR"), JsonSerializerOptions.Web);
         var jobs = usage.GetProperty("jobs").EnumerateArray().ToList();
         Assert.Multiple(() =>
@@ -210,7 +210,7 @@ public class UnitTests
                 Is.EqualTo(new[] { "list-workspaces", "get-nodes", "onboard-node", "get-node", "get-menu", "close-node", "get-node", "retire-node" }),
                 "what an earlier conversation left first, and the machine given back last");
             Assert.That(steps.Any(s => s.TryGetProperty("optional", out _)), Is.False, "giving the machine back is no optional step: it is charged until deleted");
-            Assert.That(description, Does.Contain("never holds that credential").And.Contain("never send the credential or the startup script to Windlet"), "the credential stays with the team's agent (spec#332)");
+            Assert.That(description, Does.Contain("never holds that credential").And.Contain("never send the credential or the startup script to Windlet"), "the credential stays with the team's agent (Windlet.Ui#203)");
             Assert.That(description, Does.Contain("price per hour").And.Contain("charged until deleted").And.Contain("go-ahead"), "the person hears the provider's price before a machine is made");
             Assert.That(description, Does.Contain("hostname"), "a later conversation finds the machine by the node's name");
             Assert.That(steps[^1].GetProperty("guidance").GetString(), Does.Contain("delete the machine, not shut it down").And.Contain("volumes"));
@@ -223,8 +223,8 @@ public class UnitTests
             Assert.That(Said(6), Does.Contain("phase ended").And.Not.Contain("no workload"), "get-node lists a node's ended orders too, so none listed never comes");
             Assert.That(Windlet.Services.Console.WindletConsole.NotForThePage, Does.Contain(id), "the page's Console holds no provider credential");
             Assert.That(BestWorkflowCatalogue.BuildRecipe(id, "https://h", (_, s) => s != "onboard-node"), Is.Null, "hidden where onboard-node is");
-            Assert.That(Said(0), Does.Contain("anyone in it brings a machine of their own on").And.Contain("closes and retires only the machines they brought on").And.Contain("say so before renting anything").And.Contain("/api/best/tenants/{workspace_id}"), "where the machine goes comes first, and who may manage it after (spec#337, spec#360)");
-            Assert.That(Said(2), Does.Contain("the cheapest of them first").And.Contain("never a default"), "the provider is paid for the whole machine: the cheapest that meets needs is offered first (spec#336)");
+            Assert.That(Said(0), Does.Contain("anyone in it brings a machine of their own on").And.Contain("closes and retires only the machines they brought on").And.Contain("say so before renting anything").And.Contain("/api/best/tenants/{workspace_id}"), "where the machine goes comes first, and who may manage it after (Windlet.Ui#208, Windlet.Ui#223)");
+            Assert.That(Said(2), Does.Contain("the cheapest of them first").And.Contain("never a default"), "the provider is paid for the whole machine: the cheapest that meets needs is offered first (Windlet.Ui#207)");
         });
     }
 

@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Windlet.Tests;
 
 /// <summary>
-/// An order that asks for a network (spec#211): run-job takes Network, requires a named disk and writes the sites the platform's setting
+/// An order that asks for a network (Windlet.Ui#104): run-job takes Network, requires a named disk and writes the sites the platform's setting
 /// holds onto the order; a node says it offers one in its readings, and the fleet, the board and the menu read it back. An order
 /// that says nothing, or none, is the order it always was.
 /// </summary>
@@ -144,7 +144,7 @@ public class JobNetworkTests
         Assert.That((await Board()).GetProperty("nodes").EnumerateArray().Single().GetProperty("job_network").GetBoolean(), Is.False);
 
         await Node("lab-b", true);
-        Assert.That((await Menu()).GetProperty("job_network").EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "sites" }), "no size or offer: get-node says which of the account's nodes give it (spec#373)");
+        Assert.That((await Menu()).GetProperty("job_network").EnumerateObject().Select(p => p.Name), Is.EqualTo(new[] { "sites" }), "no size or offer: get-node says which of the account's nodes give it (Windlet.Ui#234)");
         var board = (await Board()).GetProperty("nodes").EnumerateArray().ToDictionary(n => n.GetProperty("name").GetString()!, n => n.GetProperty("job_network").GetBoolean());
         Assert.That((board["lab-a"], board["lab-b"]), Is.EqualTo((false, true)));
     }

@@ -1,4 +1,4 @@
-"""AN ACCOUNT'S CASH WITH best-cli, AS OUTSIDERS: Windlet.Api on the testbed over Accounting and the Synchroniser (spec#203, its first slice).
+"""AN ACCOUNT'S CASH WITH best-cli, AS OUTSIDERS: Windlet.Api on the testbed over Accounting and the Synchroniser (Windlet.Ui#96, its first slice).
 
 An administrator's agent, signed in with `best login` on the admin manifest, gives a renter cash. The renter, signed in the same way on
 their own account, reads it on `get-cash` and `get-cash-history` and hears it on their event stream, and the admin feed tells it with who gave

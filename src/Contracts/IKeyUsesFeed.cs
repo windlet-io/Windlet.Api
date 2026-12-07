@@ -12,7 +12,7 @@ public interface IKeyUsesSubscription : IAsyncDisposable
 }
 
 /// <summary>
-/// The key uses exchange read back live by this host (behavioralstate/spec#284): every agent key's use as a host told it, whichever
+/// The key uses exchange read back live by this host (Windlet.Ui#164): every agent key's use as a host told it, whichever
 /// host took the request, so an account page open on this host follows a key used through another. Telemetry: read from now on,
 /// never replayed; a use missed here is still kept by Windlet.Telemetry, and get-account reads it.
 /// </summary>

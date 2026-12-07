@@ -11,7 +11,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The fleet (spec#129): an administrator onboards a node and is answered its machine's startup script once; the machine claims
+/// The fleet (Windlet.Ui#29): an administrator onboards a node and is answered its machine's startup script once; the machine claims
 /// the onboarding with the script's token and the hash of a key it made, and that key opens the fleet's node lane. Nothing is
 /// placed on the node until the administrator opens it; closed, it takes no order, and retired, its key opens nothing.
 /// </summary>
@@ -71,7 +71,7 @@ public class FleetTests
     private Task<HttpResponseMessage> Readings(HttpClient node, string name = "verda-a100-1") => node.PostAsync($"/api/best/tenants/{Fleet}/commands",
         Testbed.Envelope("report-readings", "ReportReadings", new { TenantId = Fleet, Node = name, Driver = "580.95", Devices = new[] { A100 }, HostMemoryBytes = 200L * 1024 * 1024 * 1024 }));
 
-    /// <summary>Whether an account's own menu, the fleet's unless named, lists a card of its nodes on the market, up or not (spec#373: the menu is an account's own).</summary>
+    /// <summary>Whether an account's own menu, the fleet's unless named, lists a card of its nodes on the market, up or not (Windlet.Ui#234: the menu is an account's own).</summary>
     private async Task<bool> Offered(string? account = null)
     {
         var menu = await Testbed.Json(await _factory.AsPlatform().GetAsync($"/api/best/tenants/{account ?? Fleet}/queries/get-menu"));
@@ -93,7 +93,7 @@ public class FleetTests
             Assert.That(File.ReadAllText(Path.Combine(Testbed.SrcDir(), "Api", "Schemas", "onboard-node", "1.0", "schema.json")), Does.Contain(NodeOnboarding.Installer), "the schema names the same installer");
             var said = new[] { File.ReadAllText(Path.Combine(Testbed.SrcDir(), "Api", "Schemas", "onboard-node", "1.0", "schema.json")), NodeOnboarding.Needs,
                 File.ReadAllText(Path.Combine(Testbed.SrcDir(), "Api", "Services", "BestWorkflowCatalogue.cs")) };
-            Assert.That(said, Has.None.Contains("24 GiB").And.None.Contains("24 GB"), "the memory a machine needs is answer.needs', never a fixed figure beside it (spec#334)");
+            Assert.That(said, Has.None.Contains("24 GiB").And.None.Contains("24 GB"), "the memory a machine needs is answer.needs', never a fixed figure beside it (Windlet.Ui#205)");
             Assert.That(said[0], Does.Contain("memory_gib"));
             Assert.That(token, Has.Length.EqualTo(22));
             Assert.That(answer.TryGetProperty("access_token", out _), Is.False, "no credential: the machine makes its own key");
@@ -225,7 +225,7 @@ public class FleetTests
         {
             var answer = await Testbed.Json(await _admin.GetAsync($"{Lane}/queries/{read}"));
             var seen = read == "get-fleet" ? answer.GetProperty("nodes").EnumerateArray().Single() : answer.GetProperty("node");
-            Assert.That(seen.GetProperty("idle_since").ValueKind, Is.EqualTo(JsonValueKind.String), $"an administrator sees which machines sit idle (spec#333): {read}");
+            Assert.That(seen.GetProperty("idle_since").ValueKind, Is.EqualTo(JsonValueKind.String), $"an administrator sees which machines sit idle (Windlet.Ui#204): {read}");
         }
 
         Assert.That((await Admin("close-node", "CloseNode", new { TenantId = account, Node = name })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
@@ -273,7 +273,7 @@ public class FleetTests
         {
             var answer = await person.GetStringAsync($"/api/best/tenants/{account}/queries/{read}");
             Assert.That(answer, Does.Contain("\"download_bytes_per_second\":12500000").And.Not.Contain("link_mbps"),
-                $"{read}: its owner reads the speed its node measured, which a size's link floor holds it to (spec#287); the link's own speed is the administrators'");
+                $"{read}: its owner reads the speed its node measured, which a size's link floor holds it to (Windlet.Ui#167); the link's own speed is the administrators'");
         }
 
         foreach (var bad in new object[] { new { DownloadBytesPerSecond = -1 }, new { LinkMbps = 1e12 }, new { DownloadMeasuredAt = "yesterday" } })

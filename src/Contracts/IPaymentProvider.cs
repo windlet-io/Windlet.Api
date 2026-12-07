@@ -46,7 +46,7 @@ public sealed class PaymentProviderException(PaymentFailure failure, string code
 }
 
 /// <summary>
-/// The payment provider as the edge knows it (spec#203): who to invoice, a page to pay on, a portal, and what its notifications say. Its adapter is the only
+/// The payment provider as the edge knows it (Windlet.Ui#96): who to invoice, a page to pay on, a portal, and what its notifications say. Its adapter is the only
 /// code that names it; a refund is Windlet.Accounting's, through its own seam, on its own key.
 /// </summary>
 public interface IPaymentProvider

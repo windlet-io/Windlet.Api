@@ -11,7 +11,7 @@ using Windlet.Services.Queries;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The account's image registry (spec#144): the token endpoint the registry sends a client to grants an account pull and push
+/// The account's image registry (Windlet.Ui#44): the token endpoint the registry sends a client to grants an account pull and push
 /// on the repositories under its own id, logged in with its id and key, and nothing of another account's; get-registry tells
 /// the account's agent how to log in, what it may keep and when untagged images go.
 /// </summary>
@@ -194,7 +194,7 @@ public class RegistryTests
         var catalogue = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries"));
         Assert.That(catalogue.ToString(), Does.Contain("get-registry"));
         Assert.That(catalogue.ToString(), Does.Contain("more than an hour").And.Contain("Content-Range").And.Contain("closing PUT"),
-            "it says what bounds one upload and that a layer is pushed in parts, chunked PATCHes, when the link cannot send it in that (spec#286)");
+            "it says what bounds one upload and that a layer is pushed in parts, chunked PATCHes, when the link cannot send it in that (Windlet.Ui#166)");
         Assert.That((await _http.GetAsync("/api/best/public/queries/get-registry")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK), "an account's, not the public's");
     }
 
@@ -240,7 +240,7 @@ public class RegistryTests
         Assert.That((await RunJob(agent, person, $"localhost:5188/{person}/smoke:1")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "another local registry is still refused");
     }
 
-    /// <summary>An order of a fresh account's, placed on lab-a, a node of its own (spec#373); its image from <paramref name="image"/>, given the renter's id.</summary>
+    /// <summary>An order of a fresh account's, placed on lab-a, a node of its own (Windlet.Ui#234); its image from <paramref name="image"/>, given the renter's id.</summary>
     private async Task<(string Renter, string Node, string NodeKey, string Order)> PlacedOrder(Func<string, string> image)
     {
         var renter = Guid.NewGuid().ToString();
@@ -335,7 +335,7 @@ public class RegistryTests
         var @operator = Guid.NewGuid().ToString();
         var (key, _, _) = await Testbed.NodeKeyFor(factory, @operator, "lab-a");
         using var nodeClient = factory.WithKey(key);
-        Assert.That((await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-speed-test")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "no such query (spec#373)");
+        Assert.That((await nodeClient.GetAsync($"/api/best/tenants/{@operator}/queries/get-speed-test")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "no such query (Windlet.Ui#234)");
     }
 
     [Test]

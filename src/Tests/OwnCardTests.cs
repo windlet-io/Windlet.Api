@@ -7,7 +7,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// An account's own cards (spec#291, the private fleet): get-menu lists the cards on the account's own nodes by model, run-job's Model orders
+/// An account's own cards (Windlet.Ui#171, the private fleet): get-menu lists the cards on the account's own nodes by model, run-job's Model orders
 /// one with no platform offer naming it, at no price, and the order waits for and is placed on the account's own nodes alone.
 /// </summary>
 [TestFixture]
@@ -61,7 +61,7 @@ public class OwnCardTests
         var order = Guid.NewGuid().ToString();
         var sent = await RunJob(order, new { Model = Rtx, DiskBytes = 2 * GiB });
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
-        Assert.That(await WaitsFor(order), Is.EqualTo(new[] { Placement.ShortDown }), "spec#378: a node that is not up is down, as get-menu's short_of says, not short of the disk its last reading had");
+        Assert.That(await WaitsFor(order), Is.EqualTo(new[] { Placement.ShortDown }), "Windlet.Ui#239: a node that is not up is down, as get-menu's short_of says, not short of the disk its last reading had");
     }
 
     private Task<HttpResponseMessage> RunJob(string order, object what)
@@ -111,7 +111,7 @@ public class OwnCardTests
         var accepted = queued.GetProperty("accepted").EnumerateArray().Single();
         Assert.That((accepted.GetProperty("offer").GetString(), accepted.GetProperty("device_names")[0].GetString()),
             Is.EqualTo((Placement.OwnOffer, H100)), "market-pm places it by the card's name, on the account's own nodes");
-        Assert.That(accepted.TryGetProperty("price_per_second", out _), Is.False, "market-pm orders by no price (spec#373)");
+        Assert.That(accepted.TryGetProperty("price_per_second", out _), Is.False, "market-pm orders by no price (Windlet.Ui#234)");
         Assert.That(queued.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(80 * GiB), "the card's own device memory");
     }
 
@@ -125,7 +125,7 @@ public class OwnCardTests
         Assert.That(said, Does.Contain("NVIDIA L40S").And.Contain("own_models"), "names the account's own cards");
 
         var both = await RunJob(Guid.NewGuid().ToString(), new { Model = "NVIDIA L40S", Size = "small" });
-        Assert.That(both.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "run-job takes no Size (spec#373)");
+        Assert.That(both.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "run-job takes no Size (Windlet.Ui#234)");
     }
 
     [Test]
@@ -230,7 +230,7 @@ public class OwnCardTests
             if (!root.GetProperty("properties").TryGetProperty("TenantId", out var tenant)) continue;
             checkedAny = true;
             var required = root.TryGetProperty("required", out var r) ? r.EnumerateArray().Select(x => x.GetString()).ToArray() : [];
-            Assert.That(required, Does.Not.Contain("TenantId"), $"{file}: the account's route writes TenantId when it is left out (spec#306, spec#309)");
+            Assert.That(required, Does.Not.Contain("TenantId"), $"{file}: the account's route writes TenantId when it is left out (Windlet.Ui#179, Windlet.Ui#182)");
             Assert.That(tenant.TryGetProperty("description", out var said) ? said.GetString() : null, Does.Contain("left out"), $"{file}: says so");
         }
         Assert.That(checkedAny, Is.True);
@@ -273,7 +273,7 @@ public class OwnCardTests
             Assert.That((own.GetProperty("memory_gib").GetInt64(), own.GetProperty("job_memory_gib").GetInt64(), own.GetProperty("image_bound_gib").GetInt64()), Is.EqualTo((12L, 4L, 25L)),
                 "the host's 8 GiB and the 4 GiB a job holds when its order names no memory, as Windlet.Node's DEFAULT_JOB_MEMORY");
             Assert.That(own.TryGetProperty("link_bytes_per_second", out _), Is.False, "no link is asked");
-            Assert.That(answer.GetProperty("needs").GetArrayLength(), Is.EqualTo(1), "no entry per offer (spec#373)");
+            Assert.That(answer.GetProperty("needs").GetArrayLength(), Is.EqualTo(1), "no entry per offer (Windlet.Ui#234)");
             Assert.That(answer.GetProperty("note").GetString(), Does.Contain("offer own with no model").And.Contain("image_bound_bytes").And.Not.Contain("each offer"));
         });
     }
@@ -296,7 +296,7 @@ public class OwnCardTests
         _factory.Market.Up(_renter, node);
         var h100 = (await OwnModels()).EnumerateArray().Single();
         Assert.That((h100.GetProperty("devices").GetInt32(), h100.GetProperty("devices_free").GetInt32()), Is.EqualTo((3, 2)),
-            "8 GiB of job memory holds two jobs of market.own_job_memory_bytes' 4 GiB, so the third card reads taken (spec#312)");
+            "8 GiB of job memory holds two jobs of market.own_job_memory_bytes' 4 GiB, so the third card reads taken (Windlet.Ui#185)");
 
         var order = Guid.NewGuid().ToString();
         var placed = await RunJob(order, new { Model = H100 });
@@ -316,7 +316,7 @@ public class OwnCardTests
         var said = await refused.Content.ReadAsStringAsync();
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
         Assert.That(said, Does.Contain("market.own_job_memory_bytes").And.Contain("4 GiB").And.Contain("2 GiB").And.Contain("job_memory_bytes").And.Contain("set-node-setting"),
-            "it says what a job holds, what the node gives, and both fixes, never waiting until it fails (spec#312)");
+            "it says what a job holds, what the node gives, and both fixes, never waiting until it fails (Windlet.Ui#185)");
 
         _factory.Accounting.HoldPlatformSetting(PlatformSettings.MarketOwnJobMemoryBytes, (32 * GiB).ToString());
         var onboarded = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "own-small-pool", JobMemoryGiB = 20 }));
@@ -369,10 +369,10 @@ public class OwnCardTests
         var guidance = first.GetProperty("guidance").GetString()!;
         Assert.Multiple(() =>
         {
-            Assert.That(first.GetProperty("dataschema").GetString(), Is.EqualTo("https://h/queries/list-workspaces/1.0"), "an agent new to Windlet finds the team's workspace before it orders (spec#317)");
+            Assert.That(first.GetProperty("dataschema").GetString(), Is.EqualTo("https://h/queries/list-workspaces/1.0"), "an agent new to Windlet finds the team's workspace before it orders (Windlet.Ui#190)");
             Assert.That(guidance, Does.Contain("--tenant {workspace_id}").And.Contain("/api/best/tenants/{workspace_id}"));
             Assert.That(guidance, Does.Contain("own account has none unless they brought one on"));
-            Assert.That(guidance, Does.Contain("the only one whose machines_up is above 0"), "an agent told to use the team's GPU picks the workspace where machines are up (spec#319)");
+            Assert.That(guidance, Does.Contain("the only one whose machines_up is above 0"), "an agent told to use the team's GPU picks the workspace where machines are up (Windlet.Ui#192)");
             Assert.That(recipe.GetProperty("description").GetString(), Does.Contain("workspace's route"));
         });
     }
@@ -382,7 +382,7 @@ public class OwnCardTests
     {
         using var renter = _factory.WithKey(await Testbed.KeyFor(_factory, _renter));
         var index = await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}"));
-        Assert.That(index.GetProperty("note").GetString(), Does.Contain("list-workspaces").And.Contain("--tenant <workspace id>"), "a team's machines are its workspace's (spec#317)");
+        Assert.That(index.GetProperty("note").GetString(), Does.Contain("list-workspaces").And.Contain("--tenant <workspace id>"), "a team's machines are its workspace's (Windlet.Ui#190)");
     }
 
     [Test]
@@ -390,7 +390,7 @@ public class OwnCardTests
     {
         var schema = JsonNode.Parse(File.ReadAllText(Path.Combine(Testbed.SchemasDir(), "run-job", "1.0", "schema.json")))!;
         var tenant = schema["properties"]!["TenantId"]!["description"]!.GetValue<string>();
-        Assert.That(tenant, Does.Contain("the route decides: left out").And.Contain("send the id of the route you are on").And.Contain("--tenant"), "spec#317");
+        Assert.That(tenant, Does.Contain("the route decides: left out").And.Contain("send the id of the route you are on").And.Contain("--tenant"), "Windlet.Ui#190");
     }
 
     [Test]
@@ -415,7 +415,7 @@ public class OwnCardTests
         Assert.Multiple(() =>
         {
             Assert.That(steps, Is.Not.Empty);
-            Assert.That(unnamed, Is.Empty, "an agent need not guess get-order's parameter (spec#317)");
+            Assert.That(unnamed, Is.Empty, "an agent need not guess get-order's parameter (Windlet.Ui#190)");
         });
     }
 
@@ -439,13 +439,13 @@ public class OwnCardTests
         var schema = (await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/commands/run-job/1.0"))).GetProperty("impact");
         Assert.Multiple(() =>
         {
-            Assert.That(mine.GetProperty("charged").GetBoolean(), Is.False, "every order runs on the account's own cards, at no price (spec#293, #373)");
-            Assert.That(mine.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("sizes", "offers", "filters"), "no marketplace (spec#373)");
+            Assert.That(mine.GetProperty("charged").GetBoolean(), Is.False, "every order runs on the account's own cards, at no price (Windlet.Ui#173, #373)");
+            Assert.That(mine.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("sizes", "offers", "filters"), "no marketplace (Windlet.Ui#234)");
             Assert.That(mine.GetProperty("own_models").GetArrayLength(), Is.EqualTo(1), "the account's own card");
             Assert.That(mine.GetProperty("currency").ValueKind, Is.EqualTo(JsonValueKind.String), "the currency stays, for the hidden cash");
             foreach (var impact in new[] { entry, schema })
             {
-                Assert.That(impact.GetProperty("categories").EnumerateArray().Select(c => c.GetString()), Is.EqualTo(new[] { "operations" }), "nothing is charged, so no client asks about money (spec#318)");
+                Assert.That(impact.GetProperty("categories").EnumerateArray().Select(c => c.GetString()), Is.EqualTo(new[] { "operations" }), "nothing is charged, so no client asks about money (Windlet.Ui#191)");
                 Assert.That(impact.GetProperty("warning").GetString(), Does.Contain("about the job, not money").And.Contain("pass --yes"), "an agent with no terminal is told what to do");
             }
         });
@@ -464,7 +464,7 @@ public class OwnCardTests
         Assert.Multiple(() =>
         {
             Assert.That(recipes.Select(r => r.id), Does.Contain("io.windlet.workflows.serve-a-model"));
-            Assert.That(priced, Is.Empty, "a team's own cards carry no price, so an agent quotes no price or bill (spec#373)");
+            Assert.That(priced, Is.Empty, "a team's own cards carry no price, so an agent quotes no price or bill (Windlet.Ui#234)");
         });
     }
 

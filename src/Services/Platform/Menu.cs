@@ -8,9 +8,9 @@ namespace Windlet.Services.Platform;
 public sealed record Compute(string Api, string? Version = null);
 
 /// <summary>
-/// The floors an order is placed by (behavioralstate/spec#64): an account's own card (<see cref="Placement.OwnCard"/>) by its name, or an order
-/// queued before spec#373 by what it asked for. With <paramref name="DeviceNames"/>, only a device whose reported name is one of them serves
-/// it, whatever its memory (spec#249). The menu lists none (spec#373); an order's price is 0, since every card is the account's own.
+/// The floors an order is placed by (Windlet.Ui#10): an account's own card (<see cref="Placement.OwnCard"/>) by its name, or an order
+/// queued before Windlet.Ui#234 by what it asked for. With <paramref name="DeviceNames"/>, only a device whose reported name is one of them serves
+/// it, whatever its memory (Windlet.Ui#138). The menu lists none (Windlet.Ui#234); an order's price is 0, since every card is the account's own.
 /// </summary>
 public sealed record Size(
     string Name,
@@ -25,7 +25,7 @@ public sealed record Size(
 
 /// <summary>
 /// The platform's menu, read from <c>menu.json</c> beside the host: its currency, kept for the hidden cash, and the most disk an order may
-/// ask for. It lists no size, offer or filter (spec#373): every card is the account's own, ordered by its model (get-menu's own_models).
+/// ask for. It lists no size, offer or filter (Windlet.Ui#234): every card is the account's own, ordered by its model (get-menu's own_models).
 /// </summary>
 public sealed class Menu
 {
@@ -41,7 +41,7 @@ public sealed class Menu
     public string Currency { get; init; } = "EUR";
 
     /// <summary>
-    /// The step the streams' feeder compares a node's free disk by (market.menu_step_bytes, spec#298): its default until the settings lay
+    /// The step the streams' feeder compares a node's free disk by (market.menu_step_bytes, Windlet.Ui#176): its default until the settings lay
     /// theirs on (<see cref="SetBy"/>), never menu.json's. 0 compares the exact figure. get-menu tells the exact figures whatever it is.
     /// </summary>
     [JsonIgnore]
@@ -51,20 +51,20 @@ public sealed class Menu
     public long Steps(long bytes) => StepBytes > 0 ? bytes / StepBytes : bytes;
 
     /// <summary>
-    /// The disk an order by an own card takes unless its DiskBytes names another (market.own_disk_bytes, spec#308): its default until the
+    /// The disk an order by an own card takes unless its DiskBytes names another (market.own_disk_bytes, Windlet.Ui#181): its default until the
     /// settings lay theirs on (<see cref="SetBy"/>).
     /// </summary>
     [JsonIgnore]
     public long OwnDiskBytes { get; init; } = PlatformSettings.Find(PlatformSettings.MarketOwnDiskBytes)!.Default;
 
     /// <summary>
-    /// The host memory a job of an order by an own card holds of its node's job memory (market.own_job_memory_bytes, spec#312): its default
+    /// The host memory a job of an order by an own card holds of its node's job memory (market.own_job_memory_bytes, Windlet.Ui#185): its default
     /// until the settings lay theirs on (<see cref="SetBy"/>).
     /// </summary>
     [JsonIgnore]
     public long OwnJobMemoryBytes { get; init; } = PlatformSettings.Find(PlatformSettings.MarketOwnJobMemoryBytes)!.Default;
 
-    /// <summary>The most disk an order may ask for (run-job's DiskBytes, behavioralstate/spec#190).</summary>
+    /// <summary>The most disk an order may ask for (run-job's DiskBytes, Windlet.Ui#83).</summary>
     public long? MaxDiskBytes { get; init; }
 
     /// <summary>

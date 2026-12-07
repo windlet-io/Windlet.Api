@@ -50,7 +50,7 @@ public class DeviceAuthorizations(AppSettings settings)
 }
 
 /// <summary>
-/// The device codes of administrators' agents (the admin device flow, spec#129): the same shape, signed under a key of their
+/// The device codes of administrators' agents (the admin device flow, Windlet.Ui#29): the same shape, signed under a key of their
 /// own, so an account's device code never redeems an admin registration nor the other way round.
 /// </summary>
 public sealed class AdminDeviceAuthorizations(AppSettings settings) : DeviceAuthorizations(settings)

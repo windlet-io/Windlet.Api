@@ -1,9 +1,9 @@
 """THE SITE AND ITS API AS A VISITOR AND AN AGENT MEET THEM: read-only, no account, free, seconds.
 
 The page answers its probe, says what Windlet does in its one h1 and title, with its FAQ, Playground strip, JSON-LD and a PNG to show when shared,
-and shows no menu (spec#295, spec#321); robots.txt and the sitemap name each other; /docs and its three guides answer, indexed and linked from the home page (spec#322); it gives the two lines that connect an agent
+and shows no menu (Windlet.Ui#175, Windlet.Ui#194); robots.txt and the sitemap name each other; /docs and its three guides answer, indexed and linked from the home page (Windlet.Ui#195); it gives the two lines that connect an agent
 (best-cli's installer, and `best login` naming the API's manifest), and serves the page an agent's device flow sends a person to; the API answers its manifest, cacheable by its ETag
-(private, max-age=300, a 304 to the tag) while a URL with a query string stays no-store (spec#328). Against windlet.io
+(private, max-age=300, a 304 to the tag) while a URL with a query string stays no-store (Windlet.Ui#200). Against windlet.io
 it also checks that www and http land on https://windlet.io with the path kept.
 
     python Windlet.Api/testbed/e2e-site.py                    (the testbed: the site :5182, the API :5180)
@@ -59,7 +59,7 @@ s, h, _ = get(f"{API}/.well-known/best?access_token=x")
 check("no-store" in h.get("Cache-Control", "") and not h.get("ETag"), f"a manifest URL with a query string is no-store, with no ETag ({h.get('Cache-Control')}, {h.get('ETag')})")
 
 s, _, _ = get(f"{API}/api/best/public/queries/get-menu")
-check(s == 404, f"the public surface serves no menu: it is an account's own (spec#373) ({s})")
+check(s == 404, f"the public surface serves no menu: it is an account's own (Windlet.Ui#234) ({s})")
 s, _, body = get(f"{API}/api/best/public/queries")
 check(s == 200 and "get-onboarding-info" in body, f"the public surface answers its queries ({s})")
 

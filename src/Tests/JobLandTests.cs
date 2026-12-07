@@ -6,7 +6,7 @@ using Windlet.Api.Auth;
 namespace Windlet.Tests;
 
 /// <summary>
-/// An order that lands its results (spec#218): run-job takes Land, a node says it offers it in its readings, and the node an order runs on
+/// An order that lands its results (Windlet.Ui#108): run-job takes Land, a node says it offers it in its readings, and the node an order runs on
 /// stores each file its job moved into /land with one signed url, as an ordinary object of the ordering account, recorded on the order
 /// whatever its end. An order that did not ask is the order it always was.
 /// </summary>
@@ -255,7 +255,7 @@ public class JobLandTests
     {
         var menu = await Query(_agent, _renter, "get-menu");
         Assert.That(menu.GetProperty("input_seconds").GetInt32(), Is.EqualTo(3600));
-        Assert.That(menu.TryGetProperty("sizes", out _) || menu.TryGetProperty("job_land", out _), Is.False, "no size, and no job_land: a node of the account's says it lands (spec#373)");
+        Assert.That(menu.TryGetProperty("sizes", out _) || menu.TryGetProperty("job_land", out _), Is.False, "no size, and no job_land: a node of the account's says it lands (Windlet.Ui#234)");
     }
 
 }

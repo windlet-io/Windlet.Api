@@ -64,7 +64,7 @@ public sealed partial record PlatformSettingDefinition(string Name, string Label
 }
 
 /// <summary>
-/// The platform's settings (behavioralstate/spec#148): what the platform allows every account, set by an administrator on the
+/// The platform's settings (Windlet.Ui#47): what the platform allows every account, set by an administrator on the
 /// admin lane (<c>set-platform-setting</c>) and read there (<c>get-platform-settings</c>), in place of configuration. Each is a
 /// fact on Windlet.Accounting's platform stream; this catalogue is what each one means, its bounds and the value it holds
 /// until set. A new setting is one entry here and its name in set-platform-setting's Name enum (a test holds the two equal).
@@ -96,7 +96,7 @@ public static partial class PlatformSettings
     /// <summary>What set-account-setting takes as Value to end an account's own value, so the account holds the platform's again.</summary>
     public const string NoOverride = "default";
 
-    /// <summary>What a job that asks for a network reaches until an administrator sets otherwise (spec#211): the exact hosts measured for pip, Hugging Face and Ollama, no storage provider's wildcard.</summary>
+    /// <summary>What a job that asks for a network reaches until an administrator sets otherwise (Windlet.Ui#104): the exact hosts measured for pip, Hugging Face and Ollama, no storage provider's wildcard.</summary>
     public const string DefaultSites = "pypi.org,files.pythonhosted.org,huggingface.co,us.aws.cdn.hf.co,cas-server.xethub.hf.co,registry.ollama.ai,ollama.com,dd20bb891979d25aebc8bec07b2b3bbc.r2.cloudflarestorage.com";
     public const int MostSites = 64;
     private const int MostSitesLength = 4096;
@@ -106,7 +106,7 @@ public static partial class PlatformSettings
     private const long MostOneCharge = 999_999_990_000;
 
     /// <summary>Told with a setting one account can hold its own value of, so whoever moves the platform's knows it moves not every account.</summary>
-    public const string OwnValueHeld = "One account can hold its own value of it, given with set-account-setting and read with get-account-settings: that account keeps it whatever the platform's becomes (spec#148).";
+    public const string OwnValueHeld = "One account can hold its own value of it, given with set-account-setting and read with get-account-settings: that account keeps it whatever the platform's becomes (Windlet.Ui#47).";
 
     public static readonly IReadOnlyList<PlatformSettingDefinition> All =
     [
@@ -123,7 +123,7 @@ public static partial class PlatformSettings
         new(StorageMaxOpenUploads, "Open uploads per account", "uploads", 100, 1, 10000,
             "How many uploads an account may have open (requested, not completed or aborted) at once; each reserves its declared bytes of the account's quota until it is completed, aborted or swept after 24 hours."),
         new(StorageKeepDays, "How long storage is kept", "days", 0, 0, 3650,
-            "How long what an account stores is kept, from when each item was stored: the objects it uploaded, the files its orders landed and its orders' outputs (spec#390). Past it the platform deletes the item, which stops counting toward the quota; an output so deleted reads forgotten, with a reason saying it expired. 0 keeps everything until it is deleted. An item's own value (run-job's or request-upload's KeepDays, or set-expiry) wins over this, and an account's own value too. A new value holds at once for what is stored already, so a smaller one lets older items go in the next sweep. get-storage, get-job-output and get-orders say when each item expires."),
+            "How long what an account stores is kept, from when each item was stored: the objects it uploaded, the files its orders landed and its orders' outputs (Windlet.Ui#248). Past it the platform deletes the item, which stops counting toward the quota; an output so deleted reads forgotten, with a reason saying it expired. 0 keeps everything until it is deleted. An item's own value (run-job's or request-upload's KeepDays, or set-expiry) wins over this, and an account's own value too. A new value holds at once for what is stored already, so a smaller one lets older items go in the next sweep. get-storage, get-job-output and get-orders say when each item expires."),
         new(FundingMinTopUp, "Smallest top-up", Millionths, 5_000_000, 500_000, MostOneCharge,
             "The least start-top-up opens a payment page for, before tax, in millionths of the menu's currency (5000000 is 5.00), a whole cent and never above the largest top-up; less is refused naming the bounds."),
         new(FundingMaxTopUp, "Largest top-up", Millionths, 1_000_000_000, 500_000, MostOneCharge,
@@ -144,17 +144,17 @@ public static partial class PlatformSettings
         new(JobsTrainingDays, "How long training lines are kept", "days", 365, 7, 3650,
             "How long a job's training lines (windlet-training/1) are kept from when they are written, long after its logs: get-job-training and the order page's Training tab read them and say until when (kept_until). kept_until reads a new value at once; the store takes it, for what it already keeps too, from the next training line or end of run any job sends. From then a smaller value lets older lines go, for good, and a larger one keeps longer what is still there: it brings nothing back."),
         new(MarketIdleNodeSeconds, "Idle node notice", "seconds", 1800, 0, 604800,
-            "How long a node may be open and up with no order placed on it before the market says it is idle (behavioralstate/spec#333): get-nodes and get-node then give its idle_since, and its account's stream tells NodeChanged (event NodeIdled), once for the stretch, until an order is placed on it (NodeIdleEnded) or it is closed, retired or lost, each told as its own change. A rented machine left on is charged by its provider all that time. 0: no node is ever said idle. A node already said idle stays so until its stretch ends."),
+            "How long a node may be open and up with no order placed on it before the market says it is idle (Windlet.Ui#204): get-nodes and get-node then give its idle_since, and its account's stream tells NodeChanged (event NodeIdled), once for the stretch, until an order is placed on it (NodeIdleEnded) or it is closed, retired or lost, each told as its own change. A rented machine left on is charged by its provider all that time. 0: no node is ever said idle. A node already said idle stays so until its stretch ends."),
         new(MarketMenuStepBytes, "Menu step", "bytes", 5 * GiB, 0, 100 * GiB,
             "The step a node's free disk moves by before its readings read the menu again for its account's stream (Menu): a figure that hovers within a step reads nothing again. 0: every move reads it. get-menu tells the exact figures whatever this says. Applies to the streams from the next readings."),
         new(MarketOwnDiskBytes, "Own card disk", "bytes", 50 * GiB, GiB, 10240 * GiB,
-            "The disk an order by one of the account's own cards (run-job's Model, behavioralstate/spec#291) takes when it names no DiskBytes, and the disk get-menu's own_models states and counts its free cards by (behavioralstate/spec#308). A freshly onboarded machine should hold it free. An order names less, or more up to get-menu's max_disk_bytes, with DiskBytes. Keep it at most max_disk_bytes: above it, an order that names no DiskBytes is refused, naming this setting. Applies to get-menu and to orders taken from the next read; an order taken keeps its disk."),
+            "The disk an order by one of the account's own cards (run-job's Model, Windlet.Ui#171) takes when it names no DiskBytes, and the disk get-menu's own_models states and counts its free cards by (Windlet.Ui#181). A freshly onboarded machine should hold it free. An order names less, or more up to get-menu's max_disk_bytes, with DiskBytes. Keep it at most max_disk_bytes: above it, an order that names no DiskBytes is refused, naming this setting. Applies to get-menu and to orders taken from the next read; an order taken keeps its disk."),
         new(MarketOwnJobMemoryBytes, "Own card job memory", "bytes", 4 * GiB, GiB, 1024 * GiB,
-            "The host memory a job of an order by one of the account's own cards (run-job's Model) holds of its node's job memory (behavioralstate/spec#312): the order records it, its node gives the job that much, and placement and get-menu's own_models count it against what the node's jobs share, so a node whose job memory is taken waits instead of failing the job. The default is what a node gives a job whose order names none. onboard-node's needs count it for the account's own cards. Applies to get-menu and to orders taken from the next read; an order taken keeps its memory."),
+            "The host memory a job of an order by one of the account's own cards (run-job's Model) holds of its node's job memory (Windlet.Ui#185): the order records it, its node gives the job that much, and placement and get-menu's own_models count it against what the node's jobs share, so a node whose job memory is taken waits instead of failing the job. The default is what a node gives a job whose order names none. onboard-node's needs count it for the account's own cards. Applies to get-menu and to orders taken from the next read; an order taken keeps its memory."),
     ];
 
     /// <summary>
-    /// The platform settings an administrator may give one account its own value of (behavioralstate/spec#148 decision 8), with
+    /// The platform settings an administrator may give one account its own value of (Windlet.Ui#47 decision 8), with
     /// set-account-setting: the registry quota first. The account holds the platform's value until then, and reads its own where the
     /// setting applies (get-registry), never setting it.
     /// </summary>

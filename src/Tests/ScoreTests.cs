@@ -7,7 +7,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// A model's scores (spec#395): an order of a scorer that get-templates lists scores one file on an evaluation file and prints
+/// A model's scores (Windlet.Ui#253): an order of a scorer that get-templates lists scores one file on an evaluation file and prints
 /// one training line; get-model-scores lists every such order of the account with the model it scored, the evaluation file and
 /// share, and the line's measures, so models trained differently compare on one scale. Another account's scores are not listed.
 /// </summary>

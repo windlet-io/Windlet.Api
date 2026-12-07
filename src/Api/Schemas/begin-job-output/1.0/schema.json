@@ -24,7 +24,7 @@
     "Archive": {
       "type": "string",
       "enum": ["output.tar", "output.tar.gz"],
-      "description": "What the node packs (spec#389): output.tar, plain, each file listed with its Offset so one is read alone by a byte range; output.tar.gz, the default, read whole only."
+      "description": "What the node packs (Windlet.Ui#247): output.tar, plain, each file listed with its Offset so one is read alone by a byte range; output.tar.gz, the default, read whole only."
     }
   },
   "required": [

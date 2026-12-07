@@ -4,7 +4,7 @@ A lane's account is a real one in the store every testbed on the machine shares,
 atexit the moment the account exists: its nodes' keys are revoked through the API (so market-pm places nothing more on
 them), the account's (and its registrations') WindletAccounting streams and its orders' and nodes' WindletMarket streams
 are tombstoned in KurrentDB, the market's found both from the index and by their events' tenant-id in $all, so an order the
-Synchroniser had not folded yet goes too (spec#313); once the index holds a document for each of those, their documents are
+Synchroniser had not folded yet goes too (Windlet.Ui#186); once the index holds a document for each of those, their documents are
 deleted from the index, so none lands after the cleanup as a live order market-pm keeps acting on; and from the telemetry store its nodes'
 readings (the latest and the history) and its jobs' logs; a cleanup that could not finish ends the run red. A tombstoned
 stream's events stay in $all until a scavenge, so a Synchroniser started within the day folds a run back: `sweep()` first
@@ -234,7 +234,7 @@ def sweep():
     for bucket in r["aggregations"]["p"]["buckets"]:
         partition = bucket["key"]
         if tombstoned(f"WindletAccounting-ManagingAccount-{partition}"):
-            # Its orders' and nodes' market streams go too, so an order its run left open ends for good (spec#313).
+            # Its orders' and nodes' market streams go too, so an order its run left open ends for good (Windlet.Ui#186).
             for kind, mid, _ in market_documents(partition) or []:
                 stream = f"WindletMarket-{'Ordering' if kind == 'Order' else 'Hosting'}-{mid}"
                 if not tombstoned(stream):
@@ -306,7 +306,7 @@ class Cleanup:
 
     def since_account(self):
         """The walk for a cleanup handed an account after its run (`e2e_support.py cleanup`): back to the account's first event,
-        so the orders it placed go by their tenant-id too and are folded before its documents go (spec#313)."""
+        so the orders it placed go by their tenant-id too and are folded before its documents go (Windlet.Ui#186)."""
         try:
             s, page = http("GET", f"{KURRENT}/streams/WindletAccounting-ManagingAccount-{self.tenant}/0/forward/1", headers=ATOM, auth="admin:changeit")
         except Exception:
@@ -326,7 +326,7 @@ class Cleanup:
     def _run_streams(self):
         # The run's other streams, walking $all back from its head to the store's time when the run started: the account's
         # WindletAccounting streams by name, and its orders' and nodes' WindletMarket streams by their events' tenant-id
-        # (spec#313); None when the walk could not finish.
+        # (Windlet.Ui#186); None when the walk could not finish.
         if self.started is None:
             return None
         streams, url = set(), f"{KURRENT}/streams/%24all/head/backward/500?embed=body"

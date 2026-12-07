@@ -5,7 +5,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Services.Queries;
 
 /// <summary>
-/// The image contract (spec#356): what the platform gives an image an order runs and what it reads back, by version, as the JSON
+/// The image contract (Windlet.Ui#219): what the platform gives an image an order runs and what it reads back, by version, as the JSON
 /// Schemas a template author validates their image against. Every catalogue entry of get-templates names the version it meets.
 /// </summary>
 public static class ContractQueries

@@ -1,4 +1,4 @@
-"""BUYING CASH WITH best-cli, AS OUTSIDERS, IN THE PROVIDER'S TEST MODE: Windlet.Api and Accounting on the testbed over the sandbox (spec#203, its second slice).
+"""BUYING CASH WITH best-cli, AS OUTSIDERS, IN THE PROVIDER'S TEST MODE: Windlet.Api and Accounting on the testbed over the sandbox (Windlet.Ui#96, its second slice).
 
 A renter signed in with `best login` is refused a top-up until they say who their invoices name, then starts one, pays its link with a test card, and hears
 `CashBought` with the amount before tax; the invoice names their billing identity. The webhook delivered again adds nothing, and a forged signature is refused

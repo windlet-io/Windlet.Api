@@ -5,7 +5,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Services.Queries;
 
 /// <summary>
-/// The platform's stacks (spec#154): ready images with an open model baked in, listed to a signed-in account alone. An account's
+/// The platform's stacks (Windlet.Ui#53): ready images with an open model baked in, listed to a signed-in account alone. An account's
 /// agent orders one by its image with run-job, like any image, and reads the answers from the job's logs.
 /// </summary>
 public static class StackQueries
@@ -13,7 +13,7 @@ public static class StackQueries
     /// <summary>How many layers a node downloads at once where its installer set Docker's max-concurrent-downloads; Docker's own default is 3.</summary>
     public const int LayersAtOnce = 8;
 
-    /// <summary>How an image is layered so a node pulls it fast (spec#161): its largest layer, on one connection, bounds when the download ends.</summary>
+    /// <summary>How an image is layered so a node pulls it fast (Windlet.Ui#60): its largest layer, on one connection, bounds when the download ends.</summary>
     public static readonly string Layering =
         $"Keep every layer of the image to about 1 GB: a node downloads several layers at once, {LayersAtOnce} where its installer set Docker so and 3, Docker's default, where its owner did not, each on one connection, so the largest layer bounds when the download ends; the layers are then unpacked one after the other. Split a large model file and copy each part in by its own COPY, one layer each, all parts into one directory. A GGUF: in a build stage FROM ghcr.io/ggml-org/llama.cpp:full@sha256:846ee6837e29060357252abcc084b1c51e7f8f8f9081acebfd5ba50a461566b9, which has /app/llama-gguf-split, run /app/llama-gguf-split --split --split-max-size 1G <model.gguf> <dir>/<prefix> (a tensor larger than 1 GB stays one part, so a part can be larger), then COPY --from that stage each part, named <prefix>-00001-of-00012.gguf and on, both numbers five digits; llama.cpp loads the rest from the first part. Safetensors: re-shard to about 1 GB a file first, the weights in their own dtype (for example AutoModelForCausalLM.from_pretrained(<model>, torch_dtype=\"auto\").save_pretrained(<dir>, max_shard_size=\"1GB\"); without torch_dtype=\"auto\" bf16 weights are saved as fp32, twice the size), and copy the config and tokenizer files beside the shards. A model its engine reads as one file (a ComfyUI checkpoint or UNet, for example) stays one file: parts or new shards are files that engine cannot load, and joining them when the job starts takes billed running time and room on the order's disk. Copy it in by its own COPY, and accept that its one layer bounds the download: as long as its size needs on one connection on that node's link. Its push is bounded too: one upload request that takes more than an hour may be cut (get-registry), so a layer your link cannot send in an hour is pushed in parts, chunked PATCHes with Content-Range, which the registry joins into the one layer, and a node still pulls one file. Pulling is not billed, and a node may keep the image, so a next order on it downloads nothing. Put what changes least first and the weights last.";
 

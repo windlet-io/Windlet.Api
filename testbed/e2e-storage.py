@@ -1,4 +1,4 @@
-"""THE ACCOUNT'S STORAGE (spec#150): the testbed's S3 store on :5189, the API its only holder of the credential.
+"""THE ACCOUNT'S STORAGE (Windlet.Ui#49): the testbed's S3 store on :5189, the API its only holder of the credential.
 
 Two throwaway accounts are onboarded and keyed through the bus (as e2e-registry.py does), and a node of each is
 registered and brought up. The first uploads an object (one presigned PUT, completed, listed from its facts); the second reads
@@ -9,11 +9,11 @@ which this lane plays with its own key, reads the inputs through get-job-inputs 
 another key opens nothing. It tells JobStarted and JobFinished, begins the output (a multipart upload), asks for each part when it is
 due, PUTs two parts, completes it with a listing, and the first account reads get-job-output and downloads the archive, a file of that
 tar.gz alone refused. The failed order's output is a plain output.tar whose listing names each file's offset, and one file of it is
-read alone by the byte range get-job-output answers (spec#389). A second order
+read alone by the byte range get-job-output answers (Windlet.Ui#247). A second order
 resumes from `orders/<order>/` (the node is told to unpack it). An order failed by a JobFailed saying output_follows has its output stored the same
 way, and one that says nothing has none. An object uploaded with KeepDays and the failed order's output are each set to expire a few
 seconds ahead with set-expiry, and market-pm's expiry-pm deletes both once due, the output reading forgotten with the reason it expired
-(spec#390; its ProcessManager:ExpiryEnabled is on in the testbed's appsettings.Development.json). The outputs are forgotten, the object
+(Windlet.Ui#248; its ProcessManager:ExpiryEnabled is on in the testbed's appsettings.Development.json). The outputs are forgotten, the object
 deleted, the store left empty.
 Last the bucket's CORS allows PUT and GET from windlet.io alone and exposes ETag, and a URL whose signed expiry was changed opens nothing.
 Free, a few minutes.
@@ -217,7 +217,7 @@ print(f"ok: the upload is stored and listed from the facts ({storage['used_bytes
 stored = told(owner, "StorageChanged", owner, owner_key, lambda e: e["data"].get("event") == "ObjectStored")
 if "data/train.bin" in json.dumps(stored):
     fail(f"StorageChanged names the object's key: {stored}")
-print("ok: the account's stream tells the object stored as StorageChanged, never its key (spec#246)")
+print("ok: the account's stream tells the object stored as StorageChanged, never its key (Windlet.Ui#136)")
 s, url = query(owner, "get-object-url?key=data/train.bin", owner_key)
 s2, body, _ = raw("GET", url["url"])
 if s != 200 or s2 != 200 or body != data:
@@ -255,7 +255,7 @@ if s != 201:
     fail(f"run-job refused the account's own input: {s} {r}")
 place(order, owner, owner, node_id, node_name)
 told(owner, "OrderChanged", order, owner_key, lambda e: e["data"] == {"order": order, "event": "InputsResolved"})
-print("ok: the order's inputs resolved are told to its account as OrderChanged, the order and the event alone (spec#246)")
+print("ok: the order's inputs resolved are told to its account as OrderChanged, the order and the event alone (Windlet.Ui#136)")
 inputs_url = f"{API}/api/best/tenants/{owner}/queries/get-job-inputs?order={order}"
 inputs = eventually("the inputs", lambda: (lambda sr: sr[1] if sr[0] == 200 else None)(http("GET", inputs_url, headers={"X-Api-Key": node_key})))
 if [(i["key"], i["bytes"], i["unpack"]) for i in inputs] != [("data/train.bin", len(data), False)]:
@@ -320,7 +320,7 @@ print(f"ok: the node uploaded the output in two parts and the renter downloaded 
 s, r = query(owner, f"get-job-output?order={order}&path=checkpoint.pt", owner_key)
 if s != 404 or "FILE_NOT_FOUND" not in json.dumps(r):
     fail(f"a file of an output.tar.gz was answered alone: {s} {r}")
-print("ok: an output stored as one tar.gz is read whole, a file of it alone refused (spec#389)")
+print("ok: an output stored as one tar.gz is read whole, a file of it alone refused (Windlet.Ui#247)")
 s, r = query(stranger, f"get-job-output?order={order}", stranger_key)
 if s != 404:
     fail(f"another account read the output: {s}")
@@ -328,15 +328,15 @@ s, storage = query(owner, "get-storage", owner_key)
 if storage["used_bytes"] != len(data) + output["bytes"]:
     fail(f"the output does not count toward the storage: {storage}")
 if [{k: o.get(k) for k in ("order", "bytes", "files", "files_truncated", "expires_at", "expiry")} for o in storage.get("outputs") or []] != [{"order": order, "bytes": output["bytes"], "files": None, "files_truncated": None, "expires_at": None, "expiry": "platform"}]:
-    fail(f"get-storage does not list the stored output beside the objects (spec#344): {storage.get('outputs')}")
+    fail(f"get-storage does not list the stored output beside the objects (Windlet.Ui#215): {storage.get('outputs')}")
 s, named = query(owner, "get-storage?files_named=model.gguf,checkpoint.pt", owner_key)
 def listed_files(outputs):
     return [{"order": o.get("order"), "bytes": o.get("bytes"), "files": [{k: f.get(k) for k in ("path", "bytes")} for f in o.get("files") or []], "files_truncated": o.get("files_truncated")} for o in outputs or []]
 
 
 if s != 200 or listed_files(named.get("outputs")) != [{"order": order, "bytes": output["bytes"], "files": [{"path": "checkpoint.pt", "bytes": output["bytes"]}], "files_truncated": False}]:
-    fail(f"get-storage with files_named does not list the output's files of those names (spec#357): {s} {named.get('outputs')}")
-print("ok: another account reads none of it, and the output counts toward the storage, listed by its order (spec#344) with its files of the names asked (spec#357)")
+    fail(f"get-storage with files_named does not list the output's files of those names (Windlet.Ui#220): {s} {named.get('outputs')}")
+print("ok: another account reads none of it, and the output counts toward the storage, listed by its order (Windlet.Ui#215) with its files of the names asked (Windlet.Ui#220)")
 
 
 def model_name():
@@ -346,10 +346,10 @@ def model_name():
 
 
 if model_name() != (f"Order {order[:6]}", "made"):
-    fail(f"a file of an order of no template is not named by its order's short id (spec#394): {model_name()}")
+    fail(f"a file of an order of no template is not named by its order's short id (Windlet.Ui#252): {model_name()}")
 ok(owner, "name-model", "NameModel", {"Order": order, "Path": "checkpoint.pt", "Name": "Lane model"}, owner_key)
 if model_name() != ("Lane model", "own"):
-    fail(f"name-model's name is not what get-storage reads (spec#394): {model_name()}")
+    fail(f"name-model's name is not what get-storage reads (Windlet.Ui#252): {model_name()}")
 s, r = command(owner, "name-model", "NameModel", {"Order": order, "Path": "./checkpoint.pt", "Name": "x"}, owner_key)
 if s != 400 or "Path" not in str(r):
     fail(f"name-model took a path the market would drop: {s} {str(r)[:300]}")
@@ -358,8 +358,8 @@ if s != 400 or model_name() != ("Lane model", "own"):
     fail(f"another account named this account's model: {s} {str(r)[:300]} {model_name()}")
 ok(owner, "name-model", "NameModel", {"Order": order, "Path": "checkpoint.pt"}, owner_key)
 if model_name() != (f"Order {order[:6]}", "made"):
-    fail(f"name-model with no name does not give the file back its made name (spec#394): {model_name()}")
-print("ok: a model reads its order's made name, the name its account gives it through the market and the projector, and the made name again once cleared; another account and a path the market drops are refused (spec#394)")
+    fail(f"name-model with no name does not give the file back its made name (Windlet.Ui#252): {model_name()}")
+print("ok: a model reads its order's made name, the name its account gives it through the market and the projector, and the made name again once cleared; another account and a path the market drops are refused (Windlet.Ui#252)")
 
 failed, s, r = run_order(owner, owner_key, owner, node_id, node_name, DiskBytes=own["disk_bytes"])
 if s != 201:
@@ -401,7 +401,7 @@ if s != 404 or "FILE_NOT_FOUND" not in json.dumps(r):
 s, r = query(stranger, f"get-job-output?order={failed}&path=run/losses.json", stranger_key)
 if s != 404:
     fail(f"another account read one file of the output: {s}")
-print("ok: an output packed as a plain output.tar answers one file's byte range, which the store serves alone, and refuses a file it does not list or another account (spec#389)")
+print("ok: an output packed as a plain output.tar answers one file's byte range, which the store serves alone, and refuses a file it does not list or another account (Windlet.Ui#247)")
 silent, s, r = run_order(owner, owner_key, owner, node_id, node_name, DiskBytes=own["disk_bytes"])
 if s != 201:
     fail(f"run-job refused an order with its card's disk: {s} {r}")

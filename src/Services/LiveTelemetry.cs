@@ -14,15 +14,15 @@ public interface ILiveListener : IDisposable
 }
 
 /// <summary>
-/// What an events stream carries besides the facts (behavioralstate/spec#151, #158): telemetry, told live and never kept. The menu
+/// What an events stream carries besides the facts (Windlet.Ui#50, #158): telemetry, told live and never kept. The menu
 /// goes on every account's stream (and the admin lane's), first as it stands when the stream opens and then each time it changes,
-/// and on no stream without a credential (spec#373);
+/// and on no stream without a credential (Windlet.Ui#234);
 /// every node's readings go on the admin lane's, at most once a second a node; an order's inputs being fetched go on its account's
 /// and the admin lane's, with each reading that names them; the device a started order runs on goes on that order's account's
-/// alone, at most once a second an order, naming the order and never the node, the host or the device (spec#279); an account's own nodes'
-/// readings go on its streams too, as get-node shows them, at most once a second a node (spec#280);
-/// an order's new log lines go on its account's as they land (spec#281); an agent key's use goes on its account's, at most once a minute a
-/// key (spec#284). None is a fact: none has an id, so a
+/// alone, at most once a second an order, naming the order and never the node, the host or the device (Windlet.Ui#159); an account's own nodes'
+/// readings go on its streams too, as get-node shows them, at most once a second a node (Windlet.Ui#160);
+/// an order's new log lines go on its account's as they land (Windlet.Ui#161); an agent key's use goes on its account's, at most once a minute a
+/// key (Windlet.Ui#164). None is a fact: none has an id, so a
 /// Last-Event-ID stays the facts' place, and none is in GET /events.
 /// </summary>
 public sealed class LiveTelemetry
@@ -33,7 +33,7 @@ public sealed class LiveTelemetry
     public const string OrderReadingsDescribed = "OrderReadings (telemetry, no id, at most once a second an order: the device a started order of the account runs on, as get-job-stats charts it: order, at, utilisation_pct, memory_used_bytes, memory_total_bytes, power_w, temperature_c, each null where the device reads none; never the node, the host or the device; get-job-stats reads its history)";
     public const string FetchingType = "InputsFetching";
     public const string FetchingDescribed = "InputsFetching (telemetry, no id, told with its node's readings while an order's node fetches its inputs: order, attempt (what it says stops at the next one), objects, objects_fetched, bytes, total_bytes; nothing of the job runs yet, and its end is InputsFetched or the order's JobFailed)";
-    public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time it changes: the account's own cards (own_models), what each has free (devices_free, short_of, disk_most_bytes), or charged (spec#315, #373))";
+    public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time it changes: the account's own cards (own_models), what each has free (devices_free, short_of, disk_most_bytes), or charged (Windlet.Ui#188, #373))";
     public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, download_bytes_per_second, download_measured_at, link_mbps, observed_at; at most once a second a node)";
     public const string OrderLogsType = "OrderLogs";
     public const string OrderLogsDescribed = "OrderLogs (telemetry, no id: new lines an order of the account's job wrote, as its node sent them, told as they land, each seq once: order, lines (each seq, stream, at, text, as get-job-logs reads them), dropped_bytes, the bytes of the run its node dropped so far, and last, true with the run's last line; a stream with 8 or more of them waiting is told instead lines [] and missed_through, the highest seq it missed; a stream that was away, or told missed_through, reads what it missed with get-job-logs after the last seq it holds)";
@@ -67,7 +67,7 @@ public sealed class LiveTelemetry
     private readonly Dictionary<(string Account, string Use), DateTime> _keyUseToldAt = new();
     private JsonObject? _menu;
     private string? _menuText;
-    /// <summary>Each account's own menu (spec#290, #291): the cards on its own nodes, from the latest read, and the last told to its streams.</summary>
+    /// <summary>Each account's own menu (Windlet.Ui#170, #291): the cards on its own nodes, from the latest read, and the last told to its streams.</summary>
     private Func<string, object>? _mine;
     private readonly Dictionary<string, (string Text, JsonObject Envelope)> _accountMenus = new(StringComparer.Ordinal);
 
@@ -83,7 +83,7 @@ public sealed class LiveTelemetry
         lock (_gate) return _listeners.Where(l => !l.Admin && l.Person is not null).Select(l => l.Person!).Distinct(StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>Tells a person's streams their workspaces (spec#379), as list-workspaces answers them, when they differ from the last
+    /// <summary>Tells a person's streams their workspaces (Windlet.Ui#240), as list-workspaces answers them, when they differ from the last
     /// told to that person; whether it was. Never kept past the person's last stream: one that opens reads list-workspaces.</summary>
     public bool TellWorkspaces(string person, object workspaces, DateTime now)
     {
@@ -114,7 +114,7 @@ public sealed class LiveTelemetry
     /// <summary>An account's own stream: signed in, on an account's route, not the admin lane's.</summary>
     private static bool OwnStream(Listener l) => !l.Admin && l.Account is not null;
 
-    /// <summary>The menu a stream is told as it opens: the account's own (spec#290, #291) once a read gave one, else the signed-in one.</summary>
+    /// <summary>The menu a stream is told as it opens: the account's own (Windlet.Ui#170, #291) once a read gave one, else the signed-in one.</summary>
     private JsonObject? MenuFor(Listener listener, DateTime now)
     {
         if (_mine is null || !OwnStream(listener)) return _menu;
@@ -128,7 +128,7 @@ public sealed class LiveTelemetry
     }
 
     /// <summary>Tells the menu to the signed-in streams when it differs from the last told to them; whether it was. With mine, each
-    /// account's own stream is told its account's menu, with the cards on its own nodes (spec#291), and the admin lane's the menu with none.</summary>
+    /// account's own stream is told its account's menu, with the cards on its own nodes (Windlet.Ui#171), and the admin lane's the menu with none.</summary>
     public bool TellMenu(object answer, DateTime now, Func<string, object>? mine = null)
     {
         var data = JsonSerializer.SerializeToNode(answer) ?? new JsonObject();
@@ -195,7 +195,7 @@ public sealed class LiveTelemetry
     /// <summary>
     /// Tells the readings of each device a started order runs on to that order's account's streams alone, at most once every
     /// <see cref="ReadingsEvery"/> an order, as get-job-stats' series has them, naming the order and never the node, the host or the
-    /// device (spec#279). Never kept: a stream that opens later hears the next reading, and get-job-stats reads the history.
+    /// device (Windlet.Ui#159). Never kept: a stream that opens later hears the next reading, and get-job-stats reads the history.
     /// </summary>
     public void TellOrderReadings(NodeReadings r, IReadOnlyList<Order> running, DateTime now)
     {
@@ -229,7 +229,7 @@ public sealed class LiveTelemetry
 
     /// <summary>
     /// Tells one of an account's own nodes' readings, as get-node shows them (<see cref="Platform.Views.NodeReadingsView"/>), to that
-    /// account's streams alone (spec#280): a reading at most once every <see cref="ReadingsEvery"/> a node, never readings older than the
+    /// account's streams alone (Windlet.Ui#160): a reading at most once every <see cref="ReadingsEvery"/> a node, never readings older than the
     /// last told. Never kept: a stream that opens later hears the next reading, and get-node reads the node as it stands. Whether it was told.
     /// </summary>
     public bool TellNodeReadings(string account, string nodeId, JsonObject view, DateTime observedAt, DateTime now)
@@ -247,7 +247,7 @@ public sealed class LiveTelemetry
     }
 
     /// <summary>
-    /// Tells an order's new log lines to that order's account's streams alone (spec#281), as get-job-logs reads them, with what its node
+    /// Tells an order's new log lines to that order's account's streams alone (Windlet.Ui#161), as get-job-logs reads them, with what its node
     /// dropped so far and whether the run's last line is among them; never the node. Each seq is told once, so a report its node sent
     /// again tells nothing more, and is remembered only where a stream hears the order. A stream with <see cref="LogsBehind"/> OrderLogs
     /// waiting is told instead no lines and missed_through, the highest seq it missed, so it reads them with get-job-logs. Never kept:
@@ -303,7 +303,7 @@ public sealed class LiveTelemetry
     }
 
     /// <summary>
-    /// Tells the platform's new log lines to the admin lane's streams alone (spec#281), each as list-log-lines answers it; never to an
+    /// Tells the platform's new log lines to the admin lane's streams alone (Windlet.Ui#161), each as list-log-lines answers it; never to an
     /// account's or the public surface's. A stream with <see cref="PlatformLogsBehind"/> PlatformLogs waiting is told instead no lines and
     /// missed, so it reads list-log-lines again. Never kept: a stream that was away reads what it missed with list-log-lines.
     /// </summary>
@@ -341,7 +341,7 @@ public sealed class LiveTelemetry
         _keyUseToldAt.TryGetValue((account, useId), out var told) && usedAt - told < KeyUseEvery;
 
     /// <summary>
-    /// Tells an agent key's use to its account's streams alone (spec#284), naming the key by its id as get-account does, at most once
+    /// Tells an agent key's use to its account's streams alone (Windlet.Ui#164), naming the key by its id as get-account does, at most once
     /// every <see cref="KeyUseEvery"/> of use a key (see <see cref="WantsKeyUse"/>). Never kept: a stream that opens later reads
     /// get-account. Whether it was told.
     /// </summary>

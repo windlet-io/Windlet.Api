@@ -3,7 +3,7 @@ using System.Net;
 namespace Windlet.Tests;
 
 /// <summary>
-/// What a renter's agent reads before it orders (spec#152): run-job and the run workflows say what a job's box is (no network,
+/// What a renter's agent reads before it orders (Windlet.Ui#51): run-job and the run workflows say what a job's box is (no network,
 /// no inbound port, a read-only filesystem but /tmp, uid 65534) and how to run an image the same way where it costs nothing,
 /// so an agent with nothing but the catalogue picks or builds an image that runs, and wastes no order finding out.
 /// </summary>

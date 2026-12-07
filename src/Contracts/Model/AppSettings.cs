@@ -16,7 +16,7 @@ public class AppSettings
     public string PlatformTenantId { get; set; } = "platform-001";
 
     /// <summary>
-    /// The fleet's account: the reserved tenant the platform's own nodes are onboarded on (spec#129), held by no person. Its route
+    /// The fleet's account: the reserved tenant the platform's own nodes are onboarded on (Windlet.Ui#29), held by no person. Its route
     /// opens to its nodes' keys alone; the admin lane onboards, opens, closes and retires them.
     /// </summary>
     public string FleetTenantId { get; set; } = "fleet-001";
@@ -25,7 +25,7 @@ public class AppSettings
     public int NodeOnboardingMinutes { get; set; } = 60;
 
     /// <summary>
-    /// Where Windlet.Node's builds are released, its <c>latest</c> naming the build every node is wanted on (spec#134), as the installer
+    /// Where Windlet.Node's builds are released, its <c>latest</c> naming the build every node is wanted on (Windlet.Ui#34), as the installer
     /// reads it. Empty: no build is wanted, and report-readings answers none.
     /// </summary>
     public string NodeReleasesUrl { get; set; } = "https://erske.upcloudobjects.com/windlet-releases/windlet-node";
@@ -57,7 +57,7 @@ public class AppSettings
 
     /// <summary>The menu the platform sells from, a JSON file beside the host.</summary>
     public string MenuPath { get; set; } = "menu.json";
-    /// <summary>The stacks the platform keeps in its registry (spec#154), a JSON file beside the host.</summary>
+    /// <summary>The stacks the platform keeps in its registry (Windlet.Ui#53), a JSON file beside the host.</summary>
     public string StacksPath { get; set; } = "stacks.json";
     /// <summary>The spending cap get-usage shows for every account, in the menu's currency, until an account's own cap is a fact.</summary>
     public double SpendingCapAmount { get; set; } = 50;
@@ -92,7 +92,7 @@ public class AppSettings
     /// <summary>The fan-out exchange a job's logs are published to, for Windlet.Telemetry to keep: apart from the readings.</summary>
     public string LogsExchange { get; set; } = "windlet-logs";
     /// <summary>The direct exchange the log collector publishes a copy of the platform's own log lines to, as OTLP JSON, beside the log
-    /// store (spec#281): the API declares it, binds a queue of each host's own and tells the lines to the admin lane's streams. Empty = none read.</summary>
+    /// store (Windlet.Ui#161): the API declares it, binds a queue of each host's own and tells the lines to the admin lane's streams. Empty = none read.</summary>
     public string PlatformLogsExchange { get; set; } = "windlet-platform-logs";
     /// <summary>The routing key the collector publishes the platform's lines under: its RabbitMQ exporter's own for logs.</summary>
     public string PlatformLogsRoutingKey { get; set; } = "otlp_logs";
@@ -154,10 +154,10 @@ public class BestAuthSettings
 }
 
 /// <summary>
-/// The account's image registry (spec#144): an OCI registry an account pushes its images to under its own id, logging in with its
+/// The account's image registry (Windlet.Ui#44): an OCI registry an account pushes its images to under its own id, logging in with its
 /// key. This host issues the registry's tokens (Docker token authentication). Inert while the signing key is empty.
 /// </summary>
-/// <summary>Windlet.Gateway, the relay that answers an order's port (spec#211): what the edge writes on an order that asks for one, and tells a node to tunnel to.</summary>
+/// <summary>Windlet.Gateway, the relay that answers an order's port (Windlet.Ui#104): what the edge writes on an order that asks for one, and tells a node to tunnel to.</summary>
 public class GatewaySettings
 {
     /// <summary>The gateway's domain as a URL, such as https://run.synion.io. Empty: the platform serves no port, and an order that asks for one is refused.</summary>
@@ -196,7 +196,7 @@ public class RegistrySettings
 }
 
 /// <summary>
-/// The account's object storage (spec#150): an S3 bucket the API alone holds the credential of. The endpoint, the bucket and the
+/// The account's object storage (Windlet.Ui#49): an S3 bucket the API alone holds the credential of. The endpoint, the bucket and the
 /// credential are this host's configuration, sealed in production, never a platform setting. Inert while the endpoint is empty.
 /// </summary>
 public class StorageSettings
@@ -215,7 +215,7 @@ public class StorageSettings
 }
 
 /// <summary>
-/// Buying cash (spec#203): the payment provider's restricted key and the secret its webhook is signed with, this host's alone and sealed in production, never a
+/// Buying cash (Windlet.Ui#96): the payment provider's restricted key and the secret its webhook is signed with, this host's alone and sealed in production, never a
 /// platform setting. Inert while the key is empty: the payment commands leave the allow-list and the webhook's route answers nothing.
 /// </summary>
 public class PaymentsSettings
@@ -240,7 +240,7 @@ public class PaymentsSettings
 }
 
 /// <summary>
-/// windlet.io's visitor statistics (spec#324): the GA4 property and a service account's key with Viewer on it, this host's alone and
+/// windlet.io's visitor statistics (Windlet.Ui#197): the GA4 property and a service account's key with Viewer on it, this host's alone and
 /// sealed in production, never a platform setting. Inert while either is empty: get-site-analytics is then off the catalogue.
 /// </summary>
 public class SiteAnalyticsSettings

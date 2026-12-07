@@ -269,7 +269,7 @@ public class StorageTests
     }
 
     [Test]
-    [NonParallelizable] // it changes a process-wide static the other fixtures read (spec#320)
+    [NonParallelizable] // it changes a process-wide static the other fixtures read (Windlet.Ui#193)
     public async Task A_completion_slower_than_a_clients_wait_says_to_ask_again_and_finishes()
     {
         var wait = StorageCommands.FinishWait;
@@ -302,7 +302,7 @@ public class StorageTests
     }
 
     [Test]
-    [NonParallelizable] // it changes a process-wide static the other fixtures read (spec#320)
+    [NonParallelizable] // it changes a process-wide static the other fixtures read (Windlet.Ui#193)
     public async Task A_completion_asked_again_as_its_move_ends_answers_success_and_never_says_to_upload()
     {
         var wait = StorageCommands.FinishWait;
@@ -499,7 +499,7 @@ public class StorageTests
         var order = _factory.Market.Order(id)!;
         Assert.That((order.DiskBytes, order.PricePerSecond), Is.EqualTo((60 * GiB + 1, 0d)), "past the own card's 50 GiB, at no price");
         var read = (await Query(_agent, _account, $"get-order?order={id}")).GetProperty("order");
-        Assert.That(read.GetProperty("inputs").EnumerateArray().Select(i => i.GetString()), Is.EqualTo(new[] { "huge.bin" }), "the order leads to the data it read (spec#374)");
+        Assert.That(read.GetProperty("inputs").EnumerateArray().Select(i => i.GetString()), Is.EqualTo(new[] { "huge.bin" }), "the order leads to the data it read (Windlet.Ui#235)");
         Assert.That(read.TryGetProperty("args", out _), Is.False, "never its arguments");
         var listed = (await Query(_agent, _account, "get-orders")).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == id);
         Assert.That(listed.GetProperty("inputs").EnumerateArray().Select(i => i.GetString()), Is.EqualTo(new[] { "huge.bin" }));
@@ -601,11 +601,11 @@ public class StorageTests
         Assert.That(orders.GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order).GetProperty("output_state").GetString(), Is.EqualTo("stored"));
         var storage = await Query(_agent, _account, "get-storage");
         Assert.That(storage.GetProperty("used_bytes").GetInt64(), Is.EqualTo(4096), "an output counts toward the account's storage");
-        Assert.That(storage.GetProperty("outputs").EnumerateArray().Select(o => (o.GetProperty("order").GetString(), o.GetProperty("bytes").GetInt64())), Is.EqualTo(new[] { (order, 4096L) }), "listed beside the objects (spec#344)");
+        Assert.That(storage.GetProperty("outputs").EnumerateArray().Select(o => (o.GetProperty("order").GetString(), o.GetProperty("bytes").GetInt64())), Is.EqualTo(new[] { (order, 4096L) }), "listed beside the objects (Windlet.Ui#215)");
         Assert.That((await Query(_agent, _account, "get-storage?after=a")).GetProperty("outputs").ValueKind, Is.EqualTo(JsonValueKind.Null), "the first page lists them");
         Assert.That(storage.GetProperty("outputs")[0].GetProperty("files").ValueKind, Is.EqualTo(JsonValueKind.Null), "no file asked for, none listed");
         var named = (await Query(_agent, _account, "get-storage?files_named=model.gguf,checkpoint.pt")).GetProperty("outputs")[0];
-        Assert.That(named.GetProperty("files").EnumerateArray().Select(f => (f.GetProperty("path").GetString(), f.GetProperty("bytes").GetInt64())), Is.EqualTo(new[] { ("checkpoint.pt", 4096L) }), "each output's files of the names asked, in one read (spec#357)");
+        Assert.That(named.GetProperty("files").EnumerateArray().Select(f => (f.GetProperty("path").GetString(), f.GetProperty("bytes").GetInt64())), Is.EqualTo(new[] { ("checkpoint.pt", 4096L) }), "each output's files of the names asked, in one read (Windlet.Ui#220)");
         Assert.That(named.GetProperty("files_truncated").GetBoolean(), Is.False);
         Assert.That((await Query(_agent, _account, "get-storage?files_named=losses.json")).GetProperty("outputs")[0].GetProperty("files").GetArrayLength(), Is.Zero, "a name it does not hold lists none");
         Assert.That((await Query(_otherAgent, _other, "get-storage")).GetProperty("outputs").GetArrayLength(), Is.Zero, "another account's are not");

@@ -7,12 +7,12 @@ using Windlet.Services;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The telemetry on the events stream (behavioralstate/spec#151, #158): the menu on every account's stream, as it stands when the
+/// The telemetry on the events stream (Windlet.Ui#50, #158): the menu on every account's stream, as it stands when the
 /// stream opens and each time it changes, so a page never shows a card taken or a node gone; every node's readings on the admin
 /// lane's, at most once a second a node. Neither is a fact: no id, never in the log, never for a node's credential or a stream
 /// filtered to one correlation.
 /// </summary>
-// Its tests run in parallel, each on an instance and a host of its own (spec#320): a watch reads until what it waits for is told and a
+// Its tests run in parallel, each on an instance and a host of its own (Windlet.Ui#193): a watch reads until what it waits for is told and a
 // quiet tail after it (Tail), so a busy machine only makes it longer. A test whose timing is what it proves runs alone ([NonParallelizable]).
 [TestFixture]
 [FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
@@ -75,7 +75,7 @@ public class LiveStreamTests
         compute = new[] { new { api = "cuda", version = "13.0" } }, utilisation_pct = 90, availability = new { state = "busy" }
     };
 
-    /// <summary>The card the watching account's own node reports, what its orders name by Model and own_models lists (spec#373).</summary>
+    /// <summary>The card the watching account's own node reports, what its orders name by Model and own_models lists (Windlet.Ui#234).</summary>
     private const string Model = "NVIDIA GeForce RTX 5090";
 
     /// <summary>The order's disk: less than the card's, market.own_disk_bytes, so what a placed order holds of a node's free disk is the test's to set.</summary>
@@ -296,7 +296,7 @@ public class LiveStreamTests
 
         var menus = Menus(await watching);
         Assert.That(menus.Select(DiskMost), Is.EqualTo(new long?[] { 200 * GiB, 197 * GiB, 153 * GiB, 10 * GiB }),
-            "told when the stream opens and each time a reading moves it, to the byte (spec#346): 197 is never read as 195");
+            "told when the stream opens and each time a reading moves it, to the byte (Windlet.Ui#217): 197 is never read as 195");
         Assert.That((Card(menus.Last()), ShortOfCard(menus.Last())), Is.EqualTo(((1, 0), "disk")), "10 GiB no longer holds the card's 50");
         Assert.That(ShortOfCard(menus.First()), Is.Empty);
     }
@@ -437,7 +437,7 @@ public class LiveStreamTests
         Assert.That(data.GetProperty("devices")[0].GetProperty("name").GetString(), Is.EqualTo("NVIDIA GeForce RTX 5090"));
         Assert.That(data.TryGetProperty("observed_at", out _), Is.True);
         var own = (await theirs).Where(e => e.Type() == LiveTelemetry.ReadingsType).ToList();
-        Assert.That(own, Has.Count.EqualTo(1), "its host hears its own node's readings, at most once a second (spec#280)");
+        Assert.That(own, Has.Count.EqualTo(1), "its host hears its own node's readings, at most once a second (Windlet.Ui#160)");
         var mine = own[0].Data.GetProperty("data");
         Assert.Multiple(() =>
         {
@@ -469,7 +469,7 @@ public class LiveStreamTests
 
         var refused = await agent.GetAsync($"/api/best/tenants/{account}/events/stream?type=NodeRegistered");
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a type of the admin lane's alone");
-        Assert.That(BestEvents.Types, Does.Contain(LiveTelemetry.ReadingsType), "an account's own nodes' readings are on its stream (spec#280)");
+        Assert.That(BestEvents.Types, Does.Contain(LiveTelemetry.ReadingsType), "an account's own nodes' readings are on its stream (Windlet.Ui#160)");
     }
 
     [Test]
@@ -565,7 +565,7 @@ public class LiveStreamTests
         Assert.That(view["node"]!.GetValue<string>(), Is.EqualTo(node["name"]!.GetValue<string>()));
         foreach (var (key, value) in view.Where(p => p.Key != "node"))
             Assert.That(value?.ToJsonString(), Is.EqualTo(node[key]?.ToJsonString()), $"{key} as get-node shows it");
-        Assert.That(view.Select(p => p.Key), Is.EquivalentTo(new[] { "settings_said", "node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "image_bound_bytes", "image_room_bytes", "free_disk_bytes", "download_bytes_per_second", "download_measured_at" }), "no sizes or floors: every card is the account's own (spec#373)");
+        Assert.That(view.Select(p => p.Key), Is.EquivalentTo(new[] { "settings_said", "node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "image_bound_bytes", "image_room_bytes", "free_disk_bytes", "download_bytes_per_second", "download_measured_at" }), "no sizes or floors: every card is the account's own (Windlet.Ui#234)");
     }
 
     [Test]
@@ -648,7 +648,7 @@ public class LiveStreamTests
         object Mine(string account) => new { devices = free.GetValueOrDefault(account) };
         static int? Devices(ILiveListener l) => l.Envelopes.TryRead(out var told) ? told!["data"]!["devices"]!.GetValue<int>() : null;
         Assert.That(live.TellMenu(whole, at, Mine), Is.True);
-        Assert.That((Devices(a), Devices(b), Devices(admin)), Is.EqualTo(((int?)2, (int?)0, (int?)3)), "each account its own nodes alone (spec#290), the admin lane every node");
+        Assert.That((Devices(a), Devices(b), Devices(admin)), Is.EqualTo(((int?)2, (int?)0, (int?)3)), "each account its own nodes alone (Windlet.Ui#170), the admin lane every node");
 
         free["acct-a"] = 1;
         Assert.That(live.TellMenu(whole, at.AddSeconds(1), Mine), Is.True);
@@ -702,7 +702,7 @@ public class LiveStreamTests
     public void An_accounts_stream_carries_and_describes_its_own_change_so_a_type_filter_may_name_it()
     {
         var change = new JsonObject { ["type"] = "AccountChanged", ["correlationid"] = "t-1", ["data"] = new JsonObject { ["event"] = "ApiKeyGenerated" } };
-        Assert.That(BestEvents.Passes(change, BestEvents.Types.ToHashSet(StringComparer.Ordinal), null), Is.True, "spec#246");
+        Assert.That(BestEvents.Passes(change, BestEvents.Types.ToHashSet(StringComparer.Ordinal), null), Is.True, "Windlet.Ui#136");
         Assert.That(BestEvents.Described, Does.Contain("AccountChanged (the account itself changed").And.Contain("get-settings and get-registry for TenantSettingSet").And.Contain("AccountClosed or TenantForgotten end the account").And.Contain("get-model-keys for ModelProviderKeySet"));
         Assert.That(BestEvents.Types.Distinct().Count(), Is.EqualTo(BestEvents.Types.Length));
         Assert.That(BestEvents.AdminTypes, Does.Not.Contain(BestEvents.AccountChanged), "the admin feed is never told it, so its lane does not offer it");

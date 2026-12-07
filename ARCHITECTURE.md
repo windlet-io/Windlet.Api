@@ -181,7 +181,7 @@ with a command but route it, and BEST allows no resource-style route.
 - What it counts, the bytes each order carried, is telemetry. Whether an order is listening is the node's fact, on the
   order's stream.
 
-## The image contract (spec#356)
+## The image contract (Windlet.Ui#219)
 
 An order's image is no component of ours: its author builds and pins it, and the platform drives it through a contract
 alone, never through what one image happens to do. The contract is versioned and written as JSON Schemas
@@ -191,7 +191,7 @@ alone, never through what one image happens to do. The contract is versioned and
   named `orders/<id>/`, unpacked under `/input/orders/<id>/`; `/output`, stored when the order ends; for an order with a
   `Port`, that port reached through the relay with a token the gateway checks.
 - **Training (1.0).** A line of standard output that is `windlet-training/1 ` and one JSON object
-  (`training-line.schema.json`) is charted live and read back by `get-job-logs`, and by `get-job-training` long after the logs are let go: Telemetry keeps those lines apart, for far longer (spec#388). A template that can continue from an earlier
+  (`training-line.schema.json`) is charted live and read back by `get-job-logs`, and by `get-job-training` long after the logs are let go: Telemetry keeps those lines apart, for far longer (Windlet.Ui#246). A template that can continue from an earlier
   run declares `resume`: args added after its own, with `{dir}` once, filled with `/input/orders/<id>`, and
   `resume_file`, the file an earlier output must hold to be continued, which `get-storage`'s `files_named` finds; each template that resumes names a file of its own, since a page offers the runs to continue by that name alone. A template says what its lines measure in `measures`: each name with a title, a sentence and which way is better, so a page or an agent reads a run in the template's words, never by knowing the template.
 - **Serving (1.0).** A server answers `POST /v1/chat/completions` on its port (`chat-request.schema.json`,
@@ -213,9 +213,9 @@ how fast a pull goes and how long it has left) reaches them pushed on the BEST e
 stands when it is read; the stream tells each change after it. Facts go with their place in the stream as their id;
 telemetry goes beside them with no id, never kept in the log, so a reconnect resumes from the facts and gets the telemetry
 again as it comes. The edge reads the telemetry back from the broker (each host its own queue on the exchange) and tells
-each stream what it may see: each account's own menu to that account (the public surface has no stream, spec#373), every node's
+each stream what it may see: each account's own menu to that account (the public surface has no stream, Windlet.Ui#234), every node's
 readings to the admin lane, and to an account alone
-the device each of its started orders runs on, naming the order and never the node, the host or the device (spec#279); and to a person's own streams, on their account's route or a workspace's, their workspaces with the work going on in each, as `list-workspaces` answers them, each time it changes (`Workspaces`, spec#379). A feature that shows a
+the device each of its started orders runs on, naming the order and never the node, the host or the device (Windlet.Ui#159); and to a person's own streams, on their account's route or a workspace's, their workspaces with the work going on in each, as `list-workspaces` answers them, each time it changes (`Workspaces`, Windlet.Ui#240). A feature that shows a
 number that moves (a rate, a remaining time, a share done) names, before it is built, the telemetry that carries it and the
 stream that tells it. A timer that reads a query again in a page is a sign of the tangle.
 

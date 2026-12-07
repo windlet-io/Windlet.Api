@@ -6,7 +6,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The menu lists no size, offer or filter (spec#373): every card is the account's own, ordered by its model, and counted by the floors
+/// The menu lists no size, offer or filter (Windlet.Ui#234): every card is the account's own, ordered by its model, and counted by the floors
 /// that card gives an order of it (<see cref="Placement.OwnCard"/>): its name matched whole, its device memory, and the job memory its node gives.
 /// </summary>
 public class CardFloorsTests
@@ -35,7 +35,7 @@ public class CardFloorsTests
     public void The_shipped_menu_lists_no_size_offer_filter_or_price_only_its_currency_and_the_most_disk()
     {
         var shipped = JsonNode.Parse(File.ReadAllText(Testbed.MenuPath()))!.AsObject();
-        Assert.That(shipped.Select(p => p.Key), Is.EquivalentTo(new[] { "currency", "max_disk_bytes" }), "no marketplace (spec#373)");
+        Assert.That(shipped.Select(p => p.Key), Is.EquivalentTo(new[] { "currency", "max_disk_bytes" }), "no marketplace (Windlet.Ui#234)");
         var menu = Menu.Load(Testbed.MenuPath());
         Assert.That((menu.Currency, menu.MaxDiskBytes), Is.EqualTo(("EUR", 500 * GiB)));
         Assert.That(JsonSerializer.Serialize(menu, Menu.Json), Does.Not.Contain("sizes").And.Not.Contain("offers").And.Not.Contain("price"));

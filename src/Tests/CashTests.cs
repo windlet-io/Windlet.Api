@@ -8,7 +8,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// An account's cash on the surface (behavioralstate/spec#203, its first slice): an administrator grants it and the account reads it,
+/// An account's cash on the surface (Windlet.Ui#96, its first slice): an administrator grants it and the account reads it,
 /// a grant counts once by its id, and a person or their agent says who the account's invoices name. Nothing is refused for lack of it yet.
 /// </summary>
 [TestFixture]

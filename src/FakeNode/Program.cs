@@ -16,8 +16,8 @@ namespace Windlet.FakeNode;
 /// also orders, as the account, two jobs at once by the whole cards' model (each holds that job memory: the pool holds one, so
 /// the second waits for the first to end though a card is free) and waits for both to end, then one by the MIG instance's
 /// model, which the market places on the MIG instance and not on a whole card listed before it, so one run proves the loop end
-/// to end on the account's own cards (spec#373). Its readings say a link of 1000 Mbit/s, as a node's system would, and no
-/// download speed, as a current node sends none (spec#373).
+/// to end on the account's own cards (Windlet.Ui#234). Its readings say a link of 1000 Mbit/s, as a node's system would, and no
+/// download speed, as a current node sends none (Windlet.Ui#234).
 ///
 /// Settings, by environment: WINDLET_URL (http://localhost:5180), WINDLET_PLATFORM_KEY (the dev key), WINDLET_ACCOUNT (the
 /// account, opened in Windlet.Accounting: scripts/fake-node.ps1 makes an e2e- one and cleans it up), WINDLET_EMAIL (its

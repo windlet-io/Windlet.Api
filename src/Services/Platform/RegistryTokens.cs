@@ -10,10 +10,10 @@ namespace Windlet.Services.Platform;
 public sealed record RegistryAccess(string Name, string[] Actions);
 
 /// <summary>
-/// The registry's tokens (spec#144, Docker token authentication): ES256, the key named by its RFC 7638 thumbprint, which the
+/// The registry's tokens (Windlet.Ui#44, Docker token authentication): ES256, the key named by its RFC 7638 thumbprint, which the
 /// registry finds in the JWKS it is given. An account is granted pull and push on the repositories under its own id and
 /// nothing else: a scope outside it is left out of the token, so the registry refuses what it asked. An administrator's agent
-/// key is granted pull and push on the platform's namespaces alone, the stacks (spec#154) and the Playground's images, and no
+/// key is granted pull and push on the platform's namespaces alone, the stacks (Windlet.Ui#53) and the Playground's images, and no
 /// account is ever granted anything there.
 /// </summary>
 public sealed class RegistryTokens

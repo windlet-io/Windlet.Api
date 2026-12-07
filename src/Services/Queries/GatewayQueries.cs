@@ -6,7 +6,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Services.Queries;
 
 /// <summary>
-/// What Windlet.Gateway reads with the platform's credential (spec#211): the node a caller's key may reach an order on, and whose a tunnel's
+/// What Windlet.Gateway reads with the platform's credential (Windlet.Ui#104): the node a caller's key may reach an order on, and whose a tunnel's
 /// key is. A key is asked by its hash and never leaves here otherwise; an order token is read from the X-Order-Token header, never from the
 /// address, so no access log between the gateway and here holds one. An order that does not exist and one the key does not open answer the
 /// same 404, so a stranger learns nothing of either; a store that cannot be read is a 503, on which the gateway fails shut.

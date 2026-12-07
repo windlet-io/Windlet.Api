@@ -53,14 +53,14 @@ public static partial class Testbed
         return (answer.GetProperty("access_token").GetString()!, answer.GetProperty("node").GetString()!, answer);
     }
 
-    /// <summary>The card an own node brings up unless a test names another: what run-job's Model orders by (spec#373).</summary>
+    /// <summary>The card an own node brings up unless a test names another: what run-job's Model orders by (Windlet.Ui#234).</summary>
     public const string OwnModel = "NVIDIA A100 80GB PCIe";
 
     /// <summary>An own node and the model an order by it names: its key, its name and the card's model.</summary>
     public sealed record OwnCard(string Key, string Node, string Model);
 
     /// <summary>
-    /// A node registered on the account with one card, its readings reported and, unless <paramref name="up"/> is false, up (spec#373, the private
+    /// A node registered on the account with one card, its readings reported and, unless <paramref name="up"/> is false, up (Windlet.Ui#234, the private
     /// fleet): what an order of the account names by Model. By default its free disk and host memory hold market.own_disk_bytes and
     /// market.own_job_memory_bytes many times over; a test names what it varies, the node's image bound and what it offers its jobs among them.
     /// </summary>

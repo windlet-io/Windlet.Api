@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "SendIdleNodeEmail",
-  "description": "Emails the people who run an account's machines that a node of theirs has been open with nothing to run since Since (spec#333): on a workspace its owner and its admins, each at their own address; on a person's own account, the person. The market's process manager sends it once for each idle stretch the market told; a person or an agent never does. Sends nothing to someone already emailed or refused for that stretch, to one with no address, or on an account closed. Produces: IdleNodeEmailedV1 for each email the provider accepted, IdleNodeEmailRejectedV1 for each it refused for good; nothing when the provider decided nothing.",
+  "description": "Emails the people who run an account's machines that a node of theirs has been open with nothing to run since Since (Windlet.Ui#204): on a workspace its owner and its admins, each at their own address; on a person's own account, the person. The market's process manager sends it once for each idle stretch the market told; a person or an agent never does. Sends nothing to someone already emailed or refused for that stretch, to one with no address, or on an account closed. Produces: IdleNodeEmailedV1 for each email the provider accepted, IdleNodeEmailRejectedV1 for each it refused for good; nothing when the provider decided nothing.",
   "type": "object",
   "properties": {
     "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The node's account, a person's or a workspace's. The route binds it." },

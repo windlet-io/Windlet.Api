@@ -9,7 +9,7 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// Where a validated command of the MARKET goes: to Windlet.Market's queue, as the component's own command (behavioralstate/spec#127).
+/// Where a validated command of the MARKET goes: to Windlet.Market's queue, as the component's own command (Windlet.Ui#27).
 /// The envelope is the component's (source <c>market</c>, the schema's dataschema, the platform's clock as its <c>time</c>) and
 /// the payload only the fields the component's schema declares. The edge writes what it alone knows after validation: an
 /// own card's floors at no price, who sent it, a node key's hash (the key is minted here and shown once). The market
@@ -151,7 +151,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new InvalidPayloadException("Image: this does not read as an image reference as Docker reads one: an optional registry (a host, its port), a lowercase path, a tag and a digest, such as ghcr.io/acme/train:1.2 or busybox@sha256:<hex>. Name the image as its registry lists it.", new { field = "Image" });
         var registry = ImageRegistry.Of(image);
         // The platform's own registry is no local one, even where it is on localhost (the testbed's): an account runs from it
-        // only what is under its own id, or a stack, a template or a server by the exact reference the catalogue pins (spec#154),
+        // only what is under its own id, or a stack, a template or a server by the exact reference the catalogue pins (Windlet.Ui#53),
         // and the node it is placed on is given a pull of that repository alone.
         var own = settings.Registry.Enabled && ImageRegistry.IsOn(image, settings.Registry.Host);
         var tenantId = Text(payload, "TenantId")!;
@@ -208,7 +208,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             await HeldSomewhereAsync(size, label, imageBytes, tenantId);
             payload["ImageBytes"] = imageBytes;
         }
-        // An own card has no price (spec#291): the account's machines are its own.
+        // An own card has no price (Windlet.Ui#171): the account's machines are its own.
         payload["PricePerSecond"] = 0d;
         payload["Asked"] = Placement.OwnOffer;
         payload["Accepted"] = new JsonArray(new JsonObject
@@ -224,10 +224,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     }
 
     /// <summary>
-    /// An order by its account's own card (spec#291, the private fleet): Model, a device name a node of the account on the market reports, as
+    /// An order by its account's own card (Windlet.Ui#171, the private fleet): Model, a device name a node of the account on the market reports, as
     /// get-menu's own_models lists them, whitespace and case aside. Its floors are that card's (<see cref="Placement.OwnCard"/>), with the disk
     /// <see cref="Placement.OwnDisk"/> says unless DiskBytes names another. Placed only on the account's own nodes, at no price. Refused, naming the account's own models, when none reports it; and, naming
-    /// market.own_job_memory_bytes and the node setting that raises it, when every node with the card gives its jobs less memory than one holds (spec#312).
+    /// market.own_job_memory_bytes and the node setting that raises it, when every node with the card gives its jobs less memory than one holds (Windlet.Ui#185).
     /// </summary>
     private async Task<(Size Floors, string Label)> OwnCardAsync(Menu setMenu, string model, string tenantId)
     {
@@ -248,7 +248,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     private static string Gib(long bytes) => (bytes / (double)(1L << 30)).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " GiB";
 
     /// <summary>
-    /// An image no node of the account's with the card pulls is refused at once, naming it (spec#163): the account's nodes on the market that
+    /// An image no node of the account's with the card pulls is refused at once, naming it (Windlet.Ui#62): the account's nodes on the market that
     /// hold a key and serve the card (<see cref="Placement.Serves"/>) each said their image bound, and every one is under the image's layers.
     /// With no such node at all, or nodes that cannot be read, the order is taken and waits as any other; market-pm places it only on a node
     /// that holds the image.
@@ -276,7 +276,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     public const int AnyPort = 1024;
 
     /// <summary>
-    /// The order's disk (spec#291): the DiskBytes it asks for, which may be less than the disk it would take, since the account's own machine
+    /// The order's disk (Windlet.Ui#171): the DiskBytes it asks for, which may be less than the disk it would take, since the account's own machine
     /// holds it or the order waits, saying disk, and no more than the menu's most; left out, the disk own_models states. Anything past its bound
     /// is refused by name, never clamped.
     /// </summary>
@@ -289,7 +289,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     }
 
     /// <summary>
-    /// The disk an order by an own card takes when it names none (market.own_disk_bytes, spec#308), refused by name, never clamped, when the
+    /// The disk an order by an own card takes when it names none (market.own_disk_bytes, Windlet.Ui#181), refused by name, never clamped, when the
     /// setting is more than the menu's most, since a node's disk helper makes none larger.
     /// </summary>
     public static long OwnCardDefaultDisk(long disk, long? most, string label)
@@ -300,7 +300,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     }
 
     /// <summary>
-    /// The disk an order by an own card names (spec#291): any amount up to the menu's most, or up to the disk it would take when the menu names no
+    /// The disk an order by an own card names (Windlet.Ui#171): any amount up to the menu's most, or up to the disk it would take when the menu names no
     /// most, since a node's disk helper makes none larger than the menu allows. Less than it would take is its own to ask: nothing is held to a price.
     /// </summary>
     public static long OwnCardDisk(long bytes, long disk, long? most, string label)
@@ -548,7 +548,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     }
 
     /// <summary>
-    /// One of a node's settings, or back to the machine's own (spec#273). Refused here when past its bounds, pinned by the machine's owner, on a
+    /// One of a node's settings, or back to the machine's own (Windlet.Ui#154). Refused here when past its bounds, pinned by the machine's owner, on a
     /// retired node, or on a node whose build takes none; what the machine can hold is the node's to check, and it says so in its readings.
     /// </summary>
     private async Task SetNodeSettingAsync(CloudEventRequest request, JsonObject payload)
@@ -588,7 +588,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <summary>
     /// The node's readings, to the readings exchange with the node's id and the time the edge took them: the market never sees
     /// them. A name no node of this account has is refused, as a fact's is; a broker that does not take them is a 503, and the
-    /// node's next report says the same. Answered with what the node acts on (spec#134): the build the platform wants it on, whether
+    /// node's next report says the same. Answered with what the node acts on (Windlet.Ui#34): the build the platform wants it on, whether
     /// its account lets it upgrade itself (<see cref="NodeUpgradeModes"/>), manual whenever the account's settings cannot be read, and
     /// why it is held from placement (<see cref="NodeContract"/>), null while it is served.
     /// </summary>

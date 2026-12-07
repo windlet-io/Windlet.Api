@@ -2,7 +2,7 @@ namespace Windlet.Contracts.Model.Platform;
 
 /// <summary>
 /// An account: a person's own (the Hanko user id is the tenant id), holding up to <see cref="MaxAgentKeys"/> agent keys, its nodes and what it ordered;
-/// or a workspace (<see cref="IsWorkspace"/>, spec#200), an account of its own that several people work in with their own credentials,
+/// or a workspace (<see cref="IsWorkspace"/>, Windlet.Ui#93), an account of its own that several people work in with their own credentials,
 /// which holds no key of its own yet.
 /// </summary>
 public sealed class Account
@@ -18,7 +18,7 @@ public sealed class Account
     /// <summary>A workspace's owner: the person who created it, or was handed it.</summary>
     public string? OwnerId { get; set; }
     public bool IsWorkspace => Kind == AccountKinds.Workspace;
-    /// <summary>The legal entity its invoices name (spec#203); null until it is set.</summary>
+    /// <summary>The legal entity its invoices name (Windlet.Ui#96); null until it is set.</summary>
     public BillingIdentity? Billing { get; set; }
 
     /// <summary>SHA-256 hex of the one key the account held before it could hold several, its <see cref="DefaultKeyId"/>. NEVER served.</summary>
@@ -80,7 +80,7 @@ public sealed class NodeRecord
     public string? KeyLabel { get; set; }
     /// <summary>registered (not brought up yet) | up (the market found it heard) | lost (the market found it silent past the bound).</summary>
     public string State { get; set; } = NodeStates.Registered;
-    /// <summary>What its account set of its settings, by name (spec#273). Null when that could not be read: the node is then told nothing.</summary>
+    /// <summary>What its account set of its settings, by name (Windlet.Ui#154). Null when that could not be read: the node is then told nothing.</summary>
     public IReadOnlyDictionary<string, long>? Settings { get; set; } = new Dictionary<string, long>();
     /// <summary>What it said of its settings in its latest readings (Windlet.Telemetry's). Null: nothing, its build takes none.</summary>
     public System.Text.Json.Nodes.JsonObject? SettingsSaid { get; set; }
@@ -101,21 +101,21 @@ public sealed class NodeRecord
     /// <summary>The nominal speed of the node's network interface, in megabits a second, as its latest readings said. Null: they said none. The administrators' alone.</summary>
     public long? LinkMbps { get; set; }
     public long? FreeDiskBytes { get; set; }
-    /// <summary>The most an order's image may take on the node, as its latest readings said (spec#163). Null: they said none, and it pulls any image.</summary>
+    /// <summary>The most an order's image may take on the node, as its latest readings said (Windlet.Ui#62). Null: they said none, and it pulls any image.</summary>
     public long? ImageBoundBytes { get; set; }
-    /// <summary>The room left for images on the disk the node's engine pulls to, past its disk floor, as its latest readings said (spec#215). Null: they said none. For telling: placement holds an image only to the bound.</summary>
+    /// <summary>The room left for images on the disk the node's engine pulls to, past its disk floor, as its latest readings said (Windlet.Ui#106). Null: they said none. For telling: placement holds an image only to the bound.</summary>
     public long? ImageRoomBytes { get; set; }
-    /// <summary>Whether the node is draining to upgrade itself, as its latest readings said (spec#134): no order is placed on it, the ones it runs run to their end.</summary>
+    /// <summary>Whether the node is draining to upgrade itself, as its latest readings said (Windlet.Ui#34): no order is placed on it, the ones it runs run to their end.</summary>
     public bool Draining { get; set; }
-    /// <summary>Whether the node offers an order a network, as its latest readings said (spec#211): an order that asks for one goes only to a node that does.</summary>
+    /// <summary>Whether the node offers an order a network, as its latest readings said (Windlet.Ui#104): an order that asks for one goes only to a node that does.</summary>
     public bool JobNetwork { get; set; }
-    /// <summary>Whether the node offers an order a port, as its latest readings said (spec#211), which it says while it holds its tunnel to the gateway: an order that asks for one goes only to a node that does.</summary>
+    /// <summary>Whether the node offers an order a port, as its latest readings said (Windlet.Ui#104), which it says while it holds its tunnel to the gateway: an order that asks for one goes only to a node that does.</summary>
     public bool JobPort { get; set; }
-    /// <summary>Whether the node takes what a job moves into /land as it runs, as its latest readings said (spec#218): an order that asks goes only to a node that does.</summary>
+    /// <summary>Whether the node takes what a job moves into /land as it runs, as its latest readings said (Windlet.Ui#108): an order that asks goes only to a node that does.</summary>
     public bool JobLand { get; set; }
-    /// <summary>The node's contract its latest readings spoke (spec#134), as the edge read it: null for readings kept before it said. Held or served by the API's NodeContract.</summary>
+    /// <summary>The node's contract its latest readings spoke (Windlet.Ui#34), as the edge read it: null for readings kept before it said. Held or served by the API's NodeContract.</summary>
     public int? Contract { get; set; }
-    /// <summary>The last build the node's installer put back because it did not come up, as its latest readings said (spec#134). Null: they said none.</summary>
+    /// <summary>The last build the node's installer put back because it did not come up, as its latest readings said (Windlet.Ui#34). Null: they said none.</summary>
     public string? FailedBuild { get; set; }
     /// <summary>Where a node of the fleet is on the market (<see cref="NodeStatuses"/>); null for a node registered on an account until it is closed or retired.</summary>
     public string? Status { get; set; }
@@ -123,12 +123,12 @@ public sealed class NodeRecord
     public string? TokenHash { get; set; }
     /// <summary>When the onboarding token stops working, while the node is onboarding.</summary>
     public DateTime? ExpiresAt { get; set; }
-    /// <summary>The person whose session or agent first sent onboard-node for it (spec#360): a workspace's member manages only the nodes they brought on. Null for one
+    /// <summary>The person whose session or agent first sent onboard-node for it (Windlet.Ui#223): a workspace's member manages only the nodes they brought on. Null for one
     /// registered by its operator, brought on by an administrator, or onboarded before it was kept.</summary>
     public string? BroughtOnBy { get; set; }
     public DateTime? OnboardedAt { get; set; }
     public DateTime? RetiredAt { get; set; }
-    /// <summary>Since when the market has said the node idle: open and up with no order placed on it for longer than market.idle_node_seconds (spec#333); null while it is not.</summary>
+    /// <summary>Since when the market has said the node idle: open and up with no order placed on it for longer than market.idle_node_seconds (Windlet.Ui#204); null while it is not.</summary>
     public DateTime? IdleSince { get; set; }
 
     /// <summary>Whether the market places on it: a node of the fleet once opened, a node registered on an account until it is closed.</summary>

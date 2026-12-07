@@ -9,7 +9,7 @@ public interface IPlatformLogsSubscription : IAsyncDisposable
 }
 
 /// <summary>
-/// The platform's own log lines read back live by this host (behavioralstate/spec#281): what every service of the platform logged,
+/// The platform's own log lines read back live by this host (Windlet.Ui#161): what every service of the platform logged,
 /// and what its nodes sent of their own, as the log collector published a copy of them beside the log store, so the admin Logs page
 /// follows new lines with no read again. Telemetry: read from now on, never replayed; a line missed here is still in the log store,
 /// and list-log-lines reads it.

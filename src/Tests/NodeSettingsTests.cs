@@ -6,7 +6,7 @@ using Windlet.Services.Platform;
 
 namespace Windlet.Tests;
 
-/// <summary>A node's settings set from the platform (spec#273): the account's agent sets one, the node is answered it with its readings and says what it runs on.</summary>
+/// <summary>A node's settings set from the platform (Windlet.Ui#154): the account's agent sets one, the node is answered it with its readings and says what it runs on.</summary>
 [TestFixture]
 public class NodeSettingsTests
 {

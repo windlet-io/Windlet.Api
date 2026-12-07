@@ -6,7 +6,7 @@ namespace Windlet.Services;
 public sealed record WorkspacePermission(string Key, string Description);
 
 /// <summary>
-/// The catalogue of what a workspace's roles may open, in code (spec#292, Remundo's <c>Permissions</c>). A command's schema names a key, so what a
+/// The catalogue of what a workspace's roles may open, in code (Windlet.Ui#172, Remundo's <c>Permissions</c>). A command's schema names a key, so what a
 /// caller cannot send is left out of their catalogue without a payload; a key not in this list opens nothing.
 /// </summary>
 public static class WorkspacePermissions
@@ -29,7 +29,7 @@ public static class WorkspacePermissions
 public sealed record WorkspaceSystemRole(string Id, string Name, string Description, IReadOnlySet<string> Permissions);
 
 /// <summary>
-/// The locked system roles and who may give which (spec#292, Remundo's <c>ClientRoles</c>). The role is read from the person's Member document on
+/// The locked system roles and who may give which (Windlet.Ui#172, Remundo's <c>ClientRoles</c>). The role is read from the person's Member document on
 /// every request, so a change holds from their next call, for their session and for their agents' keys alike. A person's own account holds every key.
 /// </summary>
 public static class WorkspaceSystemRoles

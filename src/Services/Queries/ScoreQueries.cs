@@ -7,7 +7,7 @@ using Windlet.Services.Storage;
 namespace Windlet.Services.Queries;
 
 /// <summary>
-/// The account's model scores (spec#395): each order of a scorer, the file it scored, the evaluation file it scored it on and
+/// The account's model scores (Windlet.Ui#253): each order of a scorer, the file it scored, the evaluation file it scored it on and
 /// the measures of the one training line it printed, read back from Windlet.Telemetry as get-job-training does. A score is
 /// telemetry the scorer printed, never an event: this reads the orders and their lines and records nothing.
 /// </summary>

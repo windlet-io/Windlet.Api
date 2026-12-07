@@ -20,7 +20,7 @@ public class WellKnownController(AppSettings settings) : ControllerBase
 {
     /// <summary>The platform: every account's surface, one tenant each.</summary>
     public const string ServiceId = "io.windlet.platform";
-    /// <summary>The administrators' lane (spec#129): the platform tenant's route, opened by an administrator's credential.</summary>
+    /// <summary>The administrators' lane (Windlet.Ui#29): the platform tenant's route, opened by an administrator's credential.</summary>
     public const string AdminServiceId = "io.windlet.admin";
     /// <summary>The admin manifest's path segment: <c>/.well-known/best/admin</c>.</summary>
     public const string AdminManifestId = "admin";
@@ -112,7 +112,7 @@ public class WellKnownController(AppSettings settings) : ControllerBase
     }
 
     /// <summary>
-    /// The admin manifest (spec#129): the platform tenant's route as the administrators' lane, and the admin device flow that
+    /// The admin manifest (Windlet.Ui#29): the platform tenant's route as the administrators' lane, and the admin device flow that
     /// gets an administrator's agent its key. The literal segment wins over a tenant's id.
     /// </summary>
     [HttpGet("~/.well-known/best/" + AdminManifestId)]

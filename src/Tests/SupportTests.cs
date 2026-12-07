@@ -6,7 +6,7 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The support thread on the surface (behavioralstate/spec#230): a person or their agent writes, an administrator or their agent reads who
+/// The support thread on the surface (Windlet.Ui#120): a person or their agent writes, an administrator or their agent reads who
 /// waits and answers, each on their own lane, and what the person reads never names who answered.
 /// </summary>
 [TestFixture]

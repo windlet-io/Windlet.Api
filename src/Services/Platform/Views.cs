@@ -14,9 +14,9 @@ public static class Views
     public static object Order(Order o) => Order(o, null);
 
     /// <summary>
-    /// An order as get-orders shows it, with what it waits for while it is queued (spec#272); null once it is not, or where the caller did not work it out.
-    /// What ran (its image and the inputs it named, never its args) and who sent it are served as the read model holds them (spec#369), and the machine and card it
-    /// was placed on when that node is the account's own (spec#372); another account's node, which only an order taken before spec#373 could
+    /// An order as get-orders shows it, with what it waits for while it is queued (Windlet.Ui#153); null once it is not, or where the caller did not work it out.
+    /// What ran (its image and the inputs it named, never its args) and who sent it are served as the read model holds them (Windlet.Ui#230), and the machine and card it
+    /// was placed on when that node is the account's own (Windlet.Ui#233); another account's node, which only an order taken before Windlet.Ui#234 could
     /// have run on, stays opaque.
     /// </summary>
     public static object Order(Order o, IReadOnlyList<string>? waitsFor, DateTime? outputExpiresAt = null) => new
@@ -60,14 +60,14 @@ public static class Views
     /// <summary>Whether an order waits for a node: queued and placed on none, since a placed order reads queued until its node pulls.</summary>
     public static bool Waiting(Order o) => o.Phase == OrderPhases.Queued && o.NodeId is null;
 
-    /// <summary>The size an order taken before spec#373 by size names: none on any other, which names what it <c>asked</c> for instead.</summary>
+    /// <summary>The size an order taken before Windlet.Ui#234 by size names: none on any other, which names what it <c>asked</c> for instead.</summary>
     public static string? SizeOf(Order o) => o.Asked is null ? o.Size : null;
 
     /// <summary>
-    /// An order's receipt: by one of the account's own cards, asked and offer own with the card's model; taken before spec#373 by size, the size,
-    /// its price, the currency and the disk; by an offer or a filter (spec#252), what it asked for and
+    /// An order's receipt: by one of the account's own cards, asked and offer own with the card's model; taken before Windlet.Ui#234 by size, the size,
+    /// its price, the currency and the disk; by an offer or a filter (Windlet.Ui#141), what it asked for and
     /// the offers it accepts at the prices they had when it was queued, with the highest as its price, the one the cap holds, until its
-    /// placement sets one (spec#253, #254). Placed on a node of its own account's, its price is 0 (spec#293).
+    /// placement sets one (Windlet.Ui#142, #254). Placed on a node of its own account's, its price is 0 (Windlet.Ui#173).
     /// </summary>
     public static object Receipt(Order o) => o.Asked is { } asked
         ? new
@@ -137,7 +137,7 @@ public static class Views
 
     /// <summary>
     /// What a node's readings give of get-node's node, as <see cref="Node"/> shows them with those readings joined in: told to the node's
-    /// own account's streams (spec#280). Never its state or status, which facts move.
+    /// own account's streams (Windlet.Ui#160). Never its state or status, which facts move.
     /// </summary>
     public static JsonObject NodeReadingsView(NodeReadings r)
     {
@@ -245,7 +245,7 @@ public static class Views
     }
 
     /// <summary>
-    /// What one job ran and costs: an ended order's metering when the market metered it (spec#201: its node ending it after its start
+    /// What one job ran and costs: an ended order's metering when the market metered it (Windlet.Ui#94: its node ending it after its start
     /// bills nothing); otherwise from its start to its end (a running one up to now), at its receipt's price, factor 1 (a job has
     /// its device to itself). Not started: nothing.
     /// </summary>
@@ -257,13 +257,13 @@ public static class Views
         return (seconds, Math.Round(seconds * ChargedPerSecond(o), 6));
     }
 
-    /// <summary>What the account reads an ended order ended for: its reason, and when its node ended it after its start, in words that it was not the order's fault and was not billed (spec#201, decision 14).</summary>
+    /// <summary>What the account reads an ended order ended for: its reason, and when its node ended it after its start, in words that it was not the order's fault and was not billed (Windlet.Ui#94, decision 14).</summary>
     public const string NotBilled = "the node was at fault, not the order, so nothing was billed";
 
     public static string? ReasonOf(Order o) => o.MeteredCause == "node" ? (o.Reason is { Length: > 0 } reason ? $"{reason}; {NotBilled}" : NotBilled) : o.Reason;
 
     /// <summary>The seconds billed and the cost of an order the market metered at its end; null for one it did not.</summary>
-    /// <summary>What a second of the order costs: nothing once it is placed on a node of its own account's, however it was ordered (spec#293), else its receipt's price.</summary>
+    /// <summary>What a second of the order costs: nothing once it is placed on a node of its own account's, however it was ordered (Windlet.Ui#173), else its receipt's price.</summary>
     public static double ChargedPerSecond(Order o) => OnOwnNode(o) ? 0 : o.PricePerSecond;
 
     private static bool OnOwnNode(Order o) => o.NodeTenantId is { } nodeTenant && string.Equals(nodeTenant, o.AccountId, StringComparison.Ordinal);
@@ -274,9 +274,9 @@ public static class Views
     /// <summary>
     /// get-usage: each job from its start to its end (a running one up to now, never past it, whatever window is asked), at its
     /// receipt's price (for an order by an offer or a filter, the price of the offer it was placed as, named with its model;
-    /// spec#254), factor 1, or by its metering once ended (a window that cuts the run takes its share of it); its cause;
+    /// Windlet.Ui#143), factor 1, or by its metering once ended (a window that cuts the run takes its share of it); its cause;
     /// totals by currency; the cap, whose held counts a queued order by an offer or a filter at its highest accepted price and a
-    /// placed one at its offer's. And the team view (spec#294): each of the account's own nodes, given with every order that ran on it
+    /// placed one at its offer's. And the team view (Windlet.Ui#174): each of the account's own nodes, given with every order that ran on it
     /// whoever's (<paramref name="own"/>; null when they could not be read), with each card's run time in the window from those orders
     /// (the facts, never readings; the cards themselves as the node last reported them) and, for a window with a from, the share of it
     /// each card was busy; and each member, as the workspace lists them (<paramref name="emails"/>; null when they could not be read),
@@ -399,7 +399,7 @@ public static class Views
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("holder:" + accountId)))[..8].ToLowerInvariant();
 
     /// <summary>
-    /// The menu as get-menu answers it (spec#373): the account's own cards (own_models), what an order may ask of its box, how long its
+    /// The menu as get-menu answers it (Windlet.Ui#234): the account's own cards (own_models), what an order may ask of its box, how long its
     /// inputs may take, and that no order is charged, since every one runs on the account's own cards at no price; the currency stays, for the
     /// hidden cash.
     /// </summary>

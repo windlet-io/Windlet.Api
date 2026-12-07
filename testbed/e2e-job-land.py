@@ -1,8 +1,8 @@
-"""AN ORDER THAT LANDS ITS RESULTS (spec#218): through the API, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.Accounting and market-pm.
+"""AN ORDER THAT LANDS ITS RESULTS (Windlet.Ui#108): through the API, Windlet.Market, Windlet.Synchroniser, Windlet.Telemetry, Windlet.Accounting and market-pm.
 
 A throwaway account is onboarded and keyed through the bus, and a node of its own that does not offer landing is brought up, which this
 lane plays with its key; its registration is told on the account's stream as NodeChanged by name alone, which the node's own key, reading
-its stream, never reads (spec#246). An order that asks for Land is left queued by market-pm on that node. A second node comes up saying JobLand:
+its stream, never reads (Windlet.Ui#136). An order that asks for Land is left queued by market-pm on that node. A second node comes up saying JobLand:
 get-nodes says it lands, the order is placed on that node alone and the JobPlaced it hears says land. The node, as a real one
 does for each file its job renames into /land, sends begin-job-landing, PUTs the bytes to the one signed url and sends complete-job-landing:
 the file is the account's object landed/<order>/<name>, counted on get-job-output and told on the stream as ResultLanded, with no url on
@@ -190,7 +190,7 @@ if [e["data"] for e in told] != [{"node": "e2e-land-none", "event": "NodeRegiste
 s, r = http("GET", f"{API}/api/best/tenants/{owner}/events?type=NodeChanged&correlationid={plain_id}", headers={"X-Api-Key": plain_key})
 if s != 200 or not isinstance(r, dict) or r.get("events"):
     fail(f"the node's own key did not read its stream without its account's NodeChanged, which is not addressed to it: {s} {str(r)[:300]}")
-print("ok: the account's stream tells its node registered as NodeChanged, by name alone and not to the node (spec#246)")
+print("ok: the account's stream tells its node registered as NodeChanged, by name alone and not to the node (Windlet.Ui#136)")
 
 order = run_job(owner, owner_key, True)
 time.sleep(5)

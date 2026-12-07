@@ -2,7 +2,7 @@ using Windlet.Services.Platform;
 
 namespace Windlet.Tests;
 
-/// <summary>An account's node.upgrades held for its nodes' readings (spec#134), and never held from a read its set-setting overtook.</summary>
+/// <summary>An account's node.upgrades held for its nodes' readings (Windlet.Ui#34), and never held from a read its set-setting overtook.</summary>
 [TestFixture]
 public class NodeUpgradeModesTests
 {

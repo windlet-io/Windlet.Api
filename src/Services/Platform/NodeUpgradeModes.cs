@@ -3,7 +3,7 @@ using Windlet.Contracts;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// Each account's node.upgrades as its nodes' readings are answered with it (spec#134): read from the account's settings and held for
+/// Each account's node.upgrades as its nodes' readings are answered with it (Windlet.Ui#34): read from the account's settings and held for
 /// <see cref="Hold"/>, so the store is read at the accounts' pace, never at the readings'. A read that fails answers manual and is not
 /// held; set-setting forgets what is held for its account, so its nodes are told the new choice at their next readings, and a read
 /// that was in flight when it forgot is answered but not held, since it may have read the choice before.

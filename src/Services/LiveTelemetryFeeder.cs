@@ -20,9 +20,9 @@ namespace Windlet.Services;
 /// <see cref="Gather"/>, so a burst is one read. A fact asks for the platform index to be refreshed before the read (taken
 /// atomically, so none is lost to a read already gathering): the Synchroniser told the fact once it had written it, but its write
 /// waits for no refresh. A reading asks for a read <see cref="Settle"/> later and once more after <see cref="Confirm"/>, since
-/// the telemetry index shows a write only after its refresh. Each reading is told to its node's own account as get-node shows it (spec#280). Each order's logs read back off the logs exchange are told to its
-/// account as they land (spec#281), and each agent key's use read back off the key uses exchange to its account, the key named as
-/// get-account names it, read only when a stream of the account listens here and the key's last was told a minute ago (spec#284). A read the store could not answer is never told, and is tried
+/// the telemetry index shows a write only after its refresh. Each reading is told to its node's own account as get-node shows it (Windlet.Ui#160). Each order's logs read back off the logs exchange are told to its
+/// account as they land (Windlet.Ui#161), and each agent key's use read back off the key uses exchange to its account, the key named as
+/// get-account names it, read only when a stream of the account listens here and the key's last was told a minute ago (Windlet.Ui#164). A read the store could not answer is never told, and is tried
 /// again after <see cref="Reopen"/>; so is a refresh that failed, by the next reads and at most <see cref="RefreshTries"/> times
 /// a fact. Only a fact's read and those retries refresh, at most one a <see cref="Gather"/> per host.
 /// </summary>
@@ -42,7 +42,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
 
     private readonly Channel<bool> _moved = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private int _refresh;
-    /// <summary>The accounts the facts since the last read concern (spec#382), and whether one named none, or facts may have been missed: then everyone listening is read.</summary>
+    /// <summary>The accounts the facts since the last read concern (Windlet.Ui#242), and whether one named none, or facts may have been missed: then everyone listening is read.</summary>
     private readonly HashSet<string> _concerned = new(StringComparer.Ordinal);
     private bool _everyone;
     private readonly Dictionary<string, (string Offer, long? FreeDisk)> _offers = new(StringComparer.Ordinal);
@@ -141,7 +141,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         });
     }
 
-    /// <summary>Each order's new log lines, read back off the logs exchange, told to its account as they land (spec#281).</summary>
+    /// <summary>Each order's new log lines, read back off the logs exchange, told to its account as they land (Windlet.Ui#161).</summary>
     private async Task LogsAsync(CancellationToken ct)
     {
         if (!logs.IsOn) return;
@@ -152,7 +152,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         });
     }
 
-    /// <summary>The platform's own new log lines, read back off the platform logs exchange, told to the admin lane's streams (spec#281).</summary>
+    /// <summary>The platform's own new log lines, read back off the platform logs exchange, told to the admin lane's streams (Windlet.Ui#161).</summary>
     private async Task PlatformLogsAsync(CancellationToken ct)
     {
         if (!platformLogs.IsOn) return;
@@ -208,7 +208,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 live.ForgetNode(id);
     }
 
-    /// <summary>The started orders not yet ended, by the node they run on: whose device readings go to their account (spec#279).</summary>
+    /// <summary>The started orders not yet ended, by the node they run on: whose device readings go to their account (Windlet.Ui#159).</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<Order>> Running(IEnumerable<Order> placed) => placed
         .Where(o => o.StartedAt is not null && o.EndedAt is null && o.NodeId is not null && o.Device is not null)
         .GroupBy(o => o.NodeId!, StringComparer.Ordinal)
@@ -235,7 +235,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     }
 
     /// <summary>
-    /// Tells the people listening whose workspaces the facts concern (spec#379, #382): the people of each account concerned who listen
+    /// Tells the people listening whose workspaces the facts concern (Windlet.Ui#240, #382): the people of each account concerned who listen
     /// on this host, or everyone listening when a fact named no account; each workspace's work read once, whoever of its people listen.
     /// False when a read failed, so what it concerned is read again.
     /// </summary>
@@ -275,7 +275,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         _ = Task.Delay(after, clock, ct).ContinueWith(_ => Moved(), ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
 
     /// <summary>
-    /// Whether a node's readings change what its account's own_models says since its last (spec#291): what the menu is read from, and
+    /// Whether a node's readings change what its account's own_models says since its last (Windlet.Ui#171): what the menu is read from, and
     /// nothing a reading moves every time, a device's name among it, since own_models lists a card by its name. Its free disk, the last
     /// and this one, counts as <see cref="Placement.Count"/> weighs it: by the orders of market.own_disk_bytes it holds after the disk the
     /// node's orders hold now (as the last read of the menu saw them; a fact that moves them is read anyway), never more than the node has

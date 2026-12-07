@@ -10,7 +10,7 @@ namespace Windlet.Api.Controllers;
 /// <summary>
 /// THE PUBLIC SURFACE. Route base: /api/best/public, the service the root manifest declares with
 /// <c>"authentication": { "type": "none" }</c>. It answers without a credential what a person should hear before they approve an
-/// agent: queries alone, since the menu is an account's own (spec#373). An agent obtains its credential at the device authorization
+/// agent: queries alone, since the menu is an account's own (Windlet.Ui#234). An agent obtains its credential at the device authorization
 /// endpoint, which is not a BEST operation, and nothing of an account is ever served here.
 /// </summary>
 [AllowAnonymous]

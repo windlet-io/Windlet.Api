@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The platform's settings on the admin lane (spec#148): an administrator reads every setting with its default and bounds,
+/// The platform's settings on the admin lane (Windlet.Ui#47): an administrator reads every setting with its default and bounds,
 /// sets one, and every account reads the new value where it applies, with no deploy. The registry quota is the first.
 /// </summary>
 [TestFixture]
@@ -195,7 +195,7 @@ public class PlatformSettingsTests
             Assert.That(categoryOf["funding.min_top_up"], Is.EqualTo("Funding"));
             Assert.That(categoryOf["console.model"], Is.EqualTo("Console"));
             Assert.That(categoryOf["jobs.allowed_sites"], Is.EqualTo("Jobs"));
-            Assert.That(categoryOf.Keys, Has.None.StartsWith("price.").And.None.StartsWith("size."), "no price or size setting since spec#373");
+            Assert.That(categoryOf.Keys, Has.None.StartsWith("price.").And.None.StartsWith("size."), "no price or size setting since Windlet.Ui#234");
             Assert.That(categoryOf.Values, Has.None.EqualTo("General"), "a new setting's first name part is given a category");
         });
     }

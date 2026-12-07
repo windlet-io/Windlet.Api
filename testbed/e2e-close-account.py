@@ -1,4 +1,4 @@
-"""A PERSON'S ACCOUNT CLOSES (spec#176): through Windlet.Accounting and Windlet.Synchroniser, on the real stores.
+"""A PERSON'S ACCOUNT CLOSES (Windlet.Ui#72): through Windlet.Accounting and Windlet.Synchroniser, on the real stores.
 
 One throwaway account is onboarded and keyed through the bus, and its agent sets a setting, so the read model holds more of it than
 the account itself. Its close is put on Accounting's queue, where the API routes the person's `close-account` (only a signed-in person

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RecordCashTakenBack",
-  "description": "A refund or a dispute's withdrawal the provider told, relayed from its verified webhook (behavioralstate/spec#203), once per Ref; it can leave the balance negative. Produces: CashTakenBackV1.",
+  "description": "A refund or a dispute's withdrawal the provider told, relayed from its verified webhook (Windlet.Ui#96), once per Ref; it can leave the balance negative. Produces: CashTakenBackV1.",
   "type": "object",
   "properties": {
     "TenantId": {

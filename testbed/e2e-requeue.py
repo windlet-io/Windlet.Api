@@ -1,11 +1,11 @@
-"""AN ORDER ITS NODE FAILS, PLACED AGAIN ON ANOTHER (spec#160): through the API, Windlet.Market, Windlet.Synchroniser and market-pm.
+"""AN ORDER ITS NODE FAILS, PLACED AGAIN ON ANOTHER (Windlet.Ui#59): through the API, Windlet.Market, Windlet.Synchroniser and market-pm.
 
 A throwaway account is onboarded and keyed through the bus, and two nodes of its own are registered and brought up, which this
 lane plays with their keys. Its order is placed by market-pm, not by the lane, on one of them; that node tells JobFailed before
 the job starts, for one of a node's own reasons ("the node that ran it was restarted"). The market queues it again as attempt 2:
 get-orders shows it queued with the first attempt and its reason (never the node), the node that failed it is told JobStopping on
 its events, and market-pm places it on the other node, never the same one. That node runs it to JobFinished, and the order ends
-finished on attempt 2, its end metered once (spec#201): RunMetered on the account's stream with its cause and no node, and
+finished on attempt 2, its end metered once (Windlet.Ui#94): RunMetered on the account's stream with its cause and no node, and
 get-usage billing it from that metering. Free, under a minute.
 
     python Windlet.Api/testbed/e2e-requeue.py           (KEEP=1 leaves the account standing)
@@ -92,7 +92,7 @@ def keyed_node(tenant, name):
 
 
 def readings(tenant, name, key):
-    # SmallestSize as a node of an earlier release still sends it: ignored (spec#255), so the small order is placed on the A100 all the same.
+    # SmallestSize as a node of an earlier release still sends it: ignored (Windlet.Ui#144), so the small order is placed on the A100 all the same.
     device = {"id": "GPU-e2e-0", "vendor": "nvidia", "name": "NVIDIA A100 80GB PCIe", "memory": {"total_bytes": 80 << 30, "free_bytes": 80 << 30},
               "compute": [{"api": "cuda", "version": "13.0"}], "slicing": "none", "isolation": "user-namespace", "availability": {"state": "free"}}
     command(tenant, "report-readings", "ReportReadings", {"TenantId": tenant, "Node": name, "Driver": "580.95", "Contract": 2, "Devices": [device],

@@ -1,4 +1,4 @@
-# The testbed's payment keys (spec#203), placed by the person who made them, in a terminal of their own: asked for masked, refused
+# The testbed's payment keys (Windlet.Ui#96), placed by the person who made them, in a terminal of their own: asked for masked, refused
 # unless test-mode, kept as user environment variables under names nothing reads but Start-Component (components.ps1), which hands
 # each to the one component that uses it. Never in a file of a repository, never printed, never on a command line.
 #

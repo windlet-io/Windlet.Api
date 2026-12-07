@@ -10,7 +10,7 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// The commands the edge answers itself with the payment provider (spec#203): a payment page's link, a portal's link. They append nothing: what is bought is
+/// The commands the edge answers itself with the payment provider (Windlet.Ui#96): a payment page's link, a portal's link. They append nothing: what is bought is
 /// the provider's word alone, on the webhook. Refused in words first: a top-up needs the billing identity it invoices, whole cents and the platform's bounds.
 /// </summary>
 public sealed class PaymentCommands(IAccountStore store, Menu menu, CommandAnswers answers, AppSettings settings, ILogger<PaymentCommands> logger, IPaymentProvider? provider = null) : IMessageSender

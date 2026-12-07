@@ -9,7 +9,7 @@ using Windlet.Services;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The admin lane (spec#129): the platform tenant's route opened by an administrator's own session or their agent's admin key,
+/// The admin lane (Windlet.Ui#29): the platform tenant's route opened by an administrator's own session or their agent's admin key,
 /// and the admin device flow that gets the agent that key. The route picks the lane, the credential opens it: neither lane's
 /// credential opens the other's route, and approving an agent stays the administrator's own act.
 /// </summary>
@@ -272,7 +272,7 @@ public class AdminLaneTests
     }
 
     [Test]
-    [NonParallelizable] // it changes a process-wide static the other fixtures read (spec#320)
+    [NonParallelizable] // it changes a process-wide static the other fixtures read (Windlet.Ui#193)
     public async Task An_administrators_agent_reads_the_admin_feed_and_its_stream_ends_when_its_key_is_revoked()
     {
         var was = Api.Controllers.EventsController.KeepAlive;

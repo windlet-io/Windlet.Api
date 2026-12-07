@@ -373,7 +373,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             throw new PlatformUnavailableException("The output is deleted but its order does not say so yet: read get-job-output in a moment.");
     }
 
-    // ── how long it is kept (spec#390) ──
+    // ── how long it is kept (Windlet.Ui#248) ──
 
     /// <summary>The longest set-expiry keeps an item ahead, as storage.keep_days's own bound.</summary>
     public const int ExpiryMostDays = 3650;
@@ -431,7 +431,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
     }
 
     /// <summary>
-    /// A person's name for one file of an order's stored output, a model it trained (spec#394), or Name left out or blank to give the file back
+    /// A person's name for one file of an order's stored output, a model it trained (Windlet.Ui#252), or Name left out or blank to give the file back
     /// the name made from its order. The market records it on the order; the answer is the name get-storage now gives it.
     /// </summary>
     private async Task NameModelAsync(CloudEventRequest request, JsonObject data)
@@ -529,7 +529,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
 
     /// <summary>
     /// For the node an order runs on: one presigned PUT for one file its job moved into /land, under the order's own prefix of the ordering
-    /// account, with its size signed in (spec#218). The url stays with the node: it is on no event and in no log.
+    /// account, with its size signed in (Windlet.Ui#108). The url stays with the node: it is on no event and in no log.
     /// </summary>
     private async Task BeginLandingAsync(CloudEventRequest request, JsonObject data)
     {
@@ -680,7 +680,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
 
     /// <summary>
     /// What the market is told of a stored output: its bytes, the node's listing and, for an archive other than an output.tar.gz,
-    /// its name, so the market records where each file begins (spec#389).
+    /// its name, so the market records where each file begins (Windlet.Ui#247).
     /// </summary>
     private static JsonObject StoreOutput(Order order, UploadRecord record, long bytes, JsonNode files, bool truncated, int seconds)
     {

@@ -76,10 +76,10 @@ public class Program
         builder.Services.AddSingleton<IEventFeed, Windlet.Bus.RabbitMq.StreamEventFeed>();
         // A node's readings are telemetry: published to the readings exchange for Windlet.Telemetry, never to a queue.
         builder.Services.AddSingleton<IReadingsBus, Windlet.Bus.RabbitMq.RabbitMqReadingsBus>();
-        // And read back, every host its own queue, so the streams carry the readings and the menu live (behavioralstate/spec#151, #158).
+        // And read back, every host its own queue, so the streams carry the readings and the menu live (Windlet.Ui#50, #158).
         builder.Services.AddSingleton<IReadingsFeed, Windlet.Bus.RabbitMq.RabbitMqReadingsFeed>();
         builder.Services.AddSingleton<ILogsBus, Windlet.Bus.RabbitMq.RabbitMqLogsBus>();
-        // And read back, every host its own queue, so an order's page follows its new lines on the stream (behavioralstate/spec#281).
+        // And read back, every host its own queue, so an order's page follows its new lines on the stream (Windlet.Ui#161).
         builder.Services.AddSingleton<ILogsFeed, Windlet.Bus.RabbitMq.RabbitMqLogsFeed>();
         builder.Services.AddSingleton<IKeyUseBus, Windlet.Bus.RabbitMq.RabbitMqKeyUseBus>();
         builder.Services.AddSingleton<IKeyUsesFeed, Windlet.Bus.RabbitMq.RabbitMqKeyUsesFeed>();
@@ -90,7 +90,7 @@ public class Program
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddHostedService<EdgePulse>();
         builder.Services.AddSingleton(_ => Menu.Load(Path.IsPathRooted(settings.MenuPath) ? settings.MenuPath : Path.Combine(AppContext.BaseDirectory, settings.MenuPath)));
-        // The image contract (spec#356), read once as the host starts: a version without its schemas stops it here.
+        // The image contract (Windlet.Ui#219), read once as the host starts: a version without its schemas stops it here.
         var contracts = TemplateContract.LoadAll(Path.Combine(AppContext.BaseDirectory, TemplateContract.Folder));
         // The catalogue too, read as the host starts: one an order could not take as it is stops it here, naming every fault.
         builder.Services.AddSingleton(StackCatalogue.Load(Path.IsPathRooted(settings.StacksPath) ? settings.StacksPath : Path.Combine(AppContext.BaseDirectory, settings.StacksPath)));

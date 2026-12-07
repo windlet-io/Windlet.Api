@@ -12,7 +12,7 @@ using Windlet.Services.Queries;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The platform's stacks (spec#154): ready images with an open model baked in, listed to a signed-in account alone, run by the
+/// The platform's stacks (Windlet.Ui#53): ready images with an open model baked in, listed to a signed-in account alone, run by the
 /// exact reference the catalogue pins, pulled only by the node an order of one is placed on, and pushed only by an
 /// administrator's agent key. No account, signed in or not, is ever granted the stacks namespace.
 /// </summary>
@@ -153,7 +153,7 @@ public class StackTests
         var template = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates"))).GetProperty("templates").EnumerateArray().Single(t => t.GetProperty("image").GetString() == Image);
 
         Assert.That((template.GetProperty("title").GetString(), template.GetProperty("image").GetString(), template.GetProperty("memory_bytes").GetInt64()),
-            Is.EqualTo(("Qwen2.5-Coder-7B-Instruct", Image, 8L * 1024 * 1024 * 1024)), "the stack's device memory, to pick an own card by (spec#373)");
+            Is.EqualTo(("Qwen2.5-Coder-7B-Instruct", Image, 8L * 1024 * 1024 * 1024)), "the stack's device memory, to pick an own card by (Windlet.Ui#234)");
         Assert.That(template.TryGetProperty("size", out _), Is.False);
         Assert.That(template.GetProperty("args").EnumerateArray().Single().GetString(), Is.EqualTo("Write a test."));
         Assert.That((await _http.GetAsync("/api/best/public/queries/get-templates")).StatusCode, Is.Not.EqualTo(HttpStatusCode.OK), "not on the public surface");
@@ -240,7 +240,7 @@ public class StackTests
     {
         var servers = StackCatalogue.Load(Testbed.StacksPath()).Servers;
         var adapters = servers.Where(s => s.Loads == "adapter.json").ToList();
-        Assert.That(adapters, Has.Count.EqualTo(1), "spec#340: what Windlet.Training's fine-tune and planted-bugs write beside adapter.pt");
+        Assert.That(adapters, Has.Count.EqualTo(1), "Windlet.Ui#211: what Windlet.Training's fine-tune and planted-bugs write beside adapter.pt");
         Assert.That(adapters[0].Args, Is.EqualTo(new[] { "--adapter", "{file}" }));
     }
 
@@ -508,12 +508,12 @@ public class StackTests
         var patience = couch.Arguments!.Single(a => a.Flag == "--patience");
         Assert.That((dropout.Type, couch.DefaultOf(dropout), dropout.Min, dropout.Max), Is.EqualTo(("number", "0.2", 0d, 0.5)), "Windlet.Training 0.3.0's train.py refuses more than 0.5");
         Assert.That((decay.Type, couch.DefaultOf(decay), decay.Min, decay.Max), Is.EqualTo(("number", "0.1", 0d, 0.5)));
-        Assert.That((patience.Type, couch.DefaultOf(patience), patience.Min, patience.Max), Is.EqualTo(("integer", "5", 0d, 50d)), "five evaluations, 500 steps, are wider than the noise between two (spec#362)");
+        Assert.That((patience.Type, couch.DefaultOf(patience), patience.Min, patience.Max), Is.EqualTo(("integer", "5", 0d, 50d)), "five evaluations, 500 steps, are wider than the noise between two (Windlet.Ui#225)");
         Assert.That(patience.Description, Does.Contain("0 trains to the last step"));
         Assert.That(patience.Description, Does.Contain("a run that ended itself goes on only with a higher Patience, or 0"), "train.py 0.3.0 takes the three as given on a resume, and the template always gives them");
         Assert.That(couch.Description, Does.Contain("Dropout, Weight decay and Patience are what this order sets, not the run's"));
         Assert.That(couch.Description, Does.Contain("with Patience it ends itself once its validation loss has stopped falling"));
-        Assert.That(couch.Description, Does.Contain("A run stopped part way and continued with the same Training steps ends as one run would"), "spec#339's proof: a finished run continued to more climbs back up the cosine");
+        Assert.That(couch.Description, Does.Contain("A run stopped part way and continued with the same Training steps ends as one run would"), "Windlet.Ui#210's proof: a finished run continued to more climbs back up the cosine");
     }
 
     [Test]
@@ -534,7 +534,7 @@ public class StackTests
         Assert.That(planted.Resume, Is.EqualTo(new[] { "--resume", TemplateContract.DirPlaceholder }), "Windlet.Training's planted_bugs/train.py, from 0.4.0, takes the folder an earlier order's output unpacks to");
         Assert.That(planted.ResumeFile, Is.EqualTo("adapter-last.pt"), "its own name, so Start from never offers a couch run, whose last.pt it cannot continue");
         Assert.That(planted.Description, Does.Contain("Training steps is the total"));
-        Assert.That(planted.Description, Does.Contain("another functions file"), "spec#370: a person fine-tunes their best adapter further on new data");
+        Assert.That(planted.Description, Does.Contain("another functions file"), "Windlet.Ui#231: a person fine-tunes their best adapter further on new data");
         var patience = planted.Arguments!.Single(a => a.Flag == "--patience");
         Assert.That((patience.Type, patience.Min, patience.Max), Is.EqualTo(("integer", (double?)0, (double?)50)));
         Assert.That(patience.Description, Does.Contain("0 trains to the last step"));
@@ -557,7 +557,7 @@ public class StackTests
         foreach (var template in StackCatalogue.Load(Testbed.StacksPath()).Templates)
         {
             var said = new[] { template.Title, template.Description }.Concat((template.Arguments ?? []).SelectMany(a => new[] { a.Title, a.Description })).Concat((template.Measures ?? []).SelectMany(m => new[] { m.Title, m.Description }));
-            Assert.That(said.Where(text => paying.IsMatch(text)), Is.Empty, $"{template.Name}: a newcomer reads that a run is paid for (spec#376)");
+            Assert.That(said.Where(text => paying.IsMatch(text)), Is.Empty, $"{template.Name}: a newcomer reads that a run is paid for (Windlet.Ui#237)");
         }
         var described = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-templates/1.0"))).GetProperty("response").GetProperty("properties").GetProperty("templates").ToString();
         Assert.That(paying.IsMatch(described), Is.False, "nor what get-templates says of a template's members");
@@ -671,7 +671,7 @@ public class StackTests
         try
         {
             var refused = Assert.Throws<InvalidDataException>(() => StackCatalogue.Load(file))!;
-            Assert.That(refused.Message, Does.Contain("unversioned: names no contract").And.Contain("no-dir: resume does not hold {dir}").And.Contain("later: contract 9").And.Contain("sized: names no memory_bytes").And.Not.Contain("fine:"), "a stack that still names a menu size and no device memory is refused (spec#373)");
+            Assert.That(refused.Message, Does.Contain("unversioned: names no contract").And.Contain("no-dir: resume does not hold {dir}").And.Contain("later: contract 9").And.Contain("sized: names no memory_bytes").And.Not.Contain("fine:"), "a stack that still names a menu size and no device memory is refused (Windlet.Ui#234)");
         }
         finally
         {
@@ -729,7 +729,7 @@ public class StackTests
         Assert.That(stack.GetProperty("image").GetString(), Is.EqualTo(Image));
         Assert.That(stack.GetProperty("model").GetProperty("licence").GetString(), Is.EqualTo("Apache-2.0"));
         Assert.That(stack.GetProperty("memory_bytes").GetInt64(), Is.EqualTo(8L * 1024 * 1024 * 1024));
-        Assert.That(stack.TryGetProperty("size", out _) || stack.TryGetProperty("price_per_second", out _) || body.TryGetProperty("currency", out _), Is.False, "a team's own card carries no price (spec#373)");
+        Assert.That(stack.TryGetProperty("size", out _) || stack.TryGetProperty("price_per_second", out _) || body.TryGetProperty("currency", out _), Is.False, "a team's own card carries no price (Windlet.Ui#234)");
         Assert.That(stack.GetProperty("usage").GetProperty("example_args").GetArrayLength(), Is.GreaterThan(0));
 
         using var person_ = _factory.WithSession(person);
@@ -941,7 +941,7 @@ public class StackTests
             Is.EqualTo(("llama.cpp-server-cuda", RuntimeFrom, RuntimeImage)));
         Assert.That(body.GetProperty("layers_at_once").GetInt32(), Is.EqualTo(StackQueries.LayersAtOnce));
         Assert.That(body.GetProperty("layering").GetString(), Does.Contain("about 1 GB").And.Contain("llama-gguf-split").And.Contain("its own COPY").And.Contain("COPY --from").And.Contain("reads as one file"));
-        Assert.That(body.GetProperty("layering").GetString(), Does.Contain("more than an hour").And.Contain("pushed in parts"), "a layer kept as one file that one upload cannot carry is pushed in parts (spec#286)");
+        Assert.That(body.GetProperty("layering").GetString(), Does.Contain("more than an hour").And.Contain("pushed in parts"), "a layer kept as one file that one upload cannot carry is pushed in parts (Windlet.Ui#166)");
 
         var schema = await (await _http.GetAsync("/api/best/public/queries/get-runtimes/1.0")).Content.ReadAsStringAsync();
         Assert.That(schema, Does.Contain("FROM").And.Contain("downloads only the layers built on it"), "the description says why to build on one");
@@ -1059,7 +1059,7 @@ public class StackTests
             var person = Guid.NewGuid().ToString();
             using var agent = bare.WithKey(await Testbed.KeyFor(bare, person));
             var index = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/workflows"))).GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()).ToList();
-            Assert.That(index, Does.Not.Contain(RunAModel), "an agent is not led to an empty list (spec#345)");
+            Assert.That(index, Does.Not.Contain(RunAModel), "an agent is not led to an empty list (Windlet.Ui#216)");
             Assert.That(index, Does.Contain("io.windlet.workflows.serve-a-model"));
             Assert.That((await agent.GetAsync($"/api/best/tenants/{person}/workflows/{RunAModel}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
             Assert.That((await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{person}/queries/get-stacks"))).GetProperty("stacks").GetArrayLength(), Is.Zero, "get-stacks still answers, with no stack");

@@ -1,4 +1,4 @@
-# The testbed's log collector (spec#281): windlet.io's (DotQuant.Iac upcloud/telemetry/base/logs/collector.yaml) with Windlet's
+# The testbed's log collector (Windlet.Ui#161): windlet.io's (DotQuant.Iac upcloud/telemetry/base/logs/collector.yaml) with Windlet's
 # branch alone and no pod to name. Hosts send OTLP over HTTP on :5195; each line goes to the log store, the testbed's telemetry
 # Elasticsearch on :5188 (data stream logs-windlet, as list-log-lines reads it), and a copy to the broker's windlet-platform-logs
 # exchange, which the API declares and reads back to tell the admin lane's streams. The copy is behind its own batch, so a broker

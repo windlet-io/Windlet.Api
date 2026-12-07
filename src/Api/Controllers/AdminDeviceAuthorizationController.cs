@@ -13,7 +13,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Api.Controllers;
 
 /// <summary>
-/// The admin device authorization endpoint (the admin manifest's <c>authentication.deviceAuthorizationUrl</c>, spec#129): the
+/// The admin device authorization endpoint (the admin manifest's <c>authentication.deviceAuthorizationUrl</c>, Windlet.Ui#29): the
 /// first half of RFC 8628 for an ADMINISTRATOR's agent, which <see cref="BestAuthController"/>'s device-code grant completes.
 /// The admin registration is opened in Windlet.Accounting, and once it shows in the store the agent is answered with a device
 /// code, and a short code and a link to the admin site, where an administrator signs in and approves. The device code is

@@ -1,4 +1,4 @@
-"""THE VERDA ADAPTER BY HAND (spec#130, slice 2): Windlet.Fleet's host on the testbed's store and broker, with the owner's Verda
+"""THE VERDA ADAPTER BY HAND (Windlet.Ui#30, slice 2): Windlet.Fleet's host on the testbed's store and broker, with the owner's Verda
 credential, renting real machines through its queue. PAID, so it runs only with PAID=1 and on the owner's word: it takes the
 cheapest GPU type to be had now, up to MAX_PER_HOUR, for three machines of some minutes each, billed in steps of ten, which at the
 prices of 2026-11-03 is one to two euros. It took eight minutes that day; waiting for a machine to be had can make it half an hour.

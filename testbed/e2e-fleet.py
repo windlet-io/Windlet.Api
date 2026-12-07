@@ -1,10 +1,10 @@
-"""THE FLEET LANE THROUGH THE API (spec#129): a node of the platform's fleet onboarded, claimed by its machine with a key it made,
+"""THE FLEET LANE THROUGH THE API (Windlet.Ui#29): a node of the platform's fleet onboarded, claimed by its machine with a key it made,
 opened, closed and retired from the admin lane, over Windlet.Market, Windlet.Synchroniser and the telemetry, no account.
 
 The administrator's commands are sent with the platform's dev credential, the one thing here that stands in for them. The lane
 plays the machine: it claims the onboarding with the startup script's token and the hash of a key it made, as windlet-node
-does, reports one reading with that key (market-pm marks it up), hears its next reading on the admin lane's stream under an administrator's own key, since the dev credential opens no stream (spec#151), finds no get-speed-test (spec#373) and reports its link's
-speed and a download rate as an older build still sends it, which get-fleet-node shows with its free disk and its image bound (spec#191, spec#163: both kept by the telemetry and read back from its index), and is refused once the node is retired (market-pm marks it
+does, reports one reading with that key (market-pm marks it up), hears its next reading on the admin lane's stream under an administrator's own key, since the dev credential opens no stream (Windlet.Ui#50), finds no get-speed-test (Windlet.Ui#234) and reports its link's
+speed and a download rate as an older build still sends it, which get-fleet-node shows with its free disk and its image bound (Windlet.Ui#84, Windlet.Ui#62: both kept by the telemetry and read back from its index), and is refused once the node is retired (market-pm marks it
 lost at once, since it holds no key). Every answer comes from the stores, never
 the API's memory. Free, seconds.
 
@@ -278,7 +278,7 @@ if (node.get("status"), node.get("holds_key"), node.get("on_market")) != ("onboa
 print("ok: the node is onboarded, keyed, reporting, and off the market")
 fleet_node_state("up", "market-pm heard the node and marked it up")
 
-# 3a. Its readings on the admin lane's stream (spec#151), as the fleet page hears them: telemetry with no id, naming the node.
+# 3a. Its readings on the admin lane's stream (Windlet.Ui#50), as the fleet page hears them: telemetry with no id, naming the node.
 heard = []
 stream = subprocess.Popen(["curl", "-sN", "-H", f"X-Api-Key: {admin_key()}", "-H", "Accept: text/event-stream", "--max-time", "15", f"{LANE}/events/stream?type=NodeReadings"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
 threading.Thread(target=lambda: heard.extend((time.time(), line) for line in stream.stdout), daemon=True).start()
@@ -307,7 +307,7 @@ if reading[1].get("type") != "NodeReadings" or "id" in reading[1] or reading[1][
 print(f"ok: the node's reading arrived on the admin lane's stream {reading[0] - told:.2f} s after it was sent, with no id, showing its driver and device")
 
 # 3b. A node of an earlier release still names its owner's smallest size in its readings: they are taken and the size ignored
-# (spec#255): get-fleet-node names no size (spec#373), and market-pm's board carries nothing of it.
+# (Windlet.Ui#144): get-fleet-node names no size (Windlet.Ui#234), and market-pm's board carries nothing of it.
 for smallest in ("xlarge", "huge"):
     if readings(key, smallest=smallest) != 201:
         fail(f"readings naming the smallest size {smallest} were refused")
@@ -326,7 +326,7 @@ if on_board is None or any(k.startswith("smallest") for k in on_board):
     fail(f"get-market-board's node is missing or still carries a smallest size: {on_board}")
 print("ok: readings still naming a smallest size are taken and the size ignored: get-fleet-node names no size or floor, and market-pm's board names none")
 
-# 3c. Its link: no get-speed-test since spec#373, and the rate an older build still measured, in its readings, on get-fleet-node.
+# 3c. Its link: no get-speed-test since Windlet.Ui#234, and the rate an older build still measured, in its readings, on get-fleet-node.
 s, _ = http("GET", f"{SURFACE}/queries/get-speed-test", headers={"X-Api-Key": key})
 if s != 404:
     fail(f"get-speed-test answered {s}, wanting 404 since the speed test is retired")
@@ -352,7 +352,7 @@ if (node.get("free_disk_bytes"), node.get("image_bound_bytes")) != (125_000_000_
     fail(f"get-fleet-node does not show the free disk and the image bound its readings said: {node.get('free_disk_bytes')} {node.get('image_bound_bytes')}")
 print("ok: and its free disk and image bound, kept by the telemetry")
 
-# 3d. What the readings are answered with and draining to upgrade (spec#134): the build the platform wants (the release store's
+# 3d. What the readings are answered with and draining to upgrade (Windlet.Ui#34): the build the platform wants (the release store's
 # latest, or none when the API cannot read it) and the account's choice, manual for the fleet's; a draining node is read so on
 # get-fleet-node, through the telemetry, until its readings say it takes orders again.
 if readings(key) != 201:

@@ -180,7 +180,7 @@ public class AccountSurfaceTests
 
         var orders = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-orders"))).GetProperty("orders").EnumerateArray().ToList();
         (string?, string?) Where(string id) => orders.Single(o => o.GetProperty("order").GetString() == id) is var o ? (o.GetProperty("node").GetString(), o.GetProperty("device").GetString()) : default;
-        Assert.That(Where(ran), Is.EqualTo((_card.Node, "gpu-0")), "the machine and card it ran on, spec#372");
+        Assert.That(Where(ran), Is.EqualTo((_card.Node, "gpu-0")), "the machine and card it ran on, Windlet.Ui#233");
         Assert.That(Where(queued), Is.EqualTo(((string?)null, (string?)null)), "placed on none yet");
         Assert.That(Where(elsewhere), Is.EqualTo(((string?)null, (string?)null)), "another account's node stays opaque");
         var one = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-order?order={ran}"))).GetProperty("order");
@@ -250,7 +250,7 @@ public class AccountSurfaceTests
         Assert.That(order.GetProperty("outcome").GetString(), Is.EqualTo("finished"));
         Assert.That(order.GetProperty("started_at").GetString(), Is.Not.Null);
         Assert.That(order.GetProperty("receipt").GetProperty("asked").GetString(), Is.EqualTo(Windlet.Services.Platform.Placement.OwnOffer));
-        Assert.That((order.GetProperty("node").GetString(), order.GetProperty("device").GetString()), Is.EqualTo(("lab-s", "gpu-0")), "the account's own machine and card it ran on, spec#372");
+        Assert.That((order.GetProperty("node").GetString(), order.GetProperty("device").GetString()), Is.EqualTo(("lab-s", "gpu-0")), "the account's own machine and card it ran on, Windlet.Ui#233");
 
         var after = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-workloads"));
         Assert.That(after.GetProperty("workloads").GetArrayLength(), Is.EqualTo(0));
@@ -258,7 +258,7 @@ public class AccountSurfaceTests
         var usage = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-usage"));
         var job = usage.GetProperty("jobs").EnumerateArray().Single(j => j.GetProperty("order").GetString() == id);
         Assert.That(job.GetProperty("seconds").GetDouble(), Is.GreaterThan(0.3));
-        Assert.That(job.GetProperty("cost").GetDouble(), Is.Zero, "it ran on its own account's node: no price (spec#293)");
+        Assert.That(job.GetProperty("cost").GetDouble(), Is.Zero, "it ran on its own account's node: no price (Windlet.Ui#173)");
         Assert.That(job.GetProperty("factor").GetDouble(), Is.EqualTo(1));
         Assert.That(job.GetProperty("intervals").GetArrayLength(), Is.EqualTo(1));
         Assert.That(usage.GetProperty("cap").GetProperty("spent").GetDouble(), Is.Zero);

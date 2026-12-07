@@ -1,6 +1,6 @@
 # Stacks
 
-A stack is a ready image with an open model and its runner baked in (spec#154). A renter's agent finds it with
+A stack is a ready image with an open model and its runner baked in (Windlet.Ui#53). A renter's agent finds it with
 `get-stacks`, orders it with `run-job` by the image the catalogue pins, gives it the prompts as `Args`, and reads the
 answers from the job's logs. A stack's runner answers a batch and ends, on no network and no port; an image that serves a model
 behind an address is the recipe `serve-a-model`, an order with `Port`.
@@ -8,7 +8,7 @@ behind an address is the recipe `serve-a-model`, an order with `Port`.
 | Folder | What it is |
 |---|---|
 | `runner/run.py` | The runner every llama.cpp stack shares, Python's standard library alone. It starts `llama-server` on the container's own loopback and answers each prompt in turn (`Args`, or `--file` of lines). It prints one JSON line per answer, then a summary line, and exits 0 when every prompt was answered. `--help` says the options. |
-| `<stack>/Dockerfile` | One stack. The runtime is pinned by digest and the weights by URL at a fixed revision with `ADD --checksum`, so the build fails rather than bake in weights that are not the ones reviewed. The weights are the last layers, split by `llama-gguf-split` into shards of at most 1 GB, one layer each: a node downloads a stack's layers side by side, one connection each, so a shard is what a slow connection holds up, never the whole file (spec#161). `STACK_MODEL` names the first shard, from which llama.cpp loads the rest. |
+| `<stack>/Dockerfile` | One stack. The runtime is pinned by digest and the weights by URL at a fixed revision with `ADD --checksum`, so the build fails rather than bake in weights that are not the ones reviewed. The weights are the last layers, split by `llama-gguf-split` into shards of at most 1 GB, one layer each: a node downloads a stack's layers side by side, one connection each, so a shard is what a slow connection holds up, never the whole file (Windlet.Ui#60). `STACK_MODEL` names the first shard, from which llama.cpp loads the rest. |
 
 ## The rules a stack keeps
 

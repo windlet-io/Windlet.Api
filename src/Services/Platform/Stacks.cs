@@ -11,7 +11,7 @@ public sealed record StackModel(string Name, string Licence, string Source, stri
 public sealed record StackUsage(string Args, string Output, string[] ExampleArgs);
 
 /// <summary>
-/// One stack (spec#154): a runner with an open model baked in, kept by the platform in its registry's stacks namespace and pinned
+/// One stack (Windlet.Ui#53): a runner with an open model baked in, kept by the platform in its registry's stacks namespace and pinned
 /// by digest, so what runs is what was reviewed. A renter orders it by its image like any other; only the catalogue's exact
 /// reference is taken.
 /// </summary>
@@ -29,7 +29,7 @@ public sealed record Stack(
 }
 
 /// <summary>
-/// A runtime every node keeps (spec#161): an image a stack, or an account's own image, is built <c>FROM</c>, so a node that holds
+/// A runtime every node keeps (Windlet.Ui#60): an image a stack, or an account's own image, is built <c>FROM</c>, so a node that holds
 /// it downloads only the layers built on it. <c>From</c> is its public reference, the one to build from, and <c>Image</c> the
 /// platform's copy of it on its registry, the same manifest by the same digest, which the nodes pull.
 /// </summary>
@@ -172,7 +172,7 @@ public sealed record ServerTemplate(string Name, string Title, string Descriptio
 }
 
 /// <summary>
-/// A model scorer (spec#395): loads one file, named in its args by <c>{file}</c>, scores it on an evaluation file named by <c>{eval}</c>,
+/// A model scorer (Windlet.Ui#253): loads one file, named in its args by <c>{file}</c>, scores it on an evaluation file named by <c>{eval}</c>,
 /// and prints its score as one training line of the contract it names, with the measures it lists.
 /// </summary>
 public sealed record ScorerTemplate(string Name, string Title, string Description, string Image, string Loads, string[] Args, int DeadlineSeconds, long DiskBytes, TemplateMeasure[] Measures, string? Contract = null)
@@ -233,7 +233,7 @@ public sealed class StackCatalogue
 
     public List<ScorerTemplate> Scorers { get; init; } = [];
 
-    /// <summary>Whether a recipe step reading <paramref name="query"/> leads anywhere: get-stacks only while a stack is listed, so run-a-model is not published over an empty list (spec#345).</summary>
+    /// <summary>Whether a recipe step reading <paramref name="query"/> leads anywhere: get-stacks only while a stack is listed, so run-a-model is not published over an empty list (Windlet.Ui#216).</summary>
     public bool Leads(string query) => query != "get-stacks" || Stacks.Count > 0;
 
     /// <summary>The catalogue at <paramref name="path"/>, refused whole when an entry is one an order could not take as it is, naming every fault, so the host never serves it.</summary>

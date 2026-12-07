@@ -4,7 +4,7 @@ using Windlet.Services;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The idle node's email (spec#333) at the edge: market-pm's command is checked against its schema and routed to Windlet.Accounting,
+/// The idle node's email (Windlet.Ui#204) at the edge: market-pm's command is checked against its schema and routed to Windlet.Accounting,
 /// whose aggregates decide who is emailed. The platform's credential alone sends it.
 /// </summary>
 public class IdleNodeEmailTests

@@ -13,7 +13,7 @@ function Step($name, [scriptblock]$run) {
 
 Step 'build' { dotnet build (Join-Path $src 'Windlet.Api.slnx') --configuration Release --nologo -v q }
 # The fixtures run in parallel (src/Tests/Parallel.cs): one worker a core, and at least 8, since many tests wait on the live stream's
-# windows rather than compute, so a machine of two cores still runs eight at once (spec#320).
+# windows rather than compute, so a machine of two cores still runs eight at once (Windlet.Ui#193).
 $workers = [Math]::Max(8, [Environment]::ProcessorCount)
 Step 'test' { dotnet test (Join-Path $src 'Windlet.Api.slnx') --configuration Release --no-build --nologo -v q --logger 'console;verbosity=minimal' -- "NUnit.NumberOfTestWorkers=$workers" }
 

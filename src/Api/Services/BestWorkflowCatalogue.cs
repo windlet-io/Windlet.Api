@@ -9,13 +9,13 @@ namespace Windlet.Api.Services;
 /// </summary>
 public static class BestWorkflowCatalogue
 {
-    /// <summary>What a run's get-order step says of an order that waits for a node (spec#272).</summary>
-    /// <summary>How long what is stored is kept and how to keep one item longer (spec#390).</summary>
+    /// <summary>What a run's get-order step says of an order that waits for a node (Windlet.Ui#153).</summary>
+    /// <summary>How long what is stored is kept and how to keep one item longer (Windlet.Ui#248).</summary>
     private const string Kept = " What is stored (an output, a landed file, an upload) is kept as long as its own value, else the account's or the platform's storage.keep_days, says, from when it was stored, then deleted by the platform: get-storage and get-job-output say when each expires (expires_at), get-order its output's (output_expires_at); null keeps it until it is deleted. Tell the person when something they want expires. To keep one longer, set-expiry with its Key or Order and Until a later moment, or deleted to keep it until it is deleted; run-job's and request-upload's KeepDays say it when it is made.";
 
     private const string WaitsFor = " While it waits for a node, waits_for says why, in get-menu's words: not_offered, no node of the account's it has not already tried has the card; port, network, land or image, no node that does gives what it asked or pulls its image; disk, booked, owner, draining, contract or down, short_of's reasons. Tell that to the person rather than waiting in silence: an order still waiting at its deadline ends unplaced.";
 
-    /// <summary>The line a job prints for how its training goes to be charted by step, whatever placed it and whatever its image (spec#198).</summary>
+    /// <summary>The line a job prints for how its training goes to be charted by step, whatever placed it and whatever its image (Windlet.Ui#91).</summary>
     public const string TrainingPrefix = Windlet.Services.Platform.TemplateContract.LinePrefix;
 
     private const string Training = " A job that prints how its training goes has it charted by step on the order's page, in its Training tab, as it comes: one line on standard output that is exactly " + TrainingPrefix + "and one JSON object, step a whole number of 0 or more and every other member a finite number under a name of lowercase letters, digits and underscores that starts with a letter, at most 32 characters, the line at most 4096 characters; a member that is not, and any name past a run's first 12, is not charted. E.g. " + TrainingPrefix + "{\"step\": 100, \"loss\": 2.31, \"val_loss\": 2.4}. A name and val_ that name are one measure on training and validation data, and the lowest val_loss is marked as the best step. Read the same lines here to tell the person how training goes; get-contract holds the line as a JSON Schema to check a job's own against.";
@@ -131,7 +131,7 @@ public static class BestWorkflowCatalogue
             "Use when the person wants to call a model while it runs, from their own code or tools, rather than hand it a batch: run a server as an order with Port (one of get-templates' servers, such as couch-gpt for a model the person trained with the couch template, or adapter-chat for an adapter a fine-tune trained, ordered by Model on the account's own card exactly as the server entry gives it; or Ollama or llama.cpp's llama-server for an open model), read its address off the event stream, and call it with the account's key. It is an order, not a managed endpoint: one job on one machine, running from start to end whether or not traffic comes, with no scale to zero, no failover and no service level, and a lost job is not re-run. Say all this before you order.",
             [
                 new("query", "get-templates", "Its servers are the catalogue's own, each with what it loads (loads, a file the person trained or uploaded, named in Inputs, or the run's whole output orders/<id>/ for a server whose description says it reads files beside it), its Args with {file} replaced by that file's path under /input, Port, DiskBytes and DeadlineSeconds. One of them fits when the person wants to talk to a model they trained here: order it by Model on their own card with those fields and pick its card below. Each answers the chat shape of the contract it names (get-contract's serving: POST /v1/chat/completions on its port). For an open model, no server here loads it: use Ollama or llama.cpp as below.", Optional: true),
-                new("query", "get-storage", "files_named = the server's loads (checkpoint.pt, adapter.json): each stored output lists its files of that name, each with its name (spec#394), the person's own or one made from its order (the input file it read, then the settings that differ from its template's), so the person picks a model by name.", Optional: true),
+                new("query", "get-storage", "files_named = the server's loads (checkpoint.pt, adapter.json): each stored output lists its files of that name, each with its name (Windlet.Ui#252), the person's own or one made from its order (the input file it read, then the settings that differ from its template's), so the person picks a model by name.", Optional: true),
                 new("command", "name-model", "Order, Path as get-storage listed it, and Name, at most 80 characters, when the person wants to call a model something of their own; Name left out gives it back the name made from its order.", Optional: true),
                 new("query", "get-menu", "own_models lists the account's own cards for an order by Model: pick one whose device memory holds the model. It goes only to a node of the account's that gives a port (get-node's job_port), and a server that downloads at start to one that gives a network too (job_network); with none, the order waits and ends unplaced at its deadline. Tell the person it runs until DeadlineSeconds or until they stop it, traffic or not, and that one order's traffic is bounded by job_port.relay_gib_per_order."),
                 new("command", "run-job", "A fresh lowercase UUID as CorrelationId, TenantId, Model, as get-menu's step picked, DeadlineSeconds (always: how long it may run), Port, and DiskBytes holding what it writes under /work, its HOME. The server must listen on 0.0.0.0 at Port. Ollama, unmodified: Image ollama/ollama, Port 11434, Network sites, since it downloads a model when asked (its image already listens on 0.0.0.0). llama.cpp: its server image, Args -hf <model> --host 0.0.0.0 --port 8080, Port 8080, Network sites. Weights downloaded at start count as running time, so a large model is quicker baked into an image (io.windlet.workflows.push-and-run-an-image), and Network can then be left out. vLLM's builds do not run on a V100."),
@@ -238,7 +238,7 @@ public static class BestWorkflowCatalogue
             [
                 new("command", "revoke-api-key", "TenantId = this account, and leave KeyId out: it ends the key you hold. That key stops opening the account at once and the event stream open under it ends; the account's other keys and their streams stand.")
             ]),
-        // The admin lane's (spec#129): published on the platform tenant's route to the credential that may send their commands.
+        // The admin lane's (Windlet.Ui#29): published on the platform tenant's route to the credential that may send their commands.
         new("io.windlet.workflows.approve-an-admin-agent",
             "Approve an administrator's agent",
             "The administrator, signed in on the admin site, approves the agent that asked for an admin key with the code it showed them. Approving gives the agent an administrator's credential on the admin lane, acting as them, and replaces the admin key their last agent held. Only the administrator in person approves or denies: an agent never does.",
@@ -313,7 +313,7 @@ public static class BestWorkflowCatalogue
         Published(drivable).ToDictionary(r => r.Id, r => r.Name, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The recipes withheld from a caller only by where it stands or its role there (spec#337): every step it cannot take is a command the
+    /// The recipes withheld from a caller only by where it stands or its role there (Windlet.Ui#208): every step it cannot take is a command the
     /// route refuses it in words (<paramref name="refused"/>, the command to why), so the recipe exists for someone else of the account, or on
     /// another route of the caller's. Each with the words of the first such step. One with a step this lane does not serve at all is not here.
     /// </summary>

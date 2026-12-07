@@ -18,7 +18,7 @@ namespace Windlet.Api.Controllers;
 /// <b>urn:ietf:params:oauth:grant-type:device_code</b> (RFC 8628 §3.4): the last step of agent registration. Once the person
 /// has approved on the activation page, this mints the account's key, sends only its hash to Windlet.Accounting
 /// (claim-registration) and, once the account opens with it, returns the plaintext ONCE with the tenant id and the credential block. Pending / expired / denied / claimed answer the RFC 8628
-/// §3.5 codes. The same grant redeems an ADMINISTRATOR's agent's device code (the admin device flow, spec#129): an admin key,
+/// §3.5 codes. The same grant redeems an ADMINISTRATOR's agent's device code (the admin device flow, Windlet.Ui#29): an admin key,
 /// on the administrator's own stream (claim-admin-registration).
 /// Wire shape is RFC 6749/8628, not the BEST error envelope. Every response is no-store; the request body is never logged.
 /// </summary>

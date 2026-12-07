@@ -10,7 +10,7 @@ using Windlet.Contracts.Model;
 namespace Windlet.Bus.RabbitMq;
 
 /// <summary>
-/// The events stream's adapter (behavioralstate/spec#124, as Sudio's): reads Windlet.Synchroniser's change stream (RabbitMQ
+/// The events stream's adapter (Windlet.Ui#24, as Sudio's): reads Windlet.Synchroniser's change stream (RabbitMQ
 /// stream <c>windlet-changes</c>), one channel per open events stream on one connection per host, from the next event or from
 /// the offset after the reader's last. The broker's stream filter sends the account's chunks only; every event is checked
 /// against the account again here (a filter is approximate). An event's id is its offset in the stream. A slow reader slows

@@ -5,8 +5,8 @@ using System.Text.Json.Nodes;
 namespace Windlet.Tests;
 
 /// <summary>
-/// An account's own settings on its own lane (spec#148 decision 9): its agent reads every setting with its values and default,
-/// sets one, and reads it back. Automatic node upgrades (spec#134) are the first.
+/// An account's own settings on its own lane (Windlet.Ui#47 decision 9): its agent reads every setting with its values and default,
+/// sets one, and reads it back. Automatic node upgrades (Windlet.Ui#34) are the first.
 /// </summary>
 [TestFixture]
 public class TenantSettingsTests

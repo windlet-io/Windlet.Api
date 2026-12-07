@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Windlet.Tests;
 
 /// <summary>
-/// What a node's readings are answered with and what its draining does (spec#134): the build the platform wants every node on and
+/// What a node's readings are answered with and what its draining does (Windlet.Ui#34): the build the platform wants every node on and
 /// whether the node's account lets it upgrade itself; a node draining to upgrade is read as draining on its owner's, the fleet's and
 /// the board's views, and its devices are not free on get-menu, until its readings say it takes orders again; a node whose build
 /// speaks a contract below the two the platform serves is held the same way, told why in the answer and on those views.

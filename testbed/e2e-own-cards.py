@@ -1,12 +1,12 @@
-"""OWN CARDS (spec#291, the private fleet): through the API, Windlet.Accounting, Windlet.Market, Windlet.Synchroniser and market-pm.
+"""OWN CARDS (Windlet.Ui#171, the private fleet): through the API, Windlet.Accounting, Windlet.Market, Windlet.Synchroniser and market-pm.
 
-market.own_nodes_only is no setting since spec#373: an account's orders go to its own nodes alone, always. Two throwaway accounts are keyed through the bus.
+market.own_nodes_only is no setting since Windlet.Ui#234: an account's orders go to its own nodes alone, always. Two throwaway accounts are keyed through the bus.
 1. A stranger brings up a node with a free H100. The first account, with no node, is refused an order by that model, told to register a machine with register-node.
 2. The account brings up its own node with the same card. Its get-menu lists it under own_models, up and free. The public surface serves no menu.
-3. Its order by the model, written in another case, goes to its own node, holding market.own_job_memory_bytes of its job memory (spec#312). The receipt says own at price 0, and the model shows taken on its menu.
+3. Its order by the model, written in another case, goes to its own node, holding market.own_job_memory_bytes of its job memory (Windlet.Ui#185). The receipt says own at price 0, and the model shows taken on its menu.
 4. A second order by the model waits while the stranger's card stays free. It is never placed there.
 5. A model the account has none of is refused, naming the account's own, and so is a Model beside a Size.
-6. The first order runs to JobFinished and costs nothing, and get-usage names the agent key that sent it, by its id and label, on the job and in members (spec#311). The second is then placed on the account's own card.
+6. The first order runs to JobFinished and costs nothing, and get-usage names the agent key that sent it, by its id and label, on the job and in members (Windlet.Ui#184). The second is then placed on the account's own card.
 
 Free, about a minute.
 
@@ -207,7 +207,7 @@ doc = eventually(f"market-pm placing {first}", lambda: (d := order_doc(renter, f
 if (doc["nodeId"], doc.get("device")) != (own, "GPU-own-0"):
     fail(f"{first} went to {doc['nodeId']}'s {doc.get('device')}, not the account's own card")
 if doc.get("hostMemoryBytes") != platform_bytes("market.own_job_memory_bytes"):
-    fail(f"{first} holds {doc.get('hostMemoryBytes')} of its node's job memory, not market.own_job_memory_bytes (spec#312)")
+    fail(f"{first} holds {doc.get('hostMemoryBytes')} of its node's job memory, not market.own_job_memory_bytes (Windlet.Ui#185)")
 receipt = eventually(f"{first}'s receipt naming the card", lambda: (r := view(renter, renter_key, first)["receipt"]).get("offer") == "own" and r)
 if (receipt["asked"], receipt["model"], receipt["price_per_second"]) != ("own", H100, 0):
     fail(f"the receipt is not the card's at no price: {receipt}")
@@ -255,10 +255,10 @@ s, usage = http("GET", f"{API}/api/best/tenants/{renter}/queries/get-usage", hea
 row = next((m for m in usage["members"] if m["kind"] == "agent" and m.get("key") == agent_keys[0]["id"]), None)
 if row is None or row.get("key_label") != agent_keys[0]["label"]:
     fail(f"get-usage's members do not name the agent key: {usage['members']}")
-print("ok: get-usage names the agent key that sent the order, by its id and label, on the job and in members (spec#311)", flush=True)
+print("ok: get-usage names the agent key that sent the order, by its id and label, on the job and in members (Windlet.Ui#184)", flush=True)
 
 doc = eventually(f"market-pm placing {second} once the card is free", lambda: (d := order_doc(renter, second)).get("nodeId") and d, seconds=60)
 if (doc["nodeId"], doc.get("device")) != (own, "GPU-own-0"):
     fail(f"{second} went to {doc['nodeId']}'s {doc.get('device')}, not the account's own card")
-print("ok: the second order took the account's own card once it was free, never the stranger's (spec#291)", flush=True)
+print("ok: the second order took the account's own card once it was free, never the stranger's (Windlet.Ui#171)", flush=True)
 print("E2E OWN CARDS GREEN", flush=True)

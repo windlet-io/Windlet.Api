@@ -13,7 +13,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Api.Controllers;
 
 /// <summary>
-/// Where a machine claims its onboarding (spec#129): it brings the one-time token of its startup script and the SHA-256 hash of a
+/// Where a machine claims its onboarding (Windlet.Ui#29): it brings the one-time token of its startup script and the SHA-256 hash of a
 /// key it made itself, and the edge sends the claim to Windlet.Market (claim-onboarding) once the token is the node's, unspent and
 /// unexpired, on the fleet or on any account: the token is what proves it. Answered once the node opens with that key. The same token with the same hash again answers the same (the machine
 /// restarted before it heard); any other token, a spent one or one past its expiry is refused alike, naming nothing. The key never

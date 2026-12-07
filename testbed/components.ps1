@@ -11,11 +11,11 @@ $Hanko = 'https://acf5d3eb-63f4-4392-af8a-626b0f147687.hanko.io'
 # The API's dev-only platform credential, which market-pm sends its commands with: read from the API's Development settings,
 # so the two never differ.
 $PlatformKey = (Get-Content "$WindletRoot\Windlet.Api\src\Api\appsettings.Development.json" -Raw | ConvertFrom-Json).PlatformApiKey
-# The account's storage (spec#150): an S3 store on 5189, RustFS (one container, its credential given by the environment; Garage needs a
+# The account's storage (Windlet.Ui#49): an S3 store on 5189, RustFS (one container, its credential given by the environment; Garage needs a
 # layout and a key made by its CLI first). The bucket is made by the API when it starts (Storage:CreateBucket, on in its Development settings) and, idempotently, by testbed\e2e-storage.py; the credential is
 # the API's Development placeholder, never a real one.
 $Storage = (Get-Content "$WindletRoot\Windlet.Api\src\Api\appsettings.Development.json" -Raw | ConvertFrom-Json).Storage
-# The registry's (spec#144): its config, and the signing key and JWKS registry-key.ps1 makes beside it (git-ignored).
+# The registry's (Windlet.Ui#44): its config, and the signing key and JWKS registry-key.ps1 makes beside it (git-ignored).
 $RegistryDir = Join-Path $PSScriptRoot 'registry'
 . "$PSScriptRoot\registry-key.ps1"
 Initialize-RegistryKey $RegistryDir
@@ -44,7 +44,7 @@ $Components = [ordered]@{
                       Cmd = "set MOCK_MODE=false&& set WINDLET_API_URL=http://localhost:5180&& set WINDLET_GATEWAY_DOMAIN=localhost&& set BEST_ENDPOINT=http://localhost:5180&& set SITE_URL=http://localhost:5182&& set VITE_HANKO_API_URL=$Hanko&& set HANKO_API_URL=$Hanko&& npx vite dev --port 5182 --strictPort" }
 }
 
-# The platform's own logs (spec#281), as on windlet.io: every .NET component ships its lines over OTLP to the testbed's log collector
+# The platform's own logs (Windlet.Ui#161), as on windlet.io: every .NET component ships its lines over OTLP to the testbed's log collector
 # (docker, windlet-logs-collector, :5195, its config testbed\logs-store\collector.yaml), which keeps them in the telemetry store's
 # logs-windlet data stream, where the admin Logs page reads them, and publishes a copy to the broker for the API to tell live.
 # A component's name on the store is windlet.io's: windlet-<its name>. The batch delay is a second, so a line shows a second after.

@@ -1,4 +1,4 @@
-"""A CONVERSATION WITH THE PEOPLE WHO RUN WINDLET, WITH best-cli, AS OUTSIDERS: Windlet.Api on the testbed over Accounting and the Synchroniser (spec#230).
+"""A CONVERSATION WITH THE PEOPLE WHO RUN WINDLET, WITH best-cli, AS OUTSIDERS: Windlet.Api on the testbed over Accounting and the Synchroniser (Windlet.Ui#120).
 
 A renter, signed in with `best login` on their own account, writes with `submit-feedback`, reads it back on `get-support-thread` and hears it on
 their event stream. An administrator's agent, signed in the same way on the admin manifest, sees who waits on `list-open-support-threads` (the

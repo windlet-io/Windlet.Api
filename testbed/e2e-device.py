@@ -2,9 +2,9 @@
 
 A throwaway account (`e2e-<uuid>`, an @example.com address) is opened through the API, the way a first sign-in opens it;
 a key is minted for it as on the account page; an agent registers by the device flow (RFC 8628), the registration is
-approved for the account, and the token endpoint hands the agent its key, beside the first, which keeps working (spec#243);
+approved for the account, and the token endpoint hands the agent its key, beside the first, which keeps working (Windlet.Ui#133);
 the tenants root finds it; the person revokes the page key by its id, ending only that key and the stream open under it; an
-agent may not end another's key; past 10 keys a new one is refused, naming what to do; with it the agent opts the account's nodes into automatic upgrades (spec#134), read back on get-settings as set by the
+agent may not end another's key; past 10 keys a new one is refused, naming what to do; with it the agent opts the account's nodes into automatic upgrades (Windlet.Ui#34), read back on get-settings as set by the
 account, one TenantSettingSetV1 on the account's stream and none for the same value again, a value it does not take
 refused; it ends its own key. The person's acts are sent with the platform's dev credential, the one thing here that stands in for
 them. Every answer comes from Accounting's store, never the API's memory. Free, seconds.
@@ -144,7 +144,7 @@ while True:
     time.sleep(0.5)
 if any(device_code.split(".")[0] in json.dumps(e) or registration_id in json.dumps(e) or user_code in json.dumps(e) for e in told):
     fail("RegistrationChanged names the registration's id or the code the agent showed")
-print("ok: the account's stream tells the registration approved and claimed, by the agent's label alone (spec#246)")
+print("ok: the account's stream tells the registration approved and claimed, by the agent's label alone (Windlet.Ui#136)")
 s, root = http("GET", f"{API}/api/best/tenants", headers={"X-Api-Key": second})
 if s != 200 or root["tenants"][0]["tenant_id"] != TENANT:
     fail(f"the tenants root did not find the account by its key: {s} {str(root)[:300]}")
@@ -189,7 +189,7 @@ for issued in extra:
 print("ok: each of them is revoked by the id it was answered with")
 
 # 5d. A key's use reaches get-account on the real path, the broker and the telemetry store, with no fact on the account's stream
-# (spec#245); a key minted and never used stays unchanged.
+# (Windlet.Ui#135); a key minted and never used stays unchanged.
 unused = command("generate-api-key", "GenerateApiKey", {"TenantId": TENANT, "Label": "e2e unused"})["answer"]
 before = account_newest()["eventNumber"]
 deadline, used = time.time() + 45, None
@@ -205,7 +205,7 @@ if agents["e2e unused"]["last_used_at"] is not None:
 if account_newest()["eventNumber"] != before:
     fail("using a key appended a fact to the account's stream")
 print("ok: a key in use shows its last use, a key never used does not, and no fact comes of either")
-# 5e. A key minted is told on the account's stream as AccountChanged, by the change's name alone (spec#246), so an open account
+# 5e. A key minted is told on the account's stream as AccountChanged, by the change's name alone (Windlet.Ui#136), so an open account
 # page re-reads get-account.
 minted = []
 for _ in range(20):
@@ -219,7 +219,7 @@ if not minted or any(set(e["data"]) != {"event"} for e in told.get("events", [])
 print("ok: the account's stream tells AccountChanged for each key minted and revoked, naming no key")
 command("revoke-api-key", "RevokeApiKey", {"TenantId": TENANT, "KeyId": unused["key_id"]})
 
-# 6. The agent opts the account's nodes into automatic upgrades (spec#134, spec#148 decision 9): one fact on the account's
+# 6. The agent opts the account's nodes into automatic upgrades (Windlet.Ui#34, Windlet.Ui#47 decision 9): one fact on the account's
 # stream, its sender the account, read back on get-settings; the same value again appends nothing; a value it does not take is a 400.
 held = upgrades(second)
 if (held["value"], held["is_default"], held["values"]) != ("manual", True, ["manual", "automatic"]):

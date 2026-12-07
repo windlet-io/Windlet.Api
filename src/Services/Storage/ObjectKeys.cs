@@ -9,7 +9,7 @@ public static partial class ObjectKeys
     public const int MaxSegments = 32;
     public const string OrdersPrefix = "orders/";
     public const string ArchiveName = "output.tar.gz";
-    /// <summary>A plain archive whose files the node says where each begins, so one is read by a byte range (spec#389).</summary>
+    /// <summary>A plain archive whose files the node says where each begins, so one is read by a byte range (Windlet.Ui#247).</summary>
     public const string PlainArchiveName = "output.tar";
     public const string LandedPrefix = "landed/";
     public const int MaxLandedName = 200;

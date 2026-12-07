@@ -9,7 +9,7 @@ public interface ILogsSubscription : IAsyncDisposable
 }
 
 /// <summary>
-/// The logs exchange read back live by this host (behavioralstate/spec#281): every order's logs as an edge published them, whichever
+/// The logs exchange read back live by this host (Windlet.Ui#161): every order's logs as an edge published them, whichever
 /// host took them, so an order's page open on this host follows lines another host took. Telemetry: read from now on, never
 /// replayed; a line missed here is still kept by Windlet.Telemetry, and get-job-logs reads it.
 /// </summary>

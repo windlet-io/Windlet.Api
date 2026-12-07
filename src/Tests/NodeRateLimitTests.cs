@@ -103,7 +103,7 @@ public class NodeRateLimitTests
     [Test]
     public async Task A_slowed_node_is_told_when_its_next_permit_comes_and_is_let_through_then()
     {
-        // A ten-minute window gives a permit back each 2.5 s, so a machine slow enough to take minutes over the burst still meets the refusal well before 1000 (spec#355).
+        // A ten-minute window gives a permit back each 2.5 s, so a machine slow enough to take minutes over the burst still meets the refusal well before 1000 (Windlet.Ui#218).
         using var limited = new WindletServerFactory { Settings = { ["RateLimit:NodePermitLimit"] = "240", ["RateLimit:AccountNodesPermitLimit"] = "2400", ["RateLimit:GlobalWindowSeconds"] = "600" } };
         var account = Guid.NewGuid().ToString();
         var (key, name, _) = await Testbed.NodeKeyFor(limited, account, "lab-a");

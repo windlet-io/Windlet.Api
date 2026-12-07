@@ -5,7 +5,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Tests;
 
 /// <summary>
-/// What an order accepts (behavioralstate/spec#252, spec#373): run-job names Model alone, a card of the account's own, and the order records
+/// What an order accepts (Windlet.Ui#141, Windlet.Ui#234): run-job names Model alone, a card of the account's own, and the order records
 /// the one offer it accepts, the own card at no price, which it is placed as and billed at. Offer, Filter, Size and MaxPricePerSecond are
 /// no longer taken.
 /// </summary>
@@ -138,7 +138,7 @@ public class OfferOrderTests
                 Is.EqualTo((Placement.OwnOffer, Placement.OwnOffer, _card.Model)));
             Assert.That(job.GetProperty("cost").GetDouble(), Is.Zero);
             Assert.That(usage.GetProperty("cap").GetProperty("held").GetDouble(), Is.Zero, "placed: still nothing");
-            Assert.That(orders, Does.Contain("GPU-lab-0"), "get-orders names the own card it runs on, spec#372");
+            Assert.That(orders, Does.Contain("GPU-lab-0"), "get-orders names the own card it runs on, Windlet.Ui#233");
             Assert.That(usage.GetRawText(), Does.Not.Contain("GPU-lab-0"), "get-usage names no device");
         });
     }

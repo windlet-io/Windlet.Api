@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RecordCashBought",
-  "description": "A payment the provider confirmed, relayed from its verified webhook (behavioralstate/spec#203), once per PaymentRef. Produces: CashBoughtV1.",
+  "description": "A payment the provider confirmed, relayed from its verified webhook (Windlet.Ui#96), once per PaymentRef. Produces: CashBoughtV1.",
   "type": "object",
   "properties": {
     "TenantId": {

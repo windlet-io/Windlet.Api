@@ -8,7 +8,7 @@ using Windlet.Contracts.Security;
 namespace Windlet.Services;
 
 /// <summary>
-/// How a caller stands to the account on the route (spec#200, Sudio's pattern). A person's own account is theirs; a WORKSPACE is an
+/// How a caller stands to the account on the route (Windlet.Ui#93, Sudio's pattern). A person's own account is theirs; a WORKSPACE is an
 /// account of its own that its members work in, with their session or their agent's key: the same key that opens their own account.
 /// The one document every gate reads is the person's Member document in the workspace's partition, which Windlet.Synchroniser writes
 /// and deletes, so the doors, the registry and the event stream agree on who is in, at every call. A workspace whose own account
@@ -105,7 +105,7 @@ public static class WorkspaceGate
             : $"Only the workspace's {WorkspaceSystemRoles.HoldersOf(permission)}, or their agent's key, sends '{schemaName}'. list-workspace-members names who holds which role, and the owner sets a member's role with set-member-role.";
     }
 
-    /// <summary>The node commands a role holding NodesBringOn alone sends only for a node its holder brought on (spec#360).</summary>
+    /// <summary>The node commands a role holding NodesBringOn alone sends only for a node its holder brought on (Windlet.Ui#223).</summary>
     public static bool IsNodeCommand(string? schemaName) => schemaName?.ToLowerInvariant() is "onboard-node" or "open-node" or "close-node" or "retire-node";
 
     /// <summary>Whether a caller standing so must own the node they name: a workspace's role without NodesManage. Their own account, and the owner and admins, manage any.</summary>
@@ -113,7 +113,7 @@ public static class WorkspaceGate
         standing is not (null or WorkspaceRoles.Own) && !WorkspaceSystemRoles.PermissionsOf(standing).Contains(WorkspacePermissions.NodesManage);
 
     /// <summary>
-    /// The refusal in words when <paramref name="person"/>, holding NodesBringOn alone, names a node someone else brought on, or null (spec#360). A node that
+    /// The refusal in words when <paramref name="person"/>, holding NodesBringOn alone, names a node someone else brought on, or null (Windlet.Ui#223). A node that
     /// does not exist, or for onboard-node one past onboarding, is the market edge's to refuse in its own words.
     /// </summary>
     public static string? NodeRefusal(string schemaName, string? person, NodeRecord? node)

@@ -12,7 +12,7 @@ using Windlet.Services;
 namespace Windlet.Tests;
 
 /// <summary>
-/// A workspace through the real pipeline (spec#200): an owner, a member and a stranger, each with their own account and key, and
+/// A workspace through the real pipeline (Windlet.Ui#93): an owner, a member and a stranger, each with their own account and key, and
 /// Windlet.Accounting and the Synchroniser's documents faked behind the API's seams. Who opens its route, what each may send and is
 /// offered, what the edge writes and refuses in words, and that everything on the route is the workspace's.
 /// </summary>
@@ -141,7 +141,7 @@ public class WorkspaceTests
 
         var listed = (await Read(_ownerAgent, _owner, "list-workspaces")).GetProperty("workspaces").EnumerateArray()
             .ToDictionary(w => w.GetProperty("name").GetString()!, w => (w.GetProperty("machines").GetInt32(), w.GetProperty("machines_up").GetInt32()));
-        Assert.That(listed["Lab"], Is.EqualTo((2, 1)), "a node whose key is revoked is no machine of the team's (spec#319)");
+        Assert.That(listed["Lab"], Is.EqualTo((2, 1)), "a node whose key is revoked is no machine of the team's (Windlet.Ui#192)");
         Assert.That(listed["Paperwork"], Is.EqualTo((0, 0)), "an agent told to use the team's GPU sees where none is");
         var described = (await Testbed.Json(await _ownerAgent.GetAsync($"{Route(_owner)}/queries/list-workspaces/1.0"))).ToString();
         Assert.That(described, Does.Contain("draining").And.Contain("get-menu"), "up is not free: a draining machine takes no job, and get-menu says what is");
@@ -168,7 +168,7 @@ public class WorkspaceTests
         _factory.Market.Start(first);
 
         var going = await Going();
-        Assert.That(going["Lab"], Is.EqualTo((1, 1, 1)), "one order waits, one runs, one machine has not joined yet (spec#379)");
+        Assert.That(going["Lab"], Is.EqualTo((1, 1, 1)), "one order waits, one runs, one machine has not joined yet (Windlet.Ui#240)");
         Assert.That(going["Paperwork"], Is.EqualTo((0, 0, 0)), "the person sees which workspace the work is in");
 
         _factory.Market.Node(lab, "rented-1")!.ExpiresAt = DateTime.UtcNow.AddMinutes(-1);
@@ -181,7 +181,7 @@ public class WorkspaceTests
         var workspace = await WithMemberAsync();
         WorkspaceMember Held(string person) => new() { WorkspaceId = workspace, MemberId = person, Role = WorkspaceRoles.Member, WorkspaceName = "Acme Robotics" };
 
-        // The person's own list is a second document, read by a search that lags the first: held back, the command is not confirmed (spec#383).
+        // The person's own list is a second document, read by a search that lags the first: held back, the command is not confirmed (Windlet.Ui#243).
         _factory.Accounting.MembershipsHeld.Add(Held(_member));
         Assert.That(await Refused(await Send(_ownerAgent, workspace, "remove-member", "RemoveMember", new { TenantId = workspace, MemberId = _member }), HttpStatusCode.ServiceUnavailable), Does.Contain("not confirmed yet"));
         _factory.Accounting.MembershipsHeld.Clear();
@@ -212,7 +212,7 @@ public class WorkspaceTests
         var workspaces = (await told).Last(e => e.Type() == LiveTelemetry.WorkspacesType);
         Assert.That(workspaces.Data.TryGetProperty("id", out _), Is.False, "telemetry, no id");
         var mine = workspaces.Data.GetProperty("data").GetProperty("workspaces").EnumerateArray().Single();
-        Assert.That((mine.GetProperty("workspace_id").GetString(), mine.GetProperty("name").GetString(), mine.GetProperty("orders_queued").GetInt32()), Is.EqualTo((lab, "Lab", 1)), "as list-workspaces answers it (spec#379)");
+        Assert.That((mine.GetProperty("workspace_id").GetString(), mine.GetProperty("name").GetString(), mine.GetProperty("orders_queued").GetInt32()), Is.EqualTo((lab, "Lab", 1)), "as list-workspaces answers it (Windlet.Ui#240)");
     }
 
     [Test]
@@ -236,7 +236,7 @@ public class WorkspaceTests
         _factory.Events.Tell(AdminFeed.Tenant, "JobQueued", new JsonObject { ["account"] = lab, ["order"] = queued }, queued);
 
         Assert.That((await told).Any(e => e.Type() == LiveTelemetry.WorkspacesType), Is.True, "the workspace's own person is told");
-        Assert.That(_factory.Accounting.MembershipReads.GetValueOrDefault(_stranger), Is.EqualTo(before), "what the host reads follows what moved, not who listens (spec#382)");
+        Assert.That(_factory.Accounting.MembershipReads.GetValueOrDefault(_stranger), Is.EqualTo(before), "what the host reads follows what moved, not who listens (Windlet.Ui#242)");
         done.Cancel();
         await other;
     }
@@ -476,7 +476,7 @@ public class WorkspaceTests
     }
 
     [Test]
-    [NonParallelizable] // it changes a process-wide static the other fixtures read (spec#320)
+    [NonParallelizable] // it changes a process-wide static the other fixtures read (Windlet.Ui#193)
     public async Task Their_open_stream_ends_at_its_next_keepalive()
     {
         var workspace = await WithMemberAsync();
@@ -507,7 +507,7 @@ public class WorkspaceTests
         }
     }
 
-    // ── its cash and who it is invoiced as (spec#203) ──
+    // ── its cash and who it is invoiced as (Windlet.Ui#96) ──
 
     [Test]
     public async Task A_workspace_holds_one_figure_its_people_share_and_only_its_owner_says_who_it_is_invoiced_as()
@@ -666,7 +666,7 @@ public class WorkspaceTests
         {
             Assert.That(rows.Keys, Is.EquivalentTo(new[] { firstKey.Id, ciId }), "one row for each of the member's agent keys");
             Assert.That((rows[ciId].GetProperty("key_label").GetString(), rows[ciId].GetProperty("kind").GetString(), rows[ciId].GetProperty("jobs").GetInt32()), Is.EqualTo(("ci runner", "agent", 2)),
-                "the revoked key's jobs still read by its label (spec#311)");
+                "the revoked key's jobs still read by its label (Windlet.Ui#184)");
             Assert.That((rows[firstKey.Id].GetProperty("key_label").GetString(), rows[firstKey.Id].GetProperty("jobs").GetInt32()), Is.EqualTo((firstKey.Label is { Length: > 0 } label ? label : firstKey.Id, 1)), "a key with no label reads by its id, as get-account names it");
             Assert.That((jobs[byCi].GetProperty("ordered_by_key").GetString(), jobs[byCi].GetProperty("ordered_by_key_label").GetString()), Is.EqualTo((ciId, "ci runner")));
             Assert.That(usage.GetRawText(), Does.Not.Contain(ciKey), "the key itself is never read back");
@@ -878,7 +878,7 @@ public class WorkspaceTests
 
         var owners = await Testbed.Json(await _ownerAgent.GetAsync($"{Route(workspace)}/workflows"));
         Assert.That(owners.GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()), Has.Some.EqualTo(rent), "its owner's agent drives it there");
-        Assert.That(index.GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()), Has.Some.EqualTo("io.windlet.workflows.rent-a-machine-on-your-cloud"), "a member rents a machine of their own and brings it on (spec#360)");
+        Assert.That(index.GetProperty("workflows").EnumerateArray().Select(w => w.GetProperty("id").GetString()), Has.Some.EqualTo("io.windlet.workflows.rent-a-machine-on-your-cloud"), "a member rents a machine of their own and brings it on (Windlet.Ui#223)");
         Assert.That((await Testbed.Json(await _ownerAgent.GetAsync(Route(workspace)))).GetProperty("note").GetString(), Does.Not.Contain(rent + ": "), "and its entry withholds nothing of it");
         Assert.That((await _ownerAgent.GetAsync($"{Route(workspace)}/workflows/{rent}")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
         Assert.That((await _memberAgent.GetAsync($"{Route(workspace)}/workflows/io.windlet.workflows.no-such-thing")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "one that does not exist is still not found");

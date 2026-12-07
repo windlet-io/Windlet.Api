@@ -19,7 +19,7 @@ internal sealed class PlatformDocument
     /// <summary>An account's kind, and a workspace's owner.</summary>
     public string? Kind { get; set; }
     public string? OwnerId { get; set; }
-    // A Member, a Membership and an Invitation (spec#200); Name is the workspace's name on all three.
+    // A Member, a Membership and an Invitation (Windlet.Ui#93); Name is the workspace's name on all three.
     public string? WorkspaceId { get; set; }
     public string? MemberId { get; set; }
     public string? Role { get; set; }
@@ -48,17 +48,17 @@ internal sealed class PlatformDocument
     /// <summary>A ModelKey's key, encrypted, and its last four characters; its provider is Name, when Applies.</summary>
     public string? ModelKeyCiphertext { get; set; }
     public string? ModelKeyHint { get; set; }
-    /// <summary>Who sent the command a document's fact came from (spec#149), where the Synchroniser keeps it.</summary>
+    /// <summary>Who sent the command a document's fact came from (Windlet.Ui#48), where the Synchroniser keeps it.</summary>
     public string? SenderId { get; set; }
     public string? SenderKind { get; set; }
-    /// <summary>An order's agent key, its id and label (spec#311); null for a person's, or one taken before.</summary>
+    /// <summary>An order's agent key, its id and label (Windlet.Ui#184); null for a person's, or one taken before.</summary>
     public string? SenderKey { get; set; }
     public string? SenderKeyLabel { get; set; }
 
     // An order (the ordering account's partition) and a node (its operator's), as the Synchroniser folds Windlet.Market's facts.
     public string? Cloud { get; set; }
     public string? Size { get; set; }
-    /// <summary>An order by an offer or a filter (spec#252): what it asked for, and the offers it accepts at their queued prices as JSON.</summary>
+    /// <summary>An order by an offer or a filter (Windlet.Ui#141): what it asked for, and the offers it accepts at their queued prices as JSON.</summary>
     public string? Asked { get; set; }
     public string? AcceptedJson { get; set; }
     public string? Offer { get; set; }
@@ -66,7 +66,7 @@ internal sealed class PlatformDocument
     public string? Phase { get; set; }
     public string? Outcome { get; set; }
     public string? Reason { get; set; }
-    // An account's billing identity (spec#203), flat on its document; its address lines one JSON string.
+    // An account's billing identity (Windlet.Ui#96), flat on its document; its address lines one JSON string.
     public string? LegalName { get; set; }
     public string? RegistrationNumber { get; set; }
     public string? AddressLinesJson { get; set; }
@@ -75,7 +75,7 @@ internal sealed class PlatformDocument
     public string? BillingPostalCode { get; set; }
     public string? BillingState { get; set; }
     public DateTime? BillingSetAt { get; set; }
-    // A Feedback, a SupportReply and a SupportThread (spec#230); Message and Page are the last message's on a thread.
+    // A Feedback, a SupportReply and a SupportThread (Windlet.Ui#120); Message and Page are the last message's on a thread.
     public string? Message { get; set; }
     public string? Page { get; set; }
     public string? ContextJson { get; set; }
@@ -86,7 +86,7 @@ internal sealed class PlatformDocument
     public DateTime? SupportWaitingSince { get; set; }
     public int? SupportMessages { get; set; }
     public int? SupportUnanswered { get; set; }
-    // An account's Cash and its CashFacts (spec#203), in whole millionths.
+    // An account's Cash and its CashFacts (Windlet.Ui#96), in whole millionths.
     public long? CashBalance { get; set; }
     public string? CashCustomerRef { get; set; }
     public string? CashFactType { get; set; }
@@ -209,7 +209,7 @@ internal static class DocTypes
     public const string AdminRegistration = "AdminRegistration";
     public const string Administrator = "Administrator";
     public const string PlatformSetting = "PlatformSetting";
-    /// <summary>One of an account's own settings (spec#148 decision 9): id = setting:&lt;name&gt;, in the account's partition.</summary>
+    /// <summary>One of an account's own settings (Windlet.Ui#47 decision 9): id = setting:&lt;name&gt;, in the account's partition.</summary>
     public const string TenantSetting = "TenantSetting";
     /// <summary>An account's own key for a model provider: id = model-key:&lt;provider&gt;, in the account's partition.</summary>
     public const string ModelKey = "ModelKey";

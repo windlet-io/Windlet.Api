@@ -11,7 +11,7 @@ namespace Windlet.Services.Platform;
 /// Where a validated account command goes: to Windlet.Accounting's queue, as the component's own command. The envelope is the
 /// component's (source <c>accounting</c>, the schema's dataschema, the platform's clock as its <c>time</c>) and the payload only
 /// the fields the component's schema declares, which refuses any other, and the sender this host wrote, which the component
-/// lifts into its events' metadata before its schema reads the rest (spec#149).
+/// lifts into its events' metadata before its schema reads the rest (Windlet.Ui#48).
 /// Accounting answers nothing and refuses silently (a malformed message it dead-letters), so the edge has refused in words already; a key is minted here and only
 /// its hash leaves. A command a person waits on (a key, a decision) answers once its effect shows in the store.
 /// </summary>
@@ -27,24 +27,24 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["onboard-individual"] = ["UserId", "Email"],
         ["generate-api-key"] = ["TenantId", "Hash", "Label"],
         ["revoke-api-key"] = ["TenantId", "KeyId"],
-        // The admin lane (spec#129): an administrator's agent, its key on the administrator's own stream.
+        // The admin lane (Windlet.Ui#29): an administrator's agent, its key on the administrator's own stream.
         ["request-admin-registration"] = ["CorrelationId", "AgentLabel"],
         ["approve-admin-registration"] = ["CorrelationId", "AdminId", "AdminEmail", "UserCode"],
         ["deny-admin-registration"] = ["CorrelationId", "AdminId", "UserCode", "Reason"],
         ["claim-admin-registration"] = ["CorrelationId", "AdminId", "AdminEmail", "KeyHash", "KeyLabel"],
         ["revoke-admin-key"] = ["CorrelationId", "AdminId"],
         ["forget-apikey"] = ["User"],
-        // The platform's settings (spec#148): on the platform's own stream, the administrator who set one its sender (spec#149).
+        // The platform's settings (Windlet.Ui#47): on the platform's own stream, the administrator who set one its sender (Windlet.Ui#48).
         ["set-platform-setting"] = ["CorrelationId", "Name", "Value"],
-        // An account's own value of a platform setting an administrator gave it (spec#148 decision 8): on the account's stream, the administrator its sender.
+        // An account's own value of a platform setting an administrator gave it (Windlet.Ui#47 decision 8): on the account's stream, the administrator its sender.
         ["set-account-setting"] = ["TenantId", "Name", "Value"],
-        // The account's own settings (spec#148 decision 9): on its own stream, its person or agent the sender.
+        // The account's own settings (Windlet.Ui#47 decision 9): on its own stream, its person or agent the sender.
         ["set-setting"] = ["TenantId", "Name", "Value"],
         ["set-model-provider-key"] = ["TenantId", "Provider", "ProviderKey"],
         ["clear-model-provider-key"] = ["TenantId", "Provider"],
-        // What an account is invoiced as (spec#203), on its own stream: its owner or their agent.
+        // What an account is invoiced as (Windlet.Ui#96), on its own stream: its owner or their agent.
         ["set-billing-identity"] = ["TenantId", "LegalName", "RegistrationNumber", "AddressLines", "Country", "PostalCode", "State", "BillingEmail"],
-        // An administrator gives an account cash (spec#203): on its Funding stream, the administrator its sender.
+        // An administrator gives an account cash (Windlet.Ui#96): on its Funding stream, the administrator its sender.
         ["grant-cash"] = ["TenantId", "GrantId", "Amount", "Reason"],
         // What the payment provider confirms, relayed from its verified webhook, on the same stream; and an administrator's refund, which the provider's webhook then records.
         ["record-cash-bought"] = ["TenantId", "PaymentRef", "Amount", "Currency", "Kind", "CustomerRef", "InvoiceRef", "BoughtBy", "At"],
@@ -55,7 +55,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["set-object-keep"] = ["TenantId", "Key", "Upload", "Days", "Until"],
         ["record-object-deleted"] = ["TenantId", "Key", "Upload"],
         ["record-output-failure"] = ["TenantId", "Order", "Reason"],
-        // A workspace's people (spec#200): on its own Collaborating stream, the people's ids written by the edge from the credential.
+        // A workspace's people (Windlet.Ui#93): on its own Collaborating stream, the people's ids written by the edge from the credential.
         ["create-workspace"] = ["CorrelationId", "TenantId", "Name", "OwnerEmail"],
         ["invite-member"] = ["CorrelationId", "TenantId", "InvitationId", "Email", "InvitedBy", "InvitedByEmail"],
         ["accept-invitation"] = ["CorrelationId", "TenantId", "InvitationId", "MemberId", "MemberEmail"],
@@ -66,14 +66,14 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["hand-over-workspace"] = ["CorrelationId", "TenantId", "NewOwnerId", "HandedBy"],
         ["set-member-role"] = ["CorrelationId", "TenantId", "MemberId", "RoleId", "SetBy"],
         ["close-workspace"] = ["CorrelationId", "TenantId", "ClosedBy", "Reason"],
-        // A person closes their own account (spec#176): routed as it is, the aggregate decides.
+        // A person closes their own account (Windlet.Ui#72): routed as it is, the aggregate decides.
         ["close-account"] = ["TenantId", "Reason"],
         ["send-invitation-email"] = ["CorrelationId", "TenantId", "InvitationId"],
-        // The support thread (spec#230), on the person's own stream: their words, an administrator's answer, its email; who wrote is the sender.
+        // The support thread (Windlet.Ui#120), on the person's own stream: their words, an administrator's answer, its email; who wrote is the sender.
         ["submit-feedback"] = ["TenantId", "FeedbackId", "Message", "Page", "Context", "Trail"],
         ["submit-support-reply"] = ["TenantId", "ReplyId", "Message"],
         ["send-support-reply-email"] = ["TenantId", "ReplyId"],
-        // The market's process manager's, once for each idle stretch the market told (spec#333): routed as it is, and the aggregate that
+        // The market's process manager's, once for each idle stretch the market told (Windlet.Ui#204): routed as it is, and the aggregate that
         // knows the account's people decides who is emailed.
         ["send-idle-node-email"] = ["TenantId", "Node", "Since"],
         ["draw-cash"] = ["TenantId", "Ref", "Kind", "Amount", "Currency", "At"]
@@ -210,7 +210,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
     }
 
     /// <summary>
-    /// An account's own value of a platform setting (spec#148 decision 8), or the platform's again with Value "default". Recorded as
+    /// An account's own value of a platform setting (Windlet.Ui#47 decision 8), or the platform's again with Value "default". Recorded as
     /// the account's setting by a name set-setting does not take, so only an administrator gives it; the account reads
     /// it where the setting applies (get-registry). Answered once get-account-settings reads it.
     /// </summary>
@@ -330,7 +330,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
     }
 
     /// <summary>
-    /// An administrator gives an account cash (spec#203). The fact is taken once by its id, whatever the amount the second says, so
+    /// An administrator gives an account cash (Windlet.Ui#96). The fact is taken once by its id, whatever the amount the second says, so
     /// the same id for another amount is refused naming it, never answered as if it counted; the same id and amount again sends
     /// nothing. Answered once get-cash and get-cash-history read it.
     /// </summary>
@@ -461,7 +461,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
     /// </summary>
     private async Task WorkspaceCommandAsync(CloudEventRequest request, string schema, JsonObject payload)
     {
-        // Who is in it as it closes, read before it does: each of them must read out of it once it has answered (spec#383).
+        // Who is in it as it closes, read before it does: each of them must read out of it once it has answered (Windlet.Ui#243).
         List<string> closing = [];
         if (schema.Equals("close-workspace", StringComparison.OrdinalIgnoreCase) && Text(payload, "CorrelationId") is { } shut)
         {

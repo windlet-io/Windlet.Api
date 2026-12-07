@@ -7,7 +7,7 @@ using Windlet.Services.Platform;
 namespace Windlet.Api.Controllers;
 
 /// <summary>
-/// Where the payment provider says what happened to a payment (spec#203): the one anonymous route of the payments, on no catalogue, not part of the BEST surface.
+/// Where the payment provider says what happened to a payment (Windlet.Ui#96): the one anonymous route of the payments, on no catalogue, not part of the BEST surface.
 /// Its signature opens it and nothing else does; one that does not hold is refused and appends nothing. A host without a provider's key has no such route.
 /// </summary>
 [AllowAnonymous]

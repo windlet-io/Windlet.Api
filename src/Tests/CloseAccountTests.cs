@@ -4,7 +4,7 @@ using Windlet.Services;
 namespace Windlet.Tests;
 
 /// <summary>
-/// A person closes their own account through the platform (spec#176). The edge checks the payload against the schema, that the person
+/// A person closes their own account through the platform (Windlet.Ui#72). The edge checks the payload against the schema, that the person
 /// themselves sends it on their own account's route, and routes it to Windlet.Accounting, whose aggregate decides: nothing of the
 /// decision is the edge's.
 /// </summary>

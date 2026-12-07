@@ -11,7 +11,7 @@ using Windlet.Services;
 namespace Windlet.Api.Auth;
 
 /// <summary>
-/// The admin lane (spec#129): an administrator's own session, or their agent's admin key, on the platform tenant's route. The
+/// The admin lane (Windlet.Ui#29): an administrator's own session, or their agent's admin key, on the platform tenant's route. The
 /// route picks the lane and the credential opens it: an account's key or session never opens this route, and an administrator's
 /// credential opens no other. Who is an administrator is every person of the administrators' Hanko project (<see cref="AppSettings.AdminJwtSettings"/>).
 /// </summary>

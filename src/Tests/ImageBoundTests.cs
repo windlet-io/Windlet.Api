@@ -4,9 +4,9 @@ using System.Text.Json;
 namespace Windlet.Tests;
 
 /// <summary>
-/// An image's size against the nodes' image bounds (spec#163): a node reports its bound in its readings, the fleet and the board serve
+/// An image's size against the nodes' image bounds (Windlet.Ui#62): a node reports its bound in its readings, the fleet and the board serve
 /// it; run-job sizes an image of the platform's registry from its manifest, records it on the order, and refuses at once an image no
-/// node of the account's with the card it names takes, naming both sizes (spec#373). An image elsewhere is not sized.
+/// node of the account's with the card it names takes, naming both sizes (Windlet.Ui#234). An image elsewhere is not sized.
 /// </summary>
 [TestFixture]
 public class ImageBoundTests
@@ -78,7 +78,7 @@ public class ImageBoundTests
         var said = await refused.Content.ReadAsStringAsync();
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
         Assert.That(said, Does.Contain("this account's").And.Contain("8.0 GB").And.Not.Contain("30.0 GB"),
-            "only the renter's own node counts (spec#290, spec#373), and the stranger's bound is never told");
+            "only the renter's own node counts (Windlet.Ui#170, Windlet.Ui#234), and the stranger's bound is never told");
     }
 
     [Test]

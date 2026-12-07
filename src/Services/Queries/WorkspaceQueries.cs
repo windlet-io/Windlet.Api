@@ -4,16 +4,16 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Queries;
 
 /// <summary>
-/// Workspaces (spec#200): a person's workspaces, a workspace's people, the invitations waiting for a person. A workspace is an account
+/// Workspaces (Windlet.Ui#93): a person's workspaces, a workspace's people, the invitations waiting for a person. A workspace is an account
 /// of its own: on its route, every other query of the catalogue reads ITS orders, usage, storage and registry, for anyone in it, as a
 /// person's own route reads theirs.
 /// </summary>
 public static class WorkspaceQueries
 {
-    /// <summary>A machine of the workspace's (spec#319): a node that holds its key and that the market places on.</summary>
+    /// <summary>A machine of the workspace's (Windlet.Ui#192): a node that holds its key and that the market places on.</summary>
     private static bool Machine(NodeRecord node) => node.KeyHash is { Length: > 0 } && node.OnMarket;
 
-    /// <summary>A person's workspaces as list-workspaces answers them and the stream's Workspaces tells them (spec#379): each with its
+    /// <summary>A person's workspaces as list-workspaces answers them and the stream's Workspaces tells them (Windlet.Ui#240): each with its
     /// machines and the work going on in it now; null when the store could not be read, never a 0 it did not say.</summary>
     public static async Task<object[]?> ReadAsync(Func<string, Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)>> membershipsOf, string person, Func<string, Task<Work?>> workIn)
     {

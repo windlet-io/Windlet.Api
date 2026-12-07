@@ -1,4 +1,4 @@
-"""A CANDIDATE IMAGE AGAINST THE IMAGE CONTRACT, ON A CARD, BEFORE ITS DIGEST IS PINNED (spec#356).
+"""A CANDIDATE IMAGE AGAINST THE IMAGE CONTRACT, ON A CARD, BEFORE ITS DIGEST IS PINNED (Windlet.Ui#219).
 
 Put the candidate's digest in this checkout's src/Api/stacks.json, run this on the entries it changes, and commit the pin only on
 E2E GREEN. For each catalogue entry named it runs the entry's image in the box a node gives an order (no network, a read-only
@@ -17,7 +17,7 @@ and is stopped before the next entry runs. It holds what the image does to the c
 - a server, given an output of this run that holds the file it loads (as /input/orders/<id>/, its {file} that file's path), answers
   POST /v1/chat/completions on its port with a reply the chat response's schema takes, and a conversation whose last message is not
   the user's with a 400 and error.message;
-- a scorer (spec#395), given such an output as a server is and an evaluation file at /input/<key>, its {eval} (the file given with
+- a scorer (Windlet.Ui#253), given such an output as a server is and an evaluation file at /input/<key>, its {eval} (the file given with
   --input for it, else the first input of the template that wrote that output), ends with exit 0 and prints one training line
   holding every measure it names.
 An input with an example is downloaded and checked by its size and SHA-256; one without is given with --input.
