@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Deploys pushed Windlet images to windlet.io (SDLC: Windlet.Api/SDLC.md section 4). For each component, in the order given:
 # find the DotQuant.Iac pull request on git.dotquant.io for the pushed sha, or, when there is none yet, have
-# C:/code/deploy-local/deploy-local.py run the component's workflow here (its tests, the image, that pull request: GitHub CI
-# no longer runs), squash-merge it, nudge the component's Argo CD Application (refresh=hard), wait for the rollout and for
-# the replaced pod to be gone, and print the image the deployment runs; then, once windlet.io answers its /healthz and /.well-known/best, the site lane on windlet.io, and, when the admin UI
-# was deployed, that admin.windlet.io answers.
+# C:/code/deploy-local/deploy-local.py run the component's workflow here (its tests, the image, that pull request),
+# squash-merge it, nudge the component's Argo CD Application (refresh=hard), wait for the rollout and for the replaced pod
+# to be gone, and print the image the deployment runs; then, once windlet.io answers its /healthz and /.well-known/best,
+# the site lane on windlet.io, and, when the admin UI was deployed, that admin.windlet.io answers.
 #   bash Windlet.Api/testbed/deploy-prod.sh ui                          # the sha is the checkout's origin/main, as pushed
 #   bash Windlet.Api/testbed/deploy-prod.sh synchroniser api ui         # the order a change ships in: accounting, market, fleet, synchroniser, telemetry, api, market-pm, gateway, ui, ui-admin
-#   bash Windlet.Api/testbed/deploy-prod.sh api=<full sha>              # a sha of its own
-# One component is live and checked before the next one's pull request is merged. Stops at a red deploy-local.py run, at
-# a checkout that is not on the sha, and at a pull request that is not the workflow's own image bump.
+#   bash Windlet.Api/testbed/deploy-prod.sh api=<full sha>              # a sha of its own: one whose pull request exists
+# deploy-local.py builds only a clean checkout at origin/main, so a sha with no pull request yet must be that.
+# One component is live and checked before the next one's pull request is merged. Stops at a lookup on git.dotquant.io that
+# failed, at a red deploy-local.py run, at a checkout it cannot build, and at a pull request that is not the workflow's own
+# image bump.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -18,6 +20,16 @@ deploy_local=C:/code/deploy-local   # forgejo_pr.py (DotQuant.Iac's pull request
 declare -A repo=([accounting]=Windlet.Accounting [market]=Windlet.Market [fleet]=Windlet.Fleet [synchroniser]=Windlet.Synchroniser [telemetry]=Windlet.Telemetry [api]=Windlet.Api [market-pm]=Windlet.ProcessManagers [ui]=Windlet.Ui [ui-admin]=Windlet.Ui.Admin [gateway]=Windlet.Gateway)
 # Windlet.Ui.Admin's workflow names its pull request's branch update-windlet-admin-ui-image-<sha>; every other one's is the component's.
 declare -A branch_name=([ui-admin]=admin-ui)
+
+# The pull request from a branch as "<number> <state>", nothing when there is none; a lookup that failed stops the deploy.
+find_pr() {
+  local out rc=0
+  out=$(python "$deploy_local/forgejo_pr.py" find --head "$1" 2>/dev/null | tr -d '\r') || rc=$?
+  if [ "$rc" -eq 0 ]; then awk '{print substr($1,2), $2}' <<<"$out"; return; fi
+  [ "$rc" -eq 3 ] && return
+  echo "could not ask git.dotquant.io for the pull request from $1 (forgejo_pr.py find exited $rc; run it to see why); deploy nothing" >&2
+  return 1
+}
 
 comps=() shas=()
 for arg in "$@"; do
@@ -32,13 +44,16 @@ done
 for i in "${!comps[@]}"; do
   comp=${comps[$i]} sha=${shas[$i]} dep="windlet-${comps[$i]}"
   branch="update-windlet-${branch_name[$comp]:-$comp}-image-$sha"
-  pr=$(python "$deploy_local/forgejo_pr.py" find --head "$branch" 2>/dev/null | tr -d '\r' | awk '{print substr($1,2), $2}' || true)
+  pr=$(find_pr "$branch")
   if [ -z "$pr" ]; then
-    checkout=$(git -C "$root/${repo[$comp]}" rev-parse HEAD)
-    [ "$checkout" = "$sha" ] || { echo "$comp: no pull request $branch yet, and deploy-local.py builds the checkout, which is at ${checkout:0:7}, not ${sha:0:7}"; exit 1; }
+    co="$root/${repo[$comp]}"
+    git -C "$co" fetch -q origin
+    checkout=$(git -C "$co" rev-parse HEAD) main=$(git -C "$co" rev-parse origin/main) dirty=$(git -C "$co" status --porcelain)
+    [ "$checkout" = "$sha" ] && [ "$main" = "$sha" ] && [ -z "$dirty" ] || {
+      echo "$comp: no pull request $branch yet, and deploy-local.py builds only a clean checkout at origin/main: ${repo[$comp]} is at ${checkout:0:7}${dirty:+ with uncommitted changes}, origin/main at ${main:0:7}, ${sha:0:7} asked"; exit 1; }
     echo "$comp: no pull request $branch yet: deploy-local.py runs ${repo[$comp]}'s workflow"
-    python "$deploy_local/deploy-local.py" "$root/${repo[$comp]}"
-    pr=$(python "$deploy_local/forgejo_pr.py" find --head "$branch" 2>/dev/null | tr -d '\r' | awk '{print substr($1,2), $2}' || true)
+    python "$deploy_local/deploy-local.py" "$co"
+    pr=$(find_pr "$branch")
     [ -n "$pr" ] || { echo "$comp: deploy-local.py opened no pull request $branch"; exit 1; }
   fi
   num=${pr%% *} state=${pr##* }

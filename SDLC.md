@@ -136,9 +136,9 @@
 - **The push is the release**: `git push origin main` in every repository the work touched, in the §3 order, so a
   projection is live before the edge that reads it and the edge before the page and the node. Pushes are
   fast-forwards. A red `main` is fixed before anything else is pushed.
-- **CI** is each repository's workflow, run by git.dotquant.io's Actions on the push (GitHub's no longer runs). Its gate
-  is the check; its image job fails there for now, so `python C:/code/deploy-local/deploy-local.py <repository>` runs
-  the workflow on the maintainer's machine instead (deploy-local's README): the tests, then the image
+- **CI** is each repository's workflow, run by git.dotquant.io's Actions on the push; its gate is the check. The image
+  and the IaC pull request come from `python C:/code/deploy-local/deploy-local.py <repository>`, which runs the same
+  workflow on the maintainer's machine (deploy-local's README): the tests, then the image
   `git.dotquant.io/amarcode-studios/windlet-<component>:<sha>` (accounting, market, fleet, synchroniser, telemetry, api,
   market-pm, gateway, ui, ui-admin), then one pull request on DotQuant.Iac, on git.dotquant.io, moving
   `upcloud/windlet/<component>/base/deployment.yaml` to it (branch `update-windlet-<component>-image-<sha>`, Windlet.Ui.Admin's `update-windlet-admin-ui-image-<sha>`).
@@ -150,7 +150,8 @@
 - **The deploy follows at once**: `bash testbed/deploy-prod.sh <component> ...`, in the §3 order, by a maintainer with
   merge rights on DotQuant.Iac, deploy-local's setup (a Forgejo token in `~/.forgejo/token`, Docker signed in to
   git.dotquant.io) and the cluster's kube context. It finds each pull request (`C:/code/deploy-local/forgejo_pr.py`), or
-  has `deploy-local.py` make it from the component's checkout, which must be on the pushed sha (stopping at a red test),
+  has `deploy-local.py` make it from the component's checkout, which must be clean and at `origin/main`, the pushed sha
+  (stopping at a red test),
   squash-merges it at the head it checked (the code was proven and reviewed before the push and the change is
   machine-written, so nobody reads it twice), nudges the component's Argo CD Application (`refresh=hard`), waits for the rollout and for the
   replaced pod to be gone, checks that the deployment runs the sha that was pushed, and, once windlet.io answers
