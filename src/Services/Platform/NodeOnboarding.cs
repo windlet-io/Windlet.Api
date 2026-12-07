@@ -53,7 +53,7 @@ public static class NodeOnboarding
     public const long DefaultImageBoundGiB = 25;
 
     /// <summary>
-    /// What a machine needs for its node to take run-job's Model orders on any card of its account's own (Windlet.Ui#153, #310), from the
+    /// What a machine needs for its node to take run-job's Model orders on any card of its account's own (Windlet.Ui#153, Windlet.Ui#183), from the
     /// platform's settings: one entry, offer own with no model. Its disk is <see cref="SystemGiB"/>, the images it holds up to the image
     /// bound the script writes, and the larger of the disk floor and market.own_disk_bytes (Windlet.Node holds the floor only while it pulls,
     /// and makes the order's disk after the pull, beside the image); its memory is <see cref="ReservedGiB"/> for the host and what each job

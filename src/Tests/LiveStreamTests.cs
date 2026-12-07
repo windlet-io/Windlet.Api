@@ -7,7 +7,7 @@ using Windlet.Services;
 namespace Windlet.Tests;
 
 /// <summary>
-/// The telemetry on the events stream (Windlet.Ui#50, #158): the menu on every account's stream, as it stands when the
+/// The telemetry on the events stream (Windlet.Ui#50, Windlet.Ui#57): the menu on every account's stream, as it stands when the
 /// stream opens and each time it changes, so a page never shows a card taken or a node gone; every node's readings on the admin
 /// lane's, at most once a second a node. Neither is a fact: no id, never in the log, never for a node's credential or a stream
 /// filtered to one correlation.

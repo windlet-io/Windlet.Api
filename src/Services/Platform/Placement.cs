@@ -145,7 +145,7 @@ public static class Placement
     }
 
     /// <summary>
-    /// The nodes an account's orders may go to (Windlet.Ui#170, #373): only those registered on the account, a person's or a workspace's.
+    /// The nodes an account's orders may go to (Windlet.Ui#170, Windlet.Ui#234): only those registered on the account, a person's or a workspace's.
     /// market-pm places by the same rule.
     /// </summary>
     public static IReadOnlyList<NodeRecord> Own(IReadOnlyList<NodeRecord> nodes, string account) =>

@@ -50,7 +50,7 @@ holds every change to.
   stream. A node's facts are re-told verbatim. Nothing an account reads names a host or another account's node or device; it reads its own nodes and their devices by name (get-nodes, and an order placed on one, Windlet.Ui#233), and an order names the account's own card by its GPU model (get-menu's own_models, Windlet.Ui#171; run-job's Model).
 - Credentials are hashed at rest, shown once, never logged, never served. Hanko and the platform credential come from
   the environment or from the placeholders in `appsettings.Development.json`.
-- A node takes only orders of the account it is registered on, a person's or a workspace's (Windlet.Ui#170, #373; the setting
+- A node takes only orders of the account it is registered on, a person's or a workspace's (Windlet.Ui#170, Windlet.Ui#234; the setting
   `market.own_nodes_only` is retired): every reading of an account's own market goes through `Placement.Own` (its `get-menu`,
   its stream's `Menu`, `short_of`, `job_port`, `job_network`, `job_land`, `waits_for` and `run-job`'s image check), the same
   rule market-pm places by. The admin lane reads every node; the public surface's menu, query and stream list nothing (Windlet.Ui#175).

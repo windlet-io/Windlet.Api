@@ -439,7 +439,7 @@ public class OwnCardTests
         var schema = (await Testbed.Json(await renter.GetAsync($"/api/best/tenants/{_renter}/commands/run-job/1.0"))).GetProperty("impact");
         Assert.Multiple(() =>
         {
-            Assert.That(mine.GetProperty("charged").GetBoolean(), Is.False, "every order runs on the account's own cards, at no price (Windlet.Ui#173, #373)");
+            Assert.That(mine.GetProperty("charged").GetBoolean(), Is.False, "every order runs on the account's own cards, at no price (Windlet.Ui#173, Windlet.Ui#234)");
             Assert.That(mine.EnumerateObject().Select(p => p.Name), Has.None.AnyOf("sizes", "offers", "filters"), "no marketplace (Windlet.Ui#234)");
             Assert.That(mine.GetProperty("own_models").GetArrayLength(), Is.EqualTo(1), "the account's own card");
             Assert.That(mine.GetProperty("currency").ValueKind, Is.EqualTo(JsonValueKind.String), "the currency stays, for the hidden cash");

@@ -17,7 +17,7 @@ public static class FleetQueries
 
     private const string OrderSchema = """
         { "type": "object", "properties": {
-          "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size an order taken before Windlet.Ui#234 by size was ordered by; null on any other" }, "asked": { "type": ["string", "null"], "description": "own for an order by one of the account's own cards; the offer or filter an order taken before Windlet.Ui#234 asked for; null for one taken by size" }, "phase": { "type": "string", "enum": ["queued", "pulling", "running"] },
+          "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size an older order by size was ordered by; null on any other" }, "asked": { "type": ["string", "null"], "description": "own for an order by one of the account's own cards; the offer or filter an older order (by size, an offer or a filter) asked for; null for one taken by size" }, "phase": { "type": "string", "enum": ["queued", "pulling", "running"] },
           "device": { "type": ["string", "null"] }, "started_at": { "type": ["string", "null"], "format": "date-time" } } }
         """;
 
@@ -33,7 +33,7 @@ public static class FleetQueries
             "retired_at": { "type": ["string", "null"], "format": "date-time" }, "idle_since": { "type": ["string", "null"], "format": "date-time", "description": "Since when the node has been idle: open and up with no order placed on it for longer than market.idle_node_seconds (Windlet.Ui#204). Null while it is not." }, "observed_at": { "type": ["string", "null"], "format": "date-time" },
             "driver": { "type": ["string", "null"] }, "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha: which build of the node the readings came from. Null: the node did not say (one built before it did)." },
             "host_memory_bytes": { "type": ["integer", "null"] }, "devices": { "type": "array" },
-            "download_bytes_per_second": { "type": ["integer", "null"], "description": "How fast the node downloaded from the platform's registry when it started, in bytes a second, as an older build measured it. Null: nothing measures it since Windlet.Ui#234, so a current node says none" },
+            "download_bytes_per_second": { "type": ["integer", "null"], "description": "How fast the node downloaded from the platform's registry when it started, in bytes a second, as an older build measured it. Null: no current node measures it, so a current node says none" },
             "download_measured_at": { "type": ["string", "null"], "format": "date-time", "description": "When that download ended" },
             "link_mbps": { "type": ["integer", "null"], "description": "The nominal speed of the node's network interface, in megabits a second: the ceiling, not what the path gives. Null: the node's system does not say." },
             "free_disk_bytes": { "type": ["integer", "null"], "description": "The room for order disks (/input, /output and /work), as its latest readings said: what an order's disk is held to, less what the orders on it hold. It need say nothing of images, which the engine may pull to a disk of its own: image_room_bytes says that. Null: the node did not say (one built before it did), and no order's disk is checked on it." },
@@ -102,7 +102,7 @@ public static class FleetQueries
                       "orders": { "type": "array" },
                       "jobs_truncated": { "type": "boolean", "description": "True only when an ended order is left out: jobs lists every live order and the newest 200 orders of the node" },
                       "jobs": { "type": "array", "items": { "type": "object", "properties": {
-                        "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size an order taken before Windlet.Ui#234 by size was ordered by; null on any other" }, "asked": { "type": ["string", "null"], "description": "own for an order by one of the account's own cards; the offer or filter an order taken before Windlet.Ui#234 asked for; null for one taken by size" }, "phase": { "type": "string" }, "device": { "type": ["string", "null"] },
+                        "order": { "type": "string" }, "account": { "type": "string" }, "size": { "type": ["string", "null"], "description": "The size an older order by size was ordered by; null on any other" }, "asked": { "type": ["string", "null"], "description": "own for an order by one of the account's own cards; the offer or filter an older order (by size, an offer or a filter) asked for; null for one taken by size" }, "phase": { "type": "string" }, "device": { "type": ["string", "null"] },
                         "image": { "type": "string" }, "queued_at": { "type": "string", "format": "date-time" }, "placed_at": { "type": ["string", "null"], "format": "date-time" },
                         "started_at": { "type": ["string", "null"], "format": "date-time" }, "ended_at": { "type": ["string", "null"], "format": "date-time" },
                         "outcome": { "type": ["string", "null"] }, "reason": { "type": ["string", "null"] } } } },

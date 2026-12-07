@@ -14,7 +14,7 @@ public interface ILiveListener : IDisposable
 }
 
 /// <summary>
-/// What an events stream carries besides the facts (Windlet.Ui#50, #158): telemetry, told live and never kept. The menu
+/// What an events stream carries besides the facts (Windlet.Ui#50, Windlet.Ui#57): telemetry, told live and never kept. The menu
 /// goes on every account's stream (and the admin lane's), first as it stands when the stream opens and then each time it changes,
 /// and on no stream without a credential (Windlet.Ui#234);
 /// every node's readings go on the admin lane's, at most once a second a node; an order's inputs being fetched go on its account's
@@ -33,7 +33,7 @@ public sealed class LiveTelemetry
     public const string OrderReadingsDescribed = "OrderReadings (telemetry, no id, at most once a second an order: the device a started order of the account runs on, as get-job-stats charts it: order, at, utilisation_pct, memory_used_bytes, memory_total_bytes, power_w, temperature_c, each null where the device reads none; never the node, the host or the device; get-job-stats reads its history)";
     public const string FetchingType = "InputsFetching";
     public const string FetchingDescribed = "InputsFetching (telemetry, no id, told with its node's readings while an order's node fetches its inputs: order, attempt (what it says stops at the next one), objects, objects_fetched, bytes, total_bytes; nothing of the job runs yet, and its end is InputsFetched or the order's JobFailed)";
-    public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time it changes: the account's own cards (own_models), what each has free (devices_free, short_of, disk_most_bytes), or charged (Windlet.Ui#188, #373))";
+    public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time it changes: the account's own cards (own_models), what each has free (devices_free, short_of, disk_most_bytes), or charged (Windlet.Ui#188, Windlet.Ui#234))";
     public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, download_bytes_per_second, download_measured_at, link_mbps, observed_at; at most once a second a node)";
     public const string OrderLogsType = "OrderLogs";
     public const string OrderLogsDescribed = "OrderLogs (telemetry, no id: new lines an order of the account's job wrote, as its node sent them, told as they land, each seq once: order, lines (each seq, stream, at, text, as get-job-logs reads them), dropped_bytes, the bytes of the run its node dropped so far, and last, true with the run's last line; a stream with 8 or more of them waiting is told instead lines [] and missed_through, the highest seq it missed; a stream that was away, or told missed_through, reads what it missed with get-job-logs after the last seq it holds)";
@@ -67,7 +67,7 @@ public sealed class LiveTelemetry
     private readonly Dictionary<(string Account, string Use), DateTime> _keyUseToldAt = new();
     private JsonObject? _menu;
     private string? _menuText;
-    /// <summary>Each account's own menu (Windlet.Ui#170, #291): the cards on its own nodes, from the latest read, and the last told to its streams.</summary>
+    /// <summary>Each account's own menu (Windlet.Ui#170, Windlet.Ui#171): the cards on its own nodes, from the latest read, and the last told to its streams.</summary>
     private Func<string, object>? _mine;
     private readonly Dictionary<string, (string Text, JsonObject Envelope)> _accountMenus = new(StringComparer.Ordinal);
 
@@ -114,7 +114,7 @@ public sealed class LiveTelemetry
     /// <summary>An account's own stream: signed in, on an account's route, not the admin lane's.</summary>
     private static bool OwnStream(Listener l) => !l.Admin && l.Account is not null;
 
-    /// <summary>The menu a stream is told as it opens: the account's own (Windlet.Ui#170, #291) once a read gave one, else the signed-in one.</summary>
+    /// <summary>The menu a stream is told as it opens: the account's own (Windlet.Ui#170, Windlet.Ui#171) once a read gave one, else the signed-in one.</summary>
     private JsonObject? MenuFor(Listener listener, DateTime now)
     {
         if (_mine is null || !OwnStream(listener)) return _menu;

@@ -76,7 +76,7 @@ public class Program
         builder.Services.AddSingleton<IEventFeed, Windlet.Bus.RabbitMq.StreamEventFeed>();
         // A node's readings are telemetry: published to the readings exchange for Windlet.Telemetry, never to a queue.
         builder.Services.AddSingleton<IReadingsBus, Windlet.Bus.RabbitMq.RabbitMqReadingsBus>();
-        // And read back, every host its own queue, so the streams carry the readings and the menu live (Windlet.Ui#50, #158).
+        // And read back, every host its own queue, so the streams carry the readings and the menu live (Windlet.Ui#50, Windlet.Ui#57).
         builder.Services.AddSingleton<IReadingsFeed, Windlet.Bus.RabbitMq.RabbitMqReadingsFeed>();
         builder.Services.AddSingleton<ILogsBus, Windlet.Bus.RabbitMq.RabbitMqLogsBus>();
         // And read back, every host its own queue, so an order's page follows its new lines on the stream (Windlet.Ui#161).

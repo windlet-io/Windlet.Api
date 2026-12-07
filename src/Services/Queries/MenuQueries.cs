@@ -83,7 +83,7 @@ public static class MenuQueries
                     "required": ["cloud", "charged", "currency", "own_models"],
                     "properties": {
                       "cloud": { "type": "string" },
-                      "charged": { "type": "boolean", "description": "Whether an order is charged: false, since every order runs on the account's own cards at no price, so tell the person no price and quote none (Windlet.Ui#188, #373)" },
+                      "charged": { "type": "boolean", "description": "Whether an order is charged: false, since every order runs on the account's own cards at no price, so tell the person no price and quote none (Windlet.Ui#188, Windlet.Ui#234)" },
                       "own_models": {
                         "type": ["array", "null"],
                         "description": "The cards on the nodes registered on the account, a person's or a workspace's, one per model as the nodes report it, up or not (Windlet.Ui#171, the private fleet); null for the platform credential. run-job's Model orders one by its model, placed only on those nodes and at no price. devices: how many of its cards are up on the account's nodes; devices_free: how many of them could start an order at once. Empty when the account has no node with a card: bring one on first (io.windlet.workflows.onboard-a-machine).",

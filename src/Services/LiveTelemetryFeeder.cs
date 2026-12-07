@@ -235,7 +235,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     }
 
     /// <summary>
-    /// Tells the people listening whose workspaces the facts concern (Windlet.Ui#240, #382): the people of each account concerned who listen
+    /// Tells the people listening whose workspaces the facts concern (Windlet.Ui#240, Windlet.Ui#242): the people of each account concerned who listen
     /// on this host, or everyone listening when a fact named no account; each workspace's work read once, whoever of its people listen.
     /// False when a read failed, so what it concerned is read again.
     /// </summary>

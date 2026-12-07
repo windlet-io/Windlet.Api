@@ -67,7 +67,7 @@ public static class Views
     /// An order's receipt: by one of the account's own cards, asked and offer own with the card's model; taken before Windlet.Ui#234 by size, the size,
     /// its price, the currency and the disk; by an offer or a filter (Windlet.Ui#141), what it asked for and
     /// the offers it accepts at the prices they had when it was queued, with the highest as its price, the one the cap holds, until its
-    /// placement sets one (Windlet.Ui#142, #254). Placed on a node of its own account's, its price is 0 (Windlet.Ui#173).
+    /// placement sets one (Windlet.Ui#142, Windlet.Ui#143). Placed on a node of its own account's, its price is 0 (Windlet.Ui#173).
     /// </summary>
     public static object Receipt(Order o) => o.Asked is { } asked
         ? new
