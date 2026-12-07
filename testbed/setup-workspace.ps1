@@ -7,7 +7,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 # The other repositories come from amarcode-studios on git.dotquant.io even when Windlet.Api is a contributor's fork: over
 # the clone's own transport when it is amarcode-studios', else over https.
 $origin = (git -C (Split-Path -Parent $PSScriptRoot) remote get-url origin) -replace 'Windlet\.Api(\.git)?$', ''
-if ($origin -notmatch 'Amarcode-Studios/$') { $origin = 'https://git.dotquant.io/amarcode-studios/' }
+if ($origin -notmatch 'git\.dotquant\.io(:\d+)?[:/]amarcode-studios/$') { $origin = 'https://git.dotquant.io/amarcode-studios/' }
 foreach ($repo in 'Windlet.Accounting', 'Windlet.Market', 'Windlet.Fleet', 'Windlet.Synchroniser', 'Windlet.Telemetry', 'Windlet.ProcessManagers', 'Windlet.Ui', 'Windlet.Ui.Admin', 'Windlet.Node', 'Windlet.Gateway') {
     $dir = Join-Path $root $repo
     if (Test-Path (Join-Path $dir '.git')) { Write-Host "$repo is there"; continue }
