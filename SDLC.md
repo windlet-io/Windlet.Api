@@ -169,7 +169,7 @@
   answered and the maintainer has read the diff, the maintainer runs the gates on what would land, its head squashed
   onto the current `main` (they build and run the contributor's code), and merges it as one commit when those and CI are
   green, pinned to the head that was gated
-  (`python C:/code/deploy-local/forgejo_pr.py --repo <repo> merge <n> --squash --head <full sha>`); when `main` moved
+  (`python C:/code/deploy-local/forgejo_pr.py --repo <its name, as Windlet.Node> merge <n> --squash --head <full sha>`); when `main` moved
   since, the gates run again first. Then the deploy, as §4. A fork's workflow run that Forgejo holds for approval is
   approved by the maintainer in the repository's Actions.
 
