@@ -24,7 +24,7 @@ public static class ModelNames
 
     public static string MadeOf(string order, string? image, IReadOnlyList<string> args, IReadOnlyList<string> inputs, StackCatalogue catalogue)
     {
-        var template = catalogue.Templates.FirstOrDefault(t => t.Image == image) ?? catalogue.Templates.FirstOrDefault(t => SameRepository(t.Image, image));
+        var template = TemplateOf(catalogue, image);
         if (template is null) return $"Order {order[..Math.Min(6, order.Length)]}";
         var arguments = template.Arguments ?? [];
         var input = arguments.FirstOrDefault(a => a.Type == "input") is { } file ? ValueOf(args, file.Flag) : null;
@@ -39,6 +39,10 @@ public static class ModelNames
         var made = parts.Count == 0 ? template.Title : string.Join(Joint, parts);
         return InputText.Sanitise(Cut(made.Normalize(System.Text.NormalizationForm.FormC)), NameMaxLength) ?? template.Title;
     }
+
+    /// <summary>The template an order ran: the one of its exact image, else the one of the same playground repository.</summary>
+    internal static OrderTemplate? TemplateOf(StackCatalogue catalogue, string? image) =>
+        catalogue.Templates.FirstOrDefault(t => t.Image == image) ?? catalogue.Templates.FirstOrDefault(t => SameRepository(t.Image, image));
 
     internal static bool SameRepository(string template, string? image) =>
         image is { Length: > 0 } && StackCatalogue.IsPlaygroundRepository(template) && ImageRegistry.Of(template) == ImageRegistry.Of(image) && ImageRegistry.Repository(template) == ImageRegistry.Repository(image);
@@ -61,7 +65,7 @@ public static class ModelNames
     public static bool Nameable(string path) =>
         path.Length is > 0 and <= 1024 && !path.Contains('\\') && !path.Any(char.IsControl) && path.Split('/').All(segment => segment is not ("" or "." or ".."));
 
-    private static string? ValueOf(IReadOnlyList<string> args, string flag)
+    internal static string? ValueOf(IReadOnlyList<string> args, string flag)
     {
         for (var i = args.Count - 2; i >= 0; i--)
             if (args[i] == flag) return args[i + 1];
