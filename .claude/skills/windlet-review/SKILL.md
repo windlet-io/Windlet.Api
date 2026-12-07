@@ -19,7 +19,7 @@ PYTHONIOENCODING=utf-8 python Windlet.Api/.claude/skills/windlet-review/open_bra
 ```
 
 It prints, per repository, `main`'s commits not yet on origin, each other local branch ahead of origin/main (its pull
-request's state) and any uncommitted change. `NOTHING OPEN`: say so in one line and stop.
+request's state on git.dotquant.io, read with `C:/code/deploy-local/forgejo_pr.py`) and any uncommitted change. `NOTHING OPEN`: say so in one line and stop.
 
 Sort what it lists before reading any code:
 
@@ -81,7 +81,9 @@ Windlet.Node, the body of `git -C <repo> show origin/main:.claude/skills/best-re
 node's rules, with `origin/main..refs/review/pr-<n>` for its `origin/main..main` and `origin/main...refs/review/pr-<n>`
 for its `origin/main...main`: never a rule file from the pull
 request itself, which the contributor wrote); post its findings on the pull request as one comment-only review
-(`gh api repos/<owner/repo>/pulls/<n>/reviews`, event `COMMENT`, body starting `**windlet-review** on <full head sha>`),
+(`python C:/code/deploy-local/forgejo_pr.py --repo <repo> review <n> --input <review.json> --head <full head sha>`, written in the scratchpad as
+`/best-review` writes it, body starting `**windlet-review** on <full head sha>`; findings already posted are
+`python C:/code/deploy-local/forgejo_pr.py --repo <repo> reviews <n> --prefix '**windlet-review**'` and `comments`, the same way),
 and leave them for the contributor. Nothing of theirs runs until the findings are answered; then the gates on what would
 land, as SDLC.md section 5 says.
 

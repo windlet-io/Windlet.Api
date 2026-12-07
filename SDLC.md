@@ -136,18 +136,23 @@
 - **The push is the release**: `git push origin main` in every repository the work touched, in the §3 order, so a
   projection is live before the edge that reads it and the edge before the page and the node. Pushes are
   fast-forwards. A red `main` is fixed before anything else is pushed.
-- **CI** builds the image `ghcr.io/amarcode-studios/windlet-<component>:<sha>` beside the gate (accounting,
-  market, synchroniser, telemetry, api, market-pm, gateway, ui, ui-admin; an image of a red gate may reach the registry, where nothing points at it) and, once the
-  gate is green, opens one pull request on DotQuant.Iac moving
+- **CI** is each repository's workflow, run by git.dotquant.io's Actions on the push (GitHub's no longer runs). Its gate
+  is the check; its image job fails there for now, so `python C:/code/deploy-local/deploy-local.py <repository>` runs
+  the workflow on the maintainer's machine instead (deploy-local's README): the tests, then the image
+  `git.dotquant.io/amarcode-studios/windlet-<component>:<sha>` (accounting, market, fleet, synchroniser, telemetry, api,
+  market-pm, gateway, ui, ui-admin), then one pull request on DotQuant.Iac, on git.dotquant.io, moving
   `upcloud/windlet/<component>/base/deployment.yaml` to it (branch `update-windlet-<component>-image-<sha>`, Windlet.Ui.Admin's `update-windlet-admin-ui-image-<sha>`).
+  `deploy-prod.sh` runs it for a component whose pull request is not there yet.
   Windlet.Node has no image: its push is its release. Once the gate is green, its CI signs the build and puts it in the
   public bucket `windlet-releases`, and a host owner installs or upgrades it with that bucket's `install.sh` (its
   README, Install and upgrade); nothing reaches a node until its owner runs it. The release job releases nothing (it says so
   in a notice) until the owner has set its three secrets and `packaging/release-key.pub` is in Windlet.Node.
 - **The deploy follows at once**: `bash testbed/deploy-prod.sh <component> ...`, in the §3 order, by a maintainer with
-  merge rights on DotQuant.Iac and the cluster's kube context. It waits for each pull request (stopping at a red CI
-  run), squash-merges it (the code was proven and reviewed before the push and the change is machine-written, so nobody
-  reads it twice), nudges the component's Argo CD Application (`refresh=hard`), waits for the rollout and for the
+  merge rights on DotQuant.Iac, deploy-local's setup (a Forgejo token in `~/.forgejo/token`, Docker signed in to
+  git.dotquant.io) and the cluster's kube context. It finds each pull request (`C:/code/deploy-local/forgejo_pr.py`), or
+  has `deploy-local.py` make it from the component's checkout, which must be on the pushed sha (stopping at a red test),
+  squash-merges it at the head it checked (the code was proven and reviewed before the push and the change is
+  machine-written, so nobody reads it twice), nudges the component's Argo CD Application (`refresh=hard`), waits for the rollout and for the
   replaced pod to be gone, checks that the deployment runs the sha that was pushed, and, once windlet.io answers
   `/healthz` and `/.well-known/best`, runs the site lane on windlet.io, and, when `ui-admin` was among them, waits for admin.windlet.io to answer. A change to DotQuant.Iac's Windlet files by hand (a new setting, a sealed secret) is pushed to its `main`
   before the component that needs it, and Argo CD is nudged the same way.
@@ -192,8 +197,8 @@
 - No release versions: the sha is the version. No staging: the testbed is local, windlet.io is the only deployment.
 - No force-pushes, no skipped hooks, no push with a red gate, a red lane or an unanswered review finding, no push on
   top of a red `main`.
-- No feature branches; the only pull requests are a contributor's from a fork and the ones CI opens on DotQuant.Iac,
-  merged by the deploy.
+- No feature branches; the only pull requests are a contributor's from a fork and the ones `deploy-local.py` opens on
+  DotQuant.Iac, merged by the deploy.
 - No open work kept as a document, no `TODO` in the code: an issue on the board.
 - No REST-style route beside the BEST surface, no second machine-readable description of the service.
 - No lifecycle, testbed, runbook or review of one repository's or one machine's: what every contributor follows is
@@ -204,5 +209,5 @@
 `Windlet.Accounting`, `Windlet.Market`, `Windlet.Fleet`, `Windlet.Synchroniser`, `Windlet.Telemetry`, `Windlet.Api`, `Windlet.ProcessManagers`,
 `Windlet.Ui`, `Windlet.Ui.Admin`, `Windlet.Node`, `Windlet.Gateway` (all under
 `Amarcode-Studios`), cloned side by side by `testbed/setup-workspace.ps1`. `DotQuant.Iac` (shared with DotQuant and
-Sudio) holds the deployment under `upcloud/windlet`; its CI pull requests are merged by `testbed/deploy-prod.sh`.
+Sudio) holds the deployment under `upcloud/windlet`; its image pull requests are merged by `testbed/deploy-prod.sh`.
 `Windlet.Gateway`'s testbed lane is `testbed/e2e-job-port.py`.

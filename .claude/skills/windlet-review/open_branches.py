@@ -7,11 +7,12 @@ branch prefix after a colon (`C:/code/x/Some.Iac:synion/` lists only that repo's
 with another workspace). Fetches origin first, so "ahead" is against the remote main as it is now. One block per repo
 that has something open; `NOTHING OPEN` when nothing is.
 """
-import json
 import os
 import re
 import subprocess
 import sys
+
+DEPLOY_LOCAL = os.environ.get("DEPLOY_LOCAL", "C:/code/deploy-local")  # forgejo_pr.py: pull requests on git.dotquant.io
 
 
 def git(repo, *args):
@@ -19,14 +20,18 @@ def git(repo, *args):
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
-def pr_state(path, branch):
-    """The branch's newest PR on GitHub (MERGED, CLOSED or OPEN, with its number), or 'no PR'."""
+def pr_state(path, branch, base):
+    """The branch's pull request into base on git.dotquant.io (MERGED, CLOSED or OPEN, with its number), or 'no PR'."""
     url = git(path, "remote", "get-url", "origin")
-    slug = re.sub(r"\.git$", "", re.sub(r"^.*github(?:-[\w-]+)?(?:\.com)?[:/]", "", url))
-    r = subprocess.run(["gh", "pr", "list", "-R", slug, "--head", branch, "--state", "all", "--json", "number,state", "--limit", "1"],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
-    prs = json.loads(r.stdout or "[]") if r.returncode == 0 else []
-    return f"PR #{prs[0]['number']} {prs[0]['state']}" if prs else "no PR"
+    if "git.dotquant.io" not in url:
+        return "PR unknown (origin is not git.dotquant.io)"
+    sys.path.insert(0, DEPLOY_LOCAL)
+    try:
+        import forgejo_pr
+        pr = forgejo_pr.find(re.sub(r"\.git$", "", url.rstrip("/").rsplit("/", 1)[-1]), base, branch)
+    except (ImportError, SystemExit) as e:
+        return f"PR unknown ({e or 'no forgejo_pr.py'})"
+    return f"PR #{pr['number']} {'MERGED' if pr.get('merged') else pr['state'].upper()}" if pr else "no PR"
 
 
 def repos(targets):
@@ -61,7 +66,7 @@ def main():
             if ahead:
                 subjects = git(path, "log", "--format=%h %s", f"{base}..{branch}").splitlines()
                 pushed = bool(git(path, "rev-parse", "--verify", "-q", f"origin/{branch}"))
-                branches.append((branch, ahead, pushed, subjects, pr_state(path, branch)))
+                branches.append((branch, ahead, pushed, subjects, pr_state(path, branch, base.split("/", 1)[1])))
         # Uncommitted changes, never an IaC's git-ignored secret twins.
         dirty = [l for l in git(path, "status", "--porcelain").splitlines() if not l.endswith("-secret.yaml")]
         if not branches and not dirty:
