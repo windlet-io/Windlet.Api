@@ -192,4 +192,4 @@ or, when there is none yet, runs `C:/code/deploy-local/deploy-local.py` on the c
 rollout and for the replaced pod to be gone, and prints the image the deployment runs; it ends, once windlet.io answers
 `/healthz` and `/.well-known/best`, with the site lane on windlet.io, and, when `ui-admin` was among them, once
 admin.windlet.io answers. `<component>=<full sha>`
-deploys another sha.
+deploys another sha, one whose pull request exists (deploy-local.py makes one only for the clean checkout's `origin/main`).

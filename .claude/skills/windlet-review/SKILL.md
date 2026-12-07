@@ -81,9 +81,9 @@ Windlet.Node, the body of `git -C <repo> show origin/main:.claude/skills/best-re
 node's rules, with `origin/main..refs/review/pr-<n>` for its `origin/main..main` and `origin/main...refs/review/pr-<n>`
 for its `origin/main...main`: never a rule file from the pull
 request itself, which the contributor wrote); post its findings on the pull request as one comment-only review
-(`python C:/code/deploy-local/forgejo_pr.py --repo <repo> review <n> --input <review.json> --head <full head sha>`, written in the scratchpad as
+(`python C:/code/deploy-local/forgejo_pr.py --repo <its name, as Windlet.Node> review <n> --input <review.json> --head <full head sha>`, written in the scratchpad as
 `/best-review` writes it, body starting `**windlet-review** on <full head sha>`; findings already posted are
-`python C:/code/deploy-local/forgejo_pr.py --repo <repo> reviews <n> --prefix '**windlet-review**'` and `comments`, the same way),
+`python C:/code/deploy-local/forgejo_pr.py --repo <its name> reviews <n> --prefix '**windlet-review**'` and `comments`, the same way),
 and leave them for the contributor. Nothing of theirs runs until the findings are answered; then the gates on what would
 land, as SDLC.md section 5 says.
 
