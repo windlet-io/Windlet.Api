@@ -176,7 +176,7 @@
   help, the manifest, the catalogues, the schemas and the workflows, and through the tools a description names
   (Docker for the registry), never from what the code says or a script that calls what the catalogue does not name.
   Wherever the surface does not say what to do next, or says it and it fails, that is a gap: filed at once as a bug
-  (`windlet-01`, under #55), whatever the test was for. What the test teaches goes onto the surface (§2).
+  (with its epic's label, a task line in that epic's body), whatever the test was for. What the test teaches goes onto the surface (§2).
 - What a page or the node cannot read is a comment on the slice's issue, answered in the repository that serves it.
 - **The board moves in the same step as the live check, never later.** Each "Done when" line the check proved is ticked
   then. When every line holds on windlet.io, the issue closes and goes to Done at once. When its code is live and only

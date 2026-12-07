@@ -8,7 +8,7 @@ same one: it is this repository's `testbed/`, never a file of one machine's.
 ## Setting up a workspace
 
 ```powershell
-git clone git@github.com:Amarcode-Studios/Windlet.Api.git <workspace>/Windlet.Api
+git clone ssh://git@git.dotquant.io:2222/amarcode-studios/Windlet.Api.git <workspace>/Windlet.Api
 pwsh <workspace>/Windlet.Api/testbed/setup-workspace.ps1      # clones the other ten beside it, writes the workspace CLAUDE.md
 ```
 

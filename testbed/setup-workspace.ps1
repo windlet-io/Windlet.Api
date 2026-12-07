@@ -1,13 +1,13 @@
 # Makes a Windlet workspace from a clone of Windlet.Api: the folder Windlet.Api sits in gets the other ten repositories
 # beside it, and a CLAUDE.md that points a session started there at the lifecycle. Run it once after the first clone, and
 # again whenever: it clones only what is missing, and writes the workspace CLAUDE.md afresh (it is generated, never edited).
-#   git clone git@github.com:Amarcode-Studios/Windlet.Api.git <workspace>\Windlet.Api
+#   git clone ssh://git@git.dotquant.io:2222/amarcode-studios/Windlet.Api.git <workspace>\Windlet.Api
 #   pwsh <workspace>\Windlet.Api\testbed\setup-workspace.ps1
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-# The other repositories come from Amarcode-Studios even when Windlet.Api is a contributor's fork: over the clone's own
-# transport when it is Amarcode-Studios', else over https.
+# The other repositories come from amarcode-studios on git.dotquant.io even when Windlet.Api is a contributor's fork: over
+# the clone's own transport when it is amarcode-studios', else over https.
 $origin = (git -C (Split-Path -Parent $PSScriptRoot) remote get-url origin) -replace 'Windlet\.Api(\.git)?$', ''
-if ($origin -notmatch 'Amarcode-Studios/$') { $origin = 'https://github.com/Amarcode-Studios/' }
+if ($origin -notmatch 'Amarcode-Studios/$') { $origin = 'https://git.dotquant.io/amarcode-studios/' }
 foreach ($repo in 'Windlet.Accounting', 'Windlet.Market', 'Windlet.Fleet', 'Windlet.Synchroniser', 'Windlet.Telemetry', 'Windlet.ProcessManagers', 'Windlet.Ui', 'Windlet.Ui.Admin', 'Windlet.Node', 'Windlet.Gateway') {
     $dir = Join-Path $root $repo
     if (Test-Path (Join-Path $dir '.git')) { Write-Host "$repo is there"; continue }
