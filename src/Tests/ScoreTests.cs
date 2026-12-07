@@ -78,6 +78,7 @@ public class ScoreTests
         Assert.That(adapters.Loads, Is.EqualTo("adapter.json"));
         Assert.That(adapters.Measures[0].Name, Is.EqualTo(_scorer.Measures[0].Name));
         Assert.That(adapters.Measures[0].Better, Is.EqualTo(_scorer.Measures[0].Better));
+        Assert.That(StackCatalogue.Load(Testbed.StacksPath()).PinsPlayground(adapters.Image), Is.True, "run-job takes the adapter scorer's image");
         var model = Guid.NewGuid().ToString();
         var args = adapters.Args.Select(a => a == ServerTemplate.FilePlaceholder ? $"/input/orders/{model}/adapter.json" : a == ScorerTemplate.EvalPlaceholder ? "/input/shakespeare.txt" : a).ToArray();
         var order = await Scored(_account, adapters.Image, args, "windlet-training/1 {\"step\": 0, \"bits_per_byte\": 1.47, \"coverage\": 1, \"characters\": 22308}");
