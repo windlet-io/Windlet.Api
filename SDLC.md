@@ -7,7 +7,9 @@
 > the local testbed (`TESTBED.md`, `testbed/`) and the review gate (`.claude/skills/windlet-review`) — so every
 > contributor follows the same one from a clone. Every change is made on `main`, proven on the testbed and reviewed
 > before the push, and the push is the release. Open work of any kind (a slice, a bug, an owner decision) is an
-> issue on the [board](https://github.com/orgs/Amarcode-Studios/projects/4), never a file.
+> issue on the board, never a file: the issues of Windlet.Ui on git.dotquant.io
+> (<https://git.dotquant.io/amarcode-studios/Windlet.Ui/issues>), whose board is their `status/*` and `priority/*`
+> labels, worked with `python C:/code/deploy-local/forgejo_issue.py --repo Windlet.Ui`.
 
 ## 1. Intake — a request becomes an issue before it becomes code
 
@@ -15,30 +17,32 @@
   recorded, a change to the node's contract), from best-peer (a release of the crates the node is built on) and from
   people and agents on windlet.io. Ambiguity is resolved by reading the live system (windlet.io, the pod logs, the
   stored event), the spec and the code, never by guessing.
-- Work is a slice of the epic ([behavioralstate/spec#55](https://github.com/behavioralstate/spec/issues/55)), or an
-  issue filed next to it on the same board, with the problem, the outcome from the user's side (the agent's, the
-  person's, the host owner's), numbered decisions, the changes by repository, the order in deployable slices, what
-  waits on the owner and a "Done when" list. The issue IS the plan: no plan, task list or `TODO` is kept as a file, in
-  any repository, because a file of open work goes stale the day after it is written and then reads as true. When the
-  feature is live the issue closes, and the principles it established move into the instructions of the repositories
-  it touched, or here.
+- Work is a slice of an epic, or an issue filed next to it on the same board, with the problem, the outcome from the
+  user's side (the agent's, the person's, the host owner's), numbered decisions, the changes by repository, the order in
+  deployable slices, what waits on the owner and a "Done when" list. The issue IS the plan: no plan, task list or `TODO`
+  is kept as a file, in any repository, because a file of open work goes stale the day after it is written and then
+  reads as true. When the feature is live the issue closes, and the principles it established move into the instructions
+  of the repositories it touched, or here.
 - **The BEST spec is stable** ([behavioralstate/spec#37](https://github.com/behavioralstate/spec/issues/37) holds the
   rule). A behaviour the spec does not mention is the implementation's own, documented in its README: never an entry
   on #37, a spec issue or a spec pull request, and never a review finding. Only the owner changes the spec, on proof
   that two independent implementations read the same sentence differently and a client failed; a session that
   believes it holds that proof brings it to the owner in the chat and stops. A surface one repository needs and another lacks is stated on the serving repository's issue first,
   so both move together.
-- The board's **Status** says where each issue is: **Backlog** until its first change; **In progress** from the first
-  change until its code is pushed and deployed; **In review** once it is live on windlet.io, when all that is left is
-  the owner's acceptance or a live proof that waits on something named on the issue; **Done** when the issue closes,
-  every "Done when" ticked (an issue whose every line holds once live goes from In progress to Done). An epic is
-  Backlog until any of its issues moves, In progress from then until it closes, Done when its last issue does.
-- **In progress** means being worked on now: an issue (not an epic) moved there is assigned to the owner in the same
-  step, and one that is no longer being worked on goes back to **Ready**, its assignment removed. An epic is never
-  assigned.
-- The board's **labels** say which epic an issue belongs to, and only that one: an epic carries `epic` and its own
-  label (the product's name and the epic's number: this epic's is `windlet-01`); every issue of the epic carries that
-  label and is its sub-issue. `bug` marks a bug beside it; `enhancement` is never used.
+- The board's **Status** (the issue's one `status/*` label, set with
+  `forgejo_issue.py --repo Windlet.Ui status <n> ready`, the value without its `status/`) says where each issue is:
+  **Backlog** until its first change; **In progress** from the first change until its code is pushed and deployed; **In
+  review** once it is live on windlet.io, when all that is left is the owner's acceptance or a live proof that waits on
+  something named on the issue; **Done** when the issue closes, every "Done when" ticked (an issue whose every line
+  holds once live goes from In progress to Done). An epic is Backlog until any of its issues moves, In progress from
+  then until it closes, Done when its last issue does.
+- **In progress** means being worked on now: an issue that is no longer being worked on goes back to **Ready**.
+- **An issue closes** with `forgejo_issue.py --repo Windlet.Ui close <n> --body "<what is live>"`, which comments,
+  closes and takes its `status/*` label off; one closed on its page keeps a status label that says it is still open.
+- The board's **labels** say which epic an issue belongs to, and only that one: an epic carries `epic` and its own label
+  (the product's name and the epic's number: this epic's is `windlet-01`); every issue of the epic carries that label
+  and is a task line `- [ ] #<n>` in the epic's body, ticked when it closes. `bug` marks a bug beside it; `enhancement`
+  is never used.
 
 ## 2. Design rules every change is held to
 
@@ -109,10 +113,12 @@
 ## 4. Ship — prove, review, push to `main`, deploy
 
 - **Every change is made on `main`.** No feature branches: one commit per piece of work (or a few, when they are told
-  apart better that way), the subject one plain sentence saying what changed and why, no type prefix; the one prefix
-  is `Review:` on a commit that answers the review. A commit that finishes an issue says so in its body; a commit ends with
-  the repository's attribution line where its `CLAUDE.md` names one. `main` stays protected against deletion and force-pushes; it
-  requires no pull request and no check, since the gates run before the push and CI checks the push.
+  apart better that way), the subject one plain sentence saying what changed and why, no type prefix; the one prefix is
+  `Review:` on a commit that answers the review. A commit that finishes an issue says so in its body as
+  `Part of amarcode-studios/Windlet.Ui#<n>`, never `Fixes`, `Closes` or `Resolves`, which close the issue when the push
+  lands, before it is live; a commit ends with the repository's attribution line where its `CLAUDE.md` names one. `main`
+  stays protected against deletion and force-pushes; it requires no pull request and no check, since the gates run
+  before the push and CI checks the push.
 - **Pull first**: `git pull --rebase` in every repository the change touches before the gates, and again before the
   push if `origin/main` moved; after a rebase that brought commits in, the gates run again on the new head.
 - **Before the push, three gates, in this order; nothing is pushed while one is open.**
@@ -150,15 +156,16 @@
 
 - **A maintainer works as the owner does**: on `main`, with write access, the three gates before every push, the
   deploy after it. Its commit names the spec text it satisfies or the issue it serves.
-- **A contributor without write access sends a pull request from a fork**, held to the same sections. A maintainer
-  runs the repository's review on it (`/best-review <number>` in Windlet.Ui or Windlet.Ui.Admin, which posts its findings on the pull
-  request; elsewhere, Windlet.Node included, the reviewer `/windlet-review` names for it, on its fetched head, its
-  findings posted as a comment-only review) and leaves the
-  findings for the contributor to answer. Once they are answered and the maintainer has read the diff, the maintainer
-  runs the gates on what would land, its head squashed onto the current `main` (they build and run the contributor's
-  code), and merges it as one commit when those and CI are green, pinned to the head that was gated
-  (`gh pr merge --squash --match-head-commit <full sha>`); when `main` moved since, the gates run again first. Then the
-  deploy, as §4. A fork's first workflow run waits for a maintainer's approval on the Actions tab.
+- **A contributor without write access sends a pull request from a fork**, held to the same sections. A maintainer runs
+  the repository's review on it (`/best-review <number>` in Windlet.Ui or Windlet.Ui.Admin, which posts its findings on
+  the pull request; elsewhere, Windlet.Node included, the reviewer `/windlet-review` names for it, on its fetched head,
+  its findings posted as a comment-only review) and leaves the findings for the contributor to answer. Once they are
+  answered and the maintainer has read the diff, the maintainer runs the gates on what would land, its head squashed
+  onto the current `main` (they build and run the contributor's code), and merges it as one commit when those and CI are
+  green, pinned to the head that was gated
+  (`python C:/code/deploy-local/forgejo_pr.py --repo <repo> merge <n> --squash --head <full sha>`); when `main` moved
+  since, the gates run again first. Then the deploy, as §4. A fork's workflow run that Forgejo holds for approval is
+  approved by the maintainer in the repository's Actions.
 
 ## 6. Verify in production, then close the loop
 
@@ -171,14 +178,14 @@
   Wherever the surface does not say what to do next, or says it and it fails, that is a gap: filed at once as a bug
   (`windlet-01`, under #55), whatever the test was for. What the test teaches goes onto the surface (§2).
 - What a page or the node cannot read is a comment on the slice's issue, answered in the repository that serves it.
-- **The board moves in the same step as the live check, never later.** Each "Done when" line the check proved is
-  ticked then. When every line holds on windlet.io, the issue closes and goes to Done at once. When its code is live
-  and only lines that wait remain, it is In review, with a comment naming each and what it waits on (the owner's
-  acceptance, or a proof not yet possible on windlet.io). A line the live check shows failing is named in a comment.
-  An issue with work still to do, a failing line to fix or a slice still to build, is In progress while that work is
-  under way and Ready, unassigned, until then, with a comment naming what is live. At the end of every piece of work
-  the board is swept by the same rules: an issue (not an epic) whose lines all hold closes, and an In progress issue
-  no longer being worked on goes back to Ready, unassigned; an epic moves only as §1 says.
+- **The board moves in the same step as the live check, never later.** Each "Done when" line the check proved is ticked
+  then. When every line holds on windlet.io, the issue closes and goes to Done at once. When its code is live and only
+  lines that wait remain, it is In review, with a comment naming each and what it waits on (the owner's acceptance, or a
+  proof not yet possible on windlet.io). A line the live check shows failing is named in a comment. An issue with work
+  still to do, a failing line to fix or a slice still to build, is In progress while that work is under way and Ready
+  until then, with a comment naming what is live. At the end of every piece of work the board is swept by the same
+  rules: an issue (not an epic) whose lines all hold closes, and an In progress issue no longer being worked on goes
+  back to Ready; an epic moves only as §1 says.
 
 ## 7. What we do not do
 

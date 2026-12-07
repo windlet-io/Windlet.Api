@@ -68,7 +68,7 @@ conversation that wrote the code. Each gets this prompt, filled in (`<branch>` i
 > - Nothing an account reads names a host, a provider, or another account's node or device; it reads its own nodes and devices by name (get-nodes, an order placed on one, spec#372) and may name the GPU model (get-menu's own_models). No secret in any file; a key is its hash; a registration id
 >   (a device code) never reaches a log. Never open a `*-secret.yaml` file. In DotQuant.Iac a secret is a sealed one only.
 > - Docs move with features (the README, the instructions, `Windlet.Api/SDLC.md`, the TESTBED.md lanes); instructions state the current rule, not its
->   history; open work is an issue on the board (behavioralstate/spec, epic #55), never a `TODO` or a plan file.
+>   history; open work is an issue in Windlet.Ui on git.dotquant.io, never a `TODO` or a plan file.
 > - A testbed lane that makes an account cleans up after itself from `atexit` (TESTBED.md, THE RULE).
 > Report only defects you can show: file:line, what is wrong, and a concrete failure (inputs/state → wrong result). No style
 > notes, no edits. Correctness first, then the house rules.
