@@ -40,13 +40,13 @@ public class TrainingRunTests
 
     private string[] Couch(string flag, string value) => _couch.Args.Select((a, i) => i > 0 && _couch.Args[i - 1] == flag ? value : a).ToArray();
 
-    private async Task<string> Run(string account, string image, string[] args, string? lines, int minutesAgo = 0, bool ended = true)
+    private async Task<string> Run(string account, string image, string[] args, string? lines, int minutesAgo = 0, bool ended = true, string outcome = OrderOutcomes.Finished)
     {
         var (id, at) = (Guid.NewGuid().ToString(), DateTime.UtcNow.AddMinutes(-minutesAgo));
         _factory.Market.Seed(new Order
         {
             Id = id, AccountId = account, Size = "own", Image = image, Args = args, Currency = "EUR",
-            Phase = ended ? OrderPhases.Ended : OrderPhases.Running, Outcome = ended ? OrderOutcomes.Finished : null,
+            Phase = ended ? OrderPhases.Ended : OrderPhases.Running, Outcome = ended ? outcome : null,
             QueuedAt = at.AddMinutes(-5), EndedAt = ended ? at : null
         });
         if (lines is not null)
@@ -126,6 +126,75 @@ public class TrainingRunTests
 
         foreach (var list in new[] { $"{mine},{mine}", $"{mine},,", string.Join(',', Enumerable.Range(0, TrainingRunQueries.OrdersMax + 1).Select(_ => Guid.NewGuid())) })
             Assert.That((await Ask($"?orders={list}")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), list);
+    }
+
+    [Test]
+    public async Task The_listing_holds_runs_that_finished_or_were_stopped_and_refuses_what_it_cannot_answer()
+    {
+        var stopped = await Run(_account, _couch.Image, _couch.Args, Line(0, 4), minutesAgo: 3, outcome: OrderOutcomes.Stopped);
+        foreach (var outcome in new[] { OrderOutcomes.Failed, OrderOutcomes.Lost })
+            await Run(_account, _couch.Image, _couch.Args, null, minutesAgo: 1, outcome: outcome);
+
+        Assert.That((await Runs()).Select(r => r.GetProperty("order").GetString()), Is.EqualTo(new[] { stopped }), "no failed or lost run");
+
+        foreach (var query in new[] { "?orders=", "?orders=%20", $"?orders={stopped}&template=couch", $"?orders={stopped}&limit=2", "?template=couhc", "?template=hello" })
+        {
+            var refused = await Ask(query);
+            Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), query);
+            Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("INVALID_PARAMETER"), query);
+        }
+    }
+
+    [Test]
+    public async Task An_unreadable_store_is_said_so()
+    {
+        var mine = await Run(_account, _couch.Image, _couch.Args, Line(0, 4));
+        _factory.Telemetry.Readable = false;
+
+        foreach (var query in new[] { "", $"?orders={mine}" })
+            Assert.That((await Ask(query)).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), query);
+    }
+
+    [Test, NonParallelizable]
+    public async Task A_long_series_is_read_page_by_page_cut_at_its_pages_and_thinned_with_its_best_from_every_point()
+    {
+        var pieces = TrainingRunQueries.PieceLimit;
+        try
+        {
+            TrainingRunQueries.PieceLimit = 2;
+            var steps = TrainingRunQueries.PagesRead * TrainingRunQueries.PieceLimit;
+            var (id, at) = (Guid.NewGuid().ToString(), DateTime.UtcNow);
+            _factory.Market.Seed(new Order { Id = id, AccountId = _account, Size = "own", Image = _couch.Image, Args = _couch.Args, Currency = "EUR", Phase = OrderPhases.Ended, Outcome = OrderOutcomes.Finished, QueuedAt = at.AddMinutes(-5), EndedAt = at });
+            await _factory.Telemetry.PublishAsync(new JobLogs(_account, id, Enumerable.Range(0, steps + 1).Select(i => new LogChunk(i, "out", at, Line(i, 2, i == steps - 1 ? 0.5 : i == steps ? 0.1 : 3), 0, i == steps)).ToList()));
+
+            var run = (await Runs($"?orders={id}")).Single();
+
+            Assert.That(run.GetProperty("cut").GetBoolean(), Is.True, "a piece past its pages is left unread");
+            Assert.That(run.GetProperty("points").EnumerateArray().Select(p => p.GetProperty("step").GetInt64()), Is.EqualTo(Enumerable.Range(0, steps).Select(i => (long)i)), "every page read in turn");
+            Assert.That(run.GetProperty("best").GetProperty("value").GetDouble(), Is.EqualTo(0.5), "the lowest of the steps read");
+
+            TrainingRunQueries.PieceLimit = 2000;
+            var whole = (await Runs($"?orders={id}")).Single();
+            Assert.That((whole.GetProperty("cut").GetBoolean(), whole.GetProperty("points").GetArrayLength()), Is.EqualTo((false, steps + 1)));
+        }
+        finally
+        {
+            TrainingRunQueries.PieceLimit = pieces;
+        }
+    }
+
+    [Test]
+    public void A_long_series_is_thinned_evenly_keeping_its_first_and_last()
+    {
+        var points = Enumerable.Range(0, 10_000).Select(i => new TrainingRunQueries.Point(i, new() { ["val_loss"] = i == 4321 ? 0 : 1 })).ToList();
+
+        var thinned = TrainingRunQueries.Thinned(points);
+
+        Assert.That(thinned, Has.Count.LessThanOrEqualTo(TrainingRunQueries.PointsMax));
+        Assert.That((thinned[0].Step, thinned[^1].Step), Is.EqualTo((0L, 9_999L)));
+        Assert.That(thinned.Zip(thinned.Skip(1)).Take(thinned.Count - 2).Select(p => p.Second.Step - p.First.Step).Distinct().Count(), Is.EqualTo(1), "an even stride");
+        Assert.That(TrainingRunQueries.BestOf(points), Is.EqualTo((4321L, 0.0)), "best is the lowest of every point, kept or not");
+        Assert.That(TrainingRunQueries.Thinned(points[..TrainingRunQueries.PointsMax]), Has.Count.EqualTo(TrainingRunQueries.PointsMax), "a short series stays whole");
     }
 
     [Test]

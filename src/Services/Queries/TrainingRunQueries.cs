@@ -25,9 +25,11 @@ public static class TrainingRunQueries
 
     private const int OrdersRead = 500;
 
-    private const int PieceLimit = 2000;
+    public const int PointsMax = 300;
 
-    private const int PagesRead = 5;
+    public const int PagesRead = 5;
+
+    public static int PieceLimit { get; set; } = 2000;
 
     private static readonly Regex MeasureName = new(@"^[a-z][a-z0-9_]{0,31}\z", RegexOptions.CultureInvariant);
 
@@ -38,7 +40,7 @@ public static class TrainingRunQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-training-runs",
             Version: "1.0",
-            Description: $"Training runs side by side, to see which setting did better: each run with every argument of its template as it ran (a value it did not set is the template's own), its name (the input file it read, then each argument set otherwise than the template's own, by its title, as get-storage names its files), and its training series, each point a step and the measures its {TemplateContract.LinePrefix}line printed at it (get-templates' measures explain a template's), with best, its lowest {BestBy} and the step of it, null when it printed none. Name what differs between two runs by the arguments whose values differ, and compare their series measure by measure: runs of one template on one input file compare; runs of another template or file measure another thing. Parameters: orders, the ids of the runs to read, comma-separated, at most {OrdersMax}, any phase (a running one reads as far as it got), an order of another account, or none, answering ORDER_NOT_FOUND; without orders, the account's last finished runs of templates with measures, newest first, from its last {OrdersRead} orders: template, only those of that template (its name in get-templates); limit, at most {LimitMax} (default 10). A run's series reads at most {PagesRead * PieceLimit} pieces of its lines (cut says there were more) and at most {NamesMax} measure names; its lines are kept the platform setting jobs.training_days after it was placed (get-job-training says until when as kept_until), and a run whose lines are let go reads no points. Produces nothing and costs nothing to read.",
+            Description: $"Training runs side by side, to see which setting did better: each run with every argument of its template as it ran (a value it did not set is the template's own), its name (the input file it read, then each argument set otherwise than the template's own, by its title, as get-storage names its files), and its training series, each point a step and the measures its {TemplateContract.LinePrefix}line printed at it (get-templates' measures explain a template's), with best, its lowest {BestBy} and the step of it, null when it printed none. Name what differs between two runs by the arguments whose values differ, and compare their series measure by measure: runs of one template on one input file compare; runs of another template or file measure another thing. Parameters: orders, the ids of the runs to read, comma-separated, at most {OrdersMax}, any phase (a running one reads as far as it got), an order of another account, or none, answering ORDER_NOT_FOUND; without orders, the account's last runs that finished or were stopped, of templates with measures, newest first, from its last {OrdersRead} orders: template, only those of that template (the name of one with measures in get-templates); limit, at most {LimitMax} (default 10); orders goes with neither. A run's series reads at most {PagesRead} pages of {PieceLimit} pieces of its lines, cut true when there were more, so its later steps, and a lower {BestBy} among them, are not read; at most {NamesMax} measure names; and at most {PointsMax} points, a longer series thinned evenly with its last step kept, while best is the lowest of every point read; its lines are kept the platform setting jobs.training_days after it was placed (get-job-training says until when as kept_until), and a run whose lines are let go reads no points. Produces nothing and costs nothing to read.",
             ParametersSchema: $$"""
                 {
                   "description": "Training runs with their arguments and training series, side by side.",
@@ -82,9 +84,11 @@ public static class TrainingRunQueries
             Execute: async (tenant, p) =>
             {
                 List<Order> runs;
-                if (QueryParameters.Get(p, "orders") is { } named)
+                if (p.ContainsKey("orders"))
                 {
-                    var ids = named.Split(',').Select(i => i.Trim()).ToList();
+                    if (QueryParameters.Get(p, "template") is not null || QueryParameters.Get(p, "limit") is not null)
+                        return QueryResult.Error("INVALID_PARAMETER", "orders names the runs to read; template and limit list the last runs instead: send one or the other.");
+                    var ids = (QueryParameters.Get(p, "orders") ?? "").Split(',').Select(i => i.Trim()).ToList();
                     if (ids.Count > OrdersMax || ids.Any(i => i.Length is 0 or > 64) || ids.Distinct(StringComparer.Ordinal).Count() != ids.Count)
                         return QueryResult.Error("INVALID_PARAMETER", $"orders: 1 to {OrdersMax} distinct order ids, comma-separated (get-orders lists them).");
                     var read = await Task.WhenAll(ids.Select(market.TryGetOrderAsync));
@@ -96,11 +100,13 @@ public static class TrainingRunQueries
                 else
                 {
                     var template = QueryParameters.Get(p, "template");
+                    if (template is not null && !catalogue.Templates.Any(t => t.Name == template && t.Measures is { Length: > 0 }))
+                        return QueryResult.Error("INVALID_PARAMETER", $"template: no template {template} has measures; get-templates lists the templates and their measures.");
                     var limit = Math.Clamp(QueryParameters.GetInt(p, "limit", 10), 1, LimitMax);
                     var (read, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: false, OrdersRead);
                     if (!read) return Unreadable("orders");
                     runs = orders
-                        .Where(o => o.EndedAt is not null && ModelNames.TemplateOf(catalogue, o.Image) is { Measures.Length: > 0 } t && (template is null || t.Name == template))
+                        .Where(o => o.Outcome is OrderOutcomes.Finished or OrderOutcomes.Stopped && ModelNames.TemplateOf(catalogue, o.Image) is { Measures.Length: > 0 } t && (template is null || t.Name == template))
                         .Take(limit)
                         .ToList();
                 }
@@ -122,7 +128,7 @@ public static class TrainingRunQueries
                             outcome = o.Outcome,
                             queued_at = o.QueuedAt,
                             ended_at = o.EndedAt,
-                            points = points.Select(x => new { step = x.Step, values = x.Values }).ToArray(),
+                            points = Thinned(points).Select(x => new { step = x.Step, values = x.Values }).ToArray(),
                             best = BestOf(points) is { } best ? new { step = best.Step, value = best.Value } : null,
                             cut
                         };
@@ -180,6 +186,14 @@ public static class TrainingRunQueries
             }
         }
         return steps.Select(s => new Point(s.Key, s.Value)).ToList();
+    }
+
+    /// <summary>At most <see cref="PointsMax"/> points: a longer series kept at an even stride from its first, and its last.</summary>
+    internal static List<Point> Thinned(List<Point> points)
+    {
+        if (points.Count <= PointsMax) return points;
+        var stride = (points.Count + PointsMax - 2) / (PointsMax - 1);
+        return points.Where((_, i) => i % stride == 0 || i == points.Count - 1).ToList();
     }
 
     internal static (long Step, double Value)? BestOf(IEnumerable<Point> points)
