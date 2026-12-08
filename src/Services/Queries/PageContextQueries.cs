@@ -18,9 +18,10 @@ public static class PageContextQueries
     /// <summary>Which page: its view, with the order or the node it is about and its tab.</summary>
     public sealed record PageView(string Name, string? Order, string? Node, string? Tab);
 
-    public const string Overview = "overview", Order = "order", Bill = "bill", Account = "account", Nodes = "nodes", Node = "node", NodeKeys = "node-keys", Activate = "activate", Playground = "playground";
+    public const string Overview = "overview", Order = "order", Bill = "bill", Account = "account", Nodes = "nodes", Node = "node", NodeKeys = "node-keys", Activate = "activate", Playground = "playground",
+        Storage = "storage", Members = "members", Workspaces = "workspaces";
 
-    private static readonly string[] Views = [Overview, Order, Bill, Account, Nodes, Node, NodeKeys, Activate, Playground];
+    private static readonly string[] Views = [Overview, Order, Bill, Account, Nodes, Node, NodeKeys, Activate, Playground, Storage, Members, Workspaces];
 
     /// <summary>The site's tabs on each page, the one it opens on first (Windlet.Ui's Tabs).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Tabs = new Dictionary<string, string[]>
@@ -45,7 +46,10 @@ public static class PageContextQueries
         [Node] = ["choose-how-your-nodes-upgrade"],
         [NodeKeys] = [],
         [Activate] = [],
-        [Playground] = ["train-on-your-data", "run-a-model"]
+        [Playground] = ["train-on-your-data", "run-a-model"],
+        [Storage] = ["train-on-your-data", "land-results-as-they-come"],
+        [Members] = ["own-a-workspace", "work-in-a-workspace"],
+        [Workspaces] = ["open-a-workspace", "work-in-a-workspace"]
     };
 
     private const string WorkflowPrefix = "io.windlet.workflows.";
@@ -82,7 +86,7 @@ public static class PageContextQueries
         endpoint.Register(new QueryRegistration(
             Schema: Schema,
             Version: "1.0",
-            Description: "A page of the account's site as the person sees it, in one read: what it shows in short, the ACTIONS it offers now (each a command with the inputs Windlet already knows: send it with what else its schema asks), onlyThePerson (what the person does there themselves), the READS that go deeper and the WORKFLOWS that fit it, with the account the page is in, and SITE: every page of the account's site with its path and what it holds, which answers where something is, whichever page is read. It carries states, never what a person wrote or a job printed: logs are get-job-logs. view is the page: overview, order (with order), bill, account, nodes, node (with node), node-keys, activate or playground; tab is the page's tab. When the person asks for what an action does, that action is the command to send.",
+            Description: "A page of the account's site as the person sees it, in one read: what it shows in short, the ACTIONS it offers now (each a command with the inputs Windlet already knows: send it with what else its schema asks), onlyThePerson (what the person does there themselves), the READS that go deeper and the WORKFLOWS that fit it, with the account the page is in, and SITE: every page of the account's site with its path and what it holds, which answers where something is, whichever page is read. It carries states, never what a person wrote or a job printed: logs are get-job-logs. view is the page: overview, order (with order), bill, account, nodes, node (with node), node-keys, activate, playground, storage, members or workspaces; tab is the page's tab. When the person asks for what an action does, that action is the command to send.",
             ParametersSchema: $$"""
                 {
                   "description": "A page of the site and what can be done on it now.",
@@ -177,6 +181,9 @@ public static class PageContextQueries
             NodeKeys => NodeKeysPage(profile),
             Activate => ActivatePage(),
             Playground => await PlaygroundPage(read),
+            Storage => Listed("Storage", [ReadOf("get-storage", [], "The account's files and kept outputs, with what each holds."), ReadOf("list-expiring-storage", [], "What is kept until when, the soonest first.")]),
+            Members => Listed("Members", [ReadOf("list-workspace-members", [], "The workspace's people and their roles."), ReadOf("list-invitations", [], "The invitations the workspace sent.")]),
+            Workspaces => Listed("Workspaces", [ReadOf("list-workspaces", [], "The workspaces the person is in."), ReadOf("list-invitations", [], "The invitations they hold.")]),
             _ => await OverviewPage(read)
         };
         var standing = Standing(profile);
@@ -369,8 +376,17 @@ public static class PageContextQueries
 
     private static async Task<Page> PlaygroundPage(Func<string, (string, string)[], Task<JsonObject?>> read)
     {
-        var scores = await read("get-model-scores", []);
-        var shows = new JsonObject { ["scores"] = scores is null ? Unread("get-model-scores") : List(scores["scores"]).Count() };
+        var scores = await read("get-model-scores", [("limit", ScoreQueries.LimitMax.ToString(System.Globalization.CultureInfo.InvariantCulture))]);
+        var listed = List(scores?["scores"]).ToArray();
+        var shows = new JsonObject
+        {
+            ["scores"] = scores is null ? Unread("get-model-scores") : new JsonObject
+            {
+                ["newest"] = listed.Length,
+                ["withMeasures"] = listed.Count(s => s["measures"] is JsonObject m && m.Count > 0),
+                ["readAtMost"] = ScoreQueries.LimitMax
+            }
+        };
         return new Page(
             "The person's playground, in three tabs. Train: a training run from a template on their data. Runs: the finished training runs, where the runs of one template picked lay their curves over each other to compare them. Models: every model the runs made, each scored on one evaluation file and share of it by its scorer, the newest score shown and the best first, so models trained differently compare on one scale; and a model loaded to talk to it.",
             shows,
@@ -386,6 +402,10 @@ public static class PageContextQueries
                 ReadOf("get-model-scores", [], "Every score with its model, its evaluation file, the share read and its measures; compare only scores on the same file and share.")
             ]);
     }
+
+    /// <summary>A page the Console reads by what it holds and the queries behind it, with nothing it offers to send.</summary>
+    private static Page Listed(string name, JsonObject[] reads) =>
+        new(Site.Single(s => s.Page == name).Holds, [], [], [], reads);
 
     private static Page ActivatePage() => new(
         "Where the person approves an agent that asked to work on their account: they enter the code it showed them, then approve or deny.",

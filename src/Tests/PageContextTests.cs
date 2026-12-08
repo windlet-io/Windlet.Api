@@ -38,6 +38,9 @@ public class PageContextTests
     [TestCase("/playground#models", "playground", null, null, "models")]
     [TestCase("/playground#runs", "playground", null, null, "runs")]
     [TestCase("/playground#stats", "playground", null, null, null)]
+    [TestCase("/storage", "storage", null, null, null)]
+    [TestCase("/members", "members", null, null, null)]
+    [TestCase("/workspaces", "workspaces", null, null, null)]
     public void A_page_of_the_site_is_read_from_its_path(string rest, string view, string? order, string? node, string? tab)
     {
         Assert.That(PageContext.Parse($"/accounts/{Me}{rest}", Me), Is.EqualTo(new PageContextQueries.PageView(view, order, node, tab)));
@@ -181,6 +184,7 @@ public class PageContextTests
     [Test]
     public async Task The_playground_says_its_models_tab_scores_models_on_one_file_to_compare_them_and_offers_training_scoring_and_loading()
     {
+        scoresAsked = null;
         var page = await Page(new() { ["view"] = "playground" });
         var models = await Page(new() { ["view"] = "playground", ["tab"] = "models" });
         var unread = await Page(new() { ["view"] = "playground" }, failing: "get-model-scores");
@@ -193,7 +197,10 @@ public class PageContextTests
             Assert.That(page["actions"]!.AsArray().Select(a => (a!["command"]!.GetValue<string>(), a["label"]!.GetValue<string>())),
                 Is.EqualTo(new[] { ("run-job", "Train"), ("run-job", "Score"), ("run-job", "Load model") }));
             Assert.That(page["reads"]!.AsArray().Select(r => r!["query"]!.GetValue<string>()), Is.EqualTo(new[] { "get-templates", "get-training-runs", "get-model-scores" }));
-            Assert.That(page["shows"]!["scores"]!.GetValue<int>(), Is.EqualTo(2));
+            Assert.That(page["shows"]!["scores"]!["newest"]!.GetValue<int>(), Is.EqualTo(2));
+            Assert.That(page["shows"]!["scores"]!["withMeasures"]!.GetValue<int>(), Is.EqualTo(1), "a score still running or failed has no measures");
+            Assert.That(page["shows"]!["scores"]!["readAtMost"]!.GetValue<int>(), Is.EqualTo(ScoreQueries.LimitMax), "a count the read capped says its cap");
+            Assert.That(scoresAsked, Is.EqualTo(ScoreQueries.LimitMax.ToString()), "the most scores the query gives, never its default");
             Assert.That(page.ToJsonString(), Does.Not.Contain("my-own-model-name"), "a model's name is the person's words, read only when asked");
             Assert.That(unread["shows"]!["scores"]!["unread"]!.GetValue<string>(), Does.Contain("get-model-scores"));
         });
@@ -202,6 +209,9 @@ public class PageContextTests
     [TestCase("overview")]
     [TestCase("bill")]
     [TestCase("playground")]
+    [TestCase("storage")]
+    [TestCase("members")]
+    [TestCase("workspaces")]
     public async Task Every_page_says_where_each_page_of_the_site_is_and_what_it_holds(string view)
     {
         var page = await Page(new() { ["view"] = view });
@@ -219,20 +229,36 @@ public class PageContextTests
     }
 
     [Test]
-    public void The_site_names_every_page_Windlet_Ui_serves_under_an_account_and_every_view_is_one_of_them()
+    public void The_site_names_every_page_Windlet_Ui_serves_under_an_account_and_the_Console_reads_each()
     {
-        var routes = new[] { "", "orders/{order}", "playground", "host", "host/nodes/{node}", "host/keys", "storage", "bill", "account", "activate", "members", "workspaces" };
+        var pages = AccountPagesOfWindletUi();
+        if (pages is null) Assert.Ignore("Windlet.Ui is not checked out beside Windlet.Api, so its account pages cannot be read here (Windlet.Api/testbed/setup-workspace.ps1 puts it there).");
         var paths = PageContextQueries.Site.Select(s => s.Path).ToArray();
 
         Assert.Multiple(() =>
         {
-            Assert.That(paths, Is.EquivalentTo(routes), "Windlet.Ui's +page routes under routes/accounts/[accountId]: a page added there is added here");
-            foreach (var route in routes.Where(r => !r.StartsWith("members") && !r.StartsWith("workspaces") && !r.StartsWith("storage")))
+            Assert.That(paths, Is.EquivalentTo(pages!), "Windlet.Ui's +page.svelte routes under routes/accounts/[accountId]: a page added there gets its entry in PageContextQueries.Site");
+            foreach (var route in paths)
             {
                 var path = $"/accounts/{Me}{(route.Length == 0 ? "" : "/" + route.Replace("{order}", "abc").Replace("{node}", "rig-1"))}";
                 Assert.That(PageContext.Parse(path, Me), Is.Not.Null, $"{path} is a page the Console reads");
             }
         });
+    }
+
+    /// <summary>The account pages of the Windlet.Ui checkout beside this one, as paths under the account ([order] as {order}, a node's [id] as {node}), or null when it is not there.</summary>
+    private static string[]? AccountPagesOfWindletUi()
+    {
+        for (var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory); dir is not null; dir = dir.Parent)
+        {
+            var routes = Path.Combine(dir.FullName, "Windlet.Ui", "frontend", "src", "routes", "accounts", "[accountId]");
+            if (!Directory.Exists(routes)) continue;
+            return Directory.GetFiles(routes, "+page.svelte", SearchOption.AllDirectories)
+                .Select(f => Path.GetRelativePath(routes, Path.GetDirectoryName(f)!).Replace('\\', '/'))
+                .Select(p => p == "." ? "" : p.Replace("[order]", "{order}").Replace("nodes/[id]", "nodes/{node}"))
+                .ToArray();
+        }
+        return null;
     }
 
     [Test]
@@ -282,6 +308,10 @@ public class PageContextTests
         });
     }
 
+    private static string? scoresAsked;
+
+    private const string Scores = """{"scores":[{"order":"s1","model_order":"m1","model_name":"my-own-model-name","eval_key":"eval.txt","held_out":0.1,"measures":{"bits_per_byte":1.2}},{"order":"s2","model_order":"m2","eval_key":"eval.txt","held_out":0.1,"measures":{}}]}""";
+
     private static async Task<JsonObject> Page(Dictionary<string, string?> parameters, JsonObject? account = null, string? failing = null, bool cash = true)
     {
         parameters[QueryEndpoint.CallerParameter] = Me;
@@ -318,7 +348,8 @@ public class PageContextTests
         Serve("get-usage", $$"""{"totals":[{"currency":"EUR","seconds":10,"cost":0.01}],"cap":{"amount":5,"currency":"EUR"},"jobs":[{"order":"{{LiveOrder}}","ordered_by":"{{Me}}"}]}""");
         if (cash) Serve("get-cash", """{"currency":"EUR","balance":25000000,"available":25000000,"changed_at":null}""");
         Serve("get-settings", """{"settings":[{"name":"node.upgrades","label":"Upgrades","values":["manual","automatic"],"value":"manual","is_default":true,"set_by":null}]}""");
-        Serve("get-model-scores", """{"scores":[{"order":"s1","model_order":"m1","model_name":"my-own-model-name","eval_key":"eval.txt","held_out":0.1,"measures":{"bits_per_byte":1.2}},{"order":"s2","model_order":"m2","eval_key":"eval.txt","held_out":0.1,"measures":{}}]}""");
+        endpoint.Register(new QueryRegistration("get-model-scores", "1.0", "get-model-scores", """{"parameters":{"type":"object"}}""",
+            (_, p) => { scoresAsked = p.TryGetValue("limit", out var limit) ? limit : null; return Task.FromResult(failing == "get-model-scores" ? QueryResult.Unavailable("UNAVAILABLE", "no") : QueryResult.Ok(JsonNode.Parse(Scores)!)); }));
         Serve("get-model-keys", """{"keys":[{"provider":"openai","configured":true,"key_hint":"wxyz"}]}""");
         Serve("get-nodes", """{"nodes":[{"name":"rig-1","state":"up","status":"open","driver":"A100","devices":[{"name":"A100"}]}]}""");
         Serve("get-node", $$"""
