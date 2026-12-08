@@ -202,14 +202,12 @@ public sealed class WindletConsole(IConsoleModels models, IBestSurface best, ISc
         }
 
         // The page the person is on, read fresh on every turn: given as get_context's answer, so it is data the model reads like any other
-        // read, never words in its instructions. It is not kept in the conversation: the next turn reads it again.
-        if (PageContext.Parse(turn.Page?.Path, tenantId) is not null)
-        {
-            var context = await PageContext.ReadAsync(best, tenantId, session, turn.Page, ct);
-            var contextId = $"call_{Guid.NewGuid():N}";
-            messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent(contextId, ConsoleTools.GetContext, new Dictionary<string, object?>())]));
-            messages.Add(Result(contextId, Cut(context, c.MaxAnswerChars)));
-        }
+        // read, never words in its instructions. It is not kept in the conversation: the next turn reads it again. Off the account's pages it is
+        // the site alone, so where a page is is answered from any page.
+        var context = await PageContext.ReadAsync(best, tenantId, session, turn.Page, ct);
+        var contextId = $"call_{Guid.NewGuid():N}";
+        messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent(contextId, ConsoleTools.GetContext, new Dictionary<string, object?>())]));
+        messages.Add(Result(contextId, Cut(context, c.MaxAnswerChars)));
 
         var options = new ChatOptions
         {

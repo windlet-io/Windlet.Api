@@ -43,7 +43,7 @@ public class WindletConsoleTests
 
         var events = await Run(Console(model, best), new ConsoleTurn());
 
-        Assert.That(model.Seen[0].Select(m => m.Text), Is.EqualTo(new[] { "(The person has just opened the Console on their Windlet page.)" }), "the cue is never something the person said");
+        Assert.That(model.Seen[0].Where(m => m.Role == ChatRole.User).Select(m => m.Text), Is.EqualTo(new[] { "(The person has just opened the Console on their Windlet page.)" }), "the cue is never something the person said");
         Assert.That(best.Gets, Is.EqualTo(new[] { "queries/get-menu", "workflows" }));
         Assert.That(events.Select(e => e.Name), Is.EqualTo(new[] { "step", "answer", "step", "answer", "reply", "reply", "items", "done" }));
         Assert.That(Data(events[0])["label"]!.GetValue<string>(), Is.EqualTo("Asking get-menu"));
@@ -129,15 +129,19 @@ public class WindletConsoleTests
     [TestCase("/privacy")]
     [TestCase("/accounts/someone-else/bill")]
     [TestCase(null)]
-    public async Task A_path_that_is_no_page_of_this_account_reads_nothing(string? path)
+    public async Task A_path_that_is_no_page_of_this_account_reads_no_page_but_the_turn_still_has_the_site(string? path)
     {
         var best = new FakeBest();
         var model = new ScriptedModel(_ => [Words("Hello.")]);
 
         await Run(Console(model, best), new ConsoleTurn { Say = "hi", Page = new ConsolePage { Path = path } });
 
-        Assert.That(best.Gets, Is.Empty);
-        Assert.That(model.Seen[0], Has.Count.EqualTo(1));
+        var context = model.Seen[0].SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Single().Result?.ToString();
+        Assert.Multiple(() =>
+        {
+            Assert.That(best.Gets, Is.Empty, "there is no page to ask about");
+            Assert.That(context, Does.Contain(PageContext.NoPage).And.Contain($"/accounts/{Tenant}/playground").And.Not.Contain("{account}"));
+        });
     }
 
     [Test]
