@@ -261,15 +261,24 @@ public class PageContextTests
         return null;
     }
 
-    [TestCase("members", new[] { "list-workspace-members" })]
-    [TestCase("workspaces", new[] { "list-workspaces", "list-invitations" })]
-    [TestCase("storage", new[] { "get-storage", "list-expiring-storage" })]
-    public async Task A_listed_page_points_only_to_reads_its_own_route_answers(string view, string[] reads)
+    [TestCase("members", "workspace", new[] { "list-workspace-members" })]
+    [TestCase("members", "individual", new string[0])]
+    [TestCase("workspaces", "individual", new[] { "list-workspaces", "list-invitations" })]
+    [TestCase("workspaces", "workspace", new string[0])]
+    [TestCase("storage", "individual", new[] { "get-storage", "list-expiring-storage" })]
+    [TestCase("storage", "workspace", new[] { "get-storage", "list-expiring-storage" })]
+    public async Task A_listed_page_points_only_to_reads_the_route_it_is_read_on_answers(string view, string kind, string[] reads)
     {
-        var page = await Page(new() { ["view"] = view });
+        var account = new JsonObject { ["kind"] = kind, ["name"] = "Team", ["role"] = "owner", ["keys"] = new JsonArray() };
+        var page = await Page(new() { ["view"] = view }, account: account);
 
-        Assert.That(page["reads"]!.AsArray().Select(r => r!["query"]!.GetValue<string>()), Is.EqualTo(reads), "a workspace's members page never points to list-invitations, which only a person's own route answers");
-        Assert.That(page["actions"]!.AsArray(), Is.Empty);
+        Assert.Multiple(() =>
+        {
+            Assert.That(page["reads"]!.AsArray().Select(r => r!["query"]!.GetValue<string>()), Is.EqualTo(reads),
+                "list-workspace-members answers only a workspace's route, list-workspaces and list-invitations only a person's own");
+            Assert.That(page["actions"]!.AsArray(), Is.Empty);
+            if (reads.Length == 0) Assert.That(page["says"]!.GetValue<string>(), Does.Contain("own account"), "it says where the page is instead");
+        });
     }
 
     [Test]

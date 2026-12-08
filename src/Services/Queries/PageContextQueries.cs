@@ -182,8 +182,12 @@ public static class PageContextQueries
             Activate => ActivatePage(),
             Playground => await PlaygroundPage(read),
             Storage => Listed("Storage", [ReadOf("get-storage", [], "The account's files and kept outputs, with what each holds."), ReadOf("list-expiring-storage", [], "What is kept until when, the soonest first.")]),
-            Members => Listed("Members", [ReadOf("list-workspace-members", [], "The workspace's people and their roles, and the invitations it sent that still wait for an answer.")]),
-            Workspaces => Listed("Workspaces", [ReadOf("list-workspaces", [], "The workspaces the person is in."), ReadOf("list-invitations", [], "The invitations they hold.")]),
+            Members => Text(profile?["kind"]) == "workspace"
+                ? Listed("Members", [ReadOf("list-workspace-members", [], "The workspace's people and their roles, and the invitations it sent that still wait for an answer.")])
+                : Elsewhere("This is the person's own account, so it has no members: Members is a workspace's page, on that workspace's account. list-workspaces, read here, names their workspaces."),
+            Workspaces => Text(profile?["kind"]) == "workspace"
+                ? Elsewhere("This account is a workspace: the workspaces a person is in and the invitations they hold are read on their own account's route, with list-workspaces and list-invitations there.")
+                : Listed("Workspaces", [ReadOf("list-workspaces", [], "The workspaces the person is in."), ReadOf("list-invitations", [], "The invitations they hold.")]),
             _ => await OverviewPage(read)
         };
         var standing = Standing(profile);
@@ -406,6 +410,9 @@ public static class PageContextQueries
     /// <summary>A page the Console reads by what it holds and the queries behind it, with nothing it offers to send.</summary>
     private static Page Listed(string name, JsonObject[] reads) =>
         new(Site.Single(s => s.Page == name).Holds, [], [], [], reads);
+
+    /// <summary>A page the account the route names does not have, saying where it is instead, with nothing to read or send here.</summary>
+    private static Page Elsewhere(string says) => new(says, [], [], [], []);
 
     private static Page ActivatePage() => new(
         "Where the person approves an agent that asked to work on their account: they enter the code it showed them, then approve or deny.",
