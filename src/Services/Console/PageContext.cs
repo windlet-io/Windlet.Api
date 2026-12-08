@@ -46,7 +46,8 @@ public static class PageContext
         return new PageContextQueries.PageView(name, order, node, tab);
     }
 
-    /// <summary>The page's context as the Console reads it: get-page-context for the page the path names. Written back without escaping, as the model reads it.</summary>
+    /// <summary>The page's context as the Console reads it: get-page-context for the page the path names, its site's paths made this account's own so a page
+    /// is linked as the person opens it. Written back without escaping, as the model reads it.</summary>
     public static async Task<string> ReadAsync(IBestSurface best, string tenantId, string session, ConsolePage? page, CancellationToken ct)
     {
         if (Parse(page?.Path, tenantId) is not { } view) return NoPage;
@@ -54,6 +55,10 @@ public static class PageContext
         JsonObject? context = null;
         if (answer.Ok)
             try { context = JsonNode.Parse(answer.Body) as JsonObject; } catch (JsonException) { }
+        if (context?["site"] is JsonArray site)
+            foreach (var entry in site.OfType<JsonObject>())
+                if (entry["path"] is JsonValue path && path.TryGetValue<string>(out var text))
+                    entry["path"] = text.Replace("{account}", Uri.EscapeDataString(tenantId), StringComparison.Ordinal);
         return (context ?? new JsonObject
         {
             ["view"] = view.Name,

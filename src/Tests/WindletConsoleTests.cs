@@ -54,6 +54,20 @@ public class WindletConsoleTests
     }
 
     [Test]
+    public async Task The_sites_paths_are_read_as_this_accounts_own_so_the_Console_links_a_page_as_the_person_opens_it()
+    {
+        var best = new FakeBest
+        {
+            ["queries/get-page-context?view=overview"] = new(200, """{"view":"overview","site":[{"page":"Playground","path":"/accounts/{account}/playground","holds":"Models (#models)"},{"page":"An order","path":"/accounts/{account}/orders/{order}","holds":"One order"}]}""")
+        };
+
+        var context = await PageContext.ReadAsync(best, Tenant, Session, new ConsolePage { Path = $"/accounts/{Tenant}" }, CancellationToken.None);
+        var paths = JsonNode.Parse(context)!["site"]!.AsArray().Select(s => s!["path"]!.GetValue<string>());
+
+        Assert.That(paths, Is.EqualTo(new[] { $"/accounts/{Tenant}/playground", $"/accounts/{Tenant}/orders/{{order}}" }), "never a {account} the person cannot open; {order} stays, named and never linked");
+    }
+
+    [Test]
     public async Task Each_turn_reads_the_page_the_person_is_on_as_a_tools_answer_and_keeps_none_of_it()
     {
         var best = new FakeBest { ["queries/get-page-context?view=order&order=abc&tab=stats"] = new(200, """{"view":"order","says":"One order's page: è"}""") };
