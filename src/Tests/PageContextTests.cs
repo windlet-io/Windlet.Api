@@ -261,6 +261,17 @@ public class PageContextTests
         return null;
     }
 
+    [TestCase("members", new[] { "list-workspace-members" })]
+    [TestCase("workspaces", new[] { "list-workspaces", "list-invitations" })]
+    [TestCase("storage", new[] { "get-storage", "list-expiring-storage" })]
+    public async Task A_listed_page_points_only_to_reads_its_own_route_answers(string view, string[] reads)
+    {
+        var page = await Page(new() { ["view"] = view });
+
+        Assert.That(page["reads"]!.AsArray().Select(r => r!["query"]!.GetValue<string>()), Is.EqualTo(reads), "a workspace's members page never points to list-invitations, which only a person's own route answers");
+        Assert.That(page["actions"]!.AsArray(), Is.Empty);
+    }
+
     [Test]
     public async Task A_page_the_parameters_do_not_name_is_refused_in_words()
     {

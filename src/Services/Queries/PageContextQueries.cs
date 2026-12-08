@@ -182,7 +182,7 @@ public static class PageContextQueries
             Activate => ActivatePage(),
             Playground => await PlaygroundPage(read),
             Storage => Listed("Storage", [ReadOf("get-storage", [], "The account's files and kept outputs, with what each holds."), ReadOf("list-expiring-storage", [], "What is kept until when, the soonest first.")]),
-            Members => Listed("Members", [ReadOf("list-workspace-members", [], "The workspace's people and their roles."), ReadOf("list-invitations", [], "The invitations the workspace sent.")]),
+            Members => Listed("Members", [ReadOf("list-workspace-members", [], "The workspace's people and their roles, and the invitations it sent that still wait for an answer.")]),
             Workspaces => Listed("Workspaces", [ReadOf("list-workspaces", [], "The workspaces the person is in."), ReadOf("list-invitations", [], "The invitations they hold.")]),
             _ => await OverviewPage(read)
         };
