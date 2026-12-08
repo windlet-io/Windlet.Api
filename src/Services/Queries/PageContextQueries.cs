@@ -182,7 +182,7 @@ public static class PageContextQueries
             Activate => ActivatePage(),
             Playground => await PlaygroundPage(read),
             Storage => Listed("Storage", [ReadOf("get-storage", [], "The account's files and kept outputs, with what each holds."), ReadOf("list-expiring-storage", [], "What is kept until when, the soonest first.")]),
-            Members => Text(profile?["kind"]) == "workspace"
+            Members => Text(profile?["kind"]) != "individual"
                 ? Listed("Members", [ReadOf("list-workspace-members", [], "The workspace's people and their roles, and the invitations it sent that still wait for an answer.")])
                 : Elsewhere("This is the person's own account, so it has no members: Members is a workspace's page, on that workspace's account. list-workspaces, read here, names their workspaces."),
             Workspaces => Text(profile?["kind"]) == "workspace"

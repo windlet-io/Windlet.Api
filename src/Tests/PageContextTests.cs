@@ -267,10 +267,12 @@ public class PageContextTests
     [TestCase("workspaces", "workspace", new string[0])]
     [TestCase("storage", "individual", new[] { "get-storage", "list-expiring-storage" })]
     [TestCase("storage", "workspace", new[] { "get-storage", "list-expiring-storage" })]
-    public async Task A_listed_page_points_only_to_reads_the_route_it_is_read_on_answers(string view, string kind, string[] reads)
+    [TestCase("members", null, new[] { "list-workspace-members" })]
+    [TestCase("workspaces", null, new[] { "list-workspaces", "list-invitations" })]
+    public async Task A_listed_page_points_only_to_reads_the_route_it_is_read_on_answers(string view, string? kind, string[] reads)
     {
         var account = new JsonObject { ["kind"] = kind, ["name"] = "Team", ["role"] = "owner", ["keys"] = new JsonArray() };
-        var page = await Page(new() { ["view"] = view }, account: account);
+        var page = await Page(new() { ["view"] = view }, account: account, failing: kind is null ? "get-account" : null);
 
         Assert.Multiple(() =>
         {
