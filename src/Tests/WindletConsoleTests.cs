@@ -68,6 +68,23 @@ public class WindletConsoleTests
     }
 
     [Test]
+    public async Task Off_an_accounts_page_the_Console_still_reads_the_site_as_this_accounts_own()
+    {
+        var best = new FakeBest();
+
+        var context = JsonNode.Parse(await PageContext.ReadAsync(best, Tenant, Session, new ConsolePage { Path = "/" }, CancellationToken.None))!;
+        var site = context["site"]!.AsArray().Select(s => (Page: s!["page"]!.GetValue<string>(), Path: s["path"]!.GetValue<string>())).ToList();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(best.Gets, Is.Empty, "there is no page to ask about");
+            Assert.That(context["says"]!.GetValue<string>(), Is.EqualTo(PageContext.NoPage));
+            Assert.That(site.Select(s => s.Page), Is.EqualTo(Windlet.Services.Queries.PageContextQueries.Site.Select(s => s.Page)), "every page, so a question about where something is has its answer on any page");
+            Assert.That(site.Select(s => s.Path), Has.Some.EqualTo($"/accounts/{Tenant}/playground").And.None.Contain("{account}"));
+        });
+    }
+
+    [Test]
     public async Task The_site_asked_through_execute_query_is_read_as_this_accounts_own_too()
     {
         var best = new FakeBest

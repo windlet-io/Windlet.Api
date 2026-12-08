@@ -210,7 +210,7 @@ public static class PageContextQueries
         };
     }
 
-    private static JsonArray SiteOf() => new(Site.Select(s => (JsonNode)new JsonObject
+    public static JsonArray SiteOf() => new(Site.Select(s => (JsonNode)new JsonObject
     {
         ["page"] = s.Page,
         ["path"] = s.Path.Length == 0 ? "/accounts/{account}" : $"/accounts/{{account}}/{s.Path}",

@@ -18,7 +18,7 @@ public static class PageContext
         @"^/accounts/(?<account>[^/#?]+)(?:/(?<page>bill|account|activate|host/keys|host|playground|storage|members|workspaces)|/host/nodes/(?<node>[^/#?]+)|/orders/(?<order>[^/#?]+))?/?(?:#(?<tab>[a-z-]{1,32}))?$",
         RegexOptions.CultureInvariant);
 
-    public const string NoPage = "The person is not on a page of this account, so there is no page to read.";
+    public const string NoPage = "The person is not on a page of this account, so there is no page to read; site still names every page of it.";
 
     public static PageContextQueries.PageView? Parse(string? path, string tenantId)
     {
@@ -50,7 +50,8 @@ public static class PageContext
     /// is linked as the person opens it. Written back without escaping, as the model reads it.</summary>
     public static async Task<string> ReadAsync(IBestSurface best, string tenantId, string session, ConsolePage? page, CancellationToken ct)
     {
-        if (Parse(page?.Path, tenantId) is not { } view) return NoPage;
+        if (Parse(page?.Path, tenantId) is not { } view)
+            return new JsonObject { ["says"] = NoPage, ["site"] = Own(PageContextQueries.SiteOf(), tenantId) }.ToJsonString(Relaxed);
         var answer = OwnSite(await best.GetAsync(tenantId, $"queries/{Query(view)}", session, ct), tenantId);
         JsonObject? context = null;
         if (answer.Ok)
@@ -69,10 +70,16 @@ public static class PageContext
         JsonObject? context;
         try { context = JsonNode.Parse(answer.Body) as JsonObject; } catch (JsonException) { return answer; }
         if (context?["site"] is not JsonArray site) return answer;
+        Own(site, tenantId);
+        return answer with { Body = context.ToJsonString(Relaxed) };
+    }
+
+    private static JsonArray Own(JsonArray site, string tenantId)
+    {
         foreach (var entry in site.OfType<JsonObject>())
             if (entry["path"] is JsonValue path && path.TryGetValue<string>(out var text))
                 entry["path"] = text.Replace("{account}", Uri.EscapeDataString(tenantId), StringComparison.Ordinal);
-        return answer with { Body = context.ToJsonString(Relaxed) };
+        return site;
     }
 
     /// <summary>get-page-context with the page's own ids and tab, escaped as a query string.</summary>
