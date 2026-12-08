@@ -34,6 +34,10 @@ public class PageContextTests
     [TestCase("/orders/abc#training", "order", "abc", null, "training")]
     [TestCase("/orders/abc#nonsense", "order", "abc", null, null)]
     [TestCase("/bill#logs", "bill", null, null, null)]
+    [TestCase("/playground", "playground", null, null, null)]
+    [TestCase("/playground#models", "playground", null, null, "models")]
+    [TestCase("/playground#runs", "playground", null, null, "runs")]
+    [TestCase("/playground#stats", "playground", null, null, null)]
     public void A_page_of_the_site_is_read_from_its_path(string rest, string view, string? order, string? node, string? tab)
     {
         Assert.That(PageContext.Parse($"/accounts/{Me}{rest}", Me), Is.EqualTo(new PageContextQueries.PageView(view, order, node, tab)));
@@ -175,6 +179,63 @@ public class PageContextTests
     }
 
     [Test]
+    public async Task The_playground_says_its_models_tab_scores_models_on_one_file_to_compare_them_and_offers_training_scoring_and_loading()
+    {
+        var page = await Page(new() { ["view"] = "playground" });
+        var models = await Page(new() { ["view"] = "playground", ["tab"] = "models" });
+        var unread = await Page(new() { ["view"] = "playground" }, failing: "get-model-scores");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(page["tab"]!.GetValue<string>(), Is.EqualTo("train"), "the tab it opens on");
+            Assert.That(models["tab"]!.GetValue<string>(), Is.EqualTo("models"));
+            Assert.That(page["says"]!.GetValue<string>(), Does.Contain("one evaluation file").And.Contain("compare"));
+            Assert.That(page["actions"]!.AsArray().Select(a => (a!["command"]!.GetValue<string>(), a["label"]!.GetValue<string>())),
+                Is.EqualTo(new[] { ("run-job", "Train"), ("run-job", "Score"), ("run-job", "Load model") }));
+            Assert.That(page["reads"]!.AsArray().Select(r => r!["query"]!.GetValue<string>()), Is.EqualTo(new[] { "get-templates", "get-training-runs", "get-model-scores" }));
+            Assert.That(page["shows"]!["scores"]!.GetValue<int>(), Is.EqualTo(2));
+            Assert.That(page.ToJsonString(), Does.Not.Contain("my-own-model-name"), "a model's name is the person's words, read only when asked");
+            Assert.That(unread["shows"]!["scores"]!["unread"]!.GetValue<string>(), Does.Contain("get-model-scores"));
+        });
+    }
+
+    [TestCase("overview")]
+    [TestCase("bill")]
+    [TestCase("playground")]
+    public async Task Every_page_says_where_each_page_of_the_site_is_and_what_it_holds(string view)
+    {
+        var page = await Page(new() { ["view"] = view });
+        var site = page["site"]!.AsArray().Select(s => (Page: s!["page"]!.GetValue<string>(), Path: s["path"]!.GetValue<string>(), Holds: s["holds"]!.GetValue<string>())).ToArray();
+
+        Assert.Multiple(() =>
+        {
+            var playground = site.Single(s => s.Page == "Playground");
+            Assert.That(playground.Path, Is.EqualTo("/accounts/{account}/playground"));
+            Assert.That(playground.Holds, Does.Contain("Models (#models)").And.Contain("one evaluation file").And.Contain("Runs (#runs)"));
+            Assert.That(site.Single(s => s.Page == "Cards").Path, Is.EqualTo("/accounts/{account}"));
+            Assert.That(site.Select(s => s.Path).Where(p => !p.StartsWith("/accounts/{account}")), Is.Empty, "every path is under the account, never by its id");
+            Assert.That(page.ToJsonString(), Does.Not.Contain(Me));
+        });
+    }
+
+    [Test]
+    public void The_site_names_every_page_Windlet_Ui_serves_under_an_account_and_every_view_is_one_of_them()
+    {
+        var routes = new[] { "", "orders/{order}", "playground", "host", "host/nodes/{node}", "host/keys", "storage", "bill", "account", "activate", "members", "workspaces" };
+        var paths = PageContextQueries.Site.Select(s => s.Path).ToArray();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(paths, Is.EquivalentTo(routes), "Windlet.Ui's +page routes under routes/accounts/[accountId]: a page added there is added here");
+            foreach (var route in routes.Where(r => !r.StartsWith("members") && !r.StartsWith("workspaces") && !r.StartsWith("storage")))
+            {
+                var path = $"/accounts/{Me}{(route.Length == 0 ? "" : "/" + route.Replace("{order}", "abc").Replace("{node}", "rig-1"))}";
+                Assert.That(PageContext.Parse(path, Me), Is.Not.Null, $"{path} is a page the Console reads");
+            }
+        });
+    }
+
+    [Test]
     public async Task A_page_the_parameters_do_not_name_is_refused_in_words()
     {
         var parameters = new Dictionary<string, string?>[]
@@ -257,6 +318,7 @@ public class PageContextTests
         Serve("get-usage", $$"""{"totals":[{"currency":"EUR","seconds":10,"cost":0.01}],"cap":{"amount":5,"currency":"EUR"},"jobs":[{"order":"{{LiveOrder}}","ordered_by":"{{Me}}"}]}""");
         if (cash) Serve("get-cash", """{"currency":"EUR","balance":25000000,"available":25000000,"changed_at":null}""");
         Serve("get-settings", """{"settings":[{"name":"node.upgrades","label":"Upgrades","values":["manual","automatic"],"value":"manual","is_default":true,"set_by":null}]}""");
+        Serve("get-model-scores", """{"scores":[{"order":"s1","model_order":"m1","model_name":"my-own-model-name","eval_key":"eval.txt","held_out":0.1,"measures":{"bits_per_byte":1.2}},{"order":"s2","model_order":"m2","eval_key":"eval.txt","held_out":0.1,"measures":{}}]}""");
         Serve("get-model-keys", """{"keys":[{"provider":"openai","configured":true,"key_hint":"wxyz"}]}""");
         Serve("get-nodes", """{"nodes":[{"name":"rig-1","state":"up","status":"open","driver":"A100","devices":[{"name":"A100"}]}]}""");
         Serve("get-node", $$"""

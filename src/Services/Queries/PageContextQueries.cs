@@ -18,15 +18,16 @@ public static class PageContextQueries
     /// <summary>Which page: its view, with the order or the node it is about and its tab.</summary>
     public sealed record PageView(string Name, string? Order, string? Node, string? Tab);
 
-    public const string Overview = "overview", Order = "order", Bill = "bill", Account = "account", Nodes = "nodes", Node = "node", NodeKeys = "node-keys", Activate = "activate";
+    public const string Overview = "overview", Order = "order", Bill = "bill", Account = "account", Nodes = "nodes", Node = "node", NodeKeys = "node-keys", Activate = "activate", Playground = "playground";
 
-    private static readonly string[] Views = [Overview, Order, Bill, Account, Nodes, Node, NodeKeys, Activate];
+    private static readonly string[] Views = [Overview, Order, Bill, Account, Nodes, Node, NodeKeys, Activate, Playground];
 
     /// <summary>The site's tabs on each page, the one it opens on first (Windlet.Ui's Tabs).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Tabs = new Dictionary<string, string[]>
     {
         [Order] = ["logs", "training", "stats"],
-        [Account] = ["details", "agent", "console", "settings"]
+        [Account] = ["details", "agent", "console", "settings"],
+        [Playground] = ["train", "runs", "models"]
     };
 
     private const string ActOnIt =
@@ -43,13 +44,31 @@ public static class PageContextQueries
         [Nodes] = ["choose-how-your-nodes-upgrade"],
         [Node] = ["choose-how-your-nodes-upgrade"],
         [NodeKeys] = [],
-        [Activate] = []
+        [Activate] = [],
+        [Playground] = ["train-on-your-data", "run-a-model"]
     };
 
     private const string WorkflowPrefix = "io.windlet.workflows.";
 
     /// <summary>The workflow ids <see cref="Fits"/> names, for the test that holds each to a published recipe.</summary>
     public static IEnumerable<string> FittingWorkflows => Fits.Values.SelectMany(f => f).Distinct().Select(f => WorkflowPrefix + f);
+
+    /// <summary>Every page of an account's site (Windlet.Ui's routes under /accounts/{account}), with its path under the account and what it holds, so "where is" is answered from any page.</summary>
+    public static readonly (string Page, string Path, string Holds)[] Site =
+    [
+        ("Cards", "", "The account's machines and their cards, the live orders and the ones that ended, and the form that places an order. Its Train and Talk to a model buttons open the Playground."),
+        ("An order", "orders/{order}", "One order: its phase, and the tabs Logs (what its job printed), Training (the windlet-training/1 lines it printed, charted by step) and Stats (its card's use)."),
+        ("Playground", "playground", "Training and the models it made, in three tabs: Train (#train) starts a training run from a template on the account's data; Runs (#runs) lists the finished runs, and the runs of one template picked there lay their curves over each other to compare them; Models (#models) lists every model, scores each on one evaluation file and share and sorts the best first, so models trained differently compare on one scale, and loads one to talk to it."),
+        ("All machines", "host", "The machines the account hosts, each node's state and whether it takes orders."),
+        ("A machine", "host/nodes/{node}", "One node: its state, its devices and the workloads on it."),
+        ("Bring a machine on", "host/keys", "Registers a machine as a node and manages its key, shown once."),
+        ("Storage", "storage", "The account's files and its orders' kept outputs: upload a file, see what each holds and how long it is kept."),
+        ("Bill", "bill", "What the account spent, its spending cap and the usage of each order; cash and invoices where the host charges."),
+        ("Account", "account", "Tabs Details (the account and how they sign in), Agent (their agents' keys), Console (their own OpenAI key) and Settings."),
+        ("Approve an agent", "activate", "Where the person approves an agent that asked to work on the account, by the code it showed."),
+        ("Members", "members", "A workspace's people and the invitations it sent; only on a workspace."),
+        ("Workspaces", "workspaces", "The workspaces the person is in, the invitations they hold, and where they open a workspace.")
+    ];
 
     /// <summary>The commands the pages offer, for the test that holds each to the host's allow-list.</summary>
     public static readonly string[] OfferedCommands = ["run-job", "stop-job", "start-top-up", "open-payment-portal", "set-billing-identity", "set-setting"];
@@ -63,7 +82,7 @@ public static class PageContextQueries
         endpoint.Register(new QueryRegistration(
             Schema: Schema,
             Version: "1.0",
-            Description: "A page of the account's site as the person sees it, in one read: what it shows in short, the ACTIONS it offers now (each a command with the inputs Windlet already knows: send it with what else its schema asks), onlyThePerson (what the person does there themselves), the READS that go deeper and the WORKFLOWS that fit it, with the account the page is in. It carries states, never what a person wrote or a job printed: logs are get-job-logs. view is the page: overview, order (with order), bill, account, nodes, node (with node), node-keys or activate; tab is the page's tab. When the person asks for what an action does, that action is the command to send.",
+            Description: "A page of the account's site as the person sees it, in one read: what it shows in short, the ACTIONS it offers now (each a command with the inputs Windlet already knows: send it with what else its schema asks), onlyThePerson (what the person does there themselves), the READS that go deeper and the WORKFLOWS that fit it, with the account the page is in, and SITE: every page of the account's site with its path and what it holds, which answers where something is, whichever page is read. It carries states, never what a person wrote or a job printed: logs are get-job-logs. view is the page: overview, order (with order), bill, account, nodes, node (with node), node-keys, activate or playground; tab is the page's tab. When the person asks for what an action does, that action is the command to send.",
             ParametersSchema: $$"""
                 {
                   "description": "A page of the site and what can be done on it now.",
@@ -74,13 +93,13 @@ public static class PageContextQueries
                       "view": { "type": "string", "enum": {{JsonSerializer.Serialize(Views)}}, "description": "Which page. order needs order; node needs node." },
                       "order": { "type": "string", "maxLength": 64, "description": "The order whose page it is: its id, from get-orders." },
                       "node": { "type": "string", "maxLength": 64, "description": "The node whose page it is: its name, from get-nodes." },
-                      "tab": { "type": "string", "maxLength": 32, "description": "The page's tab. An order's: logs | training | stats. The account's: details | agent | console | settings. Absent: the one it opens on." }
+                      "tab": { "type": "string", "maxLength": 32, "description": "The page's tab. An order's: logs | training | stats. The account's: details | agent | console | settings. The playground's: train | runs | models. Absent: the one it opens on." }
                     },
                     "additionalProperties": false
                   },
                   "response": {
                     "type": "object",
-                    "required": ["view", "says", "account", "shows", "actions", "onlyThePerson", "reads", "workflows"],
+                    "required": ["view", "says", "account", "shows", "actions", "onlyThePerson", "reads", "workflows", "site"],
                     "properties": {
                       "view": { "type": "string" },
                       "tab": { "type": ["string", "null"] },
@@ -94,6 +113,8 @@ public static class PageContextQueries
                       "reads": { "type": "array", "description": "The queries that go deeper here: { query, parameters, does }.", "items": { "type": "object", "properties": {
                         "query": { "type": "string" }, "parameters": { "type": "object" }, "does": { "type": "string" } } } },
                       "workflows": { "type": "array", "description": "The workflows that fit this page, the likeliest first: id and name.", "items": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" } } } },
+                      "site": { "type": "array", "description": "WHERE THINGS ARE: every page of the account's site, { page (its name on the site), path (from the site's root; {account} stands for the account the page is in, {order} and {node} for one's id or name), holds (with a tab's name and its #tab) }. Answer \"where is\" from it.", "items": { "type": "object", "properties": {
+                        "page": { "type": "string" }, "path": { "type": "string" }, "holds": { "type": "string" } } } },
                       "howToUseIt": { "type": "string" }
                     }
                   }
@@ -138,7 +159,7 @@ public static class PageContextQueries
 
     private static string Refusal(IReadOnlyDictionary<string, string?> p) =>
         $"get-page-context reads one page: view one of {string.Join(" | ", Views)}; view order with order, view node with node, and neither with any other view; " +
-        $"tab one of the page's own ({string.Join(" | ", Tabs[Order])} on an order; {string.Join(" | ", Tabs[Account])} on the account). " +
+        $"tab one of the page's own ({string.Join(" | ", Tabs[Order])} on an order; {string.Join(" | ", Tabs[Account])} on the account; {string.Join(" | ", Tabs[Playground])} on the playground). " +
         $"Given: view {QueryParameters.Get(p, "view") ?? "(none)"}, order {QueryParameters.Get(p, "order") ?? "(none)"}, node {QueryParameters.Get(p, "node") ?? "(none)"}, tab {QueryParameters.Get(p, "tab") ?? "(none)"}.";
 
     /// <summary>The page as get-page-context answers it, from <paramref name="read"/> (a query and its parameters, answered as the caller, null when it could not be read).</summary>
@@ -155,6 +176,7 @@ public static class PageContextQueries
             Node => await NodePage(view, read),
             NodeKeys => NodeKeysPage(profile),
             Activate => ActivatePage(),
+            Playground => await PlaygroundPage(read),
             _ => await OverviewPage(read)
         };
         var standing = Standing(profile);
@@ -172,9 +194,17 @@ public static class PageContextQueries
             ["reads"] = new JsonArray(page.Reads.Select(r => (JsonNode)r).ToArray()),
             ["workflows"] = new JsonArray(Fits[view.Name].Select(f => WorkflowPrefix + f).Where(workflows.ContainsKey)
                 .Select(id => (JsonNode)new JsonObject { ["id"] = id, ["name"] = workflows[id] }).ToArray()),
+            ["site"] = SiteOf(),
             ["howToUseIt"] = ActOnIt
         };
     }
+
+    private static JsonArray SiteOf() => new(Site.Select(s => (JsonNode)new JsonObject
+    {
+        ["page"] = s.Page,
+        ["path"] = s.Path.Length == 0 ? "/accounts/{account}" : $"/accounts/{{account}}/{s.Path}",
+        ["holds"] = s.Holds
+    }).ToArray());
 
     private sealed record Page(string Says, JsonObject Shows, JsonObject[] Actions, JsonObject[] OnlyThePerson, JsonObject[] Reads);
 
@@ -336,6 +366,26 @@ public static class PageContextQueries
             Only("Node keys", "Revoke key", "Cuts a node off.")
         ],
         [ReadOf("get-nodes", [], "Each node's state.")]);
+
+    private static async Task<Page> PlaygroundPage(Func<string, (string, string)[], Task<JsonObject?>> read)
+    {
+        var scores = await read("get-model-scores", []);
+        var shows = new JsonObject { ["scores"] = scores is null ? Unread("get-model-scores") : List(scores["scores"]).Count() };
+        return new Page(
+            "The person's playground, in three tabs. Train: a training run from a template on their data. Runs: the finished training runs, where the runs of one template picked lay their curves over each other to compare them. Models: every model the runs made, each scored on one evaluation file and share of it by its scorer, the newest score shown and the best first, so models trained differently compare on one scale; and a model loaded to talk to it.",
+            shows,
+            [
+                Action("Train", "run-job", "Train", [], "Places a training run from a template, on a card of the account's own machines."),
+                Action("Models", "run-job", "Score", [], "Places a scorer's order on a model, an evaluation file and a share: get-templates lists the scorers and the arguments they take."),
+                Action("Models", "run-job", "Load model", [], "Places a server's order that loads a model to talk to it.")
+            ],
+            [],
+            [
+                ReadOf("get-templates", [], "The templates that train, the scorers, and the servers that load a model."),
+                ReadOf("get-training-runs", [], "The training runs and what each printed, charted by step."),
+                ReadOf("get-model-scores", [], "Every score with its model, its evaluation file, the share read and its measures; compare only scores on the same file and share.")
+            ]);
+    }
 
     private static Page ActivatePage() => new(
         "Where the person approves an agent that asked to work on their account: they enter the code it showed them, then approve or deny.",
