@@ -229,6 +229,19 @@ public class PageContextTests
     }
 
     [Test]
+    public void The_site_names_each_tab_of_a_page_by_the_id_its_link_takes()
+    {
+        Assert.Multiple(() =>
+        {
+            foreach (var (view, tabs) in PageContextQueries.Tabs)
+            {
+                var holds = PageContextQueries.Site.Single(s => PageContext.Parse($"/accounts/{Me}/{s.Path.Replace("{order}", "abc").Replace("{node}", "rig-1")}".TrimEnd('/'), Me)?.Name == view).Holds;
+                foreach (var tab in tabs) Assert.That(holds, Does.Contain($"#{tab}"), $"{view}'s tab {tab}, linked as #{tab}");
+            }
+        });
+    }
+
+    [Test]
     public void The_site_names_every_page_Windlet_Ui_serves_under_an_account_and_the_Console_reads_each()
     {
         var pages = AccountPagesOfWindletUi();

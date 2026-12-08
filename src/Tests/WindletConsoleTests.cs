@@ -68,6 +68,21 @@ public class WindletConsoleTests
     }
 
     [Test]
+    public async Task The_site_asked_through_execute_query_is_read_as_this_accounts_own_too()
+    {
+        var best = new FakeBest
+        {
+            ["queries/get-page-context?view=overview"] = new(200, """{"view":"overview","site":[{"page":"Playground","path":"/accounts/{account}/playground","holds":"Models (#models)"}]}""")
+        };
+        var model = new ScriptedModel(_ => [Call("c1", ConsoleTools.ExecuteQuery, new { schema = "get-page-context", parameters = new { view = "overview" } })], _ => [Words("Done.")]);
+
+        await Run(Console(model, best), new ConsoleTurn { Say = "where do I compare models?" });
+
+        var answer = model.Seen.SelectMany(s => s).SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Single(r => r.CallId == "c1").Result?.ToString();
+        Assert.That(answer, Does.Contain($"/accounts/{Tenant}/playground").And.Not.Contain("{account}"));
+    }
+
+    [Test]
     public async Task Each_turn_reads_the_page_the_person_is_on_as_a_tools_answer_and_keeps_none_of_it()
     {
         var best = new FakeBest { ["queries/get-page-context?view=order&order=abc&tab=stats"] = new(200, """{"view":"order","says":"One order's page: è"}""") };

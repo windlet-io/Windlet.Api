@@ -61,14 +61,14 @@ public static class PageContextQueries
     public static readonly (string Page, string Path, string Holds)[] Site =
     [
         ("Cards", "", "The account's machines and their cards, the live orders and the ones that ended, and the form that places an order. Its Train and Talk to a model buttons open the Playground."),
-        ("An order", "orders/{order}", "One order: its phase, and the tabs Logs (what its job printed), Training (the windlet-training/1 lines it printed, charted by step) and Stats (its card's use)."),
+        ("An order", "orders/{order}", "One order: its phase, and the tabs Logs (#logs, what its job printed), Training (#training, the windlet-training/1 lines it printed, charted by step) and Stats (#stats, its card's use)."),
         ("Playground", "playground", "Training and the models it made, in three tabs: Train (#train) starts a training run from a template on the account's data; Runs (#runs) lists the finished runs, and the runs of one template picked there lay their curves over each other to compare them; Models (#models) lists every model, scores each on one evaluation file and share and sorts the best first, so models trained differently compare on one scale, and loads one to talk to it."),
         ("All machines", "host", "The machines the account hosts, each node's state and whether it takes orders."),
         ("A machine", "host/nodes/{node}", "One node: its state, its devices and the workloads on it."),
         ("Bring a machine on", "host/keys", "Registers a machine as a node and manages its key, shown once."),
         ("Storage", "storage", "The account's files and its orders' kept outputs: upload a file, see what each holds and how long it is kept."),
         ("Bill", "bill", "What the account spent, its spending cap and the usage of each order; cash and invoices where the host charges."),
-        ("Account", "account", "Tabs Details (the account and how they sign in), Agent (their agents' keys), Console (their own OpenAI key) and Settings."),
+        ("Account", "account", "Tabs Details (#details, the account and how they sign in), Agent (#agent, their agents' keys), Console (#console, their own OpenAI key) and Settings (#settings)."),
         ("Approve an agent", "activate", "Where the person approves an agent that asked to work on the account, by the code it showed."),
         ("Members", "members", "A workspace's people and the invitations it sent; only on a workspace."),
         ("Workspaces", "workspaces", "The workspaces the person is in, the invitations they hold, and where they open a workspace.")

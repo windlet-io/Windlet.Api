@@ -51,19 +51,28 @@ public static class PageContext
     public static async Task<string> ReadAsync(IBestSurface best, string tenantId, string session, ConsolePage? page, CancellationToken ct)
     {
         if (Parse(page?.Path, tenantId) is not { } view) return NoPage;
-        var answer = await best.GetAsync(tenantId, $"queries/{Query(view)}", session, ct);
+        var answer = OwnSite(await best.GetAsync(tenantId, $"queries/{Query(view)}", session, ct), tenantId);
         JsonObject? context = null;
         if (answer.Ok)
             try { context = JsonNode.Parse(answer.Body) as JsonObject; } catch (JsonException) { }
-        if (context?["site"] is JsonArray site)
-            foreach (var entry in site.OfType<JsonObject>())
-                if (entry["path"] is JsonValue path && path.TryGetValue<string>(out var text))
-                    entry["path"] = text.Replace("{account}", Uri.EscapeDataString(tenantId), StringComparison.Ordinal);
         return (context ?? new JsonObject
         {
             ["view"] = view.Name,
             ["unread"] = $"{PageContextQueries.Schema} could not be read just now: ask it yourself ({Query(view)})."
         }).ToJsonString(Relaxed);
+    }
+
+    /// <summary>A get-page-context answer with its site's paths made this account's own, however the Console asked it: a page is linked as the person opens it.</summary>
+    public static BestAnswer OwnSite(BestAnswer answer, string tenantId)
+    {
+        if (!answer.Ok) return answer;
+        JsonObject? context;
+        try { context = JsonNode.Parse(answer.Body) as JsonObject; } catch (JsonException) { return answer; }
+        if (context?["site"] is not JsonArray site) return answer;
+        foreach (var entry in site.OfType<JsonObject>())
+            if (entry["path"] is JsonValue path && path.TryGetValue<string>(out var text))
+                entry["path"] = text.Replace("{account}", Uri.EscapeDataString(tenantId), StringComparison.Ordinal);
+        return answer with { Body = context.ToJsonString(Relaxed) };
     }
 
     /// <summary>get-page-context with the page's own ids and tab, escaped as a query string.</summary>
