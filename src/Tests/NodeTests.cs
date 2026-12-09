@@ -308,7 +308,7 @@ public class NodeTests
         await Task.Delay(150);
         var orderId = Guid.NewGuid().ToString();
         var sent = await _agent.PostAsync($"{Surface}/commands",
-            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Model = Card, Image = "ghcr.io/example/train:1" }));
+            Testbed.Envelope("run-job", "RunJob", new { CorrelationId = orderId, TenantId = _account, Model = Card, Image = "ghcr.io/example/train:1", Args = new[] { "--epochs", "1" } }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         _factory.Market.Place(orderId, _account, _nodeName);
 
@@ -345,6 +345,7 @@ public class NodeTests
         var order = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-orders"))).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == orderId);
         Assert.That(order.GetProperty("phase").GetString(), Is.EqualTo("ended"));
         Assert.That(order.GetProperty("outcome").GetString(), Is.EqualTo("finished"));
+        Assert.That(order.GetProperty("args").EnumerateArray().Select(a => a.GetString()), Is.EqualTo(new[] { "--epochs", "1" }), "the args it was sent, in order (Windlet.Ui#261)");
 
         var detail = await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-node?node={_nodeName}"));
         Assert.That(detail.GetProperty("node").GetProperty("devices").EnumerateArray().Single().GetProperty("id").GetString(), Is.EqualTo("gpu-0"), "its readings, joined in");
@@ -354,6 +355,7 @@ public class NodeTests
         Assert.That(workload.GetProperty("node").GetString(), Is.EqualTo(_nodeName));
         Assert.That(workload.GetProperty("device").GetString(), Is.EqualTo("gpu-0"));
         Assert.That(workload.GetProperty("image").GetString(), Is.EqualTo("ghcr.io/example/train:1"), "what the account's own order ran");
+        Assert.That(workload.GetProperty("args").EnumerateArray().Select(a => a.GetString()), Is.EqualTo(new[] { "--epochs", "1" }), "and with which args");
         Assert.That(workload.GetProperty("output_state").GetString(), Is.EqualTo(order.GetProperty("output_state").GetString()), "as get-orders says it");
 
         var stray = await Facts(Fact("JobFinished", Guid.NewGuid().ToString(), new { job = "j-9", peer = _nodeName, exit_code = 0 }));

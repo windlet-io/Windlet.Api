@@ -627,7 +627,7 @@ public class WorkspaceTests
                 Assert.That((o.GetProperty("ordered_by").GetString(), o.GetProperty("ordered_by_kind").GetString(), o.GetProperty("ordered_by_key").GetString()), Is.EqualTo((_member, "agent", memberKey.Id)),
                     "who placed it: the member, by list-workspace-members' id, and their agent's key");
                 Assert.That(o.GetProperty("ordered_by_key_label").GetString(), Is.EqualTo(memberKey.Label is { Length: > 0 } label ? label : null), "the key's label as it was");
-                Assert.That(o.TryGetProperty("args", out _), Is.False, "never its args");
+                Assert.That(o.GetProperty("args").GetArrayLength(), Is.Zero, "its args, which a member reads too (Windlet.Ui#261): none sent, the image's own CMD ran");
             }
         });
 

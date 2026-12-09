@@ -500,7 +500,7 @@ public class StorageTests
         Assert.That((order.DiskBytes, order.PricePerSecond), Is.EqualTo((60 * GiB + 1, 0d)), "past the own card's 50 GiB, at no price");
         var read = (await Query(_agent, _account, $"get-order?order={id}")).GetProperty("order");
         Assert.That(read.GetProperty("inputs").EnumerateArray().Select(i => i.GetString()), Is.EqualTo(new[] { "huge.bin" }), "the order leads to the data it read (Windlet.Ui#235)");
-        Assert.That(read.TryGetProperty("args", out _), Is.False, "never its arguments");
+        Assert.That(read.GetProperty("args").GetArrayLength(), Is.Zero, "no args sent: the image's own CMD ran (Windlet.Ui#261)");
         var listed = (await Query(_agent, _account, "get-orders")).GetProperty("orders").EnumerateArray().Single(o => o.GetProperty("order").GetString() == id);
         Assert.That(listed.GetProperty("inputs").EnumerateArray().Select(i => i.GetString()), Is.EqualTo(new[] { "huge.bin" }));
         Assert.That(Windlet.Services.Queries.AccountQueries.OrderSchema, Does.Contain("\"inputs\"").And.Contain("get-object-url").And.Contain("get-job-output by that order"));
