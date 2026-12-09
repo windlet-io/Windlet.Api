@@ -131,6 +131,12 @@ public sealed class FakeObjectStore : IObjectStore
         lock (_gate) return Task.FromResult(_objects.TryGetValue(key, out var held) && held.Bytes is { } bytes ? System.Text.Encoding.UTF8.GetString(bytes) : null);
     }
 
+    public Task<byte[]?> GetRangeAsync(string key, long first, long last, CancellationToken ct = default)
+    {
+        Check();
+        lock (_gate) return Task.FromResult(_objects.TryGetValue(key, out var held) && held.Bytes is { } bytes ? bytes[(int)first..(int)Math.Min(last + 1, bytes.Length)] : null);
+    }
+
     public Task<IReadOnlyList<ObjectInfo>> ListAsync(string prefix, CancellationToken ct = default)
     {
         Check();

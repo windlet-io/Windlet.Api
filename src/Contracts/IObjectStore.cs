@@ -21,6 +21,7 @@ public interface IObjectStore
     Task<int> DeletePrefixAsync(string prefix, CancellationToken ct = default);
     Task PutAsync(string key, string text, CancellationToken ct = default);
     Task<string?> GetAsync(string key, CancellationToken ct = default);
+    Task<byte[]?> GetRangeAsync(string key, long first, long last, CancellationToken ct = default);
     Task<IReadOnlyList<ObjectInfo>> ListAsync(string prefix, CancellationToken ct = default);
 }
 

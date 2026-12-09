@@ -18,7 +18,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
 
     public static readonly IReadOnlySet<string> Commands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "request-upload", "complete-upload", "abort-upload", "delete-objects", "forget-job-output", "begin-job-output", "complete-job-output", "fail-job-output", "begin-job-landing", "complete-job-landing", "set-expiry", "expire-storage", "name-model"
+        "request-upload", "complete-upload", "abort-upload", "delete-objects", "forget-job-output", "begin-job-output", "complete-job-output", "fail-job-output", "begin-job-landing", "complete-job-landing", "set-expiry", "expire-storage", "name-model", "set-order-results"
     };
 
     public static bool Takes(string? schema) => schema is not null && Commands.Contains(schema);
@@ -59,6 +59,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                 case "set-expiry": await SetExpiryAsync(request, data); break;
                 case "expire-storage": await ExpireAsync(request, data); break;
                 case "name-model": await NameModelAsync(request, data); break;
+                case "set-order-results": await SetOrderResultsAsync(data); break;
             }
         }
         catch (ObjectStoreException ex)
@@ -368,9 +369,34 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (order.Output != OutputStates.Stored)
             throw new InvalidPayloadException($"Order: its output is {order.Output}, so there is nothing to delete. get-job-output says which orders hold one.", new { field = "Order", state = order.Output });
         await objects.DeleteAsync(ObjectKeys.OutputKey(order));
+        await objects.DeleteAsync(ObjectKeys.ResultsKey(account, order.Id));
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "forget-job-output", new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = account });
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Forgotten }), Within))
             throw new PlatformUnavailableException("The output is deleted but its order does not say so yet: read get-job-output in a moment.");
+    }
+
+    private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, true);
+
+    /// <summary>An ended order's results, set beside its output as results.md, read before the one its run wrote; empty clears them (Windlet.Ui#271).</summary>
+    private async Task SetOrderResultsAsync(JsonObject data)
+    {
+        var account = Text(data, "TenantId")!;
+        var order = await OrderOfAccountAsync(account, Text(data, "Order")!);
+        if (order.Phase != OrderPhases.Ended)
+            throw new InvalidPayloadException($"Order: it is {order.Phase}; results are set on an order that has ended.", new { field = "Order", phase = order.Phase });
+        var key = ObjectKeys.ResultsKey(account, order.Id);
+        if (Text(data, "Markdown") is not { } markdown)
+        {
+            await objects.DeleteAsync(key);
+            return;
+        }
+        int bytes;
+        try { bytes = StrictUtf8.GetByteCount(markdown); }
+        catch (System.Text.EncoderFallbackException) { throw new InvalidPayloadException("Markdown: text only, with no unpaired surrogate.", new { field = "Markdown" }); }
+        if (bytes > ObjectKeys.ResultsMaxBytes)
+            throw new InvalidPayloadException($"Markdown: at most 256 KiB ({ObjectKeys.ResultsMaxBytes} bytes) of UTF-8; this is {bytes}.", new { field = "Markdown", bytes });
+        await EnsureOpenAsync(account);
+        await objects.PutAsync(key, markdown);
     }
 
     // ── how long it is kept (Windlet.Ui#248) ──
@@ -494,6 +520,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var (due, _) = StorageExpiry.OfOutput(order, defaults);
         if (due is null || due > now) throw new CommandRefusedException(NotDue, $"Order: its output is kept {(due is null ? "until it is deleted" : $"until {due:O}")}; nothing expired.", new { field = "Order", expires_at = due });
         await objects.DeleteAsync(ObjectKeys.OutputKey(order));
+        await objects.DeleteAsync(ObjectKeys.ResultsKey(account, order.Id));
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "expire-job-output", new JsonObject
         {
             ["CorrelationId"] = order.Id, ["TenantId"] = account, ["Reason"] = StorageExpiry.Reason((order.OutputAt ?? order.EndedAt)!.Value, order.KeepDays, order.KeepUntil, defaults)

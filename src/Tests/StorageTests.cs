@@ -648,6 +648,91 @@ public class StorageTests
         Assert.That(Store.Has($"{_account}/orders/{order}/output.tar"), Is.False);
     }
 
+    private async Task<string> StoredTar(string results)
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        var bytes = System.Text.Encoding.UTF8.GetByteCount(results);
+        var size = 512 + bytes + 1024;
+        var upload = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order, Archive = "output.tar" }))).GetProperty("answer").GetProperty("upload").GetString()!;
+        Store.PutPart(upload, 1, size);
+        await Ok(Send(_node, _host, "complete-job-output", new
+        {
+            TenantId = _host, Order = order, Parts = new[] { new { Number = 1, ETag = "\"e1\"" } }, FilesTruncated = false, Seconds = 3,
+            Files = new object[] { new { Path = "results.md", Bytes = (long)bytes, Offset = 512L }, new { Path = "nested/results.md", Bytes = 4L, Offset = 512L + bytes } }
+        }));
+        await Store.PutAsync($"{_account}/orders/{order}/output.tar", new string('x', 512) + results + new string('y', 1024));
+        return order;
+    }
+
+    [Test]
+    public async Task An_order_s_results_are_the_results_md_its_run_wrote_until_some_are_set_and_go_with_its_output()
+    {
+        var order = await StoredTar("# Found\n\nThe loss falls. ✓\n");
+        var run = await Query(_agent, _account, $"get-order-results?order={order}");
+        Assert.That((run.GetProperty("source").GetString(), run.GetProperty("markdown").GetString(), run.GetProperty("set_at").ValueKind), Is.EqualTo(("run", "# Found\n\nThe loss falls. ✓\n", JsonValueKind.Null)));
+
+        await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = order, Markdown = "## Later\n" }));
+        var set = await Query(_agent, _account, $"get-order-results?order={order}");
+        Assert.Multiple(() =>
+        {
+            Assert.That((set.GetProperty("source").GetString(), set.GetProperty("markdown").GetString()), Is.EqualTo(("set", "## Later\n")), "what was set reads before the run's own");
+            Assert.That(set.GetProperty("set_at").GetDateTime(), Is.EqualTo(DateTime.UtcNow).Within(TimeSpan.FromMinutes(1)));
+            Assert.That(Store.Has($"{_account}/orders/{order}/results.md"), Is.True, "beside the output, never inside it");
+        });
+
+        await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = order, Markdown = "" }));
+        Assert.That((await Query(_agent, _account, $"get-order-results?order={order}")).GetProperty("source").GetString(), Is.EqualTo("run"), "empty clears what was set");
+
+        await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = order, Markdown = "## Again\n" }));
+        await Ok(Send(_agent, _account, "forget-job-output", new { TenantId = _account, Order = order }));
+        var gone = await Query(_agent, _account, $"get-order-results?order={order}");
+        Assert.Multiple(() =>
+        {
+            Assert.That((gone.GetProperty("source").ValueKind, gone.GetProperty("markdown").ValueKind), Is.EqualTo((JsonValueKind.Null, JsonValueKind.Null)));
+            Assert.That(Store.Has($"{_account}/orders/{order}/results.md"), Is.False, "forgetting the output deletes its results");
+        });
+    }
+
+    [Test]
+    public async Task An_order_with_no_results_answers_none_and_set_order_results_refuses_what_it_cannot_keep()
+    {
+        var plain = await RunToEnd(await Order(_agent, _account));
+        var none = await Query(_agent, _account, $"get-order-results?order={plain}");
+        Assert.That((none.GetProperty("source").ValueKind, none.GetProperty("markdown").ValueKind, none.GetProperty("unread").ValueKind), Is.EqualTo((JsonValueKind.Null, JsonValueKind.Null, JsonValueKind.Null)), "no results is no error");
+        await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = plain, Markdown = "Set on a run that stored nothing.\n" }));
+        Assert.That((await Query(_agent, _account, $"get-order-results?order={plain}")).GetProperty("source").GetString(), Is.EqualTo("set"));
+
+        var queued = await Order(_agent, _account);
+        var early = await Refused(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = queued, Markdown = "# Too soon\n" }));
+        Assert.That(early.Status, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(early.Message, Does.StartWith("Order:").And.Contain("ended"));
+
+        var large = await Refused(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = plain, Markdown = new string('é', 128 * 1024 + 1) }));
+        Assert.That(large.Status, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(large.Message, Does.StartWith("Markdown:").And.Contain("256 KiB"));
+
+        var foreign = await Refused(Send(_otherAgent, _other, "set-order-results", new { TenantId = _other, Order = plain, Markdown = "# Not mine\n" }));
+        Assert.That(foreign.Message, Does.StartWith("Order: no order"));
+        Assert.That((await _otherAgent.GetAsync($"{Surface(_other)}/queries/get-order-results?order={plain}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
+    [Test]
+    public async Task A_run_s_results_md_that_cannot_be_read_alone_is_none_saying_why()
+    {
+        var large = await StoredTar(new string('a', 256 * 1024 + 1));
+        var over = await Query(_agent, _account, $"get-order-results?order={large}");
+        Assert.That(over.GetProperty("source").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(over.GetProperty("unread").GetString(), Does.Contain("256 KiB"));
+
+        var gz = await RunToEnd(await Order(_agent, _account));
+        var gzUpload = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = gz }))).GetProperty("answer").GetProperty("upload").GetString()!;
+        Store.PutPart(gzUpload, 1, 4096);
+        await Ok(Send(_node, _host, "complete-job-output", new { TenantId = _host, Order = gz, Parts = new[] { new { Number = 1, ETag = "\"e1\"" } }, FilesTruncated = false, Seconds = 1, Files = new object[] { new { Path = "results.md", Bytes = 10L } } }));
+        var whole = await Query(_agent, _account, $"get-order-results?order={gz}");
+        Assert.That(whole.GetProperty("source").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(whole.GetProperty("unread").GetString(), Does.Contain("output.tar.gz"));
+    }
+
     [Test]
     public async Task A_listing_that_does_not_fit_its_archive_is_refused_by_files_or_fails_the_output()
     {
@@ -859,7 +944,7 @@ public class StorageTests
     {
         var recipe = await Testbed.Json(await _agent.GetAsync($"{Surface(_account)}/workflows/io.windlet.workflows.train-on-your-data"));
         var steps = recipe.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("dataschema").GetString()!.Split('/')[^2]).ToList();
-        Assert.That(steps, Is.EqualTo(new[] { "request-upload", "complete-upload", "get-open-uploads", "get-storage", "set-expiry", "run-job", "get-order", "get-job-logs", "get-job-training", "get-training-runs", "get-job-output", "run-job", "get-model-scores", "run-job", "forget-job-output" }));
+        Assert.That(steps, Is.EqualTo(new[] { "request-upload", "complete-upload", "get-open-uploads", "get-storage", "set-expiry", "run-job", "get-order", "get-job-logs", "get-job-training", "get-training-runs", "get-job-output", "get-order-results", "set-order-results", "run-job", "get-model-scores", "run-job", "forget-job-output" }));
         Assert.That(recipe.GetProperty("description").GetString(), Does.Contain("node registered on an account"));
 
         using var bare = new WindletServerFactory { Settings = { ["Storage:Endpoint"] = "", ["Storage:Bucket"] = "" } };

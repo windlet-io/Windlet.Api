@@ -180,6 +180,14 @@ public sealed class S3ObjectStore(StorageSettings settings, HttpClient http, Tim
         return await response.Content.ReadAsStringAsync(ct);
     }
 
+    public async Task<byte[]?> GetRangeAsync(string key, long first, long last, CancellationToken ct = default)
+    {
+        using var response = await SendAsync(HttpMethod.Get, PathOf(key), [], null, ct, new Dictionary<string, string> { ["range"] = $"bytes={first}-{last}" });
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        await Ensure(response, "a ranged read");
+        return await response.Content.ReadAsByteArrayAsync(ct);
+    }
+
     public async Task<IReadOnlyList<ObjectInfo>> ListAsync(string prefix, CancellationToken ct = default)
     {
         var found = new List<ObjectInfo>();

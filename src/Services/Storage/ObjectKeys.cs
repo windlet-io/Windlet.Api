@@ -12,6 +12,9 @@ public static partial class ObjectKeys
     /// <summary>A plain archive whose files the node says where each begins, so one is read by a byte range (Windlet.Ui#247).</summary>
     public const string PlainArchiveName = "output.tar";
     public const string LandedPrefix = "landed/";
+    /// <summary>An order's results: a results.md at the root of its output, or one set beside the output with set-order-results (Windlet.Ui#271).</summary>
+    public const string ResultsName = "results.md";
+    public const int ResultsMaxBytes = 256 * 1024;
     public const int MaxLandedName = 200;
 
     [GeneratedRegex(@"^[A-Za-z0-9._\-/]+\z")]
@@ -49,6 +52,9 @@ public static partial class ObjectKeys
 
     /// <summary>Where an order's stored output is: its archive as the market recorded it, an output.tar.gz when it named none.</summary>
     public static string OutputKey(Windlet.Contracts.Model.Platform.Order order) => OutputKey(order.AccountId, order.Id, order.OutputArchive ?? ArchiveName);
+
+    /// <summary>Where the results set on an order are kept: beside its output, under orders/, where no upload writes (Windlet.Ui#271).</summary>
+    public static string ResultsKey(string account, string order) => $"{account}/{OrdersPrefix}{order}/{ResultsName}";
 
     /// <summary>The account's key of an order's output archive, under orders/.</summary>
     public static string OutputEntry(Windlet.Contracts.Model.Platform.Order order) => $"{OrdersPrefix}{order.Id}/{order.OutputArchive ?? ArchiveName}";

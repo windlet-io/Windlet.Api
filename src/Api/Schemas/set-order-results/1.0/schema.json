@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SetOrderResults",
+  "description": "USE THIS TO GIVE AN ORDER ITS RESULTS: a Markdown write-up of what its run found, such as an evaluation's verdict, a table of scores or which checkpoint to keep (Windlet.Ui#271). Order is an order of the account that has ended; Markdown is the write-up itself, at most 256 KiB of UTF-8, kept beside the order's output and read by get-order-results before the results.md its job left at the root of /output, which stays in the output as it was. An empty Markdown clears what was set, so the run's own shows again. forget-job-output, the output's expiry and closing the account delete them with it. The order's page shows them under Results, with no raw HTML, links only https, http and mailto, and images only of the same order's output by a relative path (![loss](loss.png)). The 201's answer holds nothing more: read get-order-results.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account: the route this is sent on, which the platform writes when it is left out." },
+    "Order": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The order, ended, whose results these are." },
+    "Markdown": { "type": "string", "maxLength": 262144, "description": "The results as Markdown, at most 256 KiB of UTF-8; empty clears what was set." }
+  },
+  "required": ["Order", "Markdown"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant"
+}

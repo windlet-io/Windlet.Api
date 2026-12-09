@@ -89,6 +89,19 @@ public class S3ObjectStoreTests
     }
 
     [Test]
+    public async Task A_ranged_read_asks_the_signed_range_and_an_absent_object_is_null()
+    {
+        var (store, stub) = Make();
+        stub.Answer = _ => new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent("# Found"u8.ToArray()) };
+        Assert.That(await store.GetRangeAsync("acct/orders/o/output.tar", 512, 518), Is.EqualTo("# Found"u8.ToArray()));
+        var asked = stub.Requests.Single();
+        Assert.That(asked.Headers.GetValues("range").Single(), Is.EqualTo("bytes=512-518"));
+        Assert.That(asked.Headers.GetValues("Authorization").Single(), Does.Contain("range"), "the range is signed");
+        stub.Answer = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
+        Assert.That(await store.GetRangeAsync("acct/x", 0, 9), Is.Null);
+    }
+
+    [Test]
     public async Task The_size_of_an_object_is_its_content_length_and_an_absent_one_is_null()
     {
         var (store, stub) = Make();

@@ -40,6 +40,23 @@ public static class StorageQueries
         return readers;
     }
 
+    private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, true);
+
+    /// <summary>The results.md an order's job left at the root of its output, read by its byte range, or why it is not read (Windlet.Ui#271).</summary>
+    internal static async Task<(string? Text, string? Unread)> RunResultsAsync(Order order, IObjectStore objects)
+    {
+        if (order.Output != OutputStates.Stored || order.OutputFiles.FirstOrDefault(f => f.Path == ObjectKeys.ResultsName) is not { } file) return (null, null);
+        if (file.Bytes == 0) return (null, null);
+        if (file.Bytes > ObjectKeys.ResultsMaxBytes) return (null, $"its results.md is {file.Bytes} bytes, over 256 KiB ({ObjectKeys.ResultsMaxBytes} bytes)");
+        if (file.Offset is not { } offset)
+            return (null, order.OutputArchive == ObjectKeys.PlainArchiveName
+                ? "its output's listing does not say where results.md begins"
+                : $"its output is one {order.OutputArchive ?? ObjectKeys.ArchiveName}, stored before a file could be read alone");
+        if (await objects.GetRangeAsync(ObjectKeys.OutputKey(order), offset, offset + file.Bytes - 1) is not { } bytes) return (null, null);
+        try { return (StrictUtf8.GetString(bytes), null); }
+        catch (System.Text.DecoderFallbackException) { return (null, "its results.md is not valid UTF-8"); }
+    }
+
     private static QueryResult NoOrder(string order) => QueryResult.Missing("ORDER_NOT_FOUND", $"No order {order} on this account. get-orders lists them.");
 
     public static void RegisterWith(QueryEndpoint endpoint, AppSettings settings, IMarketStore market, IStorageStore storage, IObjectStore objects, IDataReader reader, StackCatalogue catalogue)
@@ -368,6 +385,40 @@ public static class StorageQueries
                 answer["url"] = objects.PresignGet(ObjectKeys.OutputKey(order), expires);
                 answer["url_expires_at"] = DateTime.UtcNow + expires;
                 return QueryResult.Credential(answer);
+            }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-order-results",
+            Version: "1.0",
+            Description: "An order's results, a Markdown write-up of what its run found (Windlet.Ui#271): markdown, and source, where it came from: set (by set-order-results, read first, with set_at) or run (the results.md its job left at the root of /output, read from its output.tar). Both null when the order has none, which is no error: results are optional. unread says why a results.md its run left is not read: over 256 KiB, an output.tar.gz stored before a file could be read alone, or not valid UTF-8; null otherwise. A page shows the Markdown with no raw HTML, links only https, http and mailto, and images only of the same order's output by a relative path. Parameters: order (its id). ORDER_NOT_FOUND for an order that is not the account's.",
+            ParametersSchema: """
+                {
+                  "description": "An order's results.",
+                  "parameters": { "type": "object", "required": ["order"], "properties": { "order": { "type": "string", "maxLength": 64 } }, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["order", "source", "markdown", "set_at", "unread"],
+                    "properties": {
+                      "order": { "type": "string" },
+                      "source": { "type": ["string", "null"], "enum": ["set", "run", null], "description": "set: by set-order-results; run: the results.md the job left; null: none" },
+                      "markdown": { "type": ["string", "null"], "description": "The results, at most 256 KiB of UTF-8; null for none" },
+                      "set_at": { "type": ["string", "null"], "format": "date-time", "description": "When they were set, for source set; null otherwise" },
+                      "unread": { "type": ["string", "null"], "description": "Why a results.md the run left is not read; null when it is, or there is none" }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, p) =>
+            {
+                var id = QueryParameters.Get(p, "order")!;
+                var (read, order) = await market.TryGetOrderAsync(id);
+                if (!read) return Unreadable("order");
+                if (order is null || !string.Equals(order.AccountId, tenant, StringComparison.Ordinal)) return NoOrder(id);
+                var key = ObjectKeys.ResultsKey(tenant, order.Id);
+                if ((await objects.ListAsync(key)).FirstOrDefault(o => o.Key == key) is { } set && await objects.GetAsync(key) is { } markdown)
+                    return QueryResult.Ok(new { order = order.Id, source = "set", markdown, set_at = (DateTime?)set.LastModified, unread = (string?)null });
+                var (text, unread) = await RunResultsAsync(order, objects);
+                return QueryResult.Ok(new { order = order.Id, source = text is null ? null : "run", markdown = text, set_at = (DateTime?)null, unread });
             }));
 
         endpoint.Register(new QueryRegistration(
