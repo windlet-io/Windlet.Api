@@ -45,7 +45,9 @@ public static class StorageQueries
     /// <summary>The results.md an order's job left at the root of its output, read by its byte range, or why it is not read (Windlet.Ui#271).</summary>
     internal static async Task<(string? Text, string? Unread)> RunResultsAsync(Order order, IObjectStore objects)
     {
-        if (order.Output != OutputStates.Stored || order.OutputFiles.FirstOrDefault(f => f.Path == ObjectKeys.ResultsName) is not { } file) return (null, null);
+        if (order.Output != OutputStates.Stored) return (null, null);
+        if (order.OutputFiles.FirstOrDefault(f => f.Path == ObjectKeys.ResultsName) is not { } file)
+            return (null, order.OutputFilesTruncated || order.OutputFiles.Count < order.OutputFileCount ? "its output lists only some of its files, and results.md is not among them" : null);
         if (file.Bytes == 0) return (null, null);
         if (file.Bytes > ObjectKeys.ResultsMaxBytes) return (null, $"its results.md is {file.Bytes} bytes, over 256 KiB ({ObjectKeys.ResultsMaxBytes} bytes)");
         if (file.Offset is not { } offset)
@@ -390,7 +392,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-order-results",
             Version: "1.0",
-            Description: "An order's results, a Markdown write-up of what its run found (Windlet.Ui#271): markdown, and source, where it came from: set (by set-order-results, read first, with set_at) or run (the results.md its job left at the root of /output, read from its output.tar). Both null when the order has none, which is no error: results are optional. unread says why a results.md its run left is not read: over 256 KiB, an output.tar.gz stored before a file could be read alone, or not valid UTF-8; null otherwise. A page shows the Markdown with no raw HTML, links only https, http and mailto, and images only of the same order's output by a relative path. Parameters: order (its id). ORDER_NOT_FOUND for an order that is not the account's.",
+            Description: "An order's results, a Markdown write-up of what its run found (Windlet.Ui#271): markdown, and source, where it came from: set (by set-order-results, read first, with set_at) or run (the results.md its job left at the root of /output, read from its output.tar). Both null when the order has none, which is no error: results are optional. unread says why a results.md its run left is not read: over 256 KiB, an output.tar.gz stored before a file could be read alone, not valid UTF-8, or a listing cut before it; null otherwise. UNAVAILABLE when the store cannot be read: try again. A page shows the Markdown with no raw HTML, links only https, http and mailto, and images only of the same order's output by a relative path. Parameters: order (its id). ORDER_NOT_FOUND for an order that is not the account's.",
             ParametersSchema: """
                 {
                   "description": "An order's results.",
@@ -415,10 +417,14 @@ public static class StorageQueries
                 if (!read) return Unreadable("order");
                 if (order is null || !string.Equals(order.AccountId, tenant, StringComparison.Ordinal)) return NoOrder(id);
                 var key = ObjectKeys.ResultsKey(tenant, order.Id);
-                if ((await objects.ListAsync(key)).FirstOrDefault(o => o.Key == key) is { } set && await objects.GetAsync(key) is { } markdown)
-                    return QueryResult.Ok(new { order = order.Id, source = "set", markdown, set_at = (DateTime?)set.LastModified, unread = (string?)null });
-                var (text, unread) = await RunResultsAsync(order, objects);
-                return QueryResult.Ok(new { order = order.Id, source = text is null ? null : "run", markdown = text, set_at = (DateTime?)null, unread });
+                try
+                {
+                    if ((await objects.ListAsync(key)).FirstOrDefault(o => o.Key == key) is { } set && await objects.GetAsync(key) is { } markdown)
+                        return QueryResult.Ok(new { order = order.Id, source = "set", markdown, set_at = (DateTime?)set.LastModified, unread = (string?)null });
+                    var (text, unread) = await RunResultsAsync(order, objects);
+                    return QueryResult.Ok(new { order = order.Id, source = text is null ? null : "run", markdown = text, set_at = (DateTime?)null, unread });
+                }
+                catch (ObjectStoreException) { return Unreadable("results"); }
             }));
 
         endpoint.Register(new QueryRegistration(

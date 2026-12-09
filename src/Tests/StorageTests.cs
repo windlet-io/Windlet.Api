@@ -731,6 +731,19 @@ public class StorageTests
         var whole = await Query(_agent, _account, $"get-order-results?order={gz}");
         Assert.That(whole.GetProperty("source").ValueKind, Is.EqualTo(JsonValueKind.Null));
         Assert.That(whole.GetProperty("unread").GetString(), Does.Contain("output.tar.gz"));
+
+        var cut = await RunToEnd(await Order(_agent, _account));
+        var cutUpload = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = cut, Archive = "output.tar" }))).GetProperty("answer").GetProperty("upload").GetString()!;
+        Store.PutPart(cutUpload, 1, 10_240);
+        await Ok(Send(_node, _host, "complete-job-output", new { TenantId = _host, Order = cut, Parts = new[] { new { Number = 1, ETag = "\"e1\"" } }, FilesTruncated = true, Seconds = 1, Files = new object[] { new { Path = "losses.json", Bytes = 10L, Offset = 512L } } }));
+        var unlisted = await Query(_agent, _account, $"get-order-results?order={cut}");
+        Assert.That(unlisted.GetProperty("source").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(unlisted.GetProperty("unread").GetString(), Does.Contain("lists only some"));
+
+        Store.Down = true;
+        var down = await _agent.GetAsync($"{Surface(_account)}/queries/get-order-results?order={large}");
+        Store.Down = false;
+        Assert.That(down.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), "a store that cannot be read is said, not thrown");
     }
 
     [Test]
