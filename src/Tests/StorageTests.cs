@@ -738,7 +738,7 @@ public class StorageTests
         await Ok(Send(_node, _host, "complete-job-output", new { TenantId = _host, Order = cut, Parts = new[] { new { Number = 1, ETag = "\"e1\"" } }, FilesTruncated = true, Seconds = 1, Files = new object[] { new { Path = "losses.json", Bytes = 10L, Offset = 512L } } }));
         var unlisted = await Query(_agent, _account, $"get-order-results?order={cut}");
         Assert.That(unlisted.GetProperty("source").ValueKind, Is.EqualTo(JsonValueKind.Null));
-        Assert.That(unlisted.GetProperty("unread").GetString(), Does.Contain("lists only some"));
+        Assert.That(unlisted.GetProperty("unread").ValueKind, Is.EqualTo(JsonValueKind.Null), "a cut listing does not say the run left a results.md");
 
         Store.Down = true;
         var down = await _agent.GetAsync($"{Surface(_account)}/queries/get-order-results?order={large}");
