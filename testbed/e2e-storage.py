@@ -9,7 +9,8 @@ which this lane plays with its own key, reads the inputs through get-job-inputs 
 another key opens nothing. It tells JobStarted and JobFinished, begins the output (a multipart upload), asks for each part when it is
 due, PUTs two parts, completes it with a listing, and the first account reads get-job-output and downloads the archive, a file of that
 tar.gz alone refused. The failed order's output is a plain output.tar whose listing names each file's offset, and one file of it is
-read alone by the byte range get-job-output answers (Windlet.Ui#247). A second order
+read alone by the byte range get-job-output answers (Windlet.Ui#247); its results.md is its results, results set later
+read first and cleared back to it, which another account neither sets nor reads (Windlet.Ui#271). A second order
 resumes from `orders/<order>/` (the node is told to unpack it). An order failed by a JobFailed saying output_follows has its output stored the same
 way, and one that says nothing has none. An object uploaded with KeepDays and the failed order's output are each set to expire a few
 seconds ahead with set-expiry, and market-pm's expiry-pm deletes both once due, the output reading forgotten with the reason it expired
@@ -372,7 +373,7 @@ ok(owner, "begin-job-output", "BeginJobOutput", {"TenantId": owner, "Order": fai
 s, part = query(owner, f"get-job-output-part?order={failed}&part=1", node_key)
 if s != 200:
     fail(f"get-job-output-part answered {s} for a failed job's output: {part}")
-left = {"left.txt": b"what the job left", "run/losses.json": b"[0.9,0.4,0.2]"}
+left = {"left.txt": b"what the job left", "run/losses.json": b"[0.9,0.4,0.2]", "results.md": "# Found\n\nThe loss fell. \u2713\n".encode()}
 packed = io.BytesIO()
 with tarfile.open(fileobj=packed, mode="w", format=tarfile.GNU_FORMAT) as t:
     for name, body in left.items():
@@ -402,6 +403,22 @@ s, r = query(stranger, f"get-job-output?order={failed}&path=run/losses.json", st
 if s != 404:
     fail(f"another account read one file of the output: {s}")
 print("ok: an output packed as a plain output.tar answers one file's byte range, which the store serves alone, and refuses a file it does not list or another account (Windlet.Ui#247)")
+s, r = query(owner, f"get-order-results?order={failed}", owner_key)
+if s != 200 or r.get("source") != "run" or r.get("markdown") != left["results.md"].decode():
+    fail(f"get-order-results did not read the results.md the run left: {s} {r}")
+ok(owner, "set-order-results", "SetOrderResults", {"TenantId": owner, "Order": failed, "Markdown": "## Set later\n"}, owner_key)
+s, r = query(owner, f"get-order-results?order={failed}", owner_key)
+if s != 200 or r.get("source") != "set" or r.get("markdown") != "## Set later\n" or not r.get("set_at"):
+    fail(f"results set afterwards do not read first: {s} {r}")
+s, r = command(stranger, "set-order-results", "SetOrderResults", {"TenantId": stranger, "Order": failed, "Markdown": "# Not mine\n"}, stranger_key)
+if s != 400:
+    fail(f"another account set this order's results: {s} {r}")
+if query(stranger, f"get-order-results?order={failed}", stranger_key)[0] != 404:
+    fail("another account read this order's results")
+ok(owner, "set-order-results", "SetOrderResults", {"TenantId": owner, "Order": failed, "Markdown": ""}, owner_key)
+if query(owner, f"get-order-results?order={failed}", owner_key)[1].get("source") != "run":
+    fail("clearing the results set afterwards did not show the run's own again")
+print("ok: an order's results read the results.md its run left by the store's byte range, results set later read first and clear back to the run's, and another account neither sets nor reads them (Windlet.Ui#271)")
 silent, s, r = run_order(owner, owner_key, owner, node_id, node_name, DiskBytes=own["disk_bytes"])
 if s != 201:
     fail(f"run-job refused an order with its card's disk: {s} {r}")
