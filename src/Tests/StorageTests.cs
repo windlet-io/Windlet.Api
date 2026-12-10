@@ -1234,28 +1234,28 @@ public class StorageTests
     {
         var couch = StackCatalogue.Load(Testbed.StacksPath()).Templates.Single(t => t.Name == "couch");
         var order = TrainedModel(_account, couch.Image, "--input-data-path", "/input/data/tiny.txt", "--output-dir", "/output", "--max-steps", "2000", "--learning-rate", "0.001");
-        Assert.That(await ModelName(order), Is.EqualTo(("tiny.txt · Training steps 2000", "made")), "the input file, then what differs from the template, by its title");
+        Assert.That(await ModelName(order), Is.EqualTo(("tiny.txt · Training steps 2000 · 20261126-161634", "made")), "the input file, then what differs from the template, by its title, then its folder");
         var plain = TrainedModel(_account, couch.Image, couch.Args);
-        Assert.That(await ModelName(plain), Is.EqualTo(("shakespeare.txt", "made")), "as the template ran it");
+        Assert.That(await ModelName(plain), Is.EqualTo(("shakespeare.txt · 20261126-161634", "made")), "as the template ran it");
         var long_ = TrainedModel(_account, couch.Image, "--input-data-path", "/input/" + new string('a', 78) + "\U0001F600.txt", "--max-steps", "7");
         var (longName, _) = await ModelName(long_);
         Assert.That(longName!.Length, Is.LessThanOrEqualTo(80));
-        Assert.That(longName, Does.EndWith("…").And.Not.Contain("\uD83D…"), "cut at a whole character, never half of one");
+        Assert.That(longName, Does.Contain("… · ").And.EndWith(" · 20261126-161634").And.Not.Contain("\uD83D…"), "cut at a whole character, never half of one, keeping its folder");
         var earlier = TrainedModel(_account, couch.Image.Split('@')[0] + "@sha256:" + new string('0', 64), "--input-data-path", "/input/data/tiny.txt");
-        Assert.That(await ModelName(earlier), Is.EqualTo(("tiny.txt", "made")), "an earlier build of the template's image is read by the template");
+        Assert.That(await ModelName(earlier), Is.EqualTo(("tiny.txt · 20261126-161634", "made")), "an earlier build of the template's image is read by the template");
         var busybox = TrainedModel(_account, "busybox:1.37", "--anything", "1");
-        Assert.That(await ModelName(busybox), Is.EqualTo(($"Order {busybox[..6]}", "made")), "a public image a template runs too is not that template's");
+        Assert.That(await ModelName(busybox), Is.EqualTo(($"Order {busybox[..6]} · 20261126-161634", "made")), "a public image a template runs too is not that template's");
         var other = TrainedModel(_account, "ghcr.io/example/own:1", "--anything", "1");
-        Assert.That(await ModelName(other), Is.EqualTo(($"Order {other[..6]}", "made")), "no template: its short id");
+        Assert.That(await ModelName(other), Is.EqualTo(($"Order {other[..6]} · 20261126-161634", "made")), "no template: its short id");
 
         var named = (await Ok(Send(_agent, _account, "name-model", new { Order = order, Path = "20261126-161634/checkpoint.pt", Name = "  Shakespeare, small  " }))).GetProperty("answer");
         Assert.That((named.GetProperty("name").GetString(), named.GetProperty("named").GetString()), Is.EqualTo(("Shakespeare, small", "own")));
         Assert.That(await ModelName(order), Is.EqualTo(("Shakespeare, small", "own")));
-        Assert.That(await ModelName(plain), Is.EqualTo(("shakespeare.txt", "made")), "another order's model keeps its own");
+        Assert.That(await ModelName(plain), Is.EqualTo(("shakespeare.txt · 20261126-161634", "made")), "another order's model keeps its own");
 
         var cleared = (await Ok(Send(_agent, _account, "name-model", new { Order = order, Path = "20261126-161634/checkpoint.pt", Name = " " }))).GetProperty("answer");
         Assert.That(cleared.GetProperty("named").GetString(), Is.EqualTo("made"));
-        Assert.That(await ModelName(order), Is.EqualTo(("tiny.txt · Training steps 2000", "made")));
+        Assert.That(await ModelName(order), Is.EqualTo(("tiny.txt · Training steps 2000 · 20261126-161634", "made")));
     }
 
     [Test]
@@ -1557,6 +1557,28 @@ public class StorageTests
     [Test]
     public void The_outputs_read_for_models_ask_one_more_than_they_list_within_what_the_store_answers_at_once_so_a_cut_is_seen() =>
         Assert.That(Models.OutputsMost + 1, Is.LessThanOrEqualTo(Windlet.DataReader.Elastic.ElasticStorageStore.Window));
+
+    [Test]
+    public async Task A_model_tagged_hidden_leaves_get_models_unless_hidden_is_asked_and_shows_again_untagged()
+    {
+        var at = DateTime.UtcNow.AddHours(-1);
+        var order = OutputOf(_account, at, files: [("peft/adapter_config.json", "{}")]);
+        var trained = $"orders/{order}/peft/";
+        Uploaded(_account, "models/team/x/config.json", "{}", at, "upload-h");
+        const string upload = "models/team/x/";
+        await Ok(Send(_agent, _account, "tag-model", new { Model = upload, Tag = "synion" }));
+        await Ok(Send(_agent, _account, "tag-model", new { Model = trained, Tag = "synion" }));
+
+        await Ok(Send(_agent, _account, "tag-model", new { Model = upload, Tag = "hidden" }));
+        Assert.That((await ModelsOf()).Select(Prefix), Is.EqualTo(new[] { trained }), "a hidden model leaves the list");
+        Assert.That((await ModelsOf("&tag=synion")).Select(Prefix), Is.EqualTo(new[] { trained }), "and every other tag's");
+        Assert.That((await ModelsOf("&tag=hidden")).Select(Prefix), Is.EqualTo(new[] { upload }), "only hidden ones under hidden");
+        Assert.That((await Query(_agent, _account, "get-models")).GetProperty("tags").EnumerateArray().Select(t => t.GetString()), Is.EqualTo(new[] { "hidden", "synion" }), "hidden is a chip to find them");
+
+        await Ok(Send(_agent, _account, "untag-model", new { Model = upload, Tag = "hidden" }));
+        Assert.That((await ModelsOf()).Select(Prefix), Is.EquivalentTo(new[] { trained, upload }), "untagged, it shows again with its tags");
+        Assert.That(Tags((await ModelsOf()).Single(m => Prefix(m) == upload)), Is.EqualTo(new[] { "synion" }));
+    }
 
     [Test]
     public async Task Tags_go_on_either_kind_one_at_a_time_filter_get_models_and_a_folder_uploaded_again_starts_with_none()

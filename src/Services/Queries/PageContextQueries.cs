@@ -67,7 +67,7 @@ public static class PageContextQueries
         ("All machines", "host", "The machines the account hosts, each node's state and whether it takes orders."),
         ("A machine", "host/nodes/{node}", "One node: its state, its devices and the workloads on it."),
         ("Bring a machine on", "host/keys", "Registers a machine as a node and manages its key, shown once."),
-        ("Models", "models", "Every model the account holds, the newest first, trained by an order or uploaded under models/: its results.md, its tags and its name."),
+        ("Models", "models", "Every model the account holds, the newest first, trained by an order or uploaded under models/: its results.md, its tags and its name. Hide one to take it off the list; Hidden lists them to show again."),
         ("Storage", "storage", "The account's files and its orders' kept outputs: upload a file, see what each holds and how long it is kept."),
         ("Bill", "bill", "What the account spent, its spending cap and the usage of each order; cash and invoices where the host charges."),
         ("Account", "account", "Tabs Details (#details, the account and how they sign in), Agent (#agent, their agents' keys), Console (#console, their own OpenAI key) and Settings (#settings)."),

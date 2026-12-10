@@ -16,6 +16,8 @@ public static class Models
     public const string UploadsPrefix = "models/";
     public const string Order = "order";
     public const string Upload = "upload";
+    /// <summary>The tag that hides a model: get-models leaves it out unless this tag is asked.</summary>
+    public const string HiddenTag = "hidden";
     public const int TagsMost = 16;
     public const int ModelMaxLength = 1100;
 
@@ -65,12 +67,17 @@ public static class Models
     /// </summary>
     public static (string Name, string Named) NameOf(StoredOutput output, string folder, ModelFact? fact, IReadOnlySet<string> markers, StackCatalogue catalogue)
     {
-        if (fact is { Named: true }) return fact.Name is { } own ? (own, ModelNames.Own) : (Made(output, catalogue), ModelNames.Made);
+        if (fact is { Named: true }) return fact.Name is { } own ? (own, ModelNames.Own) : (Made(output, folder, catalogue), ModelNames.Made);
         var earlier = (output.Names ?? []).Where(n => FolderOf(n.Path) == folder).OrderBy(n => markers.Contains(FileOf(n.Path)) ? 0 : 1).ThenBy(n => n.Path, StringComparer.Ordinal).FirstOrDefault();
-        return earlier is not null ? (earlier.Name, ModelNames.Own) : (Made(output, catalogue), ModelNames.Made);
+        return earlier is not null ? (earlier.Name, ModelNames.Own) : (Made(output, folder, catalogue), ModelNames.Made);
     }
 
-    private static string Made(StoredOutput output, StackCatalogue catalogue) => ModelNames.MadeOf(output.Order, output.Image, output.Args ?? [], output.Inputs ?? [], catalogue);
+    private static string Made(StoredOutput output, string folder, StackCatalogue catalogue) =>
+        ModelNames.MadeOf(output.Order, output.Image, output.Args ?? [], output.Inputs ?? [], catalogue, folder);
+
+    /// <summary>Whether get-models lists a model for the tag asked: a hidden one only when the hidden tag is asked.</summary>
+    public static bool Shows(Listed model, string? tag) =>
+        tag is null ? !model.Tags.Contains(HiddenTag) : model.Tags.Contains(tag) && (tag == HiddenTag || !model.Tags.Contains(HiddenTag));
 
     public static (string Name, string Named) NameOfUpload(string model, ModelFact? fact) =>
         fact is { Named: true, Name: { } own } ? (own, ModelNames.Own) : (model.TrimEnd('/')[(model.TrimEnd('/').LastIndexOf('/') + 1)..], ModelNames.Made);
