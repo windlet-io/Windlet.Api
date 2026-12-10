@@ -69,6 +69,14 @@ public sealed class FakeAccounting : IAccountStore
 
     public IReadOnlyList<ModelFact> ModelFactsOf(string account) { lock (_gate) return _models.Where(m => m.Key.Account == account).Select(m => m.Value).ToList(); }
 
+    public Action<string, JsonObject>? Applying { get; set; }
+
+    public void TagBehind(string account, string model, string tag)
+    {
+        lock (_gate)
+            if (_models.TryGetValue((account, model), out var held)) _models[(account, model)] = held with { Tags = held.Tags.Append(tag).Order(StringComparer.Ordinal).ToList() };
+    }
+
     private ModelFact FactOf(JsonObject data)
     {
         var (account, model, anchor) = (Text(data, "TenantId")!, Text(data, "Model")!, Text(data, "Anchor")!);
@@ -192,6 +200,7 @@ public sealed class FakeAccounting : IAccountStore
         var (schema, _) = BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString());
         var data = (JsonObject)request.Data!;
         var now = DateTime.UtcNow;
+        Applying?.Invoke(schema, data);
         {
             switch (schema)
             {

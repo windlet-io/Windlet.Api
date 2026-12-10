@@ -1531,6 +1531,8 @@ public class StorageTests
         var missing = await _agent.GetAsync($"{Surface(_account)}/queries/get-model-results?model={Uri.EscapeDataString("models/team/none/")}");
         Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
         Assert.That(await missing.Content.ReadAsStringAsync(), Does.Contain("MODEL_NOT_FOUND"));
+        foreach (var bad in new[] { "", "models/x", "models/../x/" })
+            Assert.That((await _agent.GetAsync($"{Surface(_account)}/queries/get-model-results?model={Uri.EscapeDataString(bad)}")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), bad);
         Assert.That((await _otherAgent.GetAsync($"{Surface(_other)}/queries/get-model-results?model={Uri.EscapeDataString($"orders/{epochs}/peft-epoch-1/")}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
     }
 
@@ -1540,6 +1542,7 @@ public class StorageTests
         var at = DateTime.UtcNow.AddHours(-1);
         var order = OutputOf(_account, at, files: [("peft/adapter_config.json", "{}")]);
         var trained = $"orders/{order}/peft/";
+        Uploaded(_account, "models/synion/x/results.md", "# 70%\n", at.AddMinutes(-30), "upload-r");
         Uploaded(_account, "models/synion/x/config.json", "{}", at, "upload-a");
         const string upload = "models/synion/x/";
 
@@ -1558,13 +1561,34 @@ public class StorageTests
         Assert.That(untagged.GetProperty("answer").GetProperty("tags").EnumerateArray().Select(t => t.GetString()), Is.EqualTo(new[] { "synion" }));
         await Ok(Send(_agent, _account, "untag-model", new { Model = upload, Tag = "never" }));
 
-        foreach (var bad in new[] { "Synion", "a=b", "a:b", new string('a', 33), "with space" })
+        foreach (var bad in new[] { "Synion", "a=b", "a:b", new string('a', 33), "with space", "v5\n" })
             Assert.That((await Refused(Send(_agent, _account, "tag-model", new { Model = upload, Tag = bad }))).Message, Does.StartWith("Tag:"), bad);
         Assert.That((await Refused(Send(_agent, _account, "tag-model", new { Model = "models/synion/none/", Tag = "x" }))).Message, Does.StartWith("Model:"));
         Assert.That((await Refused(Send(_agent, _account, "tag-model", new { Model = "models/synion/x", Tag = "x" }))).Message, Does.StartWith("Model:"));
         Assert.That((await Refused(Send(_otherAgent, _other, "tag-model", new { Model = trained, Tag = "x" }))).Message, Does.StartWith("Model:"), "another account's model is none of this one's");
         for (var i = 0; i < 15; i++) await Ok(Send(_agent, _account, "tag-model", new { Model = upload, Tag = $"t{i}" }));
         Assert.That((await Refused(Send(_agent, _account, "tag-model", new { Model = upload, Tag = "seventeen" }))).Message, Does.StartWith("Tag:").And.Contain("16"));
+
+        Uploaded(_account, "models/synion/x/results.md", "# 72%\n", at.AddMinutes(4), "upload-r2");
+        Assert.That(Tags((await ModelsOf()).Single(m => Prefix(m) == upload)), Has.Length.EqualTo(16), "new results in its folder are the same model");
+
+        for (var i = 0; i < 14; i++) await Ok(Send(_agent, _account, "tag-model", new { Model = trained, Tag = $"t{i}" }));
+        var behind = true;
+        _factory.Accounting.Applying = (schema, data) =>
+        {
+            if (schema != "add-model-tag" || !behind) return;
+            behind = false;
+            _factory.Accounting.TagBehind(_account, trained, "rival");
+        };
+        try
+        {
+            Assert.That((await Refused(Send(_agent, _account, "tag-model", new { Model = trained, Tag = "late" }))).Message, Does.StartWith("Tag:").And.Contain("took the last place"),
+                "a tag that lost the last place to one sent at once is refused, not left waiting");
+        }
+        finally
+        {
+            _factory.Accounting.Applying = null;
+        }
 
         _factory.Accounting.Seed(_account, "models/synion/x/config.json", 2, at.AddMinutes(5), "upload-b");
         Assert.That(Tags((await ModelsOf()).Single(m => Prefix(m) == upload)), Is.Empty, "stored again, it is another model");

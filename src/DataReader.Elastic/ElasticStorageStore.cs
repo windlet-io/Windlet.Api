@@ -124,6 +124,11 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
                 logger.LogError("The model facts search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
                 return (false, []);
             }
+            if (response.Hits.Count >= Window)
+            {
+                logger.LogError("An account holds {Most} or more model documents, more than one read answers: its models' tags and names are not read", Window);
+                return (false, []);
+            }
             return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Where(d => d.Name is { Length: > 0 } && d.ModelAnchor is { Length: > 0 })
                 .Select(d => new ModelFact(d.Name!, d.ModelAnchor!, ElasticMarketStore.Parse<List<string>>(d.ModelTagsJson) ?? [], d.ModelName, d.ModelNamed == true)).ToList());
         }

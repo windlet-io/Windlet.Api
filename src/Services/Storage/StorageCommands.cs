@@ -554,9 +554,9 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (!Models.IsModel(prefix))
             throw new InvalidPayloadException("Model: a model's prefix as get-models lists it, ending in /, such as orders/<order>/peft-epoch-1/ or models/team/x/.", new { field = "Model" });
         await EnsureOpenAsync(account);
-        var (read, model) = await Models.FindAsync(account, prefix!, storage, await KeepDefaultsAsync(account), catalogue);
+        var (read, model, cut) = await Models.FindAsync(account, prefix!, storage, await KeepDefaultsAsync(account), catalogue);
         if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
-        return model ?? throw new InvalidPayloadException($"Model: the account holds no model {prefix}. get-models lists them.", new { field = "Model" });
+        return model ?? throw new InvalidPayloadException($"Model: {Models.NoModel(prefix!, cut)}", new { field = "Model" });
     }
 
     /// <summary>
@@ -576,8 +576,10 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         {
             await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, add ? "add-model-tag" : "remove-model-tag",
                 new JsonObject { ["TenantId"] = account, ["Model"] = model.Model, ["Anchor"] = model.Anchor, ["Tag"] = tag });
-            if (!await Settle.UntilAsync(async () => ((await FactAsync(account, model.Model, model.Anchor))?.Tags ?? []).Contains(tag!) == add, Within))
+            if (!await Settle.UntilAsync(async () => ((await FactAsync(account, model.Model, model.Anchor))?.Tags ?? []) is var now && (now.Contains(tag!) == add || add && now.Count >= Models.TagsMost), Within))
                 throw new PlatformUnavailableException("The tag is recorded but get-models does not say so yet: read it in a moment.");
+            if (add && !((await FactAsync(account, model.Model, model.Anchor))?.Tags ?? []).Contains(tag!))
+                throw new InvalidPayloadException($"Tag: a model holds at most {Models.TagsMost} tags, and another tag took the last place first; untag-model takes one off first.", new { field = "Tag" });
         }
         var tags = ((await FactAsync(account, model.Model, model.Anchor))?.Tags ?? []).Order(StringComparer.Ordinal).ToArray();
         answers.PutPlain(request.Id, new JsonObject { ["model"] = model.Model, ["tags"] = new JsonArray(tags.Select(t => (JsonNode)JsonValue.Create(t)).ToArray()) });

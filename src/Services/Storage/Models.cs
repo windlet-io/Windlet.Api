@@ -8,8 +8,8 @@ namespace Windlet.Services.Storage;
 /// An account's models (Windlet.Ui#276): a folder of its storage that directly holds a marker file, each by its prefix ending in /. Trained here, a folder
 /// of an order's stored output (orders/&lt;order&gt;/ for its root); uploaded, a folder under models/. The markers are a PEFT adapter's or a model's own
 /// config, and the file each of the platform's servers loads; an uploaded folder counts by its results.md too. Its tags and name are what the account
-/// said of it for the order or upload it was stored by (its anchor: for an upload, the upload of its first marker stored), so a folder stored again is
-/// another model.
+/// said of it for the order or upload it was stored by (its anchor: for an upload, the upload of its first model file stored, its results.md only when it
+/// holds none), so a folder whose model is stored again is another model, and new results in it are not.
 /// </summary>
 public static class Models
 {
@@ -29,7 +29,7 @@ public static class Models
 
     private static readonly string[] OwnMarkers = ["adapter_config.json", "config.json"];
 
-    private static readonly System.Text.RegularExpressions.Regex TagPattern = new("^[a-z0-9._-]{1,32}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    private static readonly System.Text.RegularExpressions.Regex TagPattern = new(@"\A[a-z0-9._-]{1,32}\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     public static bool IsTag(string? tag) => tag is not null && TagPattern.IsMatch(tag);
 
@@ -75,13 +75,16 @@ public static class Models
     public static (string Name, string Named) NameOfUpload(string model, ModelFact? fact) =>
         fact is { Named: true, Name: { } own } ? (own, ModelNames.Own) : (model.TrimEnd('/')[(model.TrimEnd('/').LastIndexOf('/') + 1)..], ModelNames.Made);
 
-    /// <summary>The account's models, newest stored first and by prefix among the same instant, or false when the store could not be read.</summary>
-    public static async Task<(bool Read, List<Listed> Models)> ListAsync(string tenant, IStorageStore storage, StorageExpiry.Defaults keep, StackCatalogue catalogue)
+    /// <summary>
+    /// The account's models, newest stored first and by prefix among the same instant, or false when the store could not be read; Cut when it holds more
+    /// stored outputs or objects under models/ than are read at once, so a model past them is not listed.
+    /// </summary>
+    public static async Task<(bool Read, List<Listed> Models, bool Cut)> ListAsync(string tenant, IStorageStore storage, StorageExpiry.Defaults keep, StackCatalogue catalogue)
     {
         var (outputsRead, outputs) = await storage.TryListOutputsAsync(tenant, OutputsMost);
         var (factsRead, factList) = await storage.TryListModelFactsAsync(tenant);
-        var (uploadsRead, uploads) = await UploadsAsync(storage, tenant);
-        if (!outputsRead || !factsRead || !uploadsRead) return (false, []);
+        var (uploadsRead, uploads, uploadsCut) = await UploadsAsync(storage, tenant);
+        if (!outputsRead || !factsRead || !uploadsRead) return (false, [], false);
         var facts = ByModel(factList);
         var markers = MarkersOf(catalogue);
         var listed = new List<Listed>();
@@ -101,37 +104,41 @@ public static class Models
         var uploadMarkers = markers.Append(ObjectKeys.ResultsName).ToHashSet(StringComparer.Ordinal);
         foreach (var folder in uploads.GroupBy(o => FolderOf(o.Key), StringComparer.Ordinal))
         {
-            if (folder.Where(o => uploadMarkers.Contains(FileOf(o.Key))).OrderBy(o => o.StoredAt).ThenBy(o => o.Key, StringComparer.Ordinal).FirstOrDefault() is not { } first) continue;
+            if (folder.Where(o => uploadMarkers.Contains(FileOf(o.Key))).OrderBy(o => markers.Contains(FileOf(o.Key)) ? 0 : 1).ThenBy(o => o.StoredAt).ThenBy(o => o.Key, StringComparer.Ordinal).FirstOrDefault() is not { } first) continue;
             var fact = FactOf(facts, folder.Key, first.Upload);
             var (name, named) = NameOfUpload(folder.Key, fact);
             var expiry = StorageExpiry.Of(first, keep);
             listed.Add(new Listed(folder.Key, Upload, null, first.Upload, folder.Key, name, named, fact?.Tags ?? [], first.StoredAt, expiry.At, expiry.By,
                 folder.Any(o => FileOf(o.Key) == ObjectKeys.ResultsName), false));
         }
-        return (true, listed.OrderByDescending(m => m.StoredAt).ThenBy(m => m.Model, StringComparer.Ordinal).ToList());
+        return (true, listed.OrderByDescending(m => m.StoredAt).ThenBy(m => m.Model, StringComparer.Ordinal).ToList(), outputs.Count >= OutputsMost || uploadsCut);
     }
 
-    private static async Task<(bool Read, List<StoredObject> Objects)> UploadsAsync(IStorageStore storage, string tenant)
+    private static async Task<(bool Read, List<StoredObject> Objects, bool Cut)> UploadsAsync(IStorageStore storage, string tenant)
     {
         var all = new List<StoredObject>();
         string? after = null;
-        while (all.Count < UploadsReadMost)
+        while (true)
         {
+            if (all.Count >= UploadsReadMost) return (true, all, true);
             var (read, page) = await storage.TryListObjectsAsync(tenant, UploadsPrefix, after, PageMost);
-            if (!read) return (false, []);
+            if (!read) return (false, [], false);
             all.AddRange(page);
-            if (page.Count < PageMost) break;
+            if (page.Count < PageMost) return (true, all, false);
             after = page[^1].Key;
         }
-        return (true, all);
     }
 
-    /// <summary>The model a prefix names among the account's, or null when it holds none of that prefix.</summary>
-    public static async Task<(bool Read, Listed? Model)> FindAsync(string tenant, string model, IStorageStore storage, StorageExpiry.Defaults keep, StackCatalogue catalogue)
+    /// <summary>The model a prefix names among the account's, or null when it holds none of that prefix; Cut as <see cref="ListAsync"/> says.</summary>
+    public static async Task<(bool Read, Listed? Model, bool Cut)> FindAsync(string tenant, string model, IStorageStore storage, StorageExpiry.Defaults keep, StackCatalogue catalogue)
     {
-        var (read, models) = await ListAsync(tenant, storage, keep, catalogue);
-        return (read, read ? models.FirstOrDefault(m => m.Model == model) : null);
+        var (read, models, cut) = await ListAsync(tenant, storage, keep, catalogue);
+        return (read, read ? models.FirstOrDefault(m => m.Model == model) : null, cut);
     }
+
+    /// <summary>What is said of a prefix the account holds no model of, naming the list's cut when there is one.</summary>
+    public static string NoModel(string model, bool cut) =>
+        $"the account holds no model {model}. get-models lists them" + (cut ? $"; it reads at most {OutputsMost} stored outputs and {UploadsReadMost} objects under {UploadsPrefix}, and this account holds more, so a model past them is not found" : "") + ".";
 
     /// <summary>The cursor of a row of get-models: when it was stored and its prefix, which the order of the list is by.</summary>
     public static string CursorOf(Listed model) => $"{model.StoredAt:O}|{model.Model}";
