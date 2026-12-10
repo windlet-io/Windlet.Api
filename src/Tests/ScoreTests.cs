@@ -129,6 +129,42 @@ public class ScoreTests
     }
 
     [Test]
+    public async Task A_team_s_own_image_that_measured_an_earlier_model_is_a_score_of_that_model_on_its_data()
+    {
+        var model = Guid.NewGuid().ToString();
+        string Own(int minutesAgo, string[] inputs, string? line, string outcome = OrderOutcomes.Finished)
+        {
+            var (id, at) = (Guid.NewGuid().ToString(), DateTime.UtcNow.AddMinutes(-minutesAgo));
+            _factory.Market.Seed(new Order
+            {
+                Id = id, AccountId = _account, Size = "own", Image = "registry.test/team/finetune:1", Args = ["--data", "/input/data/eval/", "--epochs", "0"], Inputs = inputs,
+                Currency = "EUR", Phase = OrderPhases.Ended, Outcome = outcome, QueuedAt = at.AddMinutes(-2), EndedAt = at
+            });
+            if (line is not null)
+                _factory.Telemetry.PublishAsync(new JobLogs(_account, id, [new LogChunk(0, "out", at, "loading\n" + line + "\n", 0, true)])).GetAwaiter().GetResult();
+            return id;
+        }
+        var measured = Own(5, ["data/eval/", $"orders/{model}/"], "windlet-training/1 {\"step\": 0, \"val_loss\": 1.164, \"lr\": 0.0}");
+        Own(4, ["data/train/", $"orders/{model}/"], "windlet-training/1 {\"step\": 0, \"val_loss\": 1.16}\nwindlet-training/1 {\"step\": 24, \"loss\": 0.96, \"val_loss\": 1.01}");
+        Own(3, ["data/eval/"], "windlet-training/1 {\"step\": 0, \"val_loss\": 1.196}");
+        Own(2, ["data/eval/", $"orders/{model}/"], null, OrderOutcomes.Failed);
+
+        var own = (await Scores()).Where(s => s.GetProperty("scorer").ValueKind == JsonValueKind.Null).ToArray();
+
+        Assert.That(own.Select(s => s.GetProperty("order").GetString()), Is.EqualTo(new[] { measured }), "a run that trained, one that read no model and one that failed measure nothing");
+        Assert.Multiple(() =>
+        {
+            Assert.That(own[0].GetProperty("model_order").GetString(), Is.EqualTo(model));
+            Assert.That(own[0].GetProperty("model_path").ValueKind, Is.EqualTo(JsonValueKind.Null), "the whole output it read");
+            Assert.That(own[0].GetProperty("eval_key").GetString(), Is.EqualTo("data/eval/"));
+            Assert.That(own[0].GetProperty("image").GetString(), Is.EqualTo("registry.test/team/finetune:1"));
+            Assert.That(own[0].GetProperty("measures").GetProperty("val_loss").GetDouble(), Is.EqualTo(1.164));
+            Assert.That(own[0].GetProperty("measures").TryGetProperty("step", out _) || own[0].GetProperty("measures").TryGetProperty("lr", out _), Is.False, "its step and learning rate are no measures");
+        });
+        Assert.That((await Scores("?eval_key=data/eval/")).Select(s => s.GetProperty("order").GetString()), Does.Contain(measured));
+    }
+
+    [Test]
     public async Task A_failed_run_an_unreadable_line_and_an_earlier_release_read_as_they_are()
     {
         var failed = await Scored(_account, _scorer.Image, Args("/input/a.pt", "/input/t.txt"), null, OrderOutcomes.Failed, minutesAgo: 3);
