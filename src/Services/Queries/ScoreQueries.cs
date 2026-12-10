@@ -30,7 +30,7 @@ public static class ScoreQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-model-scores",
             Version: "1.0",
-            Description: $"The account's model scores, newest first: each order of a scorer (get-templates' scorers) with the model it scored, the evaluation file it scored it on, the share of that file it read, and the measures of the one training line it printed, by name, as the scorer's measures explain them. A model is the file of an earlier order's output (model_order and model_path, as get-storage lists it) or a key of the account's storage (model_key). A team's own image scores too (Windlet.Ui#262): a finished order of an image the catalogue does not list (no template's, server's or scorer's), that read one earlier order's output (orders/<order>/ in its inputs) and printed one training line, is a score of that order's model (model_order, model_path null: the whole output); one that read no order's output is a score of its image's own base model, the baseline a fine-tune of it is to beat (model_order null, Windlet.Ui#274) on the input it read beside it (eval_key, as get-storage keys it, a folder ending in /), its scorer null and its image named, its measures every number of that line but step and lr; a run that printed more lines trained from it instead and is no score; the newest {OwnRunsRead} such runs are read. Compare models only on scores of the same eval_key and held_out: a score on another file, or another share of it, is on another scale. measures is empty while the order runs, and stays empty for one that failed (outcome says so; get-job-logs says why), such as a file the scorer cannot read, and once its training lines are let go, the platform setting jobs.training_days after it was placed (get-job-training says until when as kept_until). Parameters: eval_key, only the scores on that evaluation file; limit, at most {LimitMax} (default 50). It reads the account's last {OrdersRead} orders. Produces nothing and costs nothing to read.",
+            Description: $"The account's model scores, newest first: each order of a scorer (get-templates' scorers) with the model it scored, the evaluation file it scored it on, the share of that file it read, and the measures of the one training line it printed, by name, as the scorer's measures explain them. A model is the file of an earlier order's output (model_order and model_path, as get-storage lists it) or a key of the account's storage (model_key). A team's own image scores too (Windlet.Ui#262): a finished order of an image the catalogue does not list (no template's, server's or scorer's), that read one earlier order's output (orders/<order>/ in its inputs) and printed one training line, at step 0 or with no step, is a score of that order's model (model_order, model_path null: the whole output); one that read no order's output but an input of the account's storage is a score of its image's own base model, the baseline a fine-tune of it is to beat (model_order null, Windlet.Ui#274) on the input it read beside it (eval_key, as get-storage keys it, a folder ending in /), its scorer null and its image named, its measures every number of that line but step and lr; a run that printed more lines, or its one line past step 0, trained instead and is no score; the newest {OwnRunsRead} such runs are read. Compare models only on scores of the same eval_key and held_out: a score on another file, or another share of it, is on another scale. measures is empty while the order runs, and stays empty for one that failed (outcome says so; get-job-logs says why), such as a file the scorer cannot read, and once its training lines are let go, the platform setting jobs.training_days after it was placed (get-job-training says until when as kept_until). Parameters: eval_key, only the scores on that evaluation file; limit, at most {LimitMax} (default 50). It reads the account's last {OrdersRead} orders. Produces nothing and costs nothing to read.",
             ParametersSchema: $$"""
                 {
                   "description": "The account's model scores, newest first.",
@@ -90,7 +90,7 @@ public static class ScoreQueries
                 var fromScorers = scored.Select((s, i) => new Listed(s.Order, s.Scorer!.Name, s.Score, MeasuresOf(lines[i].Page.Lines.Select(l => l.Text), s.Scorer!)));
                 var fromOwn = new List<Listed>();
                 foreach (var chunk in orders
-                    .Where(o => !Catalogued(catalogue, o.Image) && o.Outcome == OrderOutcomes.Finished && OrdersReadBy(o).Count <= 1 && EvalReadBy(o) is not null)
+                    .Where(o => !Catalogued(catalogue, o.Image) && o.Outcome == OrderOutcomes.Finished && OrdersReadBy(o).Count is var read && (read == 1 || read == 0 && EvalReadBy(o) is not null))
                     .Where(o => evalKey is null || EvalReadBy(o) == evalKey)
                     .Take(OwnRunsRead)
                     .Chunk(limit))
@@ -100,7 +100,7 @@ public static class ScoreQueries
                     if (training.Any(l => !l.Success)) return Unreadable("training");
                     fromOwn.AddRange(chunk
                         .Select((o, i) => (Order: o, Lines: TrainingLinesOf(training[i].Page.Lines.Select(l => l.Text))))
-                        .Where(x => x.Lines.Count == 1)
+                        .Where(x => x.Lines.Count == 1 && AtStepZero(x.Lines[0]))
                         .Select(x => new Listed(x.Order, null, new Scored(ModelReadBy(x.Order), null, null, EvalReadBy(x.Order), HeldOutOf(x.Order.Args)), OwnMeasuresOf(x.Lines[0]))));
                 }
                 return QueryResult.Ok(new
@@ -150,6 +150,20 @@ public static class ScoreQueries
 
     private static List<string> TrainingLinesOf(IEnumerable<string> chunks) =>
         chunks.SelectMany(c => c.Split('\n')).Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith(TemplateContract.LinePrefix, StringComparison.Ordinal)).ToList();
+
+    /// <summary>Whether a training line is at step 0 or names none: a run that measured, never one that trained (Windlet.Ui#274).</summary>
+    private static bool AtStepZero(string line)
+    {
+        try
+        {
+            using var parsed = JsonDocument.Parse(line[TemplateContract.LinePrefix.Length..]);
+            return parsed.RootElement.ValueKind == JsonValueKind.Object && (!parsed.RootElement.TryGetProperty("step", out var step) || step.ValueKind == JsonValueKind.Number && step.TryGetDouble(out var at) && at == 0);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Every finite number of a team's own scoring line but its step and learning rate, which are no measures (Windlet.Ui#262).</summary>
     internal static Dictionary<string, double> OwnMeasuresOf(string line)

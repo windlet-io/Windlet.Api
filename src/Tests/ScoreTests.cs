@@ -144,16 +144,18 @@ public class ScoreTests
                 _factory.Telemetry.PublishAsync(new JobLogs(_account, id, [new LogChunk(0, "out", at, "loading\n" + line + "\n", 0, true)])).GetAwaiter().GetResult();
             return id;
         }
-        var baseline = Own(6, ["data/eval/"], "windlet-training/1 {\"step\": 0, \"val_loss\": 1.196}");
+        var baseline = Own(8, ["data/eval/"], "windlet-training/1 {\"step\": 0, \"val_loss\": 1.196}");
         var couch = StackCatalogue.Load(Testbed.StacksPath()).Templates.First().Image;
-        Own(7, ["data/eval/"], "windlet-training/1 {\"step\": 0, \"val_loss\": 3}", image: couch);
+        Own(9, ["data/eval/"], "windlet-training/1 {\"step\": 0, \"val_loss\": 3}", image: couch);
+        Own(7, ["data/train/"], "windlet-training/1 {\"step\": 24, \"val_loss\": 1.01}");
+        var modelOnly = Own(6, [$"orders/{model}/"], "windlet-training/1 {\"step\": 0, \"val_loss\": 1.5}");
         var measured = Own(5, ["data/eval/", $"orders/{model}/"], "windlet-training/1 {\"step\": 0, \"val_loss\": 1.164, \"lr\": 0.0}");
         Own(4, ["data/train/", $"orders/{model}/"], "windlet-training/1 {\"step\": 0, \"val_loss\": 1.16}\nwindlet-training/1 {\"step\": 24, \"loss\": 0.96, \"val_loss\": 1.01}");
         Own(2, ["data/eval/", $"orders/{model}/"], null, OrderOutcomes.Failed);
 
         var own = (await Scores()).Where(s => s.GetProperty("scorer").ValueKind == JsonValueKind.Null).ToArray();
 
-        Assert.That(own.Select(s => s.GetProperty("order").GetString()), Is.EqualTo(new[] { measured, baseline }), "a run that trained, a catalogue image's and one that failed measure nothing");
+        Assert.That(own.Select(s => s.GetProperty("order").GetString()), Is.EqualTo(new[] { measured, modelOnly, baseline }), "a run that trained (more lines, or one line past step 0), a catalogue image's and one that failed measure nothing");
         Assert.Multiple(() =>
         {
             Assert.That(own[0].GetProperty("model_order").GetString(), Is.EqualTo(model));
@@ -161,9 +163,10 @@ public class ScoreTests
             Assert.That(own[0].GetProperty("eval_key").GetString(), Is.EqualTo("data/eval/"));
             Assert.That(own[0].GetProperty("image").GetString(), Is.EqualTo("registry.test/team/finetune:1"));
             Assert.That(own[0].GetProperty("measures").GetProperty("val_loss").GetDouble(), Is.EqualTo(1.164));
-            Assert.That(own[1].GetProperty("model_order").ValueKind, Is.EqualTo(JsonValueKind.Null), "a run that read no model scored its image's base (Windlet.Ui#274)");
-            Assert.That(own[1].GetProperty("eval_key").GetString(), Is.EqualTo("data/eval/"));
-            Assert.That(own[1].GetProperty("measures").GetProperty("val_loss").GetDouble(), Is.EqualTo(1.196));
+            Assert.That(own[1].GetProperty("eval_key").ValueKind, Is.EqualTo(JsonValueKind.Null), "a run that read the model alone");
+            Assert.That(own[2].GetProperty("model_order").ValueKind, Is.EqualTo(JsonValueKind.Null), "a run that read no model scored its image's base (Windlet.Ui#274)");
+            Assert.That(own[2].GetProperty("eval_key").GetString(), Is.EqualTo("data/eval/"));
+            Assert.That(own[2].GetProperty("measures").GetProperty("val_loss").GetDouble(), Is.EqualTo(1.196));
             Assert.That(own[0].GetProperty("measures").TryGetProperty("step", out _) || own[0].GetProperty("measures").TryGetProperty("lr", out _), Is.False, "its step and learning rate are no measures");
         });
         Assert.That((await Scores("?eval_key=data/eval/")).Select(s => s.GetProperty("order").GetString()), Does.Contain(measured));
