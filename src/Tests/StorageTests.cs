@@ -1129,6 +1129,45 @@ public class StorageTests
     }
 
     [Test]
+    public async Task An_output_says_what_ran_and_with_files_named_the_orders_that_read_it_so_a_team_s_own_model_finds_its_scores()
+    {
+        var at = DateTime.UtcNow;
+        var model = Guid.NewGuid().ToString();
+        _factory.Market.Seed(new Windlet.Contracts.Model.Platform.Order
+        {
+            Id = model, AccountId = _account, Size = "own", Image = "registry.test/team/finetune:1", Args = ["--data", "/input/data/train/", "--epochs", "1"], Inputs = ["data/train/"],
+            Currency = "EUR", DiskBytes = GiB, Phase = OrderPhases.Ended, EndedAt = at.AddMinutes(-30), QueuedAt = at.AddHours(-2),
+            OutputState = OutputStates.Stored, OutputAt = at.AddMinutes(-30), OutputBytes = 1010, OutputArchive = "output.tar",
+            OutputFiles = [new("peft/adapter_config.json", 10), new("peft/adapter_model.safetensors", 1000)], OutputFileCount = 2
+        });
+        Store.PutSize($"{_account}/orders/{model}/output.tar", 1010);
+        string Reader(int minutes, params string[] inputs)
+        {
+            var id = Guid.NewGuid().ToString();
+            _factory.Market.Seed(new Windlet.Contracts.Model.Platform.Order
+            {
+                Id = id, AccountId = _account, Size = "own", Image = "registry.test/team/finetune:1", Args = ["--epochs", "0"], Inputs = inputs,
+                Currency = "EUR", DiskBytes = GiB, Phase = OrderPhases.Ended, EndedAt = at.AddMinutes(minutes), QueuedAt = at.AddMinutes(minutes - 1)
+            });
+            return id;
+        }
+        var first = Reader(-20, "data/eval/", $"orders/{model}/");
+        var second = Reader(-10, $"orders/{model}/");
+        Reader(-5, "data/eval/");
+
+        var output = (await Query(_agent, _account, "get-storage?files_named=adapter_config.json")).GetProperty("outputs").EnumerateArray().Single(o => o.GetProperty("order").GetString() == model);
+        var plain = (await Query(_agent, _account, "get-storage")).GetProperty("outputs").EnumerateArray().Single(o => o.GetProperty("order").GetString() == model);
+        Assert.Multiple(() =>
+        {
+            Assert.That(output.GetProperty("files").EnumerateArray().Select(f => f.GetProperty("path").GetString()), Is.EqualTo(new[] { "peft/adapter_config.json" }), "a PEFT adapter found by its config's name");
+            Assert.That(output.GetProperty("read_by").EnumerateArray().Select(r => r.GetString()), Is.EqualTo(new[] { second, first }), "the orders that read it, newest first: its scores and continuations");
+            Assert.That(plain.GetProperty("image").GetString(), Is.EqualTo("registry.test/team/finetune:1"), "what ran");
+            Assert.That(plain.GetProperty("args").EnumerateArray().Select(a => a.GetString()), Is.EqualTo(new[] { "--data", "/input/data/train/", "--epochs", "1" }));
+            Assert.That(plain.GetProperty("read_by").ValueKind, Is.EqualTo(JsonValueKind.Null), "no files asked for, no readers read");
+        });
+    }
+
+    [Test]
     public async Task Name_model_is_refused_by_the_field_for_what_it_cannot_name()
     {
         var order = TrainedModel(_account, "i");
