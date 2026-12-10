@@ -496,7 +496,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             throw new InvalidPayloadException($"Path: the output of order {order.Id} lists no file {path}. get-storage with files_named lists them.", new { field = "Path" });
         var folder = Models.FolderOf(path);
         var output = new StoredOutput(order.Id, order.OutputBytes ?? 0, order.OutputFiles, Image: order.Image, Args: order.Args, Inputs: order.Inputs, Names: order.OutputNames);
-        var (shown, named) = await NameAsync(request, account, Models.OfOutput(order.Id, folder), order.Id, name,
+        var (shown, named) = await NameAsync(request, account, Models.OfOutput(order.Id, folder), order.Id, null, name,
             fact => Models.NameOf(output, folder, fact, Models.MarkersOf(catalogue), catalogue));
         answers.PutPlain(request.Id, new JsonObject { ["name"] = shown, ["named"] = named });
     }
@@ -517,7 +517,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             var output = new StoredOutput(order.Id, order.OutputBytes ?? 0, order.OutputFiles, Image: order.Image, Args: order.Args, Inputs: order.Inputs, Names: order.OutputNames);
             shows = fact => Models.NameOf(output, model.Folder, fact, Models.MarkersOf(catalogue), catalogue);
         }
-        var (shown, named) = await NameAsync(request, account, model.Model, model.Anchor, name, shows);
+        var (shown, named) = await NameAsync(request, account, model.Model, model.Anchor, model.AnchorKey, name, shows);
         answers.PutPlain(request.Id, new JsonObject { ["model"] = model.Model, ["name"] = shown, ["named"] = named });
     }
 
@@ -528,13 +528,13 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             ?? throw new InvalidPayloadException($"Name: at most {ModelNames.NameMaxLength} characters; {none}.", new { field = "Name" });
     }
 
-    private async Task<(string Name, string Named)> NameAsync(CloudEventRequest request, string account, string model, string anchor, string? name, Func<ModelFact?, (string, string)> shows)
+    private async Task<(string Name, string Named)> NameAsync(CloudEventRequest request, string account, string model, string anchor, string? anchorKey, string? name, Func<ModelFact?, (string, string)> shows)
     {
         var held = await FactAsync(account, model, anchor);
         if (held is not { Named: true } || held.Name != name)
         {
             await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "set-model-name",
-                new JsonObject { ["TenantId"] = account, ["Model"] = model, ["Anchor"] = anchor, ["Name"] = name });
+                new JsonObject { ["TenantId"] = account, ["Model"] = model, ["Anchor"] = anchor, ["AnchorKey"] = anchorKey, ["Name"] = name });
             if (!await Settle.UntilAsync(async () => await FactAsync(account, model, anchor) is { Named: true } f && f.Name == name, Within))
                 throw new PlatformUnavailableException("The name is set but get-models does not say so yet: read it in a moment.");
         }
@@ -575,7 +575,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (held.Contains(tag!) != add)
         {
             await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, add ? "add-model-tag" : "remove-model-tag",
-                new JsonObject { ["TenantId"] = account, ["Model"] = model.Model, ["Anchor"] = model.Anchor, ["Tag"] = tag });
+                new JsonObject { ["TenantId"] = account, ["Model"] = model.Model, ["Anchor"] = model.Anchor, ["AnchorKey"] = model.AnchorKey, ["Tag"] = tag });
             if (!await Settle.UntilAsync(async () => ((await FactAsync(account, model.Model, model.Anchor))?.Tags ?? []) is var now && (now.Contains(tag!) == add || add && now.Count >= Models.TagsMost), Within))
                 throw new PlatformUnavailableException("The tag is recorded but get-models does not say so yet: read it in a moment.");
             if (add && !((await FactAsync(account, model.Model, model.Anchor))?.Tags ?? []).Contains(tag!))

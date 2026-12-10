@@ -53,9 +53,9 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["refund-cash"] = ["TenantId", "RefundId", "PaymentRef", "Amount", "Reason"],
         ["record-object-stored"] = ["TenantId", "Key", "Bytes", "Upload", "KeepDays"],
         ["set-object-keep"] = ["TenantId", "Key", "Upload", "Days", "Until"],
-        ["add-model-tag"] = ["TenantId", "Model", "Anchor", "Tag"],
-        ["remove-model-tag"] = ["TenantId", "Model", "Anchor", "Tag"],
-        ["set-model-name"] = ["TenantId", "Model", "Anchor", "Name"],
+        ["add-model-tag"] = ["TenantId", "Model", "Anchor", "AnchorKey", "Tag"],
+        ["remove-model-tag"] = ["TenantId", "Model", "Anchor", "AnchorKey", "Tag"],
+        ["set-model-name"] = ["TenantId", "Model", "Anchor", "AnchorKey", "Name"],
         ["record-object-deleted"] = ["TenantId", "Key", "Upload"],
         ["record-output-failure"] = ["TenantId", "Order", "Reason"],
         // A workspace's people (Windlet.Ui#93): on its own Collaborating stream, the people's ids written by the edge from the credential.

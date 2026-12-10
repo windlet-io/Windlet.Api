@@ -23,7 +23,7 @@ public static class Models
     public const int UploadsReadMost = 100_000;
 
     /// <summary>The most stored outputs read for their models, as many as the store answers at once.</summary>
-    public const int OutputsMost = 10_000;
+    public const int OutputsMost = 9_000;
 
     private const int PageMost = 1000;
 
@@ -39,7 +39,7 @@ public static class Models
         OwnMarkers.Concat(catalogue.Servers.Select(s => s.Loads)).Where(m => m is { Length: > 0 }).ToHashSet(StringComparer.Ordinal);
 
     public sealed record Listed(
-        string Model, string Kind, string? Order, string Anchor, string Folder, string Name, string Named, IReadOnlyList<string> Tags,
+        string Model, string Kind, string? Order, string Anchor, string? AnchorKey, string Folder, string Name, string Named, IReadOnlyList<string> Tags,
         DateTime StoredAt, DateTime? ExpiresAt, string Expiry, bool HasResults, bool FilesTruncated);
 
     public static string FolderOf(string path) => path[..(path.LastIndexOf('/') + 1)];
@@ -105,14 +105,14 @@ public static class Models
             var fact = FactOf(facts, model, output.Order);
             var (name, named) = NameOf(output, folder, fact, markers, catalogue);
             var results = files.Any(f => f.Path == folder + ObjectKeys.ResultsName) || folder.Length == 0 && output.ResultsSetAt is not null;
-            listed.Add(new Listed(model, Order, output.Order, output.Order, folder, name, named, fact?.Tags ?? [], output.StoredAt ?? DateTime.MinValue, expiry.At, expiry.By, results, output.FilesTruncated));
+            listed.Add(new Listed(model, Order, output.Order, output.Order, null, folder, name, named, fact?.Tags ?? [], output.StoredAt ?? DateTime.MinValue, expiry.At, expiry.By, results, output.FilesTruncated));
         }
         foreach (var (folder, first) in uploaded)
         {
             var fact = FactOf(facts, folder.Key, first!.Upload);
             var (name, named) = NameOfUpload(folder.Key, fact);
             var expiry = StorageExpiry.Of(first, keep);
-            listed.Add(new Listed(folder.Key, Upload, null, first.Upload, folder.Key, name, named, fact?.Tags ?? [], first.StoredAt, expiry.At, expiry.By,
+            listed.Add(new Listed(folder.Key, Upload, null, first.Upload, first.Key, folder.Key, name, named, fact?.Tags ?? [], first.StoredAt, expiry.At, expiry.By,
                 folder.Any(o => FileOf(o.Key) == ObjectKeys.ResultsName), false));
         }
         return (true, listed.OrderByDescending(m => m.StoredAt).ThenBy(m => m.Model, StringComparer.Ordinal).ToList(), outputsCut || uploadsCut);

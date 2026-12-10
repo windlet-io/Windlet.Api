@@ -1548,6 +1548,8 @@ public class StorageTests
 
         var answers = await Task.WhenAll(Ok(Send(_agent, _account, "tag-model", new { Model = upload, Tag = "synion" })), Ok(Send(_agent, _account, "tag-model", new { Model = upload, Tag = "v5" })));
         Assert.That(answers.Select(a => a.GetProperty("answer").GetProperty("model").GetString()), Is.All.EqualTo(upload));
+        var sentKeys = _factory.Accounting.Sent.Where(r => r.DataSchema?.ToString() == "add-model-tag/1.0").Select(r => ((System.Text.Json.Nodes.JsonObject)r.Data!)["AnchorKey"]?.GetValue<string>()).ToList();
+        Assert.That(sentKeys, Is.All.EqualTo("models/synion/x/config.json"), "an upload's anchor is its model file's, though its results.md was uploaded first");
         await Ok(Send(_agent, _account, "tag-model", new { Model = trained, Tag = "synion" }));
         await Ok(Send(_agent, _account, "tag-model", new { Model = trained, Tag = "synion" }));
         Assert.That(Tags((await ModelsOf()).Single(m => Prefix(m) == upload)), Is.EqualTo(new[] { "synion", "v5" }), "two sent at once both hold");
