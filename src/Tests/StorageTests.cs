@@ -1537,6 +1537,24 @@ public class StorageTests
     }
 
     [Test]
+    public async Task The_fake_Accounting_refuses_a_model_command_for_an_anchor_stored_before_the_one_held_while_that_one_still_holds_as_the_aggregate_does()
+    {
+        var accounting = _factory.Accounting;
+        var at = DateTime.UtcNow;
+        accounting.Seed(_account, "models/s/x/a.pt", 1, at, "u1");
+        accounting.Seed(_account, "models/s/x/b.pt", 1, at.AddHours(1), "u2");
+        Task Tag(string upload, string file, string tag) => accounting.SendAsync(new CloudEventData.CloudEventRequest
+        {
+            Id = Guid.NewGuid().ToString(), Type = "AddModelTag", Source = new Uri("accounting", UriKind.Relative), Time = at, DataContentType = "application/json",
+            DataSchema = new Uri("add-model-tag/1.0", UriKind.Relative),
+            Data = new System.Text.Json.Nodes.JsonObject { ["TenantId"] = _account, ["Model"] = "models/s/x/", ["Anchor"] = upload, ["AnchorKey"] = $"models/s/x/{file}", ["Tag"] = tag }
+        });
+        await Tag("u2", "b.pt", "keep");
+        await Tag("u1", "a.pt", "stale");
+        Assert.That(accounting.ModelFactsOf(_account).Select(f => (f.Anchor, string.Join(",", f.Tags))), Is.EqualTo(new[] { ("u2", "keep") }));
+    }
+
+    [Test]
     public void The_outputs_read_for_models_ask_one_more_than_they_list_within_what_the_store_answers_at_once_so_a_cut_is_seen() =>
         Assert.That(Models.OutputsMost + 1, Is.LessThanOrEqualTo(Windlet.DataReader.Elastic.ElasticStorageStore.Window));
 

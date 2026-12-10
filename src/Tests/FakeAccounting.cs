@@ -77,12 +77,26 @@ public sealed class FakeAccounting : IAccountStore
             if (_models.TryGetValue((account, model), out var held)) _models[(account, model)] = held with { Tags = held.Tags.Append(tag).Order(StringComparer.Ordinal).ToList() };
     }
 
+    private readonly Dictionary<(string Account, string Model), string?> _anchorKeys = [];
+
     private bool Anchored(JsonObject data)
     {
         var (account, model, anchor, key) = (Text(data, "TenantId")!, Text(data, "Model")!, Text(data, "Anchor")!, Text(data, "AnchorKey"));
         if (model.StartsWith("orders/", StringComparison.Ordinal)) return key is null && model.StartsWith($"orders/{anchor}/", StringComparison.Ordinal);
-        return key is not null && Windlet.Services.Storage.Models.FolderOf(key) == model && _objects.TryGetValue((account, key), out var held) && held.Upload == anchor;
+        if (!Holds(account, model, anchor, key, out var stored)) return false;
+        if (!_models.TryGetValue((account, model), out var said) || said.Anchor == anchor) return true;
+        return !Holds(account, model, said.Anchor, _anchorKeys.GetValueOrDefault((account, model)), out var heldStored) || stored > heldStored;
     }
+
+    private bool Holds(string account, string model, string anchor, string? key, out DateTime storedAt)
+    {
+        storedAt = default;
+        if (key is null || Windlet.Services.Storage.Models.FolderOf(key) != model || !_objects.TryGetValue((account, key), out var held) || held.Upload != anchor) return false;
+        storedAt = held.StoredAt;
+        return true;
+    }
+
+    private void Anchor(JsonObject data) => _anchorKeys[(Text(data, "TenantId")!, Text(data, "Model")!)] = Text(data, "AnchorKey");
 
     private ModelFact FactOf(JsonObject data)
     {
@@ -295,20 +309,30 @@ public sealed class FakeAccounting : IAccountStore
                 {
                     var fact = FactOf(data);
                     if (Anchored(data) && _accounts.TryGetValue(Text(data, "TenantId")!, out var tagging) && tagging.ClosedAt is null && !fact.Tags.Contains(Text(data, "Tag")!) && fact.Tags.Count < 16)
+                    {
                         _models[(tagging.Id, fact.Model)] = fact with { Tags = fact.Tags.Append(Text(data, "Tag")!).Order(StringComparer.Ordinal).ToList() };
+                        Anchor(data);
+                    }
                     break;
                 }
                 case "remove-model-tag":
                 {
                     var fact = FactOf(data);
-                    if (Anchored(data) && fact.Tags.Contains(Text(data, "Tag")!)) _models[(Text(data, "TenantId")!, fact.Model)] = fact with { Tags = fact.Tags.Where(t => t != Text(data, "Tag")).ToList() };
+                    if (Anchored(data) && _accounts.TryGetValue(Text(data, "TenantId")!, out var untagging) && untagging.ClosedAt is null && fact.Tags.Contains(Text(data, "Tag")!))
+                    {
+                        _models[(untagging.Id, fact.Model)] = fact with { Tags = fact.Tags.Where(t => t != Text(data, "Tag")).ToList() };
+                        Anchor(data);
+                    }
                     break;
                 }
                 case "set-model-name":
                 {
                     var fact = FactOf(data);
                     if (Anchored(data) && _accounts.TryGetValue(Text(data, "TenantId")!, out var naming) && naming.ClosedAt is null)
+                    {
                         _models[(naming.Id, fact.Model)] = fact with { Name = Text(data, "Name"), Named = true };
+                        Anchor(data);
+                    }
                     break;
                 }
                 case "record-object-deleted":
