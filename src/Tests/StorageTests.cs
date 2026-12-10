@@ -1543,6 +1543,9 @@ public class StorageTests
         var epochs = OutputOf(_account, at, files: [("peft-epoch-1/adapter_config.json", "{}"), ("peft-epoch-1/results.md", "# Epoch 1\n"), ("peft-epoch-2/adapter_config.json", "{}"), ("results.md", "# Run\n")]);
         var bare = OutputOf(_account, at, files: [("peft-epoch-1/adapter_config.json", "{}")]);
         var packed = OutputOf(_account, at, archive: "output.tar.gz", files: [("peft-epoch-1/adapter_config.json", "{}"), ("results.md", "# Packed\n")]);
+        var large = OutputOf(_account, at, files: [("peft-epoch-1/adapter_config.json", "{}"), ("results.md", new string('x', ObjectKeys.ResultsMaxBytes + 1))]);
+        var empty = OutputOf(_account, at, files: [("peft-epoch-1/adapter_config.json", "{}"), ("results.md", "")]);
+        var ownLarge = OutputOf(_account, at, files: [("peft-epoch-1/adapter_config.json", "{}"), ("peft-epoch-1/results.md", new string('x', ObjectKeys.ResultsMaxBytes + 1)), ("results.md", "# Run\n")]);
 
         async Task<(string? Source, string? Markdown)> Results(string model)
         {
@@ -1555,6 +1558,10 @@ public class StorageTests
         Assert.That(await Results($"orders/{bare}/peft-epoch-1/"), Is.EqualTo(((string?)null, (string?)null)));
         var unread = (await Query(_agent, _account, $"get-model-results?model={Uri.EscapeDataString($"orders/{packed}/peft-epoch-1/")}")).GetProperty("unread").GetString();
         Assert.That(unread, Does.StartWith("its order's output is one output.tar.gz"), "says the results it cannot read are its order's");
+        var tooLarge = (await Query(_agent, _account, $"get-model-results?model={Uri.EscapeDataString($"orders/{large}/peft-epoch-1/")}")).GetProperty("unread").GetString();
+        Assert.That(tooLarge, Does.StartWith("its order's results.md is "));
+        Assert.That(await Results($"orders/{empty}/peft-epoch-1/"), Is.EqualTo(((string?)null, (string?)null)));
+        Assert.That(Has(await ModelsOf(), $"orders/{empty}/peft-epoch-1/"), Is.False, "an empty results.md is none, as get-model-results reads it");
         var before = await ModelsOf();
         Assert.That((Has(before, $"orders/{epochs}/peft-epoch-2/"), Has(before, $"orders/{bare}/peft-epoch-1/")), Is.EqualTo((true, false)));
 
@@ -1563,6 +1570,10 @@ public class StorageTests
         Assert.That(await Results($"orders/{epochs}/peft-epoch-2/"), Is.EqualTo(("set", "## Set\n")), "results set on its order, before the run's");
         Assert.That(await Results($"orders/{bare}/peft-epoch-1/"), Is.EqualTo(("set", "## Bare\n")));
         Assert.That(await Results($"orders/{epochs}/peft-epoch-1/"), Is.EqualTo(("run", "# Epoch 1\n")), "its own folder's results.md first");
+        await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = ownLarge, Markdown = "## Set\n" }));
+        var own = await Query(_agent, _account, $"get-model-results?model={Uri.EscapeDataString($"orders/{ownLarge}/peft-epoch-1/")}");
+        Assert.That((own.GetProperty("source").GetString(), own.GetProperty("markdown").GetString(), own.GetProperty("unread").GetString()), Is.EqualTo(((string?)null, (string?)null, $"its results.md is {ObjectKeys.ResultsMaxBytes + 1} bytes, over 256 KiB ({ObjectKeys.ResultsMaxBytes} bytes)")),
+            "its own results.md, not read, says why rather than showing its order's");
         Assert.That(Has(await ModelsOf(), $"orders/{bare}/peft-epoch-1/"), Is.True);
 
         await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = bare, Markdown = "" }));

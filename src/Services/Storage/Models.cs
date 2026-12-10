@@ -114,7 +114,7 @@ public static class Models
             var model = OfOutput(output.Order, folder);
             var fact = FactOf(facts, model, output.Order);
             var (name, named) = NameOf(output, folder, fact, markers, catalogue);
-            var results = files.Any(f => f.Path == folder + ObjectKeys.ResultsName || f.Path == ObjectKeys.ResultsName) || output.ResultsSetAt is not null;
+            var results = files.Any(f => f.Bytes > 0 && (f.Path == folder + ObjectKeys.ResultsName || f.Path == ObjectKeys.ResultsName)) || output.ResultsSetAt is not null;
             listed.Add(new Listed(model, Order, output.Order, output.Order, null, folder, name, named, fact?.Tags ?? [], output.StoredAt ?? DateTime.MinValue, expiry.At, expiry.By, results, output.FilesTruncated));
         }
         foreach (var (folder, first) in uploaded)
