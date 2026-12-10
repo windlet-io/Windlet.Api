@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "UntagModel",
-  "description": "USE THIS TO TAKE A TAG OFF A MODEL: removes one tag from one of the account's models, by its prefix as get-models lists it (Windlet.Ui#276). A tag it does not hold changes nothing. The 201's answer holds model and tags. Refused, naming the field: a prefix that is none of the account's models, a bad tag.",
+  "description": "USE THIS TO TAKE A TAG OFF A MODEL: removes one tag from one of the account's models, by its prefix as get-models lists it (Windlet.Ui#276). A tag it does not hold changes nothing. Taking hidden off shows a hidden model in get-models again. The 201's answer holds model and tags. Refused, naming the field: a prefix that is none of the account's models, a bad tag.",
   "type": "object",
   "properties": {
     "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account: the route this is sent on, which the platform writes when it is left out." },
