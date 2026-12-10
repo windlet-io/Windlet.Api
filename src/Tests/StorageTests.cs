@@ -1163,6 +1163,7 @@ public class StorageTests
             Assert.That(output.GetProperty("read_by").EnumerateArray().Select(r => r.GetString()), Is.EqualTo(new[] { second, first }), "the orders that read it, newest first: its scores and continuations");
             Assert.That(plain.GetProperty("image").GetString(), Is.EqualTo("registry.test/team/finetune:1"), "what ran");
             Assert.That(plain.GetProperty("args").EnumerateArray().Select(a => a.GetString()), Is.EqualTo(new[] { "--data", "/input/data/train/", "--epochs", "1" }));
+            Assert.That(plain.GetProperty("inputs").EnumerateArray().Select(i => i.GetString()), Is.EqualTo(new[] { "data/train/" }), "what it read, so a page names the model by its data (Windlet.Ui#275)");
             Assert.That(plain.GetProperty("read_by").ValueKind, Is.EqualTo(JsonValueKind.Null), "no files asked for, no readers read");
         });
     }

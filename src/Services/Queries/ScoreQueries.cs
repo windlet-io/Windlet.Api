@@ -30,7 +30,7 @@ public static class ScoreQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-model-scores",
             Version: "1.0",
-            Description: $"The account's model scores, newest first: each order of a scorer (get-templates' scorers) with the model it scored, the evaluation file it scored it on, the share of that file it read, and the measures of the one training line it printed, by name, as the scorer's measures explain them. A model is the file of an earlier order's output (model_order and model_path, as get-storage lists it) or a key of the account's storage (model_key). A team's own image scores too (Windlet.Ui#262): a finished order of an image no scorer is, that read one earlier order's output (orders/<order>/ in its inputs) and printed one training line, is a score of that order's model (model_order, model_path null: the whole output) on the input it read beside it (eval_key, as get-storage keys it, a folder ending in /), its scorer null and its image named, its measures every number of that line but step and lr; a run that printed more lines trained from it instead and is no score; the newest {OwnRunsRead} such runs are read. Compare models only on scores of the same eval_key and held_out: a score on another file, or another share of it, is on another scale. measures is empty while the order runs, and stays empty for one that failed (outcome says so; get-job-logs says why), such as a file the scorer cannot read, and once its training lines are let go, the platform setting jobs.training_days after it was placed (get-job-training says until when as kept_until). Parameters: eval_key, only the scores on that evaluation file; limit, at most {LimitMax} (default 50). It reads the account's last {OrdersRead} orders. Produces nothing and costs nothing to read.",
+            Description: $"The account's model scores, newest first: each order of a scorer (get-templates' scorers) with the model it scored, the evaluation file it scored it on, the share of that file it read, and the measures of the one training line it printed, by name, as the scorer's measures explain them. A model is the file of an earlier order's output (model_order and model_path, as get-storage lists it) or a key of the account's storage (model_key). A team's own image scores too (Windlet.Ui#262): a finished order of an image the catalogue does not list (no template's, server's or scorer's), that read one earlier order's output (orders/<order>/ in its inputs) and printed one training line, is a score of that order's model (model_order, model_path null: the whole output); one that read no order's output is a score of its image's own base model, the baseline a fine-tune of it is to beat (model_order null, Windlet.Ui#274) on the input it read beside it (eval_key, as get-storage keys it, a folder ending in /), its scorer null and its image named, its measures every number of that line but step and lr; a run that printed more lines trained from it instead and is no score; the newest {OwnRunsRead} such runs are read. Compare models only on scores of the same eval_key and held_out: a score on another file, or another share of it, is on another scale. measures is empty while the order runs, and stays empty for one that failed (outcome says so; get-job-logs says why), such as a file the scorer cannot read, and once its training lines are let go, the platform setting jobs.training_days after it was placed (get-job-training says until when as kept_until). Parameters: eval_key, only the scores on that evaluation file; limit, at most {LimitMax} (default 50). It reads the account's last {OrdersRead} orders. Produces nothing and costs nothing to read.",
             ParametersSchema: $$"""
                 {
                   "description": "The account's model scores, newest first.",
@@ -55,7 +55,7 @@ public static class ScoreQueries
                             "order": { "type": "string", "description": "The scoring order's id" },
                             "scorer": { "type": ["string", "null"], "description": "The scorer's name in get-templates; null for a team's own image that measured a model" },
                             "image": { "type": "string", "description": "The image the scoring order ran" },
-                            "model_order": { "type": ["string", "null"], "description": "The order whose output holds the scored file" },
+                            "model_order": { "type": ["string", "null"], "description": "The order whose output holds the scored file; null for a model_key, and for a team's own image's score of its base model" },
                             "model_path": { "type": ["string", "null"], "description": "The scored file's path in that output" },
                             "model_key": { "type": ["string", "null"], "description": "The scored file's key in the account's storage, for a file not of an output" },
                             "eval_key": { "type": ["string", "null"], "description": "The evaluation file's key in the account's storage" },
@@ -90,7 +90,7 @@ public static class ScoreQueries
                 var fromScorers = scored.Select((s, i) => new Listed(s.Order, s.Scorer!.Name, s.Score, MeasuresOf(lines[i].Page.Lines.Select(l => l.Text), s.Scorer!)));
                 var fromOwn = new List<Listed>();
                 foreach (var chunk in orders
-                    .Where(o => ScorerOf(catalogue, o.Image) is null && o.Outcome == OrderOutcomes.Finished && ModelReadBy(o) is not null)
+                    .Where(o => !Catalogued(catalogue, o.Image) && o.Outcome == OrderOutcomes.Finished && OrdersReadBy(o).Count <= 1 && EvalReadBy(o) is not null)
                     .Where(o => evalKey is null || EvalReadBy(o) == evalKey)
                     .Take(OwnRunsRead)
                     .Chunk(limit))
@@ -129,12 +129,16 @@ public static class ScoreQueries
 
     private sealed record Listed(Order Order, string? Scorer, Scored Score, Dictionary<string, double> Measures);
 
-    /// <summary>The one earlier order whose output a run read (orders/&lt;id&gt;/ in its Inputs), null when it read none or several (Windlet.Ui#262).</summary>
-    internal static string? ModelReadBy(Order order)
-    {
-        var read = order.Inputs.Select(i => i.Split('/')).Where(p => p.Length >= 3 && p[0] == "orders" && p[1].Length > 0).Select(p => p[1]).Distinct(StringComparer.Ordinal).ToList();
-        return read.Count == 1 ? read[0] : null;
-    }
+    /// <summary>The earlier orders whose output a run read (orders/&lt;id&gt;/ in its Inputs), Windlet.Ui#262.</summary>
+    internal static List<string> OrdersReadBy(Order order) =>
+        order.Inputs.Select(i => i.Split('/')).Where(p => p.Length >= 3 && p[0] == "orders" && p[1].Length > 0).Select(p => p[1]).Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>The one earlier order whose output a run read, null when it read none (a score of its image's base model, Windlet.Ui#274) or several.</summary>
+    internal static string? ModelReadBy(Order order) => OrdersReadBy(order) is [var only] ? only : null;
+
+    /// <summary>Whether an image is of the catalogue: a template's, a server's or a scorer's, whose runs are no team's own score.</summary>
+    private static bool Catalogued(StackCatalogue catalogue, string image) =>
+        catalogue.Templates.Select(t => t.Image).Concat(catalogue.Servers.Select(s => s.Image)).Concat(catalogue.Scorers.Select(s => s.Image)).Any(i => i == image || ModelNames.SameRepository(i, image));
 
     private static string? EvalReadBy(Order order) => order.Inputs.FirstOrDefault(i => !i.StartsWith("orders/", StringComparison.Ordinal));
 
