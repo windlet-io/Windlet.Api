@@ -183,7 +183,7 @@ public static class PageContextQueries
             NodeKeys => NodeKeysPage(profile),
             Activate => ActivatePage(),
             Playground => await PlaygroundPage(read),
-            Models => Listed("Models", [ReadOf("get-models", [], "The account's models, the newest first, with their tags and names."), ReadOf("get-model-results", [], "One model's results.md, by its model prefix.")]),
+            Models => Listed("Models", [ReadOf("get-models", [], "The account's models, the newest first, with their tags and names."), ReadOf("get-model-results", [], "One model's results, by its model prefix: its own results.md, else its order's.")]),
             Storage => Listed("Storage", [ReadOf("get-storage", [], "The account's files and kept outputs, with what each holds."), ReadOf("list-expiring-storage", [], "What is kept until when, the soonest first.")]),
             Members => Text(profile?["kind"]) != "individual"
                 ? Listed("Members", [ReadOf("list-workspace-members", [], "The workspace's people and their roles, and the invitations it sent that still wait for an answer.")])

@@ -1537,6 +1537,40 @@ public class StorageTests
     }
 
     [Test]
+    public async Task A_model_in_a_folder_with_no_results_of_its_own_reads_its_orders_results_set_first_then_the_runs_at_the_root()
+    {
+        var at = DateTime.UtcNow.AddHours(-1);
+        var epochs = OutputOf(_account, at, files: [("peft-epoch-1/adapter_config.json", "{}"), ("peft-epoch-1/results.md", "# Epoch 1\n"), ("peft-epoch-2/adapter_config.json", "{}"), ("results.md", "# Run\n")]);
+        var bare = OutputOf(_account, at, files: [("peft-epoch-1/adapter_config.json", "{}")]);
+        var packed = OutputOf(_account, at, archive: "output.tar.gz", files: [("peft-epoch-1/adapter_config.json", "{}"), ("results.md", "# Packed\n")]);
+
+        async Task<(string? Source, string? Markdown)> Results(string model)
+        {
+            var r = await Query(_agent, _account, $"get-model-results?model={Uri.EscapeDataString(model)}");
+            return (r.GetProperty("source").GetString(), r.GetProperty("markdown").GetString());
+        }
+        bool Has(List<JsonElement> models, string model) => models.Single(m => Prefix(m) == model).GetProperty("has_results").GetBoolean();
+
+        Assert.That(await Results($"orders/{epochs}/peft-epoch-2/"), Is.EqualTo(("order", "# Run\n")), "the run's results.md at its output's root");
+        Assert.That(await Results($"orders/{bare}/peft-epoch-1/"), Is.EqualTo(((string?)null, (string?)null)));
+        var unread = (await Query(_agent, _account, $"get-model-results?model={Uri.EscapeDataString($"orders/{packed}/peft-epoch-1/")}")).GetProperty("unread").GetString();
+        Assert.That(unread, Does.StartWith("its order's output is one output.tar.gz"), "says the results it cannot read are its order's");
+        var before = await ModelsOf();
+        Assert.That((Has(before, $"orders/{epochs}/peft-epoch-2/"), Has(before, $"orders/{bare}/peft-epoch-1/")), Is.EqualTo((true, false)));
+
+        await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = epochs, Markdown = "## Set\n" }));
+        await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = bare, Markdown = "## Bare\n" }));
+        Assert.That(await Results($"orders/{epochs}/peft-epoch-2/"), Is.EqualTo(("set", "## Set\n")), "results set on its order, before the run's");
+        Assert.That(await Results($"orders/{bare}/peft-epoch-1/"), Is.EqualTo(("set", "## Bare\n")));
+        Assert.That(await Results($"orders/{epochs}/peft-epoch-1/"), Is.EqualTo(("run", "# Epoch 1\n")), "its own folder's results.md first");
+        Assert.That(Has(await ModelsOf(), $"orders/{bare}/peft-epoch-1/"), Is.True);
+
+        await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = bare, Markdown = "" }));
+        Assert.That(await Results($"orders/{bare}/peft-epoch-1/"), Is.EqualTo(((string?)null, (string?)null)), "cleared from its order, cleared from its models");
+        Assert.That(Has(await ModelsOf(), $"orders/{bare}/peft-epoch-1/"), Is.False);
+    }
+
+    [Test]
     public async Task The_fake_Accounting_refuses_a_model_command_for_an_anchor_stored_before_the_one_held_while_that_one_still_holds_as_the_aggregate_does()
     {
         var accounting = _factory.Accounting;
