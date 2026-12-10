@@ -24,7 +24,8 @@ public static class ModelNames
         var at = folder.TrimEnd('/') is { Length: > 0 } f ? Joint + f : "";
         var room = Math.Max(NameMaxLength - at.Length, NameMaxLength / 2);
         var template = TemplateOf(catalogue, image);
-        if (template is null) return Cut($"Order {order[..Math.Min(6, order.Length)]}" + at, NameMaxLength);
+        var bare = $"Order {order[..Math.Min(6, order.Length)]}";
+        if (template is null) return InputText.Sanitise(Cut((bare + at).Normalize(System.Text.NormalizationForm.FormC), NameMaxLength), NameMaxLength) ?? bare;
         var arguments = template.Arguments ?? [];
         var input = arguments.FirstOrDefault(a => a.Type == "input") is { } file ? ValueOf(args, file.Flag) : null;
         input ??= inputs.FirstOrDefault();

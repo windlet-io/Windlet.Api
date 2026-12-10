@@ -561,7 +561,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
 
     /// <summary>
     /// tag-model and untag-model (Windlet.Ui#276): one tag added to or taken off one of the account's models, by its prefix as get-models lists it. Each is its own
-    /// fact, so two sent at once both hold. A tag is lowercase, 1 to 32 characters, and a model holds at most 16. The answer is the model's tags.
+    /// fact, so two sent at once both hold. A tag is lowercase, 1 to 32 characters, and a model holds at most 16, hidden aside. The answer is the model's tags.
     /// </summary>
     private async Task TagModelAsync(CloudEventRequest request, JsonObject data, bool add)
     {
@@ -570,13 +570,13 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (!Models.IsTag(tag)) throw new InvalidPayloadException($"Tag: {Models.TagRule}; key=value and key:value are not tags.", new { field = "Tag" });
         var model = await ModelOfAccountAsync(account, data);
         var held = (await FactAsync(account, model.Model, model.Anchor))?.Tags ?? [];
-        if (add && !held.Contains(tag!) && held.Count >= Models.TagsMost)
+        if (add && tag != Models.HiddenTag && !held.Contains(tag!) && Models.Counted(held) >= Models.TagsMost)
             throw new InvalidPayloadException($"Tag: a model holds at most {Models.TagsMost} tags; untag-model takes one off first.", new { field = "Tag" });
         if (held.Contains(tag!) != add)
         {
             await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, add ? "add-model-tag" : "remove-model-tag",
                 new JsonObject { ["TenantId"] = account, ["Model"] = model.Model, ["Anchor"] = model.Anchor, ["AnchorKey"] = model.AnchorKey, ["Tag"] = tag });
-            if (!await Settle.UntilAsync(async () => ((await FactAsync(account, model.Model, model.Anchor))?.Tags ?? []) is var now && (now.Contains(tag!) == add || add && now.Count >= Models.TagsMost), Within))
+            if (!await Settle.UntilAsync(async () => ((await FactAsync(account, model.Model, model.Anchor))?.Tags ?? []) is var now && (now.Contains(tag!) == add || add && tag != Models.HiddenTag && Models.Counted(now) >= Models.TagsMost), Within))
                 throw new PlatformUnavailableException("The tag is recorded but get-models does not say so yet: read it in a moment.");
             if (add && !((await FactAsync(account, model.Model, model.Anchor))?.Tags ?? []).Contains(tag!))
                 throw new InvalidPayloadException($"Tag: a model holds at most {Models.TagsMost} tags, and another tag took the last place first; untag-model takes one off first.", new { field = "Tag" });

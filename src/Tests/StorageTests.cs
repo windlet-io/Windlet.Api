@@ -1614,6 +1614,10 @@ public class StorageTests
         Assert.That((await Refused(Send(_otherAgent, _other, "tag-model", new { Model = trained, Tag = "x" }))).Message, Does.StartWith("Model:"), "another account's model is none of this one's");
         for (var i = 0; i < 15; i++) await Ok(Send(_agent, _account, "tag-model", new { Model = upload, Tag = $"t{i}" }));
         Assert.That((await Refused(Send(_agent, _account, "tag-model", new { Model = upload, Tag = "seventeen" }))).Message, Does.StartWith("Tag:").And.Contain("16"));
+        await Ok(Send(_agent, _account, "tag-model", new { Model = upload, Tag = "hidden" }));
+        Assert.That(Tags((await ModelsOf("&tag=hidden")).Single(m => Prefix(m) == upload)), Has.Length.EqualTo(17), "hidden does not count, so a model of 16 tags can be hidden");
+        Assert.That((await Refused(Send(_agent, _account, "tag-model", new { Model = upload, Tag = "seventeen" }))).Message, Does.StartWith("Tag:"), "nor does it give room for a 17th");
+        await Ok(Send(_agent, _account, "untag-model", new { Model = upload, Tag = "hidden" }));
 
         Uploaded(_account, "models/synion/x/results.md", "# 72%\n", at.AddMinutes(4), "upload-r2");
         Assert.That(Tags((await ModelsOf()).Single(m => Prefix(m) == upload)), Has.Length.EqualTo(16), "new results in its folder are the same model");

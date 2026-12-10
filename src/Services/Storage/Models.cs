@@ -19,6 +19,9 @@ public static class Models
     /// <summary>The tag that hides a model: get-models leaves it out unless this tag is asked.</summary>
     public const string HiddenTag = "hidden";
     public const int TagsMost = 16;
+
+    /// <summary>The tags that count toward <see cref="TagsMost"/>: every one but hidden, so any model can be hidden.</summary>
+    public static int Counted(IEnumerable<string> tags) => tags.Count(t => t != HiddenTag);
     public const int ModelMaxLength = 1100;
 
     /// <summary>The most objects under models/ read to list them, a page of the store at a time.</summary>

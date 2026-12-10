@@ -308,7 +308,7 @@ public sealed class FakeAccounting : IAccountStore
                 case "add-model-tag":
                 {
                     var fact = FactOf(data);
-                    if (Anchored(data) && _accounts.TryGetValue(Text(data, "TenantId")!, out var tagging) && tagging.ClosedAt is null && !fact.Tags.Contains(Text(data, "Tag")!) && fact.Tags.Count < 16)
+                    if (Anchored(data) && _accounts.TryGetValue(Text(data, "TenantId")!, out var tagging) && tagging.ClosedAt is null && !fact.Tags.Contains(Text(data, "Tag")!) && (Text(data, "Tag") == Windlet.Services.Storage.Models.HiddenTag || Windlet.Services.Storage.Models.Counted(fact.Tags) < 16))
                     {
                         _models[(tagging.Id, fact.Model)] = fact with { Tags = fact.Tags.Append(Text(data, "Tag")!).Order(StringComparer.Ordinal).ToList() };
                         Anchor(data);
