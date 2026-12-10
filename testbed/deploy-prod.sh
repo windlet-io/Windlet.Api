@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploys pushed Windlet images to windlet.io (SDLC: Windlet.Api/SDLC.md section 4). For each component, in the order given:
 # find the DotQuant.Iac pull request on git.dotquant.io for the pushed sha, or, when there is none yet, have
-# C:/code/deploy-local/deploy-local.py run the component's workflow here (its tests, the image, that pull request),
+# deploy-local.py (C:/code/deploy-local or ~/code/deploy-local) run the component's workflow here (its tests, the image, that pull request),
 # squash-merge it, nudge the component's Argo CD Application (refresh=hard), wait for the rollout and for the replaced pod
 # to be gone, and print the image the deployment runs; then, once windlet.io answers its /healthz and /.well-known/best,
 # the site lane on windlet.io, and, when the admin UI was deployed, that admin.windlet.io answers.
@@ -16,7 +16,11 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 iac=DotQuant.Iac
-deploy_local=C:/code/deploy-local   # forgejo_pr.py (DotQuant.Iac's pull requests, on git.dotquant.io) and deploy-local.py
+# forgejo_pr.py (DotQuant.Iac's pull requests, on git.dotquant.io) and deploy-local.py: $DEPLOY_LOCAL, else C:/code/deploy-local on
+# Windows, else ~/code/deploy-local.
+deploy_local=${DEPLOY_LOCAL:-}
+for d in C:/code/deploy-local "$HOME/code/deploy-local"; do [ -n "$deploy_local" ] || { [ -f "$d/deploy-local.py" ] && deploy_local=$d; }; done
+[ -n "$deploy_local" ] || { echo "no deploy-local checkout at C:/code/deploy-local or ~/code/deploy-local; set DEPLOY_LOCAL to one"; exit 1; }
 declare -A repo=([accounting]=Windlet.Accounting [market]=Windlet.Market [fleet]=Windlet.Fleet [synchroniser]=Windlet.Synchroniser [telemetry]=Windlet.Telemetry [api]=Windlet.Api [market-pm]=Windlet.ProcessManagers [ui]=Windlet.Ui [ui-admin]=Windlet.Ui.Admin [gateway]=Windlet.Gateway)
 # Windlet.Ui.Admin's workflow names its pull request's branch update-windlet-admin-ui-image-<sha>; every other one's is the component's.
 declare -A branch_name=([ui-admin]=admin-ui)

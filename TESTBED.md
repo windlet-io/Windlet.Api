@@ -187,7 +187,7 @@ A maintainer with merge rights on DotQuant.Iac and the cluster's kube context de
 Windlet.Node has no deployment: its push is its release, which its CI signs and puts in the bucket `windlet-releases`,
 and a host owner installs or upgrades it with that bucket's `install.sh` (its README, Install and upgrade).
 For each it takes the sha the component's `origin/main` holds, finds the DotQuant.Iac pull request for it on git.dotquant.io,
-or, when there is none yet, runs `C:/code/deploy-local/deploy-local.py` on the component's checkout, which must be clean and at
+or, when there is none yet, runs `deploy-local.py` (from `$DEPLOY_LOCAL`, else `C:/code/deploy-local` or `~/code/deploy-local`) on the component's checkout, which must be clean and at
 `origin/main`, that sha (its tests, the image, that pull request; stopping at a red test and at a lookup on git.dotquant.io that failed), squash-merges it at the head it checked, nudges the component's Argo CD Application (`refresh=hard`), waits for the
 rollout and for the replaced pod to be gone, and prints the image the deployment runs; it ends, once windlet.io answers
 `/healthz` and `/.well-known/best`, with the site lane on windlet.io, and, when `ui-admin` was among them, once
