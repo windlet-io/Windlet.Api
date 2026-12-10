@@ -77,6 +77,13 @@ public sealed class FakeAccounting : IAccountStore
             if (_models.TryGetValue((account, model), out var held)) _models[(account, model)] = held with { Tags = held.Tags.Append(tag).Order(StringComparer.Ordinal).ToList() };
     }
 
+    private bool Anchored(JsonObject data)
+    {
+        var (account, model, anchor, key) = (Text(data, "TenantId")!, Text(data, "Model")!, Text(data, "Anchor")!, Text(data, "AnchorKey"));
+        if (model.StartsWith("orders/", StringComparison.Ordinal)) return key is null && model.StartsWith($"orders/{anchor}/", StringComparison.Ordinal);
+        return key is not null && Windlet.Services.Storage.Models.FolderOf(key) == model && _objects.TryGetValue((account, key), out var held) && held.Upload == anchor;
+    }
+
     private ModelFact FactOf(JsonObject data)
     {
         var (account, model, anchor) = (Text(data, "TenantId")!, Text(data, "Model")!, Text(data, "Anchor")!);
@@ -200,7 +207,7 @@ public sealed class FakeAccounting : IAccountStore
         var (schema, _) = BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString());
         var data = (JsonObject)request.Data!;
         var now = DateTime.UtcNow;
-        Applying?.Invoke(schema, data);
+        Applying?.Invoke(schema ?? string.Empty, data);
         {
             switch (schema)
             {
@@ -287,20 +294,20 @@ public sealed class FakeAccounting : IAccountStore
                 case "add-model-tag":
                 {
                     var fact = FactOf(data);
-                    if (_accounts.TryGetValue(Text(data, "TenantId")!, out var tagging) && tagging.ClosedAt is null && !fact.Tags.Contains(Text(data, "Tag")!) && fact.Tags.Count < 16)
+                    if (Anchored(data) && _accounts.TryGetValue(Text(data, "TenantId")!, out var tagging) && tagging.ClosedAt is null && !fact.Tags.Contains(Text(data, "Tag")!) && fact.Tags.Count < 16)
                         _models[(tagging.Id, fact.Model)] = fact with { Tags = fact.Tags.Append(Text(data, "Tag")!).Order(StringComparer.Ordinal).ToList() };
                     break;
                 }
                 case "remove-model-tag":
                 {
                     var fact = FactOf(data);
-                    if (fact.Tags.Contains(Text(data, "Tag")!)) _models[(Text(data, "TenantId")!, fact.Model)] = fact with { Tags = fact.Tags.Where(t => t != Text(data, "Tag")).ToList() };
+                    if (Anchored(data) && fact.Tags.Contains(Text(data, "Tag")!)) _models[(Text(data, "TenantId")!, fact.Model)] = fact with { Tags = fact.Tags.Where(t => t != Text(data, "Tag")).ToList() };
                     break;
                 }
                 case "set-model-name":
                 {
                     var fact = FactOf(data);
-                    if (_accounts.TryGetValue(Text(data, "TenantId")!, out var naming) && naming.ClosedAt is null)
+                    if (Anchored(data) && _accounts.TryGetValue(Text(data, "TenantId")!, out var naming) && naming.ClosedAt is null)
                         _models[(naming.Id, fact.Model)] = fact with { Name = Text(data, "Name"), Named = true };
                     break;
                 }

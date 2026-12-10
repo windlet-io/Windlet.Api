@@ -26,7 +26,7 @@ public sealed class FakeStorage(FakeAccounting accounting, FakeMarket market) : 
     public async Task<(bool Success, IReadOnlyList<StoredOutput> Outputs)> TryListOutputsAsync(string tenantId, int limit)
     {
         var (read, orders) = await market.TryGetOrdersAsync(tenantId, null, false, int.MaxValue);
-        return (Readable && read, orders.Where(o => o.OutputState == OutputStates.Stored).Take(limit)
+        return (Readable && read, orders.Where(o => o.OutputState == OutputStates.Stored).Take(Math.Clamp(limit, 1, Windlet.DataReader.Elastic.ElasticStorageStore.Window))
             .Select(o => new StoredOutput(o.Id, o.OutputBytes ?? 0, o.OutputFiles, o.OutputFilesTruncated || o.OutputFiles.Count < o.OutputFileCount, o.OutputAt, o.KeepDays, o.KeepUntil, o.Image, o.Args, o.Inputs, o.OutputNames, o.ResultsSetAt)).ToList());
     }
 

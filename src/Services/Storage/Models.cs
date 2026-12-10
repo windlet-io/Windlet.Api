@@ -22,7 +22,7 @@ public static class Models
     /// <summary>The most objects under models/ read to list them, a page of the store at a time.</summary>
     public const int UploadsReadMost = 100_000;
 
-    /// <summary>The most stored outputs read for their models, as many as the store answers at once.</summary>
+    /// <summary>The most stored outputs read for their models: one more is asked to know there are more, within the most the store answers at once.</summary>
     public const int OutputsMost = 9_000;
 
     private const int PageMost = 1000;

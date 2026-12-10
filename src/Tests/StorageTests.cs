@@ -1537,6 +1537,10 @@ public class StorageTests
     }
 
     [Test]
+    public void The_outputs_read_for_models_ask_one_more_than_they_list_within_what_the_store_answers_at_once_so_a_cut_is_seen() =>
+        Assert.That(Models.OutputsMost + 1, Is.LessThanOrEqualTo(Windlet.DataReader.Elastic.ElasticStorageStore.Window));
+
+    [Test]
     public async Task Tags_go_on_either_kind_one_at_a_time_filter_get_models_and_a_folder_uploaded_again_starts_with_none()
     {
         var at = DateTime.UtcNow.AddHours(-1);
