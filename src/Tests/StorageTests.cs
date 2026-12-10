@@ -680,6 +680,7 @@ public class StorageTests
             Assert.That((set.GetProperty("source").GetString(), set.GetProperty("markdown").GetString()), Is.EqualTo(("set", "## Later\n")), "what was set reads before the run's own");
             Assert.That(set.GetProperty("set_at").GetDateTime(), Is.EqualTo(DateTime.UtcNow).Within(TimeSpan.FromMinutes(1)));
             Assert.That(listed.GetProperty("order").GetProperty("results_set_at").GetDateTime(), Is.EqualTo(set.GetProperty("set_at").GetDateTime()), "the order says when, so its page reads them again");
+            Assert.That(listed.GetProperty("order").GetProperty("results_bytes").GetInt64(), Is.EqualTo(9), "and how much, so an account over its quota finds them");
             Assert.That(Store.Has($"{_account}/orders/{order}/results.md"), Is.True, "beside the output, never inside it");
             Assert.That(_factory.Market.SentOf("record-order-results").Count, Is.EqualTo(1), "the market records them");
         });
@@ -690,7 +691,7 @@ public class StorageTests
         Assert.That((await Query(_agent, _account, $"get-order?order={order}")).GetProperty("order").GetProperty("results_set_at").ValueKind, Is.EqualTo(JsonValueKind.Null));
         Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("used_bytes").GetInt64(), Is.EqualTo(usedBefore));
         await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = order, Markdown = "" }));
-        Assert.That(_factory.Market.SentOf("record-order-results").Count, Is.EqualTo(2), "clearing none sends nothing");
+        Assert.That(_factory.Market.SentOf("record-order-results").Count, Is.EqualTo(3), "a clear is always told to the market, which records nothing when none is set, so a set it has not folded yet is cleared too");
 
         await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = order, Markdown = "## Again\n" }));
         await Ok(Send(_agent, _account, "forget-job-output", new { TenantId = _account, Order = order }));
@@ -718,7 +719,7 @@ public class StorageTests
         var full = await Refused(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = order, Markdown = "# Too much\n" }));
         Assert.Multiple(() =>
         {
-            Assert.That(full.Message, Does.StartWith("Markdown:").And.Contain("quota"));
+            Assert.That(full.Message, Does.StartWith("Markdown:").And.Contain("quota").And.Contain("set-order-results with an empty Markdown"));
             Assert.That(Store.Has($"{_account}/orders/{order}/results.md"), Is.False);
         });
     }

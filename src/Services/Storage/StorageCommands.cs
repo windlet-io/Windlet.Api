@@ -180,7 +180,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             throw new InvalidPayloadException($"Upload: the account has {cap} uploads open, the most it may (storage.max_open_uploads). Complete or abort some (abort-upload) first.", new { field = "Upload", max_open_uploads = cap });
         var (used, _) = await UsageAsync(account, quota);
         if (used >= quota)
-            throw new CommandRefusedException(QuotaExceeded, $"The account's storage is full: it holds {used} bytes of its {quota}. Delete objects (delete-objects) or outputs (forget-job-output) first, then upload.{openSaid}", new { field = "Bytes", used_bytes = used, quota_bytes = quota });
+            throw new CommandRefusedException(QuotaExceeded, $"The account's storage is full: it holds {used} bytes of its {quota}. Delete objects (delete-objects), outputs (forget-job-output) or results set on orders (set-order-results with an empty Markdown; get-orders' results_bytes says which hold them) first, then upload.{openSaid}", new { field = "Bytes", used_bytes = used, quota_bytes = quota });
         var (read, held) = await storage.TryGetObjectAsync(account, key);
         if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
         var left = quota - used + (held?.Bytes ?? 0);
@@ -241,7 +241,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                 if (used - (held?.Bytes ?? 0) + record.Bytes > quota)
                 {
                     await DiscardAsync(account, upload, record);
-                    throw new CommandRefusedException(QuotaExceeded, $"The account's storage cannot hold {record.Bytes} more bytes within its {quota}; the upload was discarded. Delete objects first, then upload again.", new { field = "Bytes", quota_bytes = quota });
+                    throw new CommandRefusedException(QuotaExceeded, $"The account's storage cannot hold {record.Bytes} more bytes within its {quota}; the upload was discarded. Delete objects, outputs or results set on orders first, then upload again.", new { field = "Bytes", quota_bytes = quota });
                 }
                 await WithinFinishWaitAsync(upload, async () =>
                 {
@@ -390,7 +390,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var key = ObjectKeys.ResultsKey(account, order.Id);
         if (Text(data, "Markdown") is not { } markdown)
         {
-            if (order.ResultsSetAt is not null) await RecordResultsAsync(request, order, 0);
+            await RecordResultsAsync(request, order, 0);
             await objects.DeleteAsync(key);
             return;
         }
@@ -404,7 +404,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var (used, _) = await UsageAsync(account, quota);
         var left = quota - used + (order.ResultsBytes ?? 0);
         if (bytes > left)
-            throw new CommandRefusedException(QuotaExceeded, $"Markdown: {bytes} bytes is more than the {Math.Max(0, left)} the account's storage quota leaves it. Delete objects (delete-objects) or outputs (forget-job-output) first.", new { field = "Markdown", used_bytes = used, quota_bytes = quota });
+            throw new CommandRefusedException(QuotaExceeded, $"Markdown: {bytes} bytes is more than the {Math.Max(0, left)} the account's storage quota leaves it. Delete objects (delete-objects), outputs (forget-job-output) or results set on orders (set-order-results with an empty Markdown; get-orders' results_bytes says which hold them) first.", new { field = "Markdown", used_bytes = used, quota_bytes = quota });
         await objects.PutAsync(key, markdown);
         await RecordResultsAsync(request, order, bytes);
     }

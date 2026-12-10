@@ -54,6 +54,7 @@ public static class Views
         output_state = o.Output,
         output_expires_at = outputExpiresAt,
         results_set_at = o.ResultsSetAt,
+        results_bytes = o.ResultsBytes,
         node = OnOwnNode(o) ? o.Node : null,
         device = OnOwnNode(o) ? o.Device : null,
         receipt = Receipt(o)

@@ -332,7 +332,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!setRead || !objectsRead || !outputsRead) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
         var quota = PlatformSettings.Value(set, PlatformSettings.StorageQuotaBytes);
         if (objectBytes + outputBytes >= quota)
-            throw new CommandRefusedException(Storage.StorageCommands.QuotaExceeded, $"The account's storage is full: it holds {objectBytes + outputBytes} bytes of its {quota}. Delete objects (delete-objects) or outputs (forget-job-output) first, then order.", new { field = "TenantId", used_bytes = objectBytes + outputBytes, quota_bytes = quota });
+            throw new CommandRefusedException(Storage.StorageCommands.QuotaExceeded, $"The account's storage is full: it holds {objectBytes + outputBytes} bytes of its {quota}. Delete objects (delete-objects), outputs (forget-job-output) or results set on orders (set-order-results with an empty Markdown; get-orders' results_bytes says which hold them) first, then order.", new { field = "TenantId", used_bytes = objectBytes + outputBytes, quota_bytes = quota });
         if (entries.Count == 0)
         {
             payload.Remove("Inputs");

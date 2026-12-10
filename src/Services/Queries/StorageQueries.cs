@@ -93,7 +93,7 @@ public static class StorageQueries
                     "required": ["objects", "used_bytes", "open_uploads_bytes", "quota_bytes", "over_quota", "next"],
                     "properties": {
                       "objects": { "type": "array", "items": { "type": "object", "properties": { "key": { "type": "string" }, "bytes": { "type": "integer" }, "stored_at": { "type": "string", "format": "date-time" }, "expires_at": { "type": ["string", "null"], "format": "date-time", "description": "When the platform deletes it; null keeps it until it is deleted" }, "expiry": { "type": "string", "enum": ["own", "account", "platform"], "description": "Whose value decides: its own (set-expiry, request-upload's KeepDays), the account's or the platform's storage.keep_days" } } } },
-                      "used_bytes": { "type": "integer", "description": "What its objects and the outputs of its orders hold" },
+                      "used_bytes": { "type": "integer", "description": "What its objects, the outputs of its orders and the results set on them hold" },
                       "open_uploads_bytes": { "type": ["integer", "null"], "description": "What its open uploads hold, apart from used_bytes: request-upload counts them against the quota too (get-open-uploads lists them). Told on the first page, null on a page asked with after, and null when they could not be read just now, which leaves the objects listed" },
                       "quota_bytes": { "type": "integer" },
                       "over_quota": { "type": "boolean" },
