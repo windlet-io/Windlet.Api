@@ -445,7 +445,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-models",
             Version: "1.0",
-            Description: "The account's models, the newest stored first (Windlet.Ui#276): each a folder of its storage that directly holds a model's own file, by its prefix ending in /. Trained here (kind order): a folder of an order's stored output, orders/<order>/<folder>/, or orders/<order>/ for its root, holding adapter_config.json, config.json or the file one of get-templates' servers loads. Uploaded (kind upload): a folder under models/ holding one of those or a results.md. Each row: model, kind, order (null for an upload), name and named (own, given with name-model, or made: from its order, as get-storage names its files, or an upload's folder name), tags (tag-model and untag-model), stored_at (when it was stored, not trained: its output's, or its first such file's), expires_at and expiry as get-storage gives them, has_results (a results.md in its folder, or results set on its order with set-order-results for a model at an output's root: get-model-results reads them) and files_truncated (its node's list of the output's files was cut, so a model past it is not listed). Nothing of a model is parsed: what a benchmark found is in its results. A model leaves the list when its output or files are deleted or expire, and its tags and name with it. Parameters: tag (only models with this tag), after (next of the page before), limit (1 to " + ModelsMost + ", default 50). next is null on the last page.",
+            Description: "The account's models, the newest stored first (Windlet.Ui#276): each a folder of its storage that directly holds a model's own file, by its prefix ending in /. Trained here (kind order): a folder of an order's stored output, orders/<order>/<folder>/, or orders/<order>/ for its root, holding adapter_config.json, config.json or the file one of get-templates' servers loads. Uploaded (kind upload): a folder under models/ holding one of those or a results.md. Each row: model, kind, order (null for an upload), name and named (own, given with name-model, or made: from its order, as get-storage names its files, or an upload's folder name), tags (tag-model and untag-model), stored_at (when it was stored, not trained: its output's, or its first such file's), expires_at and expiry as get-storage gives them, has_results (a results.md in its folder, or results set on its order with set-order-results for a model at an output's root: get-model-results reads them) and files_truncated (its node's list of the output's files was cut, so a model past it is not listed). Nothing of a model is parsed: what a benchmark found is in its results. A model leaves the list when its output or files are deleted or expire, and its tags and name with it. Parameters: tag (only models with this tag), after (next of the page before), limit (1 to " + ModelsMost + ", default 50). next is null on the last page. tags: every tag a model of the account holds, sorted, whatever page or tag was asked, to filter by.",
             ParametersSchema: """
                 {
                   "description": "The account's models, the newest first.",
@@ -460,7 +460,7 @@ public static class StorageQueries
                   },
                   "response": {
                     "type": "object",
-                    "required": ["models", "next"],
+                    "required": ["models", "next", "tags"],
                     "properties": {
                       "models": { "type": "array", "items": { "type": "object", "required": ["model", "kind", "order", "name", "named", "tags", "stored_at", "expires_at", "expiry", "has_results", "files_truncated"], "properties": {
                         "model": { "type": "string", "description": "Its folder, a prefix of the account's storage ending in /" },
@@ -474,7 +474,8 @@ public static class StorageQueries
                         "expiry": { "type": "string", "enum": ["own", "account", "platform"] },
                         "has_results": { "type": "boolean", "description": "get-model-results has a results.md to read, or results set on its order" },
                         "files_truncated": { "type": "boolean", "description": "Its output's list of files was cut by its node" } } } },
-                      "next": { "type": ["string", "null"], "description": "Send as after for the models that follow; null at the end" }
+                      "next": { "type": ["string", "null"], "description": "Send as after for the models that follow; null at the end" },
+                      "tags": { "type": "array", "items": { "type": "string" }, "description": "Every tag a model of the account holds, sorted, whatever page or tag was asked" }
                     }
                   }
                 }
@@ -498,7 +499,8 @@ public static class StorageQueries
                         model = m.Model, kind = m.Kind, order = m.Order, name = m.Name, named = m.Named, tags = m.Tags, stored_at = m.StoredAt,
                         expires_at = m.ExpiresAt, expiry = m.Expiry, has_results = m.HasResults, files_truncated = m.FilesTruncated
                     }).ToArray(),
-                    next = rows.Count > limit ? Models.CursorOf(page[^1]) : null
+                    next = rows.Count > limit ? Models.CursorOf(page[^1]) : null,
+                    tags = models.SelectMany(m => m.Tags).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()
                 });
             }));
 

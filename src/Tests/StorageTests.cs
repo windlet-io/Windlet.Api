@@ -1550,6 +1550,9 @@ public class StorageTests
         Assert.That(Tags((await ModelsOf()).Single(m => Prefix(m) == upload)), Is.EqualTo(new[] { "synion", "v5" }), "two sent at once both hold");
         Assert.That((await ModelsOf("&tag=v5")).Select(Prefix), Is.EqualTo(new[] { upload }));
         Assert.That((await ModelsOf("&tag=synion")).Select(Prefix), Is.EquivalentTo(new[] { upload, trained }));
+        var tagsOf = async (string query) => (await Query(_agent, _account, $"get-models?limit=1{query}")).GetProperty("tags").EnumerateArray().Select(t => t.GetString()).ToArray();
+        Assert.That(await tagsOf(""), Is.EqualTo(new[] { "synion", "v5" }), "every tag of the account, sorted, past the first page");
+        Assert.That(await tagsOf("&tag=v5"), Is.EqualTo(new[] { "synion", "v5" }), "whatever tag was asked");
 
         var untagged = await Ok(Send(_agent, _account, "untag-model", new { Model = upload, Tag = "v5" }));
         Assert.That(untagged.GetProperty("answer").GetProperty("tags").EnumerateArray().Select(t => t.GetString()), Is.EqualTo(new[] { "synion" }));
