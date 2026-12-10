@@ -162,6 +162,7 @@ public class ScoreTests
             Assert.That(own[0].GetProperty("measures").TryGetProperty("step", out _) || own[0].GetProperty("measures").TryGetProperty("lr", out _), Is.False, "its step and learning rate are no measures");
         });
         Assert.That((await Scores("?eval_key=data/eval/")).Select(s => s.GetProperty("order").GetString()), Does.Contain(measured));
+        Assert.That((await Scores("?limit=1")).Select(s => s.GetProperty("order").GetString()), Is.EqualTo(new[] { measured }), "a newer run that trained from it takes no place of the limit");
     }
 
     [Test]

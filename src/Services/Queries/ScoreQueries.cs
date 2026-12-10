@@ -21,6 +21,8 @@ public static class ScoreQueries
 
     private const int LinesRead = 50;
 
+    private const int OwnRunsRead = 200;
+
     private static QueryResult Unreadable(string what) => QueryResult.Unavailable("UNAVAILABLE", $"The {what} could not be read; try again in a moment.");
 
     public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, ITelemetryReader telemetry, StackCatalogue catalogue)
@@ -28,7 +30,7 @@ public static class ScoreQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-model-scores",
             Version: "1.0",
-            Description: $"The account's model scores, newest first: each order of a scorer (get-templates' scorers) with the model it scored, the evaluation file it scored it on, the share of that file it read, and the measures of the one training line it printed, by name, as the scorer's measures explain them. A model is the file of an earlier order's output (model_order and model_path, as get-storage lists it) or a key of the account's storage (model_key). A team's own image scores too (Windlet.Ui#262): a finished order of an image no scorer is, that read one earlier order's output (orders/<order>/ in its inputs) and printed one training line, is a score of that order's model (model_order, model_path null: the whole output) on the input it read beside it (eval_key, as get-storage keys it, a folder ending in /), its scorer null and its image named, its measures every number of that line but step and lr; a run that printed more lines trained from it instead and is no score; at most limit such orders are read. Compare models only on scores of the same eval_key and held_out: a score on another file, or another share of it, is on another scale. measures is empty while the order runs, and stays empty for one that failed (outcome says so; get-job-logs says why), such as a file the scorer cannot read, and once its training lines are let go, the platform setting jobs.training_days after it was placed (get-job-training says until when as kept_until). Parameters: eval_key, only the scores on that evaluation file; limit, at most {LimitMax} (default 50). It reads the account's last {OrdersRead} orders. Produces nothing and costs nothing to read.",
+            Description: $"The account's model scores, newest first: each order of a scorer (get-templates' scorers) with the model it scored, the evaluation file it scored it on, the share of that file it read, and the measures of the one training line it printed, by name, as the scorer's measures explain them. A model is the file of an earlier order's output (model_order and model_path, as get-storage lists it) or a key of the account's storage (model_key). A team's own image scores too (Windlet.Ui#262): a finished order of an image no scorer is, that read one earlier order's output (orders/<order>/ in its inputs) and printed one training line, is a score of that order's model (model_order, model_path null: the whole output) on the input it read beside it (eval_key, as get-storage keys it, a folder ending in /), its scorer null and its image named, its measures every number of that line but step and lr; a run that printed more lines trained from it instead and is no score; the newest {OwnRunsRead} such runs are read. Compare models only on scores of the same eval_key and held_out: a score on another file, or another share of it, is on another scale. measures is empty while the order runs, and stays empty for one that failed (outcome says so; get-job-logs says why), such as a file the scorer cannot read, and once its training lines are let go, the platform setting jobs.training_days after it was placed (get-job-training says until when as kept_until). Parameters: eval_key, only the scores on that evaluation file; limit, at most {LimitMax} (default 50). It reads the account's last {OrdersRead} orders. Produces nothing and costs nothing to read.",
             ParametersSchema: $$"""
                 {
                   "description": "The account's model scores, newest first.",
@@ -83,19 +85,24 @@ public static class ScoreQueries
                     .Where(s => evalKey is null || s.Score.EvalKey == evalKey)
                     .Take(limit)
                     .ToList();
-                var own = orders
+                var lines = await Task.WhenAll(scored.Select(s => telemetry.TryGetTrainingAsync(tenant, s.Order.Id, -1, LinesRead)));
+                if (lines.Any(l => !l.Success)) return Unreadable("training");
+                var fromScorers = scored.Select((s, i) => new Listed(s.Order, s.Scorer!.Name, s.Score, MeasuresOf(lines[i].Page.Lines.Select(l => l.Text), s.Scorer!)));
+                var fromOwn = new List<Listed>();
+                foreach (var chunk in orders
                     .Where(o => ScorerOf(catalogue, o.Image) is null && o.Outcome == OrderOutcomes.Finished && ModelReadBy(o) is not null)
                     .Where(o => evalKey is null || EvalReadBy(o) == evalKey)
-                    .Take(limit)
-                    .ToList();
-                var lines = await Task.WhenAll(scored.Select(s => telemetry.TryGetTrainingAsync(tenant, s.Order.Id, -1, LinesRead)));
-                var ownLines = await Task.WhenAll(own.Select(o => telemetry.TryGetTrainingAsync(tenant, o.Id, -1, LinesRead)));
-                if (lines.Any(l => !l.Success) || ownLines.Any(l => !l.Success)) return Unreadable("training");
-                var fromScorers = scored.Select((s, i) => new Listed(s.Order, s.Scorer!.Name, s.Score, MeasuresOf(lines[i].Page.Lines.Select(l => l.Text), s.Scorer!)));
-                var fromOwn = own
-                    .Select((o, i) => (Order: o, Lines: TrainingLinesOf(ownLines[i].Page.Lines.Select(l => l.Text))))
-                    .Where(x => x.Lines.Count == 1)
-                    .Select(x => new Listed(x.Order, null, new Scored(ModelReadBy(x.Order), null, null, EvalReadBy(x.Order), HeldOutOf(x.Order.Args)), OwnMeasuresOf(x.Lines[0])));
+                    .Take(OwnRunsRead)
+                    .Chunk(limit))
+                {
+                    if (fromOwn.Count >= limit) break;
+                    var training = await Task.WhenAll(chunk.Select(o => telemetry.TryGetTrainingAsync(tenant, o.Id, -1, LinesRead)));
+                    if (training.Any(l => !l.Success)) return Unreadable("training");
+                    fromOwn.AddRange(chunk
+                        .Select((o, i) => (Order: o, Lines: TrainingLinesOf(training[i].Page.Lines.Select(l => l.Text))))
+                        .Where(x => x.Lines.Count == 1)
+                        .Select(x => new Listed(x.Order, null, new Scored(ModelReadBy(x.Order), null, null, EvalReadBy(x.Order), HeldOutOf(x.Order.Args)), OwnMeasuresOf(x.Lines[0]))));
+                }
                 return QueryResult.Ok(new
                 {
                     scores = fromScorers.Concat(fromOwn).OrderByDescending(s => s.Order.QueuedAt).Take(limit).Select(s => new
@@ -173,9 +180,7 @@ public static class ScoreQueries
             if (parts.Length == 3 && parts[0] == "orders" && parts[1].Length > 0 && parts[2].Length > 0) (modelOrder, modelPath) = (parts[1], parts[2]);
             else modelKey = key;
         }
-        var at = order.Args.ToList().IndexOf(HeldOutFlag);
-        double? heldOut = at >= 0 && at + 1 < order.Args.Count && double.TryParse(order.Args[at + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var share) && double.IsFinite(share) ? share : null;
-        return new Scored(modelOrder, modelPath, modelKey, InputKey(eval), heldOut);
+        return new Scored(modelOrder, modelPath, modelKey, InputKey(eval), HeldOutOf(order.Args));
     }
 
     private static string? InputKey(string? path) =>

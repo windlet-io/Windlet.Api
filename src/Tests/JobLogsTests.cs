@@ -320,6 +320,10 @@ public class JobLogsTests
         Assert.That(page.GetProperty("let_go").GetBoolean(), Is.False, "its lines are still kept");
 
         _factory.Market.Order(_order)!.EndedAt = DateTime.UtcNow.AddDays(-7).AddMinutes(-6);
+        _factory.Market.Order(_order)!.StartedAt = null;
+        var neverRan = await Testbed.Json(await Logs(_agent, _renter));
+        Assert.That(neverRan.GetProperty("let_go").GetBoolean(), Is.False, "an order that never started wrote nothing to let go");
+        _factory.Market.Order(_order)!.StartedAt = DateTime.UtcNow.AddDays(-7).AddMinutes(-30);
         var gone = await Testbed.Json(await Logs(_agent, _renter));
         Assert.That(gone.GetProperty("let_go").GetBoolean(), Is.True, "every line past its days: an empty answer means let go, not that it wrote none (Windlet.Ui#273)");
     }
