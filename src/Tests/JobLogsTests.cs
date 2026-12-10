@@ -317,6 +317,11 @@ public class JobLogsTests
         var page = await Testbed.Json(await Logs(_agent, _renter));
         Assert.That(page.GetProperty("complete").GetBoolean(), Is.True, "no more can come");
         Assert.That(page.GetProperty("kept_until").GetDateTime(), Is.EqualTo(_factory.Market.Order(_order)!.PlacedAt!.Value.AddDays(7)).Within(TimeSpan.FromSeconds(1)), "counted from when they were written, not from the end");
+        Assert.That(page.GetProperty("let_go").GetBoolean(), Is.False, "its lines are still kept");
+
+        _factory.Market.Order(_order)!.EndedAt = DateTime.UtcNow.AddDays(-7).AddMinutes(-6);
+        var gone = await Testbed.Json(await Logs(_agent, _renter));
+        Assert.That(gone.GetProperty("let_go").GetBoolean(), Is.True, "every line past its days: an empty answer means let go, not that it wrote none (Windlet.Ui#273)");
     }
 
     [Test]
