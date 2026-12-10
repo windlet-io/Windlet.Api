@@ -112,25 +112,31 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
         }
     }
 
-    public async Task<(bool Success, IReadOnlyList<ModelFact> Facts)> TryListModelFactsAsync(string tenantId)
+    private const int FactsAsked = 1000;
+
+    public static string ModelDocId(string model) =>
+        "model:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(model))).ToLowerInvariant();
+
+    public async Task<(bool Success, IReadOnlyList<ModelFact> Facts)> TryListModelFactsAsync(string tenantId, IReadOnlyCollection<string> models)
     {
         try
         {
-            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(Window)
-                .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Model)))));
-            if (!response.IsValidResponse)
+            var facts = new List<ModelFact>();
+            foreach (var batch in models.Distinct(StringComparer.Ordinal).Chunk(FactsAsked))
             {
-                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
-                logger.LogError("The model facts search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
-                return (false, []);
+                var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(batch.Length)
+                    .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Model),
+                        t => t.Terms(x => x.Field("id.keyword").Terms(new TermsQueryField(batch.Select(m => (FieldValue)ModelDocId(m)).ToArray())))))));
+                if (!response.IsValidResponse)
+                {
+                    if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
+                    logger.LogError("The model facts search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+                    return (false, []);
+                }
+                facts.AddRange(response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Where(d => d.Name is { Length: > 0 } && d.ModelAnchor is { Length: > 0 })
+                    .Select(d => new ModelFact(d.Name!, d.ModelAnchor!, ElasticMarketStore.Parse<List<string>>(d.ModelTagsJson) ?? [], d.ModelName, d.ModelNamed == true)));
             }
-            if (response.Hits.Count >= Window)
-            {
-                logger.LogError("An account holds {Most} or more model documents, more than one read answers: its models' tags and names are not read", Window);
-                return (false, []);
-            }
-            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Where(d => d.Name is { Length: > 0 } && d.ModelAnchor is { Length: > 0 })
-                .Select(d => new ModelFact(d.Name!, d.ModelAnchor!, ElasticMarketStore.Parse<List<string>>(d.ModelTagsJson) ?? [], d.ModelName, d.ModelNamed == true)).ToList());
+            return (true, facts);
         }
         catch (Exception ex)
         {

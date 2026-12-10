@@ -51,8 +51,8 @@ public interface IStorageStore
     Task<(bool Success, long ObjectBytes)> TryGetObjectBytesAsync(string tenantId);
     Task<(bool Success, long OrderBytes)> TryGetOrderBytesAsync(string tenantId);
     Task<(bool Success, IReadOnlyList<StoredOutput> Outputs)> TryListOutputsAsync(string tenantId, int limit);
-    /// <summary>Every fact the account holds of its models (Windlet.Ui#276), in no order.</summary>
-    Task<(bool Success, IReadOnlyList<ModelFact> Facts)> TryListModelFactsAsync(string tenantId);
+    /// <summary>The facts the account holds of the models of these prefixes (Windlet.Ui#276), at most one each, in no order: however many it ever tagged or named.</summary>
+    Task<(bool Success, IReadOnlyList<ModelFact> Facts)> TryListModelFactsAsync(string tenantId, IReadOnlyCollection<string> models);
     /// <summary>
     /// Across every account, what may expire (Windlet.Ui#248), at most <paramref name="most"/> objects and as many outputs, in no order: what holds a
     /// value of its own above 0 days or a moment, and what holds none and belongs to one of <paramref name="keeping"/> or, with

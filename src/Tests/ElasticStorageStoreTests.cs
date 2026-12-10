@@ -56,6 +56,29 @@ public class ElasticStorageStoreTests
     }
 
     [Test]
+    public async Task Model_facts_are_read_by_the_prefixes_listed_a_thousand_at_a_time_by_their_documents_ids_so_neither_how_many_nor_how_long_loses_one()
+    {
+        var models = Enumerable.Range(0, 2500).Select(i => $"models/m{i}/").Append("models/" + new string('x', 1000) + "/").Append("models/m0/").ToList();
+        var (read, facts) = await _store.TryListModelFactsAsync("t-1", models);
+        Assert.That((read, facts), Is.EqualTo((true, (IReadOnlyList<ModelFact>)[])).Using<(bool, IReadOnlyList<ModelFact>)>((a, b) => a.Item1 == b.Item1 && a.Item2.Count == b.Item2.Count));
+        Assert.That(_elastic.Bodies, Has.Count.EqualTo(3));
+        var asked = _elastic.Bodies.SelectMany(b => Filters(b).Where(f => f.Contains("\"terms\"")).SelectMany(f => JsonNode.Parse(f)!["terms"]!["id.keyword"]!.AsArray().Select(v => v!.GetValue<string>()))).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(asked, Has.Count.EqualTo(2501), "each prefix once");
+            Assert.That(asked, Does.Contain("model:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("models/m0/"))).ToLowerInvariant()), "the Synchroniser's id of the model's document");
+            Assert.That(asked, Has.All.Length.EqualTo(70), "an id, never the prefix, so one past 256 characters is found too");
+            foreach (var body in _elastic.Bodies)
+            {
+                Assert.That(Filters(body), Does.Contain(Term("partition.keyword", "t-1")));
+                Assert.That(Filters(body), Does.Contain(Term("docType.keyword", DocTypes.Model)));
+            }
+        });
+        Assert.That((await _store.TryListModelFactsAsync("t-1", [])).Success, Is.True);
+        Assert.That(_elastic.Bodies, Has.Count.EqualTo(3), "no prefix asks nothing");
+    }
+
+    [Test]
     public async Task The_orders_bytes_are_the_accounts_own_stored_outputs_and_the_results_set_on_any_of_its_orders()
     {
         var (read, _) = await _store.TryGetOrderBytesAsync("t-1");

@@ -81,37 +81,41 @@ public static class Models
     /// </summary>
     public static async Task<(bool Read, List<Listed> Models, bool Cut)> ListAsync(string tenant, IStorageStore storage, StorageExpiry.Defaults keep, StackCatalogue catalogue)
     {
-        var (outputsRead, outputs) = await storage.TryListOutputsAsync(tenant, OutputsMost);
-        var (factsRead, factList) = await storage.TryListModelFactsAsync(tenant);
+        var (outputsRead, outputs) = await storage.TryListOutputsAsync(tenant, OutputsMost + 1);
         var (uploadsRead, uploads, uploadsCut) = await UploadsAsync(storage, tenant);
-        if (!outputsRead || !factsRead || !uploadsRead) return (false, [], false);
-        var facts = ByModel(factList);
+        if (!outputsRead || !uploadsRead) return (false, [], false);
+        var outputsCut = outputs.Count > OutputsMost;
         var markers = MarkersOf(catalogue);
+        var trained = outputs.Take(OutputsMost)
+            .SelectMany(output => (output.Files ?? []).Where(f => markers.Contains(FileOf(f.Path))).Select(f => FolderOf(f.Path)).Distinct(StringComparer.Ordinal).Select(folder => (Output: output, Folder: folder)))
+            .ToList();
+        var uploadMarkers = markers.Append(ObjectKeys.ResultsName).ToHashSet(StringComparer.Ordinal);
+        var uploaded = uploads.GroupBy(o => FolderOf(o.Key), StringComparer.Ordinal)
+            .Select(folder => (Folder: folder, First: folder.Where(o => uploadMarkers.Contains(FileOf(o.Key))).OrderBy(o => markers.Contains(FileOf(o.Key)) ? 0 : 1).ThenBy(o => o.StoredAt).ThenBy(o => o.Key, StringComparer.Ordinal).FirstOrDefault()))
+            .Where(u => u.First is not null).ToList();
+        var (factsRead, factList) = await storage.TryListModelFactsAsync(tenant, trained.Select(t => OfOutput(t.Output.Order, t.Folder)).Concat(uploaded.Select(u => u.Folder.Key)).ToList());
+        if (!factsRead) return (false, [], false);
+        var facts = ByModel(factList);
         var listed = new List<Listed>();
-        foreach (var output in outputs)
+        foreach (var (output, folder) in trained)
         {
             var files = output.Files ?? [];
             var expiry = StorageExpiry.Of(output, keep);
-            foreach (var folder in files.Where(f => markers.Contains(FileOf(f.Path))).Select(f => FolderOf(f.Path)).Distinct(StringComparer.Ordinal))
-            {
-                var model = OfOutput(output.Order, folder);
-                var fact = FactOf(facts, model, output.Order);
-                var (name, named) = NameOf(output, folder, fact, markers, catalogue);
-                var results = files.Any(f => f.Path == folder + ObjectKeys.ResultsName) || folder.Length == 0 && output.ResultsSetAt is not null;
-                listed.Add(new Listed(model, Order, output.Order, output.Order, folder, name, named, fact?.Tags ?? [], output.StoredAt ?? DateTime.MinValue, expiry.At, expiry.By, results, output.FilesTruncated));
-            }
+            var model = OfOutput(output.Order, folder);
+            var fact = FactOf(facts, model, output.Order);
+            var (name, named) = NameOf(output, folder, fact, markers, catalogue);
+            var results = files.Any(f => f.Path == folder + ObjectKeys.ResultsName) || folder.Length == 0 && output.ResultsSetAt is not null;
+            listed.Add(new Listed(model, Order, output.Order, output.Order, folder, name, named, fact?.Tags ?? [], output.StoredAt ?? DateTime.MinValue, expiry.At, expiry.By, results, output.FilesTruncated));
         }
-        var uploadMarkers = markers.Append(ObjectKeys.ResultsName).ToHashSet(StringComparer.Ordinal);
-        foreach (var folder in uploads.GroupBy(o => FolderOf(o.Key), StringComparer.Ordinal))
+        foreach (var (folder, first) in uploaded)
         {
-            if (folder.Where(o => uploadMarkers.Contains(FileOf(o.Key))).OrderBy(o => markers.Contains(FileOf(o.Key)) ? 0 : 1).ThenBy(o => o.StoredAt).ThenBy(o => o.Key, StringComparer.Ordinal).FirstOrDefault() is not { } first) continue;
-            var fact = FactOf(facts, folder.Key, first.Upload);
+            var fact = FactOf(facts, folder.Key, first!.Upload);
             var (name, named) = NameOfUpload(folder.Key, fact);
             var expiry = StorageExpiry.Of(first, keep);
             listed.Add(new Listed(folder.Key, Upload, null, first.Upload, folder.Key, name, named, fact?.Tags ?? [], first.StoredAt, expiry.At, expiry.By,
                 folder.Any(o => FileOf(o.Key) == ObjectKeys.ResultsName), false));
         }
-        return (true, listed.OrderByDescending(m => m.StoredAt).ThenBy(m => m.Model, StringComparer.Ordinal).ToList(), outputs.Count >= OutputsMost || uploadsCut);
+        return (true, listed.OrderByDescending(m => m.StoredAt).ThenBy(m => m.Model, StringComparer.Ordinal).ToList(), outputsCut || uploadsCut);
     }
 
     private static async Task<(bool Read, List<StoredObject> Objects, bool Cut)> UploadsAsync(IStorageStore storage, string tenant)
@@ -120,11 +124,11 @@ public static class Models
         string? after = null;
         while (true)
         {
-            if (all.Count >= UploadsReadMost) return (true, all, true);
-            var (read, page) = await storage.TryListObjectsAsync(tenant, UploadsPrefix, after, PageMost);
+            var (read, page) = await storage.TryListObjectsAsync(tenant, UploadsPrefix, after, Math.Min(PageMost, UploadsReadMost + 1 - all.Count));
             if (!read) return (false, [], false);
             all.AddRange(page);
-            if (page.Count < PageMost) return (true, all, false);
+            if (all.Count > UploadsReadMost) return (true, all.Take(UploadsReadMost).ToList(), true);
+            if (page.Count < PageMost || page.Count == 0) return (true, all, false);
             after = page[^1].Key;
         }
     }

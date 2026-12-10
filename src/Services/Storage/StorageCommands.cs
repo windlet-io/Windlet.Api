@@ -543,7 +543,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
 
     private async Task<ModelFact?> FactAsync(string account, string model, string anchor)
     {
-        var (read, facts) = await storage.TryListModelFactsAsync(account);
+        var (read, facts) = await storage.TryListModelFactsAsync(account, [model]);
         if (!read) throw new PlatformUnavailableException("The account's models could not be read; try again in a moment.");
         return facts.LastOrDefault(f => f.Model == model && f.Anchor == anchor);
     }

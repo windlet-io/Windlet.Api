@@ -145,7 +145,7 @@ public static class StorageQueries
                 if (named is not null && outputs is { Count: > 0 })
                 {
                     var (ordersRead, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: false, ReadersRead);
-                    var (factsRead, factList) = await storage.TryListModelFactsAsync(tenant);
+                    var (factsRead, factList) = await storage.TryListModelFactsAsync(tenant, outputs.SelectMany(o => (o.Files ?? []).Where(f => named.Contains(f.Path[(f.Path.LastIndexOf('/') + 1)..])).Select(f => Models.OfOutput(o.Order, Models.FolderOf(f.Path)))).ToHashSet(StringComparer.Ordinal));
                     if (!ordersRead || !factsRead) return Unreadable("orders");
                     readers = ReadersOf(orders);
                     facts = Models.ByModel(factList);
