@@ -48,6 +48,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["forget-job-output"] = ["CorrelationId", "TenantId"],
         ["set-job-output-keep"] = ["CorrelationId", "TenantId", "Days", "Until"],
         ["set-job-output-name"] = ["CorrelationId", "TenantId", "Path", "Name"],
+        ["record-order-results"] = ["CorrelationId", "TenantId", "Bytes"],
         ["expire-job-output"] = ["CorrelationId", "TenantId", "Reason"],
         ["land-job-result"] = ["CorrelationId", "TenantId", "Name", "Bytes", "Sha256"]
     };
@@ -327,7 +328,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         }
         var (setRead, set) = await accounts.TryGetPlatformSettingsAsync();
         var (objectsRead, objectBytes) = await storage.TryGetObjectBytesAsync(tenantId);
-        var (outputsRead, outputBytes) = await storage.TryGetOutputBytesAsync(tenantId);
+        var (outputsRead, outputBytes) = await storage.TryGetOrderBytesAsync(tenantId);
         if (!setRead || !objectsRead || !outputsRead) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
         var quota = PlatformSettings.Value(set, PlatformSettings.StorageQuotaBytes);
         if (objectBytes + outputBytes >= quota)

@@ -43,7 +43,7 @@ public interface IStorageStore
     Task<(bool Success, IReadOnlyList<StoredObject> Objects)> TryListObjectsAsync(string tenantId, string? prefix, string? after, int limit);
     Task<(bool Success, StoredObject? Object)> TryGetObjectAsync(string tenantId, string key);
     Task<(bool Success, long ObjectBytes)> TryGetObjectBytesAsync(string tenantId);
-    Task<(bool Success, long OutputBytes)> TryGetOutputBytesAsync(string tenantId);
+    Task<(bool Success, long OrderBytes)> TryGetOrderBytesAsync(string tenantId);
     Task<(bool Success, IReadOnlyList<StoredOutput> Outputs)> TryListOutputsAsync(string tenantId, int limit);
     /// <summary>
     /// Across every account, what may expire (Windlet.Ui#248), at most <paramref name="most"/> objects and as many outputs, in no order: what holds a

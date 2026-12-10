@@ -665,31 +665,61 @@ public class StorageTests
     }
 
     [Test]
-    public async Task An_order_s_results_are_the_results_md_its_run_wrote_until_some_are_set_and_go_with_its_output()
+    public async Task An_order_s_results_are_the_results_md_its_run_wrote_until_some_are_set_which_count_in_its_storage_and_outlive_its_output()
     {
         var order = await StoredTar("# Found\n\nThe loss falls. ✓\n");
         var run = await Query(_agent, _account, $"get-order-results?order={order}");
         Assert.That((run.GetProperty("source").GetString(), run.GetProperty("markdown").GetString(), run.GetProperty("set_at").ValueKind), Is.EqualTo(("run", "# Found\n\nThe loss falls. ✓\n", JsonValueKind.Null)));
+        var usedBefore = (await Query(_agent, _account, "get-storage")).GetProperty("used_bytes").GetInt64();
 
         await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = order, Markdown = "## Later\n" }));
         var set = await Query(_agent, _account, $"get-order-results?order={order}");
+        var listed = await Query(_agent, _account, $"get-order?order={order}");
         Assert.Multiple(() =>
         {
             Assert.That((set.GetProperty("source").GetString(), set.GetProperty("markdown").GetString()), Is.EqualTo(("set", "## Later\n")), "what was set reads before the run's own");
             Assert.That(set.GetProperty("set_at").GetDateTime(), Is.EqualTo(DateTime.UtcNow).Within(TimeSpan.FromMinutes(1)));
+            Assert.That(listed.GetProperty("order").GetProperty("results_set_at").GetDateTime(), Is.EqualTo(set.GetProperty("set_at").GetDateTime()), "the order says when, so its page reads them again");
             Assert.That(Store.Has($"{_account}/orders/{order}/results.md"), Is.True, "beside the output, never inside it");
+            Assert.That(_factory.Market.SentOf("record-order-results").Count, Is.EqualTo(1), "the market records them");
         });
+        Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("used_bytes").GetInt64(), Is.EqualTo(usedBefore + 9), "set results count in the account's storage");
 
         await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = order, Markdown = "" }));
         Assert.That((await Query(_agent, _account, $"get-order-results?order={order}")).GetProperty("source").GetString(), Is.EqualTo("run"), "empty clears what was set");
+        Assert.That((await Query(_agent, _account, $"get-order?order={order}")).GetProperty("order").GetProperty("results_set_at").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That((await Query(_agent, _account, "get-storage")).GetProperty("used_bytes").GetInt64(), Is.EqualTo(usedBefore));
+        await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = order, Markdown = "" }));
+        Assert.That(_factory.Market.SentOf("record-order-results").Count, Is.EqualTo(2), "clearing none sends nothing");
 
         await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = order, Markdown = "## Again\n" }));
         await Ok(Send(_agent, _account, "forget-job-output", new { TenantId = _account, Order = order }));
+        var kept = await Query(_agent, _account, $"get-order-results?order={order}");
+        Assert.Multiple(() =>
+        {
+            Assert.That((kept.GetProperty("source").GetString(), kept.GetProperty("markdown").GetString()), Is.EqualTo(("set", "## Again\n")), "set results stay until cleared or the account closes");
+            Assert.That(Store.Has($"{_account}/orders/{order}/output.tar"), Is.False);
+        });
+        await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = order, Markdown = "" }));
         var gone = await Query(_agent, _account, $"get-order-results?order={order}");
         Assert.Multiple(() =>
         {
-            Assert.That((gone.GetProperty("source").ValueKind, gone.GetProperty("markdown").ValueKind), Is.EqualTo((JsonValueKind.Null, JsonValueKind.Null)));
-            Assert.That(Store.Has($"{_account}/orders/{order}/results.md"), Is.False, "forgetting the output deletes its results");
+            Assert.That((gone.GetProperty("source").ValueKind, gone.GetProperty("markdown").ValueKind), Is.EqualTo((JsonValueKind.Null, JsonValueKind.Null)), "the run's went with its output");
+            Assert.That(Store.Has($"{_account}/orders/{order}/results.md"), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task Results_past_what_the_quota_leaves_are_refused_and_nothing_is_stored()
+    {
+        var order = await RunToEnd(await Order(_agent, _account));
+        await SetQuota(GiB);
+        await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "big.bin", Bytes = GiB - 4 }));
+        var full = await Refused(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = order, Markdown = "# Too much\n" }));
+        Assert.Multiple(() =>
+        {
+            Assert.That(full.Message, Does.StartWith("Markdown:").And.Contain("quota"));
+            Assert.That(Store.Has($"{_account}/orders/{order}/results.md"), Is.False);
         });
     }
 
@@ -740,8 +770,9 @@ public class StorageTests
         Assert.That(unlisted.GetProperty("source").ValueKind, Is.EqualTo(JsonValueKind.Null));
         Assert.That(unlisted.GetProperty("unread").ValueKind, Is.EqualTo(JsonValueKind.Null), "a cut listing does not say the run left a results.md");
 
+        var readable = await StoredTar("# Found\n");
         Store.Down = true;
-        var down = await _agent.GetAsync($"{Surface(_account)}/queries/get-order-results?order={large}");
+        var down = await _agent.GetAsync($"{Surface(_account)}/queries/get-order-results?order={readable}");
         Store.Down = false;
         Assert.That(down.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), "a store that cannot be read is said, not thrown");
     }

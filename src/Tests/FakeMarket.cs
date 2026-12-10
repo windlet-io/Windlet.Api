@@ -300,6 +300,15 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                     Feed.Tell(tenant, "OrderChanged", new JsonObject { ["order"] = naming.Id, ["event"] = "OutputFileNamed" }, naming.Id, now);
                 }
                 break;
+            case "record-order-results":
+                if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var resulted) && resulted.AccountId == tenant && resulted.Phase == OrderPhases.Ended
+                    && data["Bytes"]!.GetValue<long>() is var resultsBytes && (resultsBytes > 0 || resulted.ResultsBytes is not null))
+                {
+                    resulted.ResultsBytes = resultsBytes > 0 ? resultsBytes : null;
+                    resulted.ResultsSetAt = resultsBytes > 0 ? now : null;
+                    Feed.Tell(tenant, "OrderChanged", new JsonObject { ["order"] = resulted.Id, ["event"] = "OrderResultsSet" }, resulted.Id, now);
+                }
+                break;
             case "expire-job-output":
                 if (_orders.TryGetValue(Text(data, "CorrelationId")!, out var expired) && expired.AccountId == tenant && expired.OutputState == OutputStates.Stored)
                 {
@@ -600,7 +609,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         Id = o.Id, AccountId = o.AccountId, Size = o.Size, Asked = o.Asked, Accepted = o.Accepted, Offer = o.Offer, Model = o.Model, Image = o.Image, Args = o.Args, DeadlineSeconds = o.DeadlineSeconds, PricePerSecond = o.PricePerSecond, Currency = o.Currency,
         MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion, HostMemoryBytes = o.HostMemoryBytes,
         DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Network = o.Network, Land = o.Land, LandedCount = o.LandedCount, ExitCode = o.ExitCode, LandedBytes = o.LandedBytes, Sites = o.Sites, Port = o.Port, Endpoint = o.Endpoint, ListeningAt = o.ListeningAt, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount, OutputArchive = o.OutputArchive,
-        OutputFiles = o.OutputFiles, OutputNames = o.OutputNames, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason, OutputAt = o.OutputAt, KeepDays = o.KeepDays, KeepUntil = o.KeepUntil,
+        OutputFiles = o.OutputFiles, OutputNames = o.OutputNames, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason, OutputAt = o.OutputAt, KeepDays = o.KeepDays, KeepUntil = o.KeepUntil, ResultsBytes = o.ResultsBytes, ResultsSetAt = o.ResultsSetAt,
         OrderedBy = o.OrderedBy, OrderedByKind = o.OrderedByKind, OrderedByKey = o.OrderedByKey, OrderedByKeyLabel = o.OrderedByKeyLabel, Phase = o.Phase, Attempt = o.Attempt, Attempts = o.Attempts, RequeuedAt = o.RequeuedAt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, MeteredSeconds = o.MeteredSeconds, BilledSeconds = o.BilledSeconds, BilledMillionths = o.BilledMillionths, MeteredCause = o.MeteredCause, DrawnMillionths = o.DrawnMillionths, Outcome = o.Outcome,
         Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince
     };

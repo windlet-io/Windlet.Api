@@ -339,6 +339,8 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         OutputAt = d.OutputAt is { } outputAt ? DateTime.SpecifyKind(outputAt, DateTimeKind.Utc) : null,
         KeepDays = d.KeepDays,
         KeepUntil = d.KeepUntil is { } keepUntil ? DateTime.SpecifyKind(keepUntil, DateTimeKind.Utc) : null,
+        ResultsBytes = d.ResultsBytes,
+        ResultsSetAt = d.ResultsSetAt is { } resultsSetAt ? DateTime.SpecifyKind(resultsSetAt, DateTimeKind.Utc) : null,
         Phase = d.Phase ?? OrderPhases.Queued,
         Attempt = d.Attempt ?? 1,
         Attempts = Parse<List<OrderAttempt>>(d.AttemptsJson) ?? [],

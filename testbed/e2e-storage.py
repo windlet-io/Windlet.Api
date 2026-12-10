@@ -406,7 +406,12 @@ print("ok: an output packed as a plain output.tar answers one file's byte range,
 s, r = query(owner, f"get-order-results?order={failed}", owner_key)
 if s != 200 or r.get("source") != "run" or r.get("markdown") != left["results.md"].decode():
     fail(f"get-order-results did not read the results.md the run left: {s} {r}")
+used_before = query(owner, "get-storage", owner_key)[1].get("used_bytes")
 ok(owner, "set-order-results", "SetOrderResults", {"TenantId": owner, "Order": failed, "Markdown": "## Set later\n"}, owner_key)
+if query(owner, "get-storage", owner_key)[1].get("used_bytes") != used_before + len("## Set later\n"):
+    fail("results set afterwards do not count in the account's storage")
+if not (query(owner, f"get-order?order={failed}", owner_key)[1].get("order") or {}).get("results_set_at"):
+    fail("get-order does not say when results were set")
 s, r = query(owner, f"get-order-results?order={failed}", owner_key)
 if s != 200 or r.get("source") != "set" or r.get("markdown") != "## Set later\n" or not r.get("set_at"):
     fail(f"results set afterwards do not read first: {s} {r}")
@@ -418,7 +423,9 @@ if query(stranger, f"get-order-results?order={failed}", stranger_key)[0] != 404:
 ok(owner, "set-order-results", "SetOrderResults", {"TenantId": owner, "Order": failed, "Markdown": ""}, owner_key)
 if query(owner, f"get-order-results?order={failed}", owner_key)[1].get("source") != "run":
     fail("clearing the results set afterwards did not show the run's own again")
-print("ok: an order's results read the results.md its run left by the store's byte range, results set later read first and clear back to the run's, and another account neither sets nor reads them (Windlet.Ui#271)")
+if query(owner, "get-storage", owner_key)[1].get("used_bytes") != used_before:
+    fail("cleared results still count in the account's storage")
+print("ok: an order's results read the results.md its run left by the store's byte range, results set later read first, counted in the account's storage, and clear back to the run's, and another account neither sets nor reads them (Windlet.Ui#271)")
 silent, s, r = run_order(owner, owner_key, owner, node_id, node_name, DiskBytes=own["disk_bytes"])
 if s != 201:
     fail(f"run-job refused an order with its card's disk: {s} {r}")

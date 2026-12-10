@@ -56,14 +56,18 @@ public class ElasticStorageStoreTests
     }
 
     [Test]
-    public async Task The_outputs_bytes_are_summed_over_the_accounts_own_stored_outputs_alone()
+    public async Task The_orders_bytes_are_the_accounts_own_stored_outputs_and_the_results_set_on_any_of_its_orders()
     {
-        var (read, _) = await _store.TryGetOutputBytesAsync("t-1");
+        var (read, _) = await _store.TryGetOrderBytesAsync("t-1");
         Assert.That(read, Is.True);
-        Assert.That(Filters(_elastic.Bodies.Single()), Is.EquivalentTo(new[]
+        Assert.That(_elastic.Bodies, Has.Count.EqualTo(2));
+        Assert.Multiple(() =>
         {
-            Term("partition.keyword", "t-1"), Term("docType.keyword", DocTypes.Order), Term("outputState.keyword", OutputStates.Stored)
-        }));
+            Assert.That(Filters(_elastic.Bodies[0]), Is.EquivalentTo(new[] { Term("partition.keyword", "t-1"), Term("docType.keyword", DocTypes.Order), Term("outputState.keyword", OutputStates.Stored) }));
+            Assert.That(_elastic.Bodies[0].ToString(), Does.Contain("outputBytes"));
+            Assert.That(Filters(_elastic.Bodies[1]), Is.EquivalentTo(new[] { Term("partition.keyword", "t-1"), Term("docType.keyword", DocTypes.Order) }));
+            Assert.That(_elastic.Bodies[1].ToString(), Does.Contain("resultsBytes"));
+        });
     }
 
     [Test]

@@ -43,6 +43,7 @@ public static class AccountQueries
               "cost": { "type": "number", "description": "In its receipt's currency" },
               "cause": { "type": "string", "enum": ["job", "client", "node"], "description": "What ended it: job (finished or failed on its own), client (stopped, or past its deadline), node (its node lost or failed it after the start: billed nothing)" } } },
             "output_expires_at": { "type": ["string", "null"], "format": "date-time", "description": "When its stored output expires and the platform deletes it (Windlet.Ui#248), by its own value, else the account's or the platform's storage.keep_days; null when it is kept until deleted or none is stored. get-job-output says whose value decides; set-expiry changes it" },
+            "results_set_at": { "type": ["string", "null"], "format": "date-time", "description": "When results were last set on it with set-order-results (Windlet.Ui#271), null when none are; get-order-results reads them, and a change is told as OrderChanged" },
             "landed_count": { "type": "integer", "description": "How many files of /land are stored, as objects under landed/<order>/" },
             "landed_bytes": { "type": "integer", "description": "Their bytes" },
             "network": { "type": "string", "enum": ["none", "sites"], "description": "What the order asked to reach: none, or the sites get-menu's job_network lists" },

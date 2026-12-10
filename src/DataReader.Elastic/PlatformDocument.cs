@@ -153,6 +153,8 @@ internal sealed class PlatformDocument
     public DateTime? StoredAt { get; set; }
     public int? KeepDays { get; set; }
     public DateTime? KeepUntil { get; set; }
+    public long? ResultsBytes { get; set; }
+    public DateTime? ResultsSetAt { get; set; }
 
     public string? Name { get; set; }
     public string? State { get; set; }

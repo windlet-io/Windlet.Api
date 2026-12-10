@@ -53,6 +53,7 @@ public static class Views
         landed_bytes = o.LandedBytes,
         output_state = o.Output,
         output_expires_at = outputExpiresAt,
+        results_set_at = o.ResultsSetAt,
         node = OnOwnNode(o) ? o.Node : null,
         device = OnOwnNode(o) ? o.Device : null,
         receipt = Receipt(o)

@@ -17,10 +17,10 @@ public sealed class FakeStorage(FakeAccounting accounting, FakeMarket market) : 
     public Task<(bool Success, long ObjectBytes)> TryGetObjectBytesAsync(string tenantId) =>
         Task.FromResult((Readable, accounting.ObjectsOf(tenantId).Sum(o => o.Bytes)));
 
-    public async Task<(bool Success, long OutputBytes)> TryGetOutputBytesAsync(string tenantId)
+    public async Task<(bool Success, long OrderBytes)> TryGetOrderBytesAsync(string tenantId)
     {
         var (read, orders) = await market.TryGetOrdersAsync(tenantId, null, false, int.MaxValue);
-        return (Readable && read, orders.Where(o => o.OutputState == OutputStates.Stored).Sum(o => o.OutputBytes ?? 0));
+        return (Readable && read, orders.Where(o => o.OutputState == OutputStates.Stored).Sum(o => o.OutputBytes ?? 0) + orders.Sum(o => o.ResultsBytes ?? 0));
     }
 
     public async Task<(bool Success, IReadOnlyList<StoredOutput> Outputs)> TryListOutputsAsync(string tenantId, int limit)

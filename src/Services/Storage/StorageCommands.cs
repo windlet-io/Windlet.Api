@@ -59,7 +59,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                 case "set-expiry": await SetExpiryAsync(request, data); break;
                 case "expire-storage": await ExpireAsync(request, data); break;
                 case "name-model": await NameModelAsync(request, data); break;
-                case "set-order-results": await SetOrderResultsAsync(data); break;
+                case "set-order-results": await SetOrderResultsAsync(request, data); break;
             }
         }
         catch (ObjectStoreException ex)
@@ -82,7 +82,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
     private async Task<(long Used, long Quota)> UsageAsync(string account, long quota, string? exceptUpload = null)
     {
         var (objectsRead, objectBytes) = await storage.TryGetObjectBytesAsync(account);
-        var (outputsRead, outputBytes) = await storage.TryGetOutputBytesAsync(account);
+        var (outputsRead, outputBytes) = await storage.TryGetOrderBytesAsync(account);
         if (!objectsRead || !outputsRead) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
         var open = await OpenRecordsAsync(account);
         long held = 0;
@@ -369,7 +369,6 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (order.Output != OutputStates.Stored)
             throw new InvalidPayloadException($"Order: its output is {order.Output}, so there is nothing to delete. get-job-output says which orders hold one.", new { field = "Order", state = order.Output });
         await objects.DeleteAsync(ObjectKeys.OutputKey(order));
-        await objects.DeleteAsync(ObjectKeys.ResultsKey(account, order.Id));
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "forget-job-output", new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = account });
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Forgotten }), Within))
             throw new PlatformUnavailableException("The output is deleted but its order does not say so yet: read get-job-output in a moment.");
@@ -378,7 +377,11 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
     private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, true);
 
     /// <summary>An ended order's results, set beside its output as results.md, read before the one its run wrote; empty clears them (Windlet.Ui#271).</summary>
-    private async Task SetOrderResultsAsync(JsonObject data)
+    /// <summary>
+    /// Results a person or their agent set on an ended order (Windlet.Ui#271): the Markdown is stored beside its output and the market records its
+    /// bytes, which count in the account's storage; Markdown empty or left out clears them. They stay until cleared or the account closes.
+    /// </summary>
+    private async Task SetOrderResultsAsync(CloudEventRequest request, JsonObject data)
     {
         var account = Text(data, "TenantId")!;
         var order = await OrderOfAccountAsync(account, Text(data, "Order")!);
@@ -387,6 +390,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var key = ObjectKeys.ResultsKey(account, order.Id);
         if (Text(data, "Markdown") is not { } markdown)
         {
+            if (order.ResultsSetAt is not null) await RecordResultsAsync(request, order, 0);
             await objects.DeleteAsync(key);
             return;
         }
@@ -396,7 +400,21 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (bytes > ObjectKeys.ResultsMaxBytes)
             throw new InvalidPayloadException($"Markdown: at most 256 KiB ({ObjectKeys.ResultsMaxBytes} bytes) of UTF-8; this is {bytes}.", new { field = "Markdown", bytes });
         await EnsureOpenAsync(account);
+        var (quota, _, _) = await PlatformAsync();
+        var (used, _) = await UsageAsync(account, quota);
+        var left = quota - used + (order.ResultsBytes ?? 0);
+        if (bytes > left)
+            throw new CommandRefusedException(QuotaExceeded, $"Markdown: {bytes} bytes is more than the {Math.Max(0, left)} the account's storage quota leaves it. Delete objects (delete-objects) or outputs (forget-job-output) first.", new { field = "Markdown", used_bytes = used, quota_bytes = quota });
         await objects.PutAsync(key, markdown);
+        await RecordResultsAsync(request, order, bytes);
+    }
+
+    private async Task RecordResultsAsync(CloudEventRequest request, Order order, long bytes)
+    {
+        var before = order.ResultsSetAt;
+        await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "record-order-results", new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Bytes"] = bytes });
+        if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { } o) && (bytes == 0 ? o.ResultsSetAt is null : o.ResultsBytes == bytes && o.ResultsSetAt is { } at && at != before), Within))
+            throw new PlatformUnavailableException("The results are stored but get-order-results does not show them yet: read it in a moment.");
     }
 
     // ── how long it is kept (Windlet.Ui#248) ──
@@ -520,7 +538,6 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var (due, _) = StorageExpiry.OfOutput(order, defaults);
         if (due is null || due > now) throw new CommandRefusedException(NotDue, $"Order: its output is kept {(due is null ? "until it is deleted" : $"until {due:O}")}; nothing expired.", new { field = "Order", expires_at = due });
         await objects.DeleteAsync(ObjectKeys.OutputKey(order));
-        await objects.DeleteAsync(ObjectKeys.ResultsKey(account, order.Id));
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "expire-job-output", new JsonObject
         {
             ["CorrelationId"] = order.Id, ["TenantId"] = account, ["Reason"] = StorageExpiry.Reason((order.OutputAt ?? order.EndedAt)!.Value, order.KeepDays, order.KeepUntil, defaults)

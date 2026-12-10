@@ -127,6 +127,9 @@ public sealed class Order
     /// <summary>The order's own value of how long its output and what it lands are kept (Windlet.Ui#248): days from the store (0 until deleted), or a moment; null for none.</summary>
     public int? KeepDays { get; set; }
     public DateTime? KeepUntil { get; set; }
+    /// <summary>The results set on the order (Windlet.Ui#271): the size of the results.md stored beside its output, counted in the account's storage, and when; null when none is set.</summary>
+    public long? ResultsBytes { get; set; }
+    public DateTime? ResultsSetAt { get; set; }
 
     public string Phase { get; set; } = OrderPhases.Queued;
     public int Attempt { get; set; } = 1;

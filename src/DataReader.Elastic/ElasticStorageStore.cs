@@ -77,8 +77,12 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
     public Task<(bool Success, long ObjectBytes)> TryGetObjectBytesAsync(string tenantId) =>
         SumAsync(tenantId, DocTypes.StorageObject, null, "objectBytes");
 
-    public Task<(bool Success, long OutputBytes)> TryGetOutputBytesAsync(string tenantId) =>
-        SumAsync(tenantId, DocTypes.Order, OutputStates.Stored, "outputBytes");
+    public async Task<(bool Success, long OrderBytes)> TryGetOrderBytesAsync(string tenantId)
+    {
+        var (outputsRead, outputBytes) = await SumAsync(tenantId, DocTypes.Order, OutputStates.Stored, "outputBytes");
+        var (resultsRead, resultsBytes) = await SumAsync(tenantId, DocTypes.Order, null, "resultsBytes");
+        return (outputsRead && resultsRead, outputBytes + resultsBytes);
+    }
 
     public async Task<(bool Success, IReadOnlyList<StoredOutput> Outputs)> TryListOutputsAsync(string tenantId, int limit)
     {
