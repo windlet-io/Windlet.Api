@@ -18,7 +18,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
 
     public static readonly IReadOnlySet<string> Commands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "request-upload", "complete-upload", "abort-upload", "delete-objects", "forget-job-output", "begin-job-output", "complete-job-output", "fail-job-output", "begin-job-landing", "complete-job-landing", "set-expiry", "expire-storage", "name-model", "set-order-results"
+        "request-upload", "complete-upload", "abort-upload", "delete-objects", "forget-job-output", "begin-job-output", "complete-job-output", "fail-job-output", "begin-job-landing", "complete-job-landing", "set-expiry", "expire-storage", "name-model", "set-order-results", "tag-model", "untag-model"
     };
 
     public static bool Takes(string? schema) => schema is not null && Commands.Contains(schema);
@@ -38,7 +38,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
 
     public async Task SendAsync(CloudEventRequest request)
     {
-        var (schema, _) = BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString());
+        var (schema, version) = BestEnvelopeNormalizer.ParseDataSchema(request.DataSchema?.ToString());
         if (!Takes(schema)) throw new InvalidPayloadException($"The storage takes no '{schema}'.");
         var data = request.Data as JsonObject ?? throw new InvalidPayloadException("The command carries no data.");
         if (!settings.Storage.Enabled) throw new PlatformUnavailableException("The platform's object storage is not configured on this host.");
@@ -58,7 +58,10 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
                 case "complete-job-landing": await CompleteLandingAsync(request, data); break;
                 case "set-expiry": await SetExpiryAsync(request, data); break;
                 case "expire-storage": await ExpireAsync(request, data); break;
-                case "name-model": await NameModelAsync(request, data); break;
+                case "name-model" when version == "2.0": await NameModelAsync(request, data); break;
+                case "name-model": await NameFileAsync(request, data); break;
+                case "tag-model": await TagModelAsync(request, data, true); break;
+                case "untag-model": await TagModelAsync(request, data, false); break;
                 case "set-order-results": await SetOrderResultsAsync(request, data); break;
             }
         }
@@ -475,17 +478,15 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
     }
 
     /// <summary>
-    /// A person's name for one file of an order's stored output, a model it trained (Windlet.Ui#252), or Name left out or blank to give the file back
-    /// the name made from its order. The market records it on the order; the answer is the name get-storage now gives it.
+    /// name-model/1.0: a person's name for one file of an order's stored output, a model it trained (Windlet.Ui#252), or Name left out or blank to give it back
+    /// the name made from its order. Since names moved to the model (Windlet.Ui#276) it names the file's folder, as name-model/2.0 does; the answer is the name
+    /// get-storage now gives the file.
     /// </summary>
-    private async Task NameModelAsync(CloudEventRequest request, JsonObject data)
+    private async Task NameFileAsync(CloudEventRequest request, JsonObject data)
     {
         var account = Text(data, "TenantId")!;
         var path = Text(data, "Path") ?? throw new InvalidPayloadException("Path: the file's path in the order's output, as get-storage's files list it.", new { field = "Path" });
-        string? name = null;
-        if (data["Name"] is JsonValue given && given.TryGetValue<string>(out var raw) && raw.Trim().Length > 0)
-            name = InputText.Sanitise(raw, ModelNames.NameMaxLength)
-                ?? throw new InvalidPayloadException($"Name: at most {ModelNames.NameMaxLength} characters, or none to give it back the name made from its order.", new { field = "Name" });
+        var name = NameOf(data, "Name left out or blank gives it back the name made from its order");
         var order = await OrderOfAccountAsync(account, Text(data, "Order")!);
         if (order.OutputState != OutputStates.Stored)
             throw new InvalidPayloadException($"Order: its output is {order.OutputState ?? "not stored"}; name-model names a file of a stored one.", new { field = "Order", state = order.OutputState });
@@ -493,15 +494,93 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             throw new InvalidPayloadException("Path: a file of the output by its relative path, with no backslash and no empty, . or .. part; this one cannot be named.", new { field = "Path" });
         if (order.OutputFiles.All(f => f.Path != path))
             throw new InvalidPayloadException($"Path: the output of order {order.Id} lists no file {path}. get-storage with files_named lists them.", new { field = "Path" });
-        if (order.OutputNames.FirstOrDefault(n => n.Path == path)?.Name != name)
+        var folder = Models.FolderOf(path);
+        var output = new StoredOutput(order.Id, order.OutputBytes ?? 0, order.OutputFiles, Image: order.Image, Args: order.Args, Inputs: order.Inputs, Names: order.OutputNames);
+        var (shown, named) = await NameAsync(request, account, Models.OfOutput(order.Id, folder), order.Id, name,
+            fact => Models.NameOf(output, folder, fact, Models.MarkersOf(catalogue), catalogue));
+        answers.PutPlain(request.Id, new JsonObject { ["name"] = shown, ["named"] = named });
+    }
+
+    /// <summary>
+    /// name-model/2.0 (Windlet.Ui#276): a person's name for one of the account's models by its prefix, as get-models lists it, trained here or uploaded, or
+    /// Name left out or blank to give it back the name made for it. Recorded with its tags on the account's stream; the answer is the name get-models now gives it.
+    /// </summary>
+    private async Task NameModelAsync(CloudEventRequest request, JsonObject data)
+    {
+        var account = Text(data, "TenantId")!;
+        var name = NameOf(data, "Name left out or blank gives it back the name made for it");
+        var model = await ModelOfAccountAsync(account, data);
+        Func<ModelFact?, (string, string)> shows = fact => Models.NameOfUpload(model.Model, fact);
+        if (model.Order is { } id)
         {
-            await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "set-job-output-name",
-                new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = account, ["Path"] = path, ["Name"] = name });
-            if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { } o) && (o.OutputState != OutputStates.Stored || o.OutputNames.FirstOrDefault(n => n.Path == path)?.Name == name), Within))
-                throw new PlatformUnavailableException("The name is set but get-storage does not say so yet: read it in a moment.");
+            var order = await OrderOfAccountAsync(account, id);
+            var output = new StoredOutput(order.Id, order.OutputBytes ?? 0, order.OutputFiles, Image: order.Image, Args: order.Args, Inputs: order.Inputs, Names: order.OutputNames);
+            shows = fact => Models.NameOf(output, model.Folder, fact, Models.MarkersOf(catalogue), catalogue);
         }
-        var (made, named) = ModelNames.Of(path, name is null ? [] : [new OutputName(path, name)], order.Id, order.Image, order.Args, order.Inputs, catalogue);
-        answers.PutPlain(request.Id, new JsonObject { ["name"] = made, ["named"] = named });
+        var (shown, named) = await NameAsync(request, account, model.Model, model.Anchor, name, shows);
+        answers.PutPlain(request.Id, new JsonObject { ["model"] = model.Model, ["name"] = shown, ["named"] = named });
+    }
+
+    private static string? NameOf(JsonObject data, string none)
+    {
+        if (data["Name"] is not JsonValue given || !given.TryGetValue<string>(out var raw) || raw.Trim().Length == 0) return null;
+        return InputText.Sanitise(raw, ModelNames.NameMaxLength)
+            ?? throw new InvalidPayloadException($"Name: at most {ModelNames.NameMaxLength} characters; {none}.", new { field = "Name" });
+    }
+
+    private async Task<(string Name, string Named)> NameAsync(CloudEventRequest request, string account, string model, string anchor, string? name, Func<ModelFact?, (string, string)> shows)
+    {
+        var held = await FactAsync(account, model, anchor);
+        if (held is not { Named: true } || held.Name != name)
+        {
+            await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "set-model-name",
+                new JsonObject { ["TenantId"] = account, ["Model"] = model, ["Anchor"] = anchor, ["Name"] = name });
+            if (!await Settle.UntilAsync(async () => await FactAsync(account, model, anchor) is { Named: true } f && f.Name == name, Within))
+                throw new PlatformUnavailableException("The name is set but get-models does not say so yet: read it in a moment.");
+        }
+        return shows(new ModelFact(model, anchor, held?.Tags ?? [], name, true));
+    }
+
+    private async Task<ModelFact?> FactAsync(string account, string model, string anchor)
+    {
+        var (read, facts) = await storage.TryListModelFactsAsync(account);
+        if (!read) throw new PlatformUnavailableException("The account's models could not be read; try again in a moment.");
+        return facts.LastOrDefault(f => f.Model == model && f.Anchor == anchor);
+    }
+
+    private async Task<Models.Listed> ModelOfAccountAsync(string account, JsonObject data)
+    {
+        var prefix = Text(data, "Model");
+        if (!Models.IsModel(prefix))
+            throw new InvalidPayloadException("Model: a model's prefix as get-models lists it, ending in /, such as orders/<order>/peft-epoch-1/ or models/team/x/.", new { field = "Model" });
+        await EnsureOpenAsync(account);
+        var (read, model) = await Models.FindAsync(account, prefix!, storage, await KeepDefaultsAsync(account), catalogue);
+        if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
+        return model ?? throw new InvalidPayloadException($"Model: the account holds no model {prefix}. get-models lists them.", new { field = "Model" });
+    }
+
+    /// <summary>
+    /// tag-model and untag-model (Windlet.Ui#276): one tag added to or taken off one of the account's models, by its prefix as get-models lists it. Each is its own
+    /// fact, so two sent at once both hold. A tag is lowercase, 1 to 32 characters, and a model holds at most 16. The answer is the model's tags.
+    /// </summary>
+    private async Task TagModelAsync(CloudEventRequest request, JsonObject data, bool add)
+    {
+        var account = Text(data, "TenantId")!;
+        var tag = Text(data, "Tag");
+        if (!Models.IsTag(tag)) throw new InvalidPayloadException($"Tag: {Models.TagRule}; key=value and key:value are not tags.", new { field = "Tag" });
+        var model = await ModelOfAccountAsync(account, data);
+        var held = (await FactAsync(account, model.Model, model.Anchor))?.Tags ?? [];
+        if (add && !held.Contains(tag!) && held.Count >= Models.TagsMost)
+            throw new InvalidPayloadException($"Tag: a model holds at most {Models.TagsMost} tags; untag-model takes one off first.", new { field = "Tag" });
+        if (held.Contains(tag!) != add)
+        {
+            await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, add ? "add-model-tag" : "remove-model-tag",
+                new JsonObject { ["TenantId"] = account, ["Model"] = model.Model, ["Anchor"] = model.Anchor, ["Tag"] = tag });
+            if (!await Settle.UntilAsync(async () => ((await FactAsync(account, model.Model, model.Anchor))?.Tags ?? []).Contains(tag!) == add, Within))
+                throw new PlatformUnavailableException("The tag is recorded but get-models does not say so yet: read it in a moment.");
+        }
+        var tags = ((await FactAsync(account, model.Model, model.Anchor))?.Tags ?? []).Order(StringComparer.Ordinal).ToArray();
+        answers.PutPlain(request.Id, new JsonObject { ["model"] = model.Model, ["tags"] = new JsonArray(tags.Select(t => (JsonNode)JsonValue.Create(t)).ToArray()) });
     }
 
     private static bool Same(int? days, DateTime? until, int? wantDays, DateTime? wantUntil) =>

@@ -42,10 +42,10 @@ public static class StorageQueries
 
     private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, true);
 
-    /// <summary>The results.md an order's job left at the root of its output, read by its byte range, or why it is not read (Windlet.Ui#271).</summary>
-    internal static async Task<(string? Text, string? Unread)> RunResultsAsync(Order order, IObjectStore objects)
+    /// <summary>The results.md an order's job left at the root of its output, or in folder of it (Windlet.Ui#276), read by its byte range, or why it is not read (Windlet.Ui#271).</summary>
+    internal static async Task<(string? Text, string? Unread)> RunResultsAsync(Order order, IObjectStore objects, string folder = "")
     {
-        if (order.Output != OutputStates.Stored || order.OutputFiles.FirstOrDefault(f => f.Path == ObjectKeys.ResultsName) is not { } file) return (null, null);
+        if (order.Output != OutputStates.Stored || order.OutputFiles.FirstOrDefault(f => f.Path == folder + ObjectKeys.ResultsName) is not { } file) return (null, null);
         if (file.Bytes == 0) return (null, null);
         if (file.Bytes > ObjectKeys.ResultsMaxBytes) return (null, $"its results.md is {file.Bytes} bytes, over 256 KiB ({ObjectKeys.ResultsMaxBytes} bytes)");
         if (file.Offset is not { } offset)
@@ -56,6 +56,19 @@ public static class StorageQueries
         try { return (StrictUtf8.GetString(bytes), null); }
         catch (System.Text.DecoderFallbackException) { return (null, "its results.md is not valid UTF-8"); }
     }
+
+    /// <summary>The results.md an uploaded model holds (Windlet.Ui#276), read whole, or why it is not read.</summary>
+    internal static async Task<(string? Text, string? Unread)> UploadResultsAsync(string tenant, StoredObject? file, IObjectStore objects)
+    {
+        if (file is null || file.Bytes == 0) return (null, null);
+        if (file.Bytes > ObjectKeys.ResultsMaxBytes) return (null, $"its results.md is {file.Bytes} bytes, over 256 KiB ({ObjectKeys.ResultsMaxBytes} bytes)");
+        if (await objects.GetRangeAsync(ObjectKeys.Stored(tenant, file.Key), 0, file.Bytes - 1) is not { } bytes) return (null, null);
+        try { return (StrictUtf8.GetString(bytes), null); }
+        catch (System.Text.DecoderFallbackException) { return (null, "its results.md is not valid UTF-8"); }
+    }
+
+    /// <summary>The most models get-models answers in one read.</summary>
+    public const int ModelsMost = 200;
 
     private static QueryResult NoOrder(string order) => QueryResult.Missing("ORDER_NOT_FOUND", $"No order {order} on this account. get-orders lists them.");
 
@@ -74,7 +87,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-storage",
             Version: "1.0",
-            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at, and expires_at with expiry: when the platform deletes it and whose value decides, own, account or platform, Windlet.Ui#248; expires_at null keeps it until it is deleted, and set-expiry changes it), in key order, with used_bytes (its objects, the outputs of its orders and the results set on them with set-order-results), open_uploads_bytes (on the first page: what its open uploads hold, apart from used_bytes, and counted against the quota by request-upload: get-open-uploads lists them), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). On the first page, outputs: the orders whose output is stored, the newest order first, each with its order, bytes, stored_at, expires_at and expiry, at most limit of them (get-orders' output_state says which others are stored); get-job-output reads one and forget-job-output deletes it. files_named: file names, comma-separated (at most 16, each 1 to 256 UTF-16 code units with no / and no space at its ends, and not . or ..), such as the loads of get-templates' servers or a template's resume_file: each output then lists, in files, its files whose name (the last part of the path) is one of them, with files_truncated when its node's list was cut, so one read finds which outputs hold a model to load or a run to continue, however many there are. Each such file has a name (Windlet.Ui#252): named own, the one a person gave it with name-model, or made, from its order: the input file it read, then each argument of its template set otherwise than the template's own, by its title (its template's title when none is, Order and its short id for an order of no template). Each output says what ran: image, args and inputs, as get-orders gives them (Windlet.Ui#272, inputs Windlet.Ui#275). With files_named, each output also lists read_by: the orders that read it as an input (orders/<order>/ in their Inputs; its scores and the runs that continued from it), newest first, of the account's last " + ReadersRead + " orders, so a model is found with its training order and the runs that measured or continued it: a team's own image that writes a PEFT adapter is found by files_named=adapter_config.json, and get-training-runs with orders set to the model's order and its readers puts their losses side by side.",
+            Description: "The account's own storage, listed from its facts: the objects it uploaded (key, bytes, stored_at, and expires_at with expiry: when the platform deletes it and whose value decides, own, account or platform, Windlet.Ui#248; expires_at null keeps it until it is deleted, and set-expiry changes it), in key order, with used_bytes (its objects, the outputs of its orders and the results set on them with set-order-results), open_uploads_bytes (on the first page: what its open uploads hold, apart from used_bytes, and counted against the quota by request-upload: get-open-uploads lists them), quota_bytes and over_quota. Upload with request-upload, name objects as an order's Inputs. Parameters: prefix (only keys that begin with it), after (the key of the last object read, for the keys after it; next is the one to send), limit (at most 1000, default 100). On the first page, outputs: the orders whose output is stored, the newest order first, each with its order, bytes, stored_at, expires_at and expiry, at most limit of them (get-orders' output_state says which others are stored); get-job-output reads one and forget-job-output deletes it. files_named: file names, comma-separated (at most 16, each 1 to 256 UTF-16 code units with no / and no space at its ends, and not . or ..), such as the loads of get-templates' servers or a template's resume_file: each output then lists, in files, its files whose name (the last part of the path) is one of them, with files_truncated when its node's list was cut, so one read finds which outputs hold a model to load or a run to continue, however many there are. Each such file has its folder's name, the name of the model the folder is (Windlet.Ui#252, Windlet.Ui#276; get-models lists them): named own, the one a person gave it with name-model, or made, from its order: the input file it read, then each argument of its template set otherwise than the template's own, by its title (its template's title when none is, Order and its short id for an order of no template). Each output says what ran: image, args and inputs, as get-orders gives them (Windlet.Ui#272, inputs Windlet.Ui#275). With files_named, each output also lists read_by: the orders that read it as an input (orders/<order>/ in their Inputs; its scores and the runs that continued from it), newest first, of the account's last " + ReadersRead + " orders, so a model is found with its training order and the runs that measured or continued it: a team's own image that writes a PEFT adapter is found by files_named=adapter_config.json, and get-training-runs with orders set to the model's order and its readers puts their losses side by side.",
             ParametersSchema: """
                 {
                   "description": "The account's objects, a page at a time.",
@@ -98,7 +111,7 @@ public static class StorageQueries
                       "quota_bytes": { "type": "integer" },
                       "over_quota": { "type": "boolean" },
                       "next": { "type": ["string", "null"], "description": "Send as after for the keys that follow; null at the end" },
-                      "outputs": { "type": ["array", "null"], "description": "On the first page: the orders whose output is stored, the newest order first, each its order and bytes (get-job-output reads one, forget-job-output deletes it), at most limit of them; null on a page asked with after", "items": { "type": "object", "properties": { "order": { "type": "string" }, "bytes": { "type": "integer" }, "stored_at": { "type": ["string", "null"], "format": "date-time" }, "expires_at": { "type": ["string", "null"], "format": "date-time", "description": "When the platform deletes it; null keeps it until it is deleted" }, "expiry": { "type": "string", "enum": ["own", "account", "platform"] }, "files": { "type": ["array", "null"], "description": "With files_named: its files of those names (path, bytes, name, named); null without it", "items": { "type": "object", "properties": { "path": { "type": "string" }, "bytes": { "type": "integer" }, "name": { "type": "string", "description": "The file's name: its own, given with name-model, or made from its order" }, "named": { "type": "string", "enum": ["own", "made"] } } } }, "files_truncated": { "type": ["boolean", "null"], "description": "With files_named: whether its node's list of files was cut, so a file of those names may be missing from files; null without it" }, "image": { "type": ["string", "null"], "description": "The image the order ran" }, "args": { "type": "array", "items": { "type": "string" }, "description": "The args it was sent; empty when the image's own CMD ran" }, "inputs": { "type": "array", "items": { "type": "string" }, "description": "The keys and prefixes of the account's storage it read, an earlier order's output as orders/<order>/" }, "read_by": { "type": ["array", "null"], "items": { "type": "string" }, "description": "With files_named: the orders that read this output as an input, newest first; null without it" } } } }
+                      "outputs": { "type": ["array", "null"], "description": "On the first page: the orders whose output is stored, the newest order first, each its order and bytes (get-job-output reads one, forget-job-output deletes it), at most limit of them; null on a page asked with after", "items": { "type": "object", "properties": { "order": { "type": "string" }, "bytes": { "type": "integer" }, "stored_at": { "type": ["string", "null"], "format": "date-time" }, "expires_at": { "type": ["string", "null"], "format": "date-time", "description": "When the platform deletes it; null keeps it until it is deleted" }, "expiry": { "type": "string", "enum": ["own", "account", "platform"] }, "files": { "type": ["array", "null"], "description": "With files_named: its files of those names (path, bytes, name, named); null without it", "items": { "type": "object", "properties": { "path": { "type": "string" }, "bytes": { "type": "integer" }, "name": { "type": "string", "description": "The name of the file's folder: its own, given with name-model, or made from its order" }, "named": { "type": "string", "enum": ["own", "made"] } } } }, "files_truncated": { "type": ["boolean", "null"], "description": "With files_named: whether its node's list of files was cut, so a file of those names may be missing from files; null without it" }, "image": { "type": ["string", "null"], "description": "The image the order ran" }, "args": { "type": "array", "items": { "type": "string" }, "description": "The args it was sent; empty when the image's own CMD ran" }, "inputs": { "type": "array", "items": { "type": "string" }, "description": "The keys and prefixes of the account's storage it read, an earlier order's output as orders/<order>/" }, "read_by": { "type": ["array", "null"], "items": { "type": "string" }, "description": "With files_named: the orders that read this output as an input, newest first; null without it" } } } }
                     }
                   }
                 }
@@ -128,12 +141,16 @@ public static class StorageQueries
                     outputs = stored;
                 }
                 Dictionary<string, List<string>>? readers = null;
+                Dictionary<string, ModelFact> facts = new(StringComparer.Ordinal);
                 if (named is not null && outputs is { Count: > 0 })
                 {
                     var (ordersRead, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: false, ReadersRead);
-                    if (!ordersRead) return Unreadable("orders");
+                    var (factsRead, factList) = await storage.TryListModelFactsAsync(tenant);
+                    if (!ordersRead || !factsRead) return Unreadable("orders");
                     readers = ReadersOf(orders);
+                    facts = Models.ByModel(factList);
                 }
+                var markers = Models.MarkersOf(catalogue);
                 var page = objectsFound.Take(limit).ToList();
                 var used = objectBytes + outputBytes;
                 return QueryResult.Ok(new
@@ -151,7 +168,7 @@ public static class StorageQueries
                         stored_at = o.StoredAt,
                         expires_at = StorageExpiry.Of(o, keep!).At,
                         expiry = StorageExpiry.Of(o, keep!).By,
-                        files = named is null ? null : (o.Files ?? []).Where(f => named.Contains(f.Path[(f.Path.LastIndexOf('/') + 1)..])).Select(f => (File: f, Name: ModelNames.Of(f.Path, o.Names, o.Order, o.Image, o.Args, o.Inputs, catalogue))).Select(x => new { path = x.File.Path, bytes = x.File.Bytes, name = x.Name.Name, named = x.Name.Named }).ToArray(),
+                        files = named is null ? null : (o.Files ?? []).Where(f => named.Contains(f.Path[(f.Path.LastIndexOf('/') + 1)..])).Select(f => (File: f, Name: Models.NameOf(o, Models.FolderOf(f.Path), Models.FactOf(facts, Models.OfOutput(o.Order, Models.FolderOf(f.Path)), o.Order), markers, catalogue))).Select(x => new { path = x.File.Path, bytes = x.File.Bytes, name = x.Name.Name, named = x.Name.Named }).ToArray(),
                         files_truncated = named is null ? (bool?)null : o.FilesTruncated,
                         image = o.Image,
                         inputs = o.Inputs ?? [],
@@ -421,6 +438,114 @@ public static class StorageQueries
                         return QueryResult.Ok(new { order = order.Id, source = "set", markdown, set_at = (DateTime?)setAt, unread = (string?)null });
                     var (text, unread) = await RunResultsAsync(order, objects);
                     return QueryResult.Ok(new { order = order.Id, source = text is null ? null : "run", markdown = text, set_at = (DateTime?)null, unread });
+                }
+                catch (ObjectStoreException) { return Unreadable("results"); }
+            }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-models",
+            Version: "1.0",
+            Description: "The account's models, the newest stored first (Windlet.Ui#276): each a folder of its storage that directly holds a model's own file, by its prefix ending in /. Trained here (kind order): a folder of an order's stored output, orders/<order>/<folder>/, or orders/<order>/ for its root, holding adapter_config.json, config.json or the file one of get-templates' servers loads. Uploaded (kind upload): a folder under models/ holding one of those or a results.md. Each row: model, kind, order (null for an upload), name and named (own, given with name-model, or made: from its order, as get-storage names its files, or an upload's folder name), tags (tag-model and untag-model), stored_at (when it was stored, not trained: its output's, or its first such file's), expires_at and expiry as get-storage gives them, has_results (a results.md in its folder, or results set on its order with set-order-results for a model at an output's root: get-model-results reads them) and files_truncated (its node's list of the output's files was cut, so a model past it is not listed). Nothing of a model is parsed: what a benchmark found is in its results. A model leaves the list when its output or files are deleted or expire, and its tags and name with it. Parameters: tag (only models with this tag), after (next of the page before), limit (1 to " + ModelsMost + ", default 50). next is null on the last page.",
+            ParametersSchema: """
+                {
+                  "description": "The account's models, the newest first.",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "tag": { "type": "string", "maxLength": 32, "description": "Only models with this tag" },
+                      "after": { "type": "string", "maxLength": 1200, "description": "next of the page before" },
+                      "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "response": {
+                    "type": "object",
+                    "required": ["models", "next"],
+                    "properties": {
+                      "models": { "type": "array", "items": { "type": "object", "required": ["model", "kind", "order", "name", "named", "tags", "stored_at", "expires_at", "expiry", "has_results", "files_truncated"], "properties": {
+                        "model": { "type": "string", "description": "Its folder, a prefix of the account's storage ending in /" },
+                        "kind": { "type": "string", "enum": ["order", "upload"] },
+                        "order": { "type": ["string", "null"], "description": "The order whose output holds it; null for an upload" },
+                        "name": { "type": "string" },
+                        "named": { "type": "string", "enum": ["own", "made"] },
+                        "tags": { "type": "array", "items": { "type": "string" } },
+                        "stored_at": { "type": "string", "format": "date-time" },
+                        "expires_at": { "type": ["string", "null"], "format": "date-time", "description": "When the platform deletes it; null keeps it until it is deleted" },
+                        "expiry": { "type": "string", "enum": ["own", "account", "platform"] },
+                        "has_results": { "type": "boolean", "description": "get-model-results has a results.md to read, or results set on its order" },
+                        "files_truncated": { "type": "boolean", "description": "Its output's list of files was cut by its node" } } } },
+                      "next": { "type": ["string", "null"], "description": "Send as after for the models that follow; null at the end" }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, p) =>
+            {
+                var limit = QueryParameters.GetInt(p, "limit", 50);
+                var tag = QueryParameters.Get(p, "tag");
+                if (tag is not null && !Models.IsTag(tag)) return QueryResult.Error("INVALID_PARAMETER", $"tag: {Models.TagRule}.");
+                var after = QueryParameters.Get(p, "after");
+                if (after is not null && !Models.IsCursor(after)) return QueryResult.Error("INVALID_PARAMETER", "after: the next of the page before, as get-models gave it.");
+                if (await KeepOf(tenant) is not { } keep) return Unreadable("settings");
+                var (read, models) = await Models.ListAsync(tenant, storage, keep, catalogue);
+                if (!read) return Unreadable("storage");
+                var rows = models.Where(m => (tag is null || m.Tags.Contains(tag)) && (after is null || Models.After(m, after))).Take(limit + 1).ToList();
+                var page = rows.Take(limit).ToList();
+                return QueryResult.Ok(new
+                {
+                    models = page.Select(m => new
+                    {
+                        model = m.Model, kind = m.Kind, order = m.Order, name = m.Name, named = m.Named, tags = m.Tags, stored_at = m.StoredAt,
+                        expires_at = m.ExpiresAt, expiry = m.Expiry, has_results = m.HasResults, files_truncated = m.FilesTruncated
+                    }).ToArray(),
+                    next = rows.Count > limit ? Models.CursorOf(page[^1]) : null
+                });
+            }));
+
+        endpoint.Register(new QueryRegistration(
+            Schema: "get-model-results",
+            Version: "1.0",
+            Description: "A model's results (Windlet.Ui#276), a Markdown write-up of what it was found to do: the results.md in its folder, as get-models lists it. markdown, and source: run (the results.md an order's job left in that folder of its output), set (for a model at an output's root, results set on its order with set-order-results, read first, with set_at) or upload (the results.md uploaded into the folder). Both null when it has none, which is no error. unread says why a results.md is not read: over 256 KiB, an output.tar.gz stored before a file could be read alone, or not valid UTF-8. A page shows it as get-order-results' Markdown, its images only of the model's own folder by a relative path. Parameters: model (its prefix, as get-models gives it). MODEL_NOT_FOUND for a prefix that is none of the account's models.",
+            ParametersSchema: """
+                {
+                  "description": "A model's results.",
+                  "parameters": { "type": "object", "required": ["model"], "properties": { "model": { "type": "string", "maxLength": 1100 } }, "additionalProperties": false },
+                  "response": {
+                    "type": "object",
+                    "required": ["model", "source", "markdown", "set_at", "unread"],
+                    "properties": {
+                      "model": { "type": "string" },
+                      "source": { "type": ["string", "null"], "enum": ["set", "run", "upload", null] },
+                      "markdown": { "type": ["string", "null"], "description": "The results, at most 256 KiB of UTF-8; null for none" },
+                      "set_at": { "type": ["string", "null"], "format": "date-time", "description": "When they were set, for source set; null otherwise" },
+                      "unread": { "type": ["string", "null"], "description": "Why a results.md is not read; null when it is, or there is none" }
+                    }
+                  }
+                }
+                """,
+            Execute: async (tenant, p) =>
+            {
+                var prefix = QueryParameters.Get(p, "model")!;
+                if (await KeepOf(tenant) is not { } keep) return Unreadable("settings");
+                var (read, model) = await Models.FindAsync(tenant, prefix, storage, keep, catalogue);
+                if (!read) return Unreadable("storage");
+                if (model is null) return QueryResult.Missing("MODEL_NOT_FOUND", $"The account holds no model {prefix}. get-models lists them.");
+                try
+                {
+                    if (model.Kind == Models.Upload)
+                    {
+                        var (objectRead, file) = await storage.TryGetObjectAsync(tenant, model.Model + ObjectKeys.ResultsName);
+                        if (!objectRead) return Unreadable("storage");
+                        var (uploaded, why) = await UploadResultsAsync(tenant, file, objects);
+                        return QueryResult.Ok(new { model = model.Model, source = uploaded is null ? null : "upload", markdown = uploaded, set_at = (DateTime?)null, unread = why });
+                    }
+                    var (orderRead, order) = await market.TryGetOrderAsync(model.Order!);
+                    if (!orderRead) return Unreadable("order");
+                    if (order is null || !string.Equals(order.AccountId, tenant, StringComparison.Ordinal)) return QueryResult.Missing("MODEL_NOT_FOUND", $"The account holds no model {prefix}. get-models lists them.");
+                    if (model.Folder.Length == 0 && order.ResultsSetAt is { } setAt && await objects.GetAsync(ObjectKeys.ResultsKey(tenant, order.Id)) is { } set)
+                        return QueryResult.Ok(new { model = model.Model, source = "set", markdown = set, set_at = (DateTime?)setAt, unread = (string?)null });
+                    var (text, unread) = await RunResultsAsync(order, objects, model.Folder);
+                    return QueryResult.Ok(new { model = model.Model, source = text is null ? null : "run", markdown = text, set_at = (DateTime?)null, unread });
                 }
                 catch (ObjectStoreException) { return Unreadable("results"); }
             }));

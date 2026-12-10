@@ -27,8 +27,11 @@ public sealed class FakeStorage(FakeAccounting accounting, FakeMarket market) : 
     {
         var (read, orders) = await market.TryGetOrdersAsync(tenantId, null, false, int.MaxValue);
         return (Readable && read, orders.Where(o => o.OutputState == OutputStates.Stored).Take(limit)
-            .Select(o => new StoredOutput(o.Id, o.OutputBytes ?? 0, o.OutputFiles, o.OutputFilesTruncated || o.OutputFiles.Count < o.OutputFileCount, o.OutputAt, o.KeepDays, o.KeepUntil, o.Image, o.Args, o.Inputs, o.OutputNames)).ToList());
+            .Select(o => new StoredOutput(o.Id, o.OutputBytes ?? 0, o.OutputFiles, o.OutputFilesTruncated || o.OutputFiles.Count < o.OutputFileCount, o.OutputAt, o.KeepDays, o.KeepUntil, o.Image, o.Args, o.Inputs, o.OutputNames, o.ResultsSetAt)).ToList());
     }
+
+    public Task<(bool Success, IReadOnlyList<ModelFact> Facts)> TryListModelFactsAsync(string tenantId) =>
+        Task.FromResult<(bool, IReadOnlyList<ModelFact>)>((Readable, accounting.ModelFactsOf(tenantId)));
 
     public async Task<(bool Success, IReadOnlyList<KeptItem> Items)> TryListKeptAsync(bool everything, IReadOnlyCollection<string> keeping, IReadOnlyCollection<string> keepingNothing, int most)
     {

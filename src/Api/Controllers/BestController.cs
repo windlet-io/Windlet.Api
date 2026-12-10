@@ -136,13 +136,20 @@ public class BestController(
                 ["version"] = v,
                 ["commandType"] = ServedSchema.CommandType(s.Title, s.Name),
                 ["dataschema"] = $"{Origin}/api/best/tenants/{tenantId}/commands/{s.Name}/{v}",
-                ["description"] = s.Description
+                ["description"] = v == s.Versions[^1] ? s.Description : DescriptionOf(s.Name, v) ?? s.Description
             };
             if (linked.TryGetValue(s.Name, out var workflows)) entry["workflows"] = workflows;
             if (s.Impact is { } impact) entry["impact"] = impact;
             return entry;
         })).ToArray();
         return Ok(new { commands });
+    }
+
+    /// <summary>An earlier version's own description: the catalogue lists each version of a command (name-model/1.0 and 2.0, Windlet.Ui#276) by what it takes.</summary>
+    private string? DescriptionOf(string schema, string version)
+    {
+        try { return System.Text.Json.Nodes.JsonNode.Parse(schemaProvider.GetSchema(schema, version))?["description"]?.GetValue<string>(); }
+        catch (Exception) { return null; }
     }
 
     [HttpGet("commands/{schema}/{version}")]

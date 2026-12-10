@@ -19,9 +19,6 @@ public static class ModelNames
 
     private const string Joint = " · ";
 
-    public static (string Name, string Named) Of(string path, IReadOnlyList<OutputName>? names, string order, string? image, IReadOnlyList<string>? args, IReadOnlyList<string>? inputs, StackCatalogue catalogue) =>
-        names?.FirstOrDefault(n => n.Path == path) is { } own ? (own.Name, Own) : (MadeOf(order, image, args ?? [], inputs ?? [], catalogue), Made);
-
     public static string MadeOf(string order, string? image, IReadOnlyList<string> args, IReadOnlyList<string> inputs, StackCatalogue catalogue)
     {
         var template = TemplateOf(catalogue, image);

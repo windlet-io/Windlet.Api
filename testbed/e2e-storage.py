@@ -362,6 +362,44 @@ if model_name() != (f"Order {order[:6]}", "made"):
     fail(f"name-model with no name does not give the file back its made name (Windlet.Ui#252): {model_name()}")
 print("ok: a model reads its order's made name, the name its account gives it through the market and the projector, and the made name again once cleared; another account and a path the market drops are refused (Windlet.Ui#252)")
 
+
+def models(path=""):
+    s, r = query(owner, f"get-models{path}", owner_key)
+    if s != 200:
+        fail(f"get-models answered {s}: {str(r)[:300]}")
+    return {m["model"]: m for m in r["models"]}
+
+
+trained = f"orders/{order}/"
+row = models().get(trained)
+if not row or (row["kind"], row["order"], row["name"], row["tags"]) != ("order", order, f"Order {order[:6]}", []):
+    fail(f"get-models does not list the output's checkpoint.pt as a model at its root (Windlet.Ui#276): {row}")
+ok(owner, "tag-model", "TagModel", {"Model": trained, "Tag": "lane"}, owner_key)
+if list(models("?tag=lane")) != [trained] or models("?tag=other"):
+    fail(f"tag-model's tag is not what get-models filters by (Windlet.Ui#276): {models('?tag=lane')}")
+envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "e2e-storage", "type": "NameModel", "datacontenttype": "application/json",
+            "dataschema": "name-model/2.0", "data": {"Model": trained, "Name": "Lane model two"}}
+s, r = http("POST", f"{API}/api/best/tenants/{owner}/commands", envelope, headers={"X-Api-Key": owner_key, "Content-Type": "application/cloudevents+json"})
+if s != 201 or models()[trained]["name"] != "Lane model two" or model_name() != ("Lane model two", "own"):
+    fail(f"name-model/2.0's name is not what get-models and get-storage read (Windlet.Ui#276): {s} {str(r)[:300]} {model_name()}")
+s, r = command(stranger, "tag-model", "TagModel", {"Model": trained, "Tag": "theirs"}, stranger_key)
+if s != 400 or models()[trained]["tags"] != ["lane"]:
+    fail(f"another account tagged this account's model: {s} {str(r)[:300]}")
+results = "# Lane results\n".encode()
+upload = ok(owner, "request-upload", "RequestUpload", {"TenantId": owner, "Key": "models/lane/x/results.md", "Bytes": len(results)}, owner_key)["answer"]
+s, _, _ = raw("PUT", upload["single"]["url"], results)
+if s != 200:
+    fail(f"the store refused the model's results: {s}")
+ok(owner, "complete-upload", "CompleteUpload", {"TenantId": owner, "Upload": upload["upload"]}, owner_key)
+row = models().get("models/lane/x/")
+s, read = query(owner, "get-model-results?model=models/lane/x/", owner_key)
+if not row or (row["kind"], row["name"], row["has_results"]) != ("upload", "x", True) or s != 200 or (read["source"], read["markdown"]) != ("upload", "# Lane results\n"):
+    fail(f"an uploaded folder is not listed with its results (Windlet.Ui#276): {row} {s} {read}")
+ok(owner, "delete-objects", "DeleteObjects", {"TenantId": owner, "Key": "models/lane/x/results.md"}, owner_key)
+if "models/lane/x/" in models():
+    fail("a deleted upload is still listed as a model (Windlet.Ui#276)")
+print("ok: get-models lists the output's model and an uploaded folder with its results; a tag and a name of name-model/2.0 go through Accounting and the projector to get-models and get-storage; another account tags nothing (Windlet.Ui#276)")
+
 failed, s, r = run_order(owner, owner_key, owner, node_id, node_name, DiskBytes=own["disk_bytes"])
 if s != 201:
     fail(f"run-job refused an order with its card's disk: {s} {r}")

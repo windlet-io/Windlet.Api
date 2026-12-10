@@ -989,7 +989,7 @@ public class StorageTests
     {
         var recipe = await Testbed.Json(await _agent.GetAsync($"{Surface(_account)}/workflows/io.windlet.workflows.train-on-your-data"));
         var steps = recipe.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("dataschema").GetString()!.Split('/')[^2]).ToList();
-        Assert.That(steps, Is.EqualTo(new[] { "request-upload", "complete-upload", "get-open-uploads", "get-storage", "set-expiry", "run-job", "get-order", "get-job-logs", "get-job-training", "get-training-runs", "get-job-output", "get-order-results", "set-order-results", "run-job", "get-model-scores", "run-job", "forget-job-output" }));
+        Assert.That(steps, Is.EqualTo(new[] { "request-upload", "complete-upload", "get-open-uploads", "get-storage", "set-expiry", "run-job", "get-order", "get-job-logs", "get-job-training", "get-training-runs", "get-job-output", "get-order-results", "set-order-results", "run-job", "get-model-scores", "get-models", "get-model-results", "tag-model", "name-model", "run-job", "forget-job-output" }));
         Assert.That(recipe.GetProperty("description").GetString(), Does.Contain("node registered on an account"));
 
         using var bare = new WindletServerFactory { Settings = { ["Storage:Endpoint"] = "", ["Storage:Bucket"] = "" } };
@@ -1421,5 +1421,210 @@ public class StorageTests
         var id = Guid.NewGuid().ToString();
         await Ok(Send(_agent, _account, "run-job", new { CorrelationId = id, TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", DeadlineSeconds = 600, KeepDays = 0, Land = true, DiskBytes = 10 * GiB }));
         Assert.That(_factory.Market.Order(id)!.KeepDays, Is.EqualTo(0));
+    }
+
+    private string OutputOf(string account, DateTime storedAt, string archive = "output.tar", IReadOnlyList<OutputName>? names = null, params (string Path, string Text)[] files)
+    {
+        var id = Guid.NewGuid().ToString();
+        long offset = 512;
+        var listed = new List<OutputFile>();
+        var body = new System.Text.StringBuilder(new string('x', 512));
+        foreach (var (path, text) in files)
+        {
+            var bytes = System.Text.Encoding.UTF8.GetByteCount(text);
+            listed.Add(new OutputFile(path, bytes, archive == "output.tar" ? offset : null));
+            body.Append(text);
+            offset += bytes;
+        }
+        _factory.Market.Seed(new Windlet.Contracts.Model.Platform.Order
+        {
+            Id = id, AccountId = account, Size = "own", Image = "registry.test/team/finetune:1", Args = ["--epochs", "3"], Inputs = ["data/train.jsonl"], Currency = "EUR", DiskBytes = GiB,
+            Phase = OrderPhases.Ended, EndedAt = storedAt, OutputState = OutputStates.Stored, OutputAt = storedAt, OutputBytes = offset, OutputArchive = archive, QueuedAt = storedAt.AddMinutes(-5),
+            OutputFiles = listed, OutputFileCount = listed.Count, OutputNames = names ?? []
+        });
+        Store.PutAsync($"{account}/orders/{id}/{archive}", body.ToString()).GetAwaiter().GetResult();
+        return id;
+    }
+
+    private void Uploaded(string account, string key, string text, DateTime storedAt, string upload = "seed")
+    {
+        _factory.Accounting.Seed(account, key, System.Text.Encoding.UTF8.GetByteCount(text), storedAt, upload);
+        Store.PutAsync($"{account}/{key}", text).GetAwaiter().GetResult();
+    }
+
+    private async Task<List<JsonElement>> ModelsOf(string query = "")
+    {
+        var rows = new List<JsonElement>();
+        string? after = null;
+        do
+        {
+            var page = await Query(_agent, _account, $"get-models?limit=2{query}{(after is null ? "" : "&after=" + Uri.EscapeDataString(after))}");
+            rows.AddRange(page.GetProperty("models").EnumerateArray().Select(m => m.Clone()));
+            after = page.GetProperty("next").GetString();
+        } while (after is not null);
+        return rows;
+    }
+
+    private static string Prefix(JsonElement model) => model.GetProperty("model").GetString()!;
+
+    private static string[] Tags(JsonElement model) => model.GetProperty("tags").EnumerateArray().Select(t => t.GetString()!).ToArray();
+
+    [Test]
+    public async Task Get_models_lists_each_folder_that_holds_a_model_newest_first_a_page_at_a_time_and_nothing_else()
+    {
+        var at = DateTime.UtcNow.AddHours(-3);
+        var epochs = OutputOf(_account, at.AddHours(1), files: [("peft-epoch-1/adapter_config.json", "{}"), ("peft-epoch-1/adapter_model.safetensors", "w"), ("peft-epoch-2/adapter_config.json", "{}"), ("peft-epoch-3/adapter_config.json", "{}"), ("losses.json", "[]")]);
+        var couch = OutputOf(_account, at.AddHours(2), files: [("20261126-161634/checkpoint.pt", "w")]);
+        OutputOf(_account, at.AddHours(2.5), files: [("score.json", "{}")]);
+        Uploaded(_account, "models/synion/full154-epoch-3/config.json", "{}", at.AddMinutes(30), "upload-a");
+        Uploaded(_account, "models/synion/full154-epoch-3/results.md", "# 70%\n", at.AddHours(2.75), "upload-b");
+        Uploaded(_account, "models/synion/full154-epoch-3/model.safetensors", "w", at.AddMinutes(30), "upload-c");
+        Uploaded(_account, "models/notes/readme.txt", "x", at, "upload-d");
+        Uploaded(_account, "data/x/config.json", "{}", at.AddHours(2.9), "upload-e");
+        OutputOf(_other, at.AddHours(2.9), files: [("adapter_config.json", "{}")]);
+
+        var models = await ModelsOf();
+        Assert.Multiple(() =>
+        {
+            Assert.That(models.Select(Prefix), Is.EqualTo(new[] { $"orders/{couch}/20261126-161634/", $"orders/{epochs}/peft-epoch-1/", $"orders/{epochs}/peft-epoch-2/", $"orders/{epochs}/peft-epoch-3/", "models/synion/full154-epoch-3/" }),
+                "newest stored first, by prefix among one output's; a page of two at a time loses and repeats none; a scoring order, a folder outside models/ and another account's are not models");
+            var upload = models[^1];
+            Assert.That((upload.GetProperty("kind").GetString(), upload.GetProperty("order").ValueKind, upload.GetProperty("name").GetString(), upload.GetProperty("named").GetString(), upload.GetProperty("has_results").GetBoolean()),
+                Is.EqualTo(("upload", JsonValueKind.Null, "full154-epoch-3", "made", true)));
+            Assert.That(upload.GetProperty("stored_at").GetDateTime(), Is.EqualTo(at.AddMinutes(30)).Within(TimeSpan.FromSeconds(1)), "its first model file's, not its results' uploaded later");
+            Assert.That((models[1].GetProperty("kind").GetString(), models[1].GetProperty("order").GetString(), models[1].GetProperty("has_results").GetBoolean(), models[1].GetProperty("files_truncated").GetBoolean()),
+                Is.EqualTo(("order", epochs, false, false)));
+            Assert.That(models[1].GetProperty("expiry").GetString(), Is.EqualTo("platform"));
+        });
+        Assert.That((await _agent.GetAsync($"{Surface(_account)}/queries/get-models?after=nope")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That((await _agent.GetAsync($"{Surface(_account)}/queries/get-models?tag=Bad")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
+    [Test]
+    public async Task A_models_results_are_the_results_md_in_its_folder_for_either_kind_and_an_outputs_root_reads_its_orders_results()
+    {
+        var at = DateTime.UtcNow.AddHours(-1);
+        var epochs = OutputOf(_account, at, files: [("peft-epoch-1/adapter_config.json", "{}"), ("peft-epoch-1/results.md", "# Epoch 1 ✓\n"), ("peft-epoch-2/adapter_config.json", "{}")]);
+        var root = OutputOf(_account, at, files: [("adapter_config.json", "{}"), ("results.md", "# Run\n")]);
+        var packed = OutputOf(_account, at, archive: "output.tar.gz", files: [("adapter_config.json", "{}"), ("results.md", "# Packed\n")]);
+        Uploaded(_account, "models/team/x/adapter_config.json", "{}", at);
+        Uploaded(_account, "models/team/x/results.md", "# Uploaded\n", at);
+        Uploaded(_account, "models/team/bad/results.md", "ÿ", at);
+        _factory.Accounting.Seed(_account, "models/team/bad/results.md", 1, at);
+        Store.PutBytes($"{_account}/models/team/bad/results.md", [0xff]);
+
+        async Task<(string? Source, string? Markdown, string? Unread)> Results(string model)
+        {
+            var r = await Query(_agent, _account, $"get-model-results?model={Uri.EscapeDataString(model)}");
+            return (r.GetProperty("source").GetString(), r.GetProperty("markdown").GetString(), r.GetProperty("unread").GetString());
+        }
+        Assert.That(await Results($"orders/{epochs}/peft-epoch-1/"), Is.EqualTo(("run", "# Epoch 1 ✓\n", (string?)null)));
+        Assert.That(await Results($"orders/{epochs}/peft-epoch-2/"), Is.EqualTo(((string?)null, (string?)null, (string?)null)), "none is no error");
+        Assert.That(await Results("models/team/x/"), Is.EqualTo(("upload", "# Uploaded\n", (string?)null)));
+        Assert.That((await Results("models/team/bad/")).Unread, Is.EqualTo("its results.md is not valid UTF-8"));
+        Assert.That(await Results($"orders/{root}/"), Is.EqualTo(("run", "# Run\n", (string?)null)));
+        await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = root, Markdown = "## Set\n" }));
+        Assert.That(await Results($"orders/{root}/"), Is.EqualTo(("set", "## Set\n", (string?)null)), "at an output's root, its order's results set first");
+        Assert.That((await Results($"orders/{packed}/")).Unread, Does.Contain("output.tar.gz"), "an output stored whole is still listed and says why");
+        Assert.That((await ModelsOf()).Single(m => Prefix(m) == $"orders/{root}/").GetProperty("has_results").GetBoolean(), Is.True);
+
+        var missing = await _agent.GetAsync($"{Surface(_account)}/queries/get-model-results?model={Uri.EscapeDataString("models/team/none/")}");
+        Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That(await missing.Content.ReadAsStringAsync(), Does.Contain("MODEL_NOT_FOUND"));
+        Assert.That((await _otherAgent.GetAsync($"{Surface(_other)}/queries/get-model-results?model={Uri.EscapeDataString($"orders/{epochs}/peft-epoch-1/")}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
+    [Test]
+    public async Task Tags_go_on_either_kind_one_at_a_time_filter_get_models_and_a_folder_uploaded_again_starts_with_none()
+    {
+        var at = DateTime.UtcNow.AddHours(-1);
+        var order = OutputOf(_account, at, files: [("peft/adapter_config.json", "{}")]);
+        var trained = $"orders/{order}/peft/";
+        Uploaded(_account, "models/synion/x/config.json", "{}", at, "upload-a");
+        const string upload = "models/synion/x/";
+
+        var answers = await Task.WhenAll(Ok(Send(_agent, _account, "tag-model", new { Model = upload, Tag = "synion" })), Ok(Send(_agent, _account, "tag-model", new { Model = upload, Tag = "v5" })));
+        Assert.That(answers.Select(a => a.GetProperty("answer").GetProperty("model").GetString()), Is.All.EqualTo(upload));
+        await Ok(Send(_agent, _account, "tag-model", new { Model = trained, Tag = "synion" }));
+        await Ok(Send(_agent, _account, "tag-model", new { Model = trained, Tag = "synion" }));
+        Assert.That(Tags((await ModelsOf()).Single(m => Prefix(m) == upload)), Is.EqualTo(new[] { "synion", "v5" }), "two sent at once both hold");
+        Assert.That((await ModelsOf("&tag=v5")).Select(Prefix), Is.EqualTo(new[] { upload }));
+        Assert.That((await ModelsOf("&tag=synion")).Select(Prefix), Is.EquivalentTo(new[] { upload, trained }));
+
+        var untagged = await Ok(Send(_agent, _account, "untag-model", new { Model = upload, Tag = "v5" }));
+        Assert.That(untagged.GetProperty("answer").GetProperty("tags").EnumerateArray().Select(t => t.GetString()), Is.EqualTo(new[] { "synion" }));
+        await Ok(Send(_agent, _account, "untag-model", new { Model = upload, Tag = "never" }));
+
+        foreach (var bad in new[] { "Synion", "a=b", "a:b", new string('a', 33), "with space" })
+            Assert.That((await Refused(Send(_agent, _account, "tag-model", new { Model = upload, Tag = bad }))).Message, Does.StartWith("Tag:"), bad);
+        Assert.That((await Refused(Send(_agent, _account, "tag-model", new { Model = "models/synion/none/", Tag = "x" }))).Message, Does.StartWith("Model:"));
+        Assert.That((await Refused(Send(_agent, _account, "tag-model", new { Model = "models/synion/x", Tag = "x" }))).Message, Does.StartWith("Model:"));
+        Assert.That((await Refused(Send(_otherAgent, _other, "tag-model", new { Model = trained, Tag = "x" }))).Message, Does.StartWith("Model:"), "another account's model is none of this one's");
+        for (var i = 0; i < 15; i++) await Ok(Send(_agent, _account, "tag-model", new { Model = upload, Tag = $"t{i}" }));
+        Assert.That((await Refused(Send(_agent, _account, "tag-model", new { Model = upload, Tag = "seventeen" }))).Message, Does.StartWith("Tag:").And.Contain("16"));
+
+        _factory.Accounting.Seed(_account, "models/synion/x/config.json", 2, at.AddMinutes(5), "upload-b");
+        Assert.That(Tags((await ModelsOf()).Single(m => Prefix(m) == upload)), Is.Empty, "stored again, it is another model");
+        _factory.Market.Order(order)!.OutputState = OutputStates.Forgotten;
+        Assert.That((await ModelsOf()).Select(Prefix), Does.Not.Contain(trained), "a forgotten output's models leave the list, and their tags with them");
+    }
+
+    [Test]
+    public async Task Name_model_2_names_either_kind_by_its_prefix_and_1_names_the_folder_of_its_path_so_both_show_everywhere()
+    {
+        var at = DateTime.UtcNow.AddHours(-1);
+        var order = OutputOf(_account, at, files: [("peft/adapter_config.json", "{}"), ("peft/adapter_model.safetensors", "w")]);
+        var trained = $"orders/{order}/peft/";
+        Uploaded(_account, "models/team/x/adapter_config.json", "{}", at);
+        const string upload = "models/team/x/";
+        Task<JsonElement> NameV2(string model, string? name) => Ok(Send2(model, name));
+        Task<HttpResponseMessage> Send2(string model, string? name) =>
+            _agent.PostAsync($"{Surface(_account)}/commands", Testbed.Envelope("name-model", "name-model", new { Model = model, Name = name }, "name-model/2.0"));
+        async Task<(string, string)> Listed(string model) { var m = (await ModelsOf()).Single(r => Prefix(r) == model); return (m.GetProperty("name").GetString()!, m.GetProperty("named").GetString()!); }
+        async Task<(string?, string?)> FileName(string path)
+        {
+            var output = (await Query(_agent, _account, "get-storage?files_named=adapter_config.json,adapter_model.safetensors")).GetProperty("outputs").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order);
+            var file = output.GetProperty("files").EnumerateArray().Single(f => f.GetProperty("path").GetString() == path);
+            return (file.GetProperty("name").GetString(), file.GetProperty("named").GetString());
+        }
+
+        var made = await Listed(trained);
+        Assert.That(made, Is.EqualTo((made.Item1, "made")));
+        Assert.That(await Listed(upload), Is.EqualTo(("x", "made")), "an upload's made name is its folder's");
+
+        var answer = (await NameV2(upload, "  Synion full 154  ")).GetProperty("answer");
+        Assert.That((answer.GetProperty("model").GetString(), answer.GetProperty("name").GetString(), answer.GetProperty("named").GetString()), Is.EqualTo((upload, "Synion full 154", "own")));
+        Assert.That(await Listed(upload), Is.EqualTo(("Synion full 154", "own")));
+        await NameV2(trained, "Blog epoch 1");
+        Assert.That(await Listed(trained), Is.EqualTo(("Blog epoch 1", "own")));
+        Assert.That(await FileName("peft/adapter_model.safetensors"), Is.EqualTo(("Blog epoch 1", "own")), "each file of the folder shows its model's name");
+
+        await Ok(Send(_agent, _account, "name-model", new { Order = order, Path = "peft/adapter_config.json", Name = "Named by path" }));
+        Assert.That(await Listed(trained), Is.EqualTo(("Named by path", "own")), "1.0 names the folder of its path");
+        Assert.That(await FileName("peft/adapter_config.json"), Is.EqualTo(("Named by path", "own")));
+        await NameV2(trained, null);
+        Assert.That(await Listed(trained), Is.EqualTo(made), "given back, the name made for it");
+        Assert.That(await FileName("peft/adapter_config.json"), Is.EqualTo(((string?)made.Item1, (string?)"made")));
+        Assert.That((await Refused(Send2("models/team/none/", "x"))).Message, Does.StartWith("Model:"));
+        Assert.That((await Refused(Send2(upload, new string('a', 81)))).Message, Does.StartWith("Name:"));
+        Assert.That(_factory.Market.SentOf("set-job-output-name"), Is.Empty, "names are the account's now, not the market's");
+
+        var catalogue = (await Testbed.Json(await _agent.GetAsync($"{Surface(_account)}/commands"))).GetProperty("commands").EnumerateArray()
+            .Where(c => c.GetProperty("schema").GetString() == "name-model").ToDictionary(c => c.GetProperty("version").GetString()!, c => c.GetProperty("description").GetString()!);
+        Assert.That(catalogue.Keys, Is.EquivalentTo(new[] { "1.0", "2.0" }), "the catalogue lists both versions");
+        Assert.That(catalogue["1.0"], Does.Contain("Order").And.Contain("stays for clients that name by Order and Path"));
+        Assert.That(catalogue["2.0"], Does.Contain("by its prefix as get-models lists it"));
+    }
+
+    [Test]
+    public async Task A_name_given_before_names_moved_to_the_model_shows_on_its_folder_until_one_is_given_again()
+    {
+        var order = OutputOf(_account, DateTime.UtcNow.AddHours(-1), names: [new OutputName("peft/adapter_model.safetensors", "Old name")], files: [("peft/adapter_config.json", "{}"), ("peft/adapter_model.safetensors", "w")]);
+        var model = (await ModelsOf()).Single(m => Prefix(m) == $"orders/{order}/peft/");
+        Assert.That((model.GetProperty("name").GetString(), model.GetProperty("named").GetString()), Is.EqualTo(("Old name", "own")));
+        var file = (await Query(_agent, _account, "get-storage?files_named=adapter_config.json")).GetProperty("outputs").EnumerateArray().Single(o => o.GetProperty("order").GetString() == order).GetProperty("files")[0];
+        Assert.That((file.GetProperty("name").GetString(), file.GetProperty("named").GetString()), Is.EqualTo(("Old name", "own")), "the folder's name, from the file it was given to");
+        await _agent.PostAsync($"{Surface(_account)}/commands", Testbed.Envelope("name-model", "name-model", new { Model = $"orders/{order}/peft/" }, "name-model/2.0"));
+        Assert.That((await ModelsOf()).Single(m => Prefix(m) == $"orders/{order}/peft/").GetProperty("named").GetString(), Is.EqualTo("made"), "given back, it stands over the old one");
     }
 }

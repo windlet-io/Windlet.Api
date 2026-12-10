@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NameModel",
+  "description": "USE THIS TO NAME A MODEL: gives one of the account's models, by its prefix as get-models lists it (Model: trained here, orders/<order>/<folder>/, or uploaded under models/), a name of the person's, at most 80 characters (Windlet.Ui#276). Name left out or blank gives it back the name made for it: from its order, the input file it read, then each of its template's arguments set otherwise than the template's own; for an upload, its folder's name. get-models, and get-storage for each file of the folder, then give it this name, named own, or made. Recorded with the model's tags: a folder stored again is another model, with no name of its own. The 201's answer holds model, name and named. Refused, naming the field: a prefix that is none of the account's models, a name too long. name-model/1.0 names by Order and Path and records the same.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account: the route this is sent on, which the platform writes when it is left out." },
+    "Model": { "type": "string", "minLength": 1, "maxLength": 1100, "description": "The model: its prefix as get-models lists it, ending in /, such as orders/<order>/peft-epoch-1/ or models/team/x/." },
+    "Name": { "type": ["string", "null"], "maxLength": 200, "description": "The name, at most 80 characters once trimmed; left out, null or blank for the name made for it." }
+  },
+  "required": ["Model"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant"
+}

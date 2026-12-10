@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UntagModel",
+  "description": "USE THIS TO TAKE A TAG OFF A MODEL: removes one tag from one of the account's models, by its prefix as get-models lists it (Windlet.Ui#276). A tag it does not hold changes nothing. The 201's answer holds model and tags. Refused, naming the field: a prefix that is none of the account's models, a bad tag.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account: the route this is sent on, which the platform writes when it is left out." },
+    "Model": { "type": "string", "minLength": 1, "maxLength": 1100, "description": "The model: its prefix as get-models lists it, ending in /, such as orders/<order>/peft-epoch-1/ or models/team/x/." },
+    "Tag": { "type": "string", "maxLength": 64, "description": "The tag: 1 to 32 of a-z, 0-9, '.', '_' and '-'." }
+  },
+  "required": ["Model", "Tag"],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "tenant"
+}

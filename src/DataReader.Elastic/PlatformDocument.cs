@@ -150,6 +150,10 @@ internal sealed class PlatformDocument
     public DateTime? OutputAt { get; set; }
     public long? ObjectBytes { get; set; }
     public string? ObjectUpload { get; set; }
+    public string? ModelAnchor { get; set; }
+    public string? ModelTagsJson { get; set; }
+    public string? ModelName { get; set; }
+    public bool? ModelNamed { get; set; }
     public DateTime? StoredAt { get; set; }
     public int? KeepDays { get; set; }
     public DateTime? KeepUntil { get; set; }
@@ -216,6 +220,8 @@ internal static class DocTypes
     /// <summary>An account's own key for a model provider: id = model-key:&lt;provider&gt;, in the account's partition.</summary>
     public const string ModelKey = "ModelKey";
     public const string StorageObject = "StorageObject";
+    /// <summary>What an account said of one of its models (Windlet.Ui#276): id = model:&lt;SHA-256 of its prefix&gt;, the prefix in Name, in its partition.</summary>
+    public const string Model = "Model";
     /// <summary>A person in a workspace: id = member:&lt;person&gt;, in the workspace's partition.</summary>
     public const string Member = "Member";
     /// <summary>A workspace a person is in: id = membership:&lt;workspace&gt;, in the person's partition.</summary>

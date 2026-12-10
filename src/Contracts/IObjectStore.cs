@@ -33,7 +33,13 @@ public sealed record StoredObject(string Key, long Bytes, DateTime StoredAt, str
 /// What ran (Image, Args, Inputs) and the names people gave its files make each file's name (Windlet.Ui#252).
 /// </summary>
 public sealed record StoredOutput(string Order, long Bytes, IReadOnlyList<Model.Platform.OutputFile>? Files = null, bool FilesTruncated = false, DateTime? StoredAt = null, int? KeepDays = null, DateTime? KeepUntil = null,
-    string? Image = null, IReadOnlyList<string>? Args = null, IReadOnlyList<string>? Inputs = null, IReadOnlyList<Model.Platform.OutputName>? Names = null);
+    string? Image = null, IReadOnlyList<string>? Args = null, IReadOnlyList<string>? Inputs = null, IReadOnlyList<Model.Platform.OutputName>? Names = null, DateTime? ResultsSetAt = null);
+
+/// <summary>
+/// What an account said of one of its models (Windlet.Ui#276), a folder of its storage by its prefix: its tags and its own name, Named once one was set
+/// or given back. They hold for Anchor alone, the order or upload the folder was stored by: a folder stored again is another model.
+/// </summary>
+public sealed record ModelFact(string Model, string Anchor, IReadOnlyList<string> Tags, string? Name, bool Named);
 
 /// <summary>Something an account stores that may expire (Windlet.Ui#248), whichever account: an object by its Key or an order's output by its Order, with when it was stored and its own value of how long it is kept.</summary>
 public sealed record KeptItem(string Account, string? Key, string? Order, string Upload, DateTime StoredAt, int? KeepDays, DateTime? KeepUntil);
@@ -45,6 +51,8 @@ public interface IStorageStore
     Task<(bool Success, long ObjectBytes)> TryGetObjectBytesAsync(string tenantId);
     Task<(bool Success, long OrderBytes)> TryGetOrderBytesAsync(string tenantId);
     Task<(bool Success, IReadOnlyList<StoredOutput> Outputs)> TryListOutputsAsync(string tenantId, int limit);
+    /// <summary>Every fact the account holds of its models (Windlet.Ui#276), in no order.</summary>
+    Task<(bool Success, IReadOnlyList<ModelFact> Facts)> TryListModelFactsAsync(string tenantId);
     /// <summary>
     /// Across every account, what may expire (Windlet.Ui#248), at most <paramref name="most"/> objects and as many outputs, in no order: what holds a
     /// value of its own above 0 days or a moment, and what holds none and belongs to one of <paramref name="keeping"/> or, with

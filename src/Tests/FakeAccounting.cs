@@ -29,6 +29,7 @@ public sealed class FakeAccounting : IAccountStore
     private readonly List<CloudEventRequest> _sent = [];
     private readonly List<CloudEventRequest> _held = [];
     private readonly Dictionary<(string Account, string Key), StoredObject> _objects = new();
+    private readonly Dictionary<(string Account, string Model), ModelFact> _models = new();
     private readonly HashSet<string> _uploads = new(StringComparer.Ordinal);
     private readonly List<(string Account, string Order, string Reason)> _outputFailures = [];
     private readonly Dictionary<(string Workspace, string Person), WorkspaceMember> _members = [];
@@ -64,7 +65,15 @@ public sealed class FakeAccounting : IAccountStore
 
     public IReadOnlyList<(string Account, string Order, string Reason)> OutputFailures { get { lock (_gate) return _outputFailures.ToList(); } }
 
-    public void Seed(string account, string key, long bytes, DateTime? storedAt = null) { lock (_gate) _objects[(account, key)] = new StoredObject(key, bytes, storedAt ?? DateTime.UtcNow, "seed"); }
+    public void Seed(string account, string key, long bytes, DateTime? storedAt = null, string upload = "seed") { lock (_gate) _objects[(account, key)] = new StoredObject(key, bytes, storedAt ?? DateTime.UtcNow, upload); }
+
+    public IReadOnlyList<ModelFact> ModelFactsOf(string account) { lock (_gate) return _models.Where(m => m.Key.Account == account).Select(m => m.Value).ToList(); }
+
+    private ModelFact FactOf(JsonObject data)
+    {
+        var (account, model, anchor) = (Text(data, "TenantId")!, Text(data, "Model")!, Text(data, "Anchor")!);
+        return _models.TryGetValue((account, model), out var held) && held.Anchor == anchor ? held : new ModelFact(model, anchor, [], null, false);
+    }
 
     public IReadOnlyList<(string Account, StoredObject Object)> AllObjects() { lock (_gate) return _objects.Select(o => (o.Key.Account, o.Value)).ToList(); }
 
@@ -266,6 +275,26 @@ public sealed class FakeAccounting : IAccountStore
                     if (_objects.TryGetValue((Text(data, "TenantId")!, Text(data, "Key")!), out var kept) && kept.Upload == Text(data, "Upload"))
                         _objects[(Text(data, "TenantId")!, Text(data, "Key")!)] = kept with { KeepDays = data["Days"]?.GetValue<int>(), KeepUntil = Text(data, "Until") is { } until ? DateTime.Parse(until, null, System.Globalization.DateTimeStyles.AdjustToUniversal) : null };
                     break;
+                case "add-model-tag":
+                {
+                    var fact = FactOf(data);
+                    if (_accounts.TryGetValue(Text(data, "TenantId")!, out var tagging) && tagging.ClosedAt is null && !fact.Tags.Contains(Text(data, "Tag")!) && fact.Tags.Count < 16)
+                        _models[(tagging.Id, fact.Model)] = fact with { Tags = fact.Tags.Append(Text(data, "Tag")!).Order(StringComparer.Ordinal).ToList() };
+                    break;
+                }
+                case "remove-model-tag":
+                {
+                    var fact = FactOf(data);
+                    if (fact.Tags.Contains(Text(data, "Tag")!)) _models[(Text(data, "TenantId")!, fact.Model)] = fact with { Tags = fact.Tags.Where(t => t != Text(data, "Tag")).ToList() };
+                    break;
+                }
+                case "set-model-name":
+                {
+                    var fact = FactOf(data);
+                    if (_accounts.TryGetValue(Text(data, "TenantId")!, out var naming) && naming.ClosedAt is null)
+                        _models[(naming.Id, fact.Model)] = fact with { Name = Text(data, "Name"), Named = true };
+                    break;
+                }
                 case "record-object-deleted":
                     if (_objects.TryGetValue((Text(data, "TenantId")!, Text(data, "Key")!), out var current) && current.Upload == Text(data, "Upload")) _objects.Remove((Text(data, "TenantId")!, Text(data, "Key")!));
                     break;

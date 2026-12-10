@@ -102,12 +102,34 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
             {
                 var files = ElasticMarketStore.OutputFilesOf(d.OutputFilesJson);
                 return new StoredOutput(d.Id, d.OutputBytes ?? 0, files, d.OutputFilesTruncated == true || files.Count < d.OutputFileCount, Utc(d.OutputAt ?? d.EndedAt), d.KeepDays, Utc(d.KeepUntil),
-                    d.Image, ElasticMarketStore.Parse<List<string>>(d.ArgsJson), ElasticMarketStore.Parse<List<string>>(d.InputsJson), ElasticMarketStore.OutputNamesOf(d.OutputNamesJson));
+                    d.Image, ElasticMarketStore.Parse<List<string>>(d.ArgsJson), ElasticMarketStore.Parse<List<string>>(d.InputsJson), ElasticMarketStore.OutputNamesOf(d.OutputNamesJson), Utc(d.ResultsSetAt));
             }).ToList());
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "The outputs search failed");
+            return (false, []);
+        }
+    }
+
+    public async Task<(bool Success, IReadOnlyList<ModelFact> Facts)> TryListModelFactsAsync(string tenantId)
+    {
+        try
+        {
+            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(Window)
+                .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Model)))));
+            if (!response.IsValidResponse)
+            {
+                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
+                logger.LogError("The model facts search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+                return (false, []);
+            }
+            return (true, response.Hits.Select(h => h.Source).OfType<PlatformDocument>().Where(d => d.Name is { Length: > 0 } && d.ModelAnchor is { Length: > 0 })
+                .Select(d => new ModelFact(d.Name!, d.ModelAnchor!, ElasticMarketStore.Parse<List<string>>(d.ModelTagsJson) ?? [], d.ModelName, d.ModelNamed == true)).ToList());
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The model facts search failed");
             return (false, []);
         }
     }

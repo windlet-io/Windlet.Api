@@ -1,0 +1,149 @@
+using Windlet.Contracts;
+using Windlet.Contracts.Model.Platform;
+using Windlet.Services.Platform;
+
+namespace Windlet.Services.Storage;
+
+/// <summary>
+/// An account's models (Windlet.Ui#276): a folder of its storage that directly holds a marker file, each by its prefix ending in /. Trained here, a folder
+/// of an order's stored output (orders/&lt;order&gt;/ for its root); uploaded, a folder under models/. The markers are a PEFT adapter's or a model's own
+/// config, and the file each of the platform's servers loads; an uploaded folder counts by its results.md too. Its tags and name are what the account
+/// said of it for the order or upload it was stored by (its anchor: for an upload, the upload of its first marker stored), so a folder stored again is
+/// another model.
+/// </summary>
+public static class Models
+{
+    public const string UploadsPrefix = "models/";
+    public const string Order = "order";
+    public const string Upload = "upload";
+    public const int TagsMost = 16;
+    public const int ModelMaxLength = 1100;
+
+    /// <summary>The most objects under models/ read to list them, a page of the store at a time.</summary>
+    public const int UploadsReadMost = 100_000;
+
+    /// <summary>The most stored outputs read for their models, as many as the store answers at once.</summary>
+    public const int OutputsMost = 10_000;
+
+    private const int PageMost = 1000;
+
+    private static readonly string[] OwnMarkers = ["adapter_config.json", "config.json"];
+
+    private static readonly System.Text.RegularExpressions.Regex TagPattern = new("^[a-z0-9._-]{1,32}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    public static bool IsTag(string? tag) => tag is not null && TagPattern.IsMatch(tag);
+
+    public const string TagRule = "1 to 32 of a-z, 0-9, '.', '_' and '-', such as synion, v5 or candidate";
+
+    public static IReadOnlySet<string> MarkersOf(StackCatalogue catalogue) =>
+        OwnMarkers.Concat(catalogue.Servers.Select(s => s.Loads)).Where(m => m is { Length: > 0 }).ToHashSet(StringComparer.Ordinal);
+
+    public sealed record Listed(
+        string Model, string Kind, string? Order, string Anchor, string Folder, string Name, string Named, IReadOnlyList<string> Tags,
+        DateTime StoredAt, DateTime? ExpiresAt, string Expiry, bool HasResults, bool FilesTruncated);
+
+    public static string FolderOf(string path) => path[..(path.LastIndexOf('/') + 1)];
+
+    private static string FileOf(string path) => path[(path.LastIndexOf('/') + 1)..];
+
+    public static string OfOutput(string order, string folder) => $"{ObjectKeys.OrdersPrefix}{order}/{folder}";
+
+    /// <summary>A model's prefix as one is sent: relative, ending in /, with no backslash, control character, or empty, . or .. part.</summary>
+    public static bool IsModel(string? model) =>
+        model is { Length: > 1 and <= ModelMaxLength } && model.EndsWith('/') && !model.Contains('\\') && !model.Any(char.IsControl)
+        && model[..^1].Split('/').All(segment => segment is not ("" or "." or ".."));
+
+    public static ModelFact? FactOf(IReadOnlyDictionary<string, ModelFact> facts, string model, string anchor) =>
+        facts.TryGetValue(model, out var fact) && fact.Anchor == anchor ? fact : null;
+
+    public static Dictionary<string, ModelFact> ByModel(IEnumerable<ModelFact> facts) =>
+        facts.GroupBy(f => f.Model, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
+
+    /// <summary>
+    /// The name of a folder of an order's output: the one the account gave its model, else one a person gave a file of it with name-model before names
+    /// moved to the model (a marker's first), else the one made from its order.
+    /// </summary>
+    public static (string Name, string Named) NameOf(StoredOutput output, string folder, ModelFact? fact, IReadOnlySet<string> markers, StackCatalogue catalogue)
+    {
+        if (fact is { Named: true }) return fact.Name is { } own ? (own, ModelNames.Own) : (Made(output, catalogue), ModelNames.Made);
+        var earlier = (output.Names ?? []).Where(n => FolderOf(n.Path) == folder).OrderBy(n => markers.Contains(FileOf(n.Path)) ? 0 : 1).ThenBy(n => n.Path, StringComparer.Ordinal).FirstOrDefault();
+        return earlier is not null ? (earlier.Name, ModelNames.Own) : (Made(output, catalogue), ModelNames.Made);
+    }
+
+    private static string Made(StoredOutput output, StackCatalogue catalogue) => ModelNames.MadeOf(output.Order, output.Image, output.Args ?? [], output.Inputs ?? [], catalogue);
+
+    public static (string Name, string Named) NameOfUpload(string model, ModelFact? fact) =>
+        fact is { Named: true, Name: { } own } ? (own, ModelNames.Own) : (model.TrimEnd('/')[(model.TrimEnd('/').LastIndexOf('/') + 1)..], ModelNames.Made);
+
+    /// <summary>The account's models, newest stored first and by prefix among the same instant, or false when the store could not be read.</summary>
+    public static async Task<(bool Read, List<Listed> Models)> ListAsync(string tenant, IStorageStore storage, StorageExpiry.Defaults keep, StackCatalogue catalogue)
+    {
+        var (outputsRead, outputs) = await storage.TryListOutputsAsync(tenant, OutputsMost);
+        var (factsRead, factList) = await storage.TryListModelFactsAsync(tenant);
+        var (uploadsRead, uploads) = await UploadsAsync(storage, tenant);
+        if (!outputsRead || !factsRead || !uploadsRead) return (false, []);
+        var facts = ByModel(factList);
+        var markers = MarkersOf(catalogue);
+        var listed = new List<Listed>();
+        foreach (var output in outputs)
+        {
+            var files = output.Files ?? [];
+            var expiry = StorageExpiry.Of(output, keep);
+            foreach (var folder in files.Where(f => markers.Contains(FileOf(f.Path))).Select(f => FolderOf(f.Path)).Distinct(StringComparer.Ordinal))
+            {
+                var model = OfOutput(output.Order, folder);
+                var fact = FactOf(facts, model, output.Order);
+                var (name, named) = NameOf(output, folder, fact, markers, catalogue);
+                var results = files.Any(f => f.Path == folder + ObjectKeys.ResultsName) || folder.Length == 0 && output.ResultsSetAt is not null;
+                listed.Add(new Listed(model, Order, output.Order, output.Order, folder, name, named, fact?.Tags ?? [], output.StoredAt ?? DateTime.MinValue, expiry.At, expiry.By, results, output.FilesTruncated));
+            }
+        }
+        var uploadMarkers = markers.Append(ObjectKeys.ResultsName).ToHashSet(StringComparer.Ordinal);
+        foreach (var folder in uploads.GroupBy(o => FolderOf(o.Key), StringComparer.Ordinal))
+        {
+            if (folder.Where(o => uploadMarkers.Contains(FileOf(o.Key))).OrderBy(o => o.StoredAt).ThenBy(o => o.Key, StringComparer.Ordinal).FirstOrDefault() is not { } first) continue;
+            var fact = FactOf(facts, folder.Key, first.Upload);
+            var (name, named) = NameOfUpload(folder.Key, fact);
+            var expiry = StorageExpiry.Of(first, keep);
+            listed.Add(new Listed(folder.Key, Upload, null, first.Upload, folder.Key, name, named, fact?.Tags ?? [], first.StoredAt, expiry.At, expiry.By,
+                folder.Any(o => FileOf(o.Key) == ObjectKeys.ResultsName), false));
+        }
+        return (true, listed.OrderByDescending(m => m.StoredAt).ThenBy(m => m.Model, StringComparer.Ordinal).ToList());
+    }
+
+    private static async Task<(bool Read, List<StoredObject> Objects)> UploadsAsync(IStorageStore storage, string tenant)
+    {
+        var all = new List<StoredObject>();
+        string? after = null;
+        while (all.Count < UploadsReadMost)
+        {
+            var (read, page) = await storage.TryListObjectsAsync(tenant, UploadsPrefix, after, PageMost);
+            if (!read) return (false, []);
+            all.AddRange(page);
+            if (page.Count < PageMost) break;
+            after = page[^1].Key;
+        }
+        return (true, all);
+    }
+
+    /// <summary>The model a prefix names among the account's, or null when it holds none of that prefix.</summary>
+    public static async Task<(bool Read, Listed? Model)> FindAsync(string tenant, string model, IStorageStore storage, StorageExpiry.Defaults keep, StackCatalogue catalogue)
+    {
+        var (read, models) = await ListAsync(tenant, storage, keep, catalogue);
+        return (read, read ? models.FirstOrDefault(m => m.Model == model) : null);
+    }
+
+    /// <summary>The cursor of a row of get-models: when it was stored and its prefix, which the order of the list is by.</summary>
+    public static string CursorOf(Listed model) => $"{model.StoredAt:O}|{model.Model}";
+
+    public static bool After(Listed model, string cursor)
+    {
+        var bar = cursor.IndexOf('|');
+        if (bar < 0 || !DateTime.TryParse(cursor[..bar], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at)) return true;
+        var prefix = cursor[(bar + 1)..];
+        return model.StoredAt < at || model.StoredAt == at && string.CompareOrdinal(model.Model, prefix) > 0;
+    }
+
+    public static bool IsCursor(string cursor) =>
+        cursor.IndexOf('|') is > 0 and var bar && DateTime.TryParse(cursor[..bar], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out _);
+}

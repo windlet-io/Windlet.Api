@@ -19,9 +19,9 @@ public static class PageContextQueries
     public sealed record PageView(string Name, string? Order, string? Node, string? Tab);
 
     public const string Overview = "overview", Order = "order", Bill = "bill", Account = "account", Nodes = "nodes", Node = "node", NodeKeys = "node-keys", Activate = "activate", Playground = "playground",
-        Storage = "storage", Members = "members", Workspaces = "workspaces";
+        Models = "models", Storage = "storage", Members = "members", Workspaces = "workspaces";
 
-    private static readonly string[] Views = [Overview, Order, Bill, Account, Nodes, Node, NodeKeys, Activate, Playground, Storage, Members, Workspaces];
+    private static readonly string[] Views = [Overview, Order, Bill, Account, Nodes, Node, NodeKeys, Activate, Playground, Models, Storage, Members, Workspaces];
 
     /// <summary>The site's tabs on each page, the one it opens on first (Windlet.Ui's Tabs).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Tabs = new Dictionary<string, string[]>
@@ -47,6 +47,7 @@ public static class PageContextQueries
         [NodeKeys] = [],
         [Activate] = [],
         [Playground] = ["train-on-your-data", "run-a-model"],
+        [Models] = ["train-on-your-data", "serve-a-model"],
         [Storage] = ["train-on-your-data", "land-results-as-they-come"],
         [Members] = ["own-a-workspace", "work-in-a-workspace"],
         [Workspaces] = ["open-a-workspace", "work-in-a-workspace"]
@@ -66,6 +67,7 @@ public static class PageContextQueries
         ("All machines", "host", "The machines the account hosts, each node's state and whether it takes orders."),
         ("A machine", "host/nodes/{node}", "One node: its state, its devices and the workloads on it."),
         ("Bring a machine on", "host/keys", "Registers a machine as a node and manages its key, shown once."),
+        ("Models", "models", "Every model the account holds, the newest first, trained by an order or uploaded under models/: its results.md, its tags and its name."),
         ("Storage", "storage", "The account's files and its orders' kept outputs: upload a file, see what each holds and how long it is kept."),
         ("Bill", "bill", "What the account spent, its spending cap and the usage of each order; cash and invoices where the host charges."),
         ("Account", "account", "Tabs Details (#details, the account and how they sign in), Agent (#agent, their agents' keys), Console (#console, their own OpenAI key) and Settings (#settings)."),
@@ -181,6 +183,7 @@ public static class PageContextQueries
             NodeKeys => NodeKeysPage(profile),
             Activate => ActivatePage(),
             Playground => await PlaygroundPage(read),
+            Models => Listed("Models", [ReadOf("get-models", [], "The account's models, the newest first, with their tags and names."), ReadOf("get-model-results", [], "One model's results.md, by its model prefix.")]),
             Storage => Listed("Storage", [ReadOf("get-storage", [], "The account's files and kept outputs, with what each holds."), ReadOf("list-expiring-storage", [], "What is kept until when, the soonest first.")]),
             Members => Text(profile?["kind"]) != "individual"
                 ? Listed("Members", [ReadOf("list-workspace-members", [], "The workspace's people and their roles, and the invitations it sent that still wait for an answer.")])

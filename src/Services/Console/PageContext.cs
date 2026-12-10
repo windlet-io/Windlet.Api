@@ -15,7 +15,7 @@ public static class PageContext
     private const int MaxId = 64;
 
     private static readonly Regex Route = new(
-        @"^/accounts/(?<account>[^/#?]+)(?:/(?<page>bill|account|activate|host/keys|host|playground|storage|members|workspaces)|/host/nodes/(?<node>[^/#?]+)|/orders/(?<order>[^/#?]+))?/?(?:#(?<tab>[a-z-]{1,32}))?$",
+        @"^/accounts/(?<account>[^/#?]+)(?:/(?<page>bill|account|activate|host/keys|host|playground|models|storage|members|workspaces)|/host/nodes/(?<node>[^/#?]+)|/orders/(?<order>[^/#?]+))?/?(?:#(?<tab>[a-z-]{1,32}))?$",
         RegexOptions.CultureInvariant);
 
     public const string NoPage = "The person is not on a page of this account, so there is no page to read; site still names every page of it.";
@@ -37,6 +37,7 @@ public static class PageContext
                 "host" => PageContextQueries.Nodes,
                 "host/keys" => PageContextQueries.NodeKeys,
                 "playground" => PageContextQueries.Playground,
+                "models" => PageContextQueries.Models,
                 "storage" => PageContextQueries.Storage,
                 "members" => PageContextQueries.Members,
                 "workspaces" => PageContextQueries.Workspaces,
