@@ -397,8 +397,10 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
     {
         var account = Text(data, "TenantId")!;
         var order = await OrderOfAccountAsync(account, Text(data, "Order")!);
+        if (order.Output == OutputStates.Forgotten) await ForgetModelResultsAsync(request, account, order.Id);
         if (order.Output != OutputStates.Stored)
             throw new InvalidPayloadException($"Order: its output is {order.Output}, so there is nothing to delete. get-job-output says which orders hold one.", new { field = "Order", state = order.Output });
+        await ForgetModelResultsAsync(request, account, order.Id);
         await objects.DeleteAsync(ObjectKeys.OutputKey(order));
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "forget-job-output", new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = account });
         var forgotten = await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Forgotten }), Within);
@@ -654,11 +656,16 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             return;
         }
         var order = await OrderOfAccountAsync(account, orderId!);
-        if (order.Output == OutputStates.Forgotten) return;
+        if (order.Output == OutputStates.Forgotten)
+        {
+            await ForgetModelResultsAsync(request, account, order.Id);
+            return;
+        }
         if (order.Output != OutputStates.Stored)
             throw new InvalidPayloadException($"Order: its output is {order.Output}, so nothing is left to expire.", new { field = "Order", state = order.Output });
         var (due, _) = StorageExpiry.OfOutput(order, defaults);
         if (due is null || due > now) throw new CommandRefusedException(NotDue, $"Order: its output is kept {(due is null ? "until it is deleted" : $"until {due:O}")}; nothing expired.", new { field = "Order", expires_at = due });
+        await ForgetModelResultsAsync(request, account, order.Id);
         await objects.DeleteAsync(ObjectKeys.OutputKey(order));
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "expire-job-output", new JsonObject
         {

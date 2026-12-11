@@ -1644,6 +1644,12 @@ public class StorageTests
         Assert.That((await Refused(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = opened.GetProperty("upload").GetString() }))).Message, Does.Contain("not stored"), "forgotten while its upload was open");
         Assert.That(Store.Has($"{_account}/orders/{late}/peft/results.md"), Is.False);
 
+        var left = OutputOf(_account, at, files: [("peft/adapter_config.json", "{}")]);
+        await Upload($"orders/{left}/peft/results.md", "# Left\n");
+        _factory.Market.Order(left)!.OutputState = OutputStates.Forgotten;
+        Assert.That((await Refused(Send(_agent, _account, "forget-job-output", new { TenantId = _account, Order = left }))).Message, Does.StartWith("Order:"));
+        Assert.That(Store.Has($"{_account}/orders/{left}/peft/results.md"), Is.False, "a forget sent again clears what a failed one left");
+
         var nested = OutputOf(_account, at, files: [("a/b/adapter_config.json", "{}")]);
         await Upload($"orders/{nested}/a/b/results.md", "# First\n");
         await Upload($"orders/{nested}/a/b/results.md", "# Second\n");
