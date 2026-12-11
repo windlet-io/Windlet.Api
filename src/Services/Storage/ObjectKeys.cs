@@ -23,7 +23,14 @@ public static partial class ObjectKeys
     [GeneratedRegex(@"^orders/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/\z")]
     private static partial Regex OrderPrefix();
 
-    public static string? Refusal(string? key, string field)
+    [GeneratedRegex(@"^orders/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/(.+/)results\.md\z")]
+    private static partial Regex ModelResultsPattern();
+
+    /// <summary>The order and folder of a results.md uploaded into a folder of an order's output that holds a model, the one key under orders/ an account writes (Windlet.Ui#276).</summary>
+    public static (string Order, string Folder)? ModelResultsOf(string? key) =>
+        key is not null && ModelResultsPattern().Match(key) is { Success: true } m ? (m.Groups[1].Value, m.Groups[2].Value) : null;
+
+    public static string? Refusal(string? key, string field, bool modelResults = false)
     {
         if (string.IsNullOrEmpty(key)) return $"{field}: name the object's key, such as data/train.csv.";
         if (Encoding.UTF8.GetByteCount(key) > MaxBytes) return $"{field}: a key is at most {MaxBytes} bytes.";
@@ -34,7 +41,9 @@ public static partial class ObjectKeys
         if (segments.Length > MaxSegments) return $"{field}: a key has at most {MaxSegments} segments.";
         if (segments.Any(s => s.Length == 0)) return $"{field}: a key has no empty segment (//).";
         if (segments.Any(s => s is "." or "..")) return $"{field}: a key has no . or .. segment.";
-        if (key.StartsWith(OrdersPrefix, StringComparison.Ordinal)) return $"{field}: {OrdersPrefix} is the platform's, where an order's output is kept; name your own keys elsewhere.";
+        if (key.StartsWith(OrdersPrefix, StringComparison.Ordinal))
+            return modelResults && ModelResultsOf(key) is not null ? null
+                : $"{field}: {OrdersPrefix} is the platform's, where an order's output is kept; name your own keys elsewhere." + (modelResults ? $" Only a model's results are yours to put there: {OrdersPrefix}<order>/<the model's folder>/{ResultsName}." : "");
         return null;
     }
 

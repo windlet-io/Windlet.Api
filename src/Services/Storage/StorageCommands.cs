@@ -133,11 +133,12 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
     {
         var account = Text(data, "TenantId")!;
         var key = Text(data, "Key");
-        if (ObjectKeys.Refusal(key, "Key") is { } refused) throw new InvalidPayloadException(refused, new { field = "Key" });
+        if (ObjectKeys.Refusal(key, "Key", modelResults: true) is { } refused) throw new InvalidPayloadException(refused, new { field = "Key" });
         var bytes = Whole(data, "Bytes");
         var single = Text(data, "Shape") == "single";
         int? keepDays = data["KeepDays"] is JsonValue keep && keep.TryGetValue<double>(out var days) ? (int)days : null;
         await EnsureOpenAsync(account);
+        if (ObjectKeys.ModelResultsOf(key) is var (order, folder)) await EnsureModelOfOutputAsync(account, order, folder, bytes);
         var urlSeconds = await RoomForAsync(account, key!, bytes);
 
         var upload = UploadRecord.NewId();
@@ -168,6 +169,23 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         }
         await objects.PutAsync(UploadRecord.KeyOf(account, upload), record.ToJson());
         answers.PutPlain(request.Id, answer);
+    }
+
+    /// <summary>
+    /// A results.md is uploaded under orders/ only into a folder of the account's stored output that holds a model, and only as results, at most 256 KiB
+    /// (Windlet.Ui#276): get-model-results reads it before the order's, so a model trained here says which of an order's models was scored.
+    /// </summary>
+    private async Task EnsureModelOfOutputAsync(string account, string orderId, string folder, long bytes)
+    {
+        var order = await OrderOfAccountAsync(account, orderId);
+        if (order.Output != OutputStates.Stored)
+            throw new InvalidPayloadException($"Key: order {order.Id}'s output is {order.Output}, not stored, so it holds no model to put results beside.", new { field = "Key", output = order.Output });
+        var model = Models.OfOutput(order.Id, folder);
+        var (read, found, cut) = await Models.FindAsync(account, model, storage, await KeepDefaultsAsync(account), catalogue);
+        if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
+        if (found is null) throw new InvalidPayloadException($"Key: {model} is not one of order {order.Id}'s models, so it takes no {ObjectKeys.ResultsName}: {Models.NoModel(model, cut)}", new { field = "Key" });
+        if (bytes > ObjectKeys.ResultsMaxBytes)
+            throw new InvalidPayloadException($"Bytes: a model's {ObjectKeys.ResultsName} under {ObjectKeys.OrdersPrefix} is at most 256 KiB ({ObjectKeys.ResultsMaxBytes} bytes); this is {bytes}.", new { field = "Bytes", bytes });
     }
 
     /// <summary>Whether the account may open one more upload of these bytes: its open uploads, its quota, what the key holds now. The answer is how long a url lasts.</summary>
@@ -308,7 +326,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         List<StoredObject> targets;
         if (key is not null)
         {
-            if (ObjectKeys.Refusal(key, "Key") is { } refused) throw new InvalidPayloadException(refused, new { field = "Key" });
+            if (ObjectKeys.Refusal(key, "Key", modelResults: true) is { } refused) throw new InvalidPayloadException(refused, new { field = "Key" });
             var (read, held) = await storage.TryGetObjectAsync(account, key);
             if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
             if (held is null) throw new InvalidPayloadException($"Key: no object {key} is stored. get-storage lists them.", new { field = "Key" });

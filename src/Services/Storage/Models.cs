@@ -24,7 +24,7 @@ public static class Models
     public static int Counted(IEnumerable<string> tags) => tags.Count(t => t != HiddenTag);
     public const int ModelMaxLength = 1100;
 
-    /// <summary>The most objects under models/ read to list them, a page of the store at a time.</summary>
+    /// <summary>The most objects under models/, and of the results.md uploaded under orders/, read to list them, a page of the store at a time.</summary>
     public const int UploadsReadMost = 100_000;
 
     /// <summary>The most stored outputs read for their models: one more is asked to know there are more, within the most the store answers at once.</summary>
@@ -92,8 +92,10 @@ public static class Models
     public static async Task<(bool Read, List<Listed> Models, bool Cut)> ListAsync(string tenant, IStorageStore storage, StorageExpiry.Defaults keep, StackCatalogue catalogue)
     {
         var (outputsRead, outputs) = await storage.TryListOutputsAsync(tenant, OutputsMost + 1);
-        var (uploadsRead, uploads, uploadsCut) = await UploadsAsync(storage, tenant);
-        if (!outputsRead || !uploadsRead) return (false, [], false);
+        var (uploadsRead, uploads, uploadsCut) = await UploadsAsync(storage, tenant, UploadsPrefix);
+        var (resultsRead, uploadedResults, _) = await UploadsAsync(storage, tenant, ObjectKeys.OrdersPrefix);
+        if (!outputsRead || !uploadsRead || !resultsRead) return (false, [], false);
+        var resultsOwn = uploadedResults.Where(o => o.Bytes > 0 && ObjectKeys.ModelResultsOf(o.Key) is not null).Select(o => FolderOf(o.Key)).ToHashSet(StringComparer.Ordinal);
         var outputsCut = outputs.Count > OutputsMost;
         var markers = MarkersOf(catalogue);
         var trained = outputs.Take(OutputsMost)
@@ -114,7 +116,7 @@ public static class Models
             var model = OfOutput(output.Order, folder);
             var fact = FactOf(facts, model, output.Order);
             var (name, named) = NameOf(output, folder, fact, markers, catalogue);
-            var results = files.Any(f => f.Bytes > 0 && (f.Path == folder + ObjectKeys.ResultsName || f.Path == ObjectKeys.ResultsName)) || output.ResultsSetAt is not null;
+            var results = files.Any(f => f.Bytes > 0 && (f.Path == folder + ObjectKeys.ResultsName || f.Path == ObjectKeys.ResultsName)) || output.ResultsSetAt is not null || resultsOwn.Contains(model);
             listed.Add(new Listed(model, Order, output.Order, output.Order, null, folder, name, named, fact?.Tags ?? [], output.StoredAt ?? DateTime.MinValue, expiry.At, expiry.By, results, output.FilesTruncated));
         }
         foreach (var (folder, first) in uploaded)
@@ -128,13 +130,13 @@ public static class Models
         return (true, listed.OrderByDescending(m => m.StoredAt).ThenBy(m => m.Model, StringComparer.Ordinal).ToList(), outputsCut || uploadsCut);
     }
 
-    private static async Task<(bool Read, List<StoredObject> Objects, bool Cut)> UploadsAsync(IStorageStore storage, string tenant)
+    private static async Task<(bool Read, List<StoredObject> Objects, bool Cut)> UploadsAsync(IStorageStore storage, string tenant, string prefix)
     {
         var all = new List<StoredObject>();
         string? after = null;
         while (true)
         {
-            var (read, page) = await storage.TryListObjectsAsync(tenant, UploadsPrefix, after, Math.Min(PageMost, UploadsReadMost + 1 - all.Count));
+            var (read, page) = await storage.TryListObjectsAsync(tenant, prefix, after, Math.Min(PageMost, UploadsReadMost + 1 - all.Count));
             if (!read) return (false, [], false);
             all.AddRange(page);
             if (all.Count > UploadsReadMost) return (true, all.Take(UploadsReadMost).ToList(), true);

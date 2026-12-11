@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "DeleteObjects",
-  "description": "USE THIS WHEN THE ACCOUNT WANTS TO FREE STORAGE: deletes one stored object by Key, or every object under a Prefix that ends in /. Never under orders/: an order's output is deleted with forget-job-output. An order already queued that names a deleted key fails at its fetch. Name Key or Prefix, not both.",
+  "description": "USE THIS WHEN THE ACCOUNT WANTS TO FREE STORAGE: deletes one stored object by Key, or every object under a Prefix that ends in /. Never under orders/, but for a model's results.md uploaded there by Key: an order's output is deleted with forget-job-output. An order already queued that names a deleted key fails at its fetch. Name Key or Prefix, not both.",
   "type": "object",
   "properties": {
     "TenantId": {

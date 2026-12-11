@@ -509,7 +509,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-model-results",
             Version: "1.0",
-            Description: "A model's results (Windlet.Ui#276), a Markdown write-up of what it was found to do: the results.md in its folder, as get-models lists it. A model trained here with no results.md of its own in a folder of its output reads its order's results, as get-order-results gives them, so results set on an order show on each of its models. markdown, and source: run (the results.md an order's job left in that folder of its output, read first for a model not at its root), set (results set on its order with set-order-results, with set_at, read before the run's at the root), order (the results.md the run left at its output's root, for a model in a folder of it) or upload (the results.md uploaded into the folder). Both null when it has none, which is no error. unread says why a results.md is not read: over 256 KiB, an output.tar.gz stored before a file could be read alone, or not valid UTF-8, its order's for one read from its output's root. A page shows it as get-order-results' Markdown, its images by a relative path only of the model's own folder for run and upload, of its order's output for set and order. Parameters: model (its prefix, as get-models gives it). MODEL_NOT_FOUND for a prefix that is none of the account's models.",
+            Description: "A model's results (Windlet.Ui#276), a Markdown write-up of what it was found to do: the results.md in its folder, as get-models lists it. A model trained here in a folder of its output reads first a results.md uploaded into that folder (request-upload with Key orders/<order>/<folder>/results.md), then the one its run left there. With no results.md of its own it in a folder of its output reads its order's results, as get-order-results gives them, so results set on an order show on each of its models. markdown, and source: run (the results.md an order's job left in that folder of its output, read first for a model not at its root), set (results set on its order with set-order-results, with set_at, read before the run's at the root), order (the results.md the run left at its output's root, for a model in a folder of it) or upload (the results.md uploaded into the folder, read first). Both null when it has none, which is no error. unread says why a results.md is not read: over 256 KiB, an output.tar.gz stored before a file could be read alone, or not valid UTF-8, its order's for one read from its output's root. A page shows it as get-order-results' Markdown, its images by a relative path only of the model's own folder for run and upload (of its order's output, for a model trained here), of its order's output for set and order. Parameters: model (its prefix, as get-models gives it). MODEL_NOT_FOUND for a prefix that is none of the account's models.",
             ParametersSchema: """
                 {
                   "description": "A model's results.",
@@ -547,6 +547,13 @@ public static class StorageQueries
                     var (orderRead, order) = await market.TryGetOrderAsync(model.Order!);
                     if (!orderRead) return Unreadable("order");
                     if (order is null || !string.Equals(order.AccountId, tenant, StringComparison.Ordinal)) return QueryResult.Missing("MODEL_NOT_FOUND", $"The account holds no model {prefix}. get-models lists them.");
+                    if (model.Folder.Length > 0)
+                    {
+                        var (uploadRead, upload) = await storage.TryGetObjectAsync(tenant, model.Model + ObjectKeys.ResultsName);
+                        if (!uploadRead) return Unreadable("storage");
+                        if (await UploadResultsAsync(tenant, upload, objects) is var (uploaded, why) && (uploaded is not null || why is not null))
+                            return QueryResult.Ok(new { model = model.Model, source = uploaded is null ? null : "upload", markdown = uploaded, set_at = (DateTime?)null, unread = why });
+                    }
                     if (model.Folder.Length > 0 && await RunResultsAsync(order, objects, model.Folder) is var (own, ownUnread) && (own is not null || ownUnread is not null))
                         return QueryResult.Ok(new { model = model.Model, source = own is null ? null : "run", markdown = own, set_at = (DateTime?)null, unread = ownUnread });
                     if (order.ResultsSetAt is { } setAt && await objects.GetAsync(ObjectKeys.ResultsKey(tenant, order.Id)) is { } set)

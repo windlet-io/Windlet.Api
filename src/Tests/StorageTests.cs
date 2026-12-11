@@ -1591,6 +1591,51 @@ public class StorageTests
     }
 
     [Test]
+    public async Task A_results_md_uploaded_into_a_trained_models_folder_is_read_before_its_runs_and_its_orders_and_only_there_under_orders()
+    {
+        var at = DateTime.UtcNow.AddHours(-1);
+        var order = OutputOf(_account, at, files: [("peft/adapter_config.json", "{}"), ("peft-epoch-1/adapter_config.json", "{}"), ("peft-epoch-1/results.md", "# Run\n"), ("peft-epoch-2/adapter_config.json", "{}"), ("adapter_config.json", "{}")]);
+        var others = OutputOf(_other, at, files: [("peft/adapter_config.json", "{}")]);
+        await Ok(Send(_agent, _account, "set-order-results", new { TenantId = _account, Order = order, Markdown = "## Order\n" }));
+
+        async Task Upload(string key, string text)
+        {
+            var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = key, Bytes = System.Text.Encoding.UTF8.GetByteCount(text) }))).GetProperty("answer");
+            await Store.PutAsync(Stage(answer), text);
+            await Ok(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = answer.GetProperty("upload").GetString() }));
+        }
+        async Task<(string? Source, string? Markdown)> Results(string model)
+        {
+            var r = await Query(_agent, _account, $"get-model-results?model={Uri.EscapeDataString(model)}");
+            return (r.GetProperty("source").GetString(), r.GetProperty("markdown").GetString());
+        }
+        async Task<string> Refusal(string key, long bytes = 10) => (await Refused(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = key, Bytes = bytes }))).Message;
+
+        await Upload($"orders/{order}/peft-epoch-1/results.md", "## Scored: epoch 1\n");
+        await Upload($"orders/{order}/peft/results.md", "## Scored: best\n");
+        Assert.That(await Results($"orders/{order}/peft-epoch-1/"), Is.EqualTo(("upload", "## Scored: epoch 1\n")), "before the results.md its run left in the folder");
+        Assert.That(await Results($"orders/{order}/peft/"), Is.EqualTo(("upload", "## Scored: best\n")), "before its order's");
+        Assert.That(await Results($"orders/{order}/peft-epoch-2/"), Is.EqualTo(("set", "## Order\n")), "another of the order's models keeps its order's");
+        Assert.That((await ModelsOf()).Where(m => Prefix(m).StartsWith($"orders/{order}/")).Select(Prefix), Is.EquivalentTo(new[] { $"orders/{order}/", $"orders/{order}/peft/", $"orders/{order}/peft-epoch-1/", $"orders/{order}/peft-epoch-2/" }), "no model of its own");
+
+        Assert.That(await Refusal($"orders/{order}/results.md"), Does.Contain("platform's").And.Contain("<the model's folder>/results.md"), "the root's results are set on the order");
+        Assert.That(await Refusal($"orders/{order}/peft/adapter_config.json"), Does.Contain("platform's"), "nothing but results.md");
+        Assert.That(await Refusal($"orders/{order}/notes/results.md"), Does.StartWith("Key:").And.Contain("not one of"), "beside a model only");
+        Assert.That(await Refusal($"orders/{others}/peft/results.md"), Does.StartWith("Order:"), "another account's order");
+        Assert.That(await Refusal($"orders/{order}/peft-epoch-2/results.md", ObjectKeys.ResultsMaxBytes + 1), Does.StartWith("Bytes:"));
+
+        await Ok(Send(_agent, _account, "delete-objects", new { TenantId = _account, Key = $"orders/{order}/peft-epoch-1/results.md" }));
+        Assert.That(await Results($"orders/{order}/peft-epoch-1/"), Is.EqualTo(("run", "# Run\n")), "deleted, its run's show again");
+
+        var bare = OutputOf(_account, at, files: [("peft/adapter_config.json", "{}")]);
+        Assert.That((await ModelsOf()).Single(m => Prefix(m) == $"orders/{bare}/peft/").GetProperty("has_results").GetBoolean(), Is.False);
+        await Upload($"orders/{bare}/peft/results.md", "## Bare\n");
+        Assert.That((await ModelsOf()).Single(m => Prefix(m) == $"orders/{bare}/peft/").GetProperty("has_results").GetBoolean(), Is.True);
+        await Ok(Send(_agent, _account, "forget-job-output", new { TenantId = _account, Order = bare }));
+        Assert.That(await Refusal($"orders/{bare}/peft/results.md"), Does.StartWith("Key:").And.Contain("not stored"), "an output forgotten holds no model");
+    }
+
+    [Test]
     public async Task The_fake_Accounting_refuses_a_model_command_for_an_anchor_stored_before_the_one_held_while_that_one_still_holds_as_the_aggregate_does()
     {
         var accounting = _factory.Accounting;
