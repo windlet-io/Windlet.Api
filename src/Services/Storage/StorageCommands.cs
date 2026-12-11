@@ -138,7 +138,13 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var single = Text(data, "Shape") == "single";
         int? keepDays = data["KeepDays"] is JsonValue keep && keep.TryGetValue<double>(out var days) ? (int)days : null;
         await EnsureOpenAsync(account);
-        if (ObjectKeys.ModelResultsOf(key) is var (order, folder)) await EnsureModelOfOutputAsync(account, order, folder, bytes);
+        if (ObjectKeys.ModelResultsOf(key) is var (order, folder))
+        {
+            if (keepDays is > 0)
+                throw new InvalidPayloadException($"KeepDays: a model's {ObjectKeys.ResultsName} under {ObjectKeys.OrdersPrefix} is kept as long as its order's output, and deleted with it; leave KeepDays out.", new { field = "KeepDays" });
+            keepDays = 0;
+            await EnsureModelOfOutputAsync(account, order, folder, bytes);
+        }
         var urlSeconds = await RoomForAsync(account, key!, bytes);
 
         var upload = UploadRecord.NewId();
@@ -227,7 +233,11 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var objectKey = ObjectKeys.Stored(account, record.Key);
         if (record.CompletedAt is null)
         {
-            try { await EnsureOpenAsync(account); }
+            try
+            {
+                await EnsureOpenAsync(account);
+                if (ObjectKeys.ModelResultsOf(record.Key) is var (order, folder)) await EnsureModelOfOutputAsync(account, order, folder, record.Bytes);
+            }
             catch (InvalidPayloadException)
             {
                 await DiscardAsync(account, upload, record);
@@ -390,9 +400,20 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (order.Output != OutputStates.Stored)
             throw new InvalidPayloadException($"Order: its output is {order.Output}, so there is nothing to delete. get-job-output says which orders hold one.", new { field = "Order", state = order.Output });
         await objects.DeleteAsync(ObjectKeys.OutputKey(order));
+        await ForgetModelResultsAsync(request, account, order.Id);
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "forget-job-output", new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = account });
         if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Forgotten }), Within))
             throw new PlatformUnavailableException("The output is deleted but its order does not say so yet: read get-job-output in a moment.");
+    }
+
+    /// <summary>The results.md uploaded beside an output's models go with it, so none is left holding the quota for a model no longer listed (Windlet.Ui#276).</summary>
+    private async Task ForgetModelResultsAsync(CloudEventRequest request, string account, string order)
+    {
+        foreach (var held in (await ListAllAsync(account, $"{ObjectKeys.OrdersPrefix}{order}/")).Where(o => ObjectKeys.ModelResultsOf(o.Key) is not null))
+        {
+            await objects.DeleteAsync(ObjectKeys.Stored(account, held.Key));
+            await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-object-deleted", new JsonObject { ["TenantId"] = account, ["Key"] = held.Key, ["Upload"] = held.Upload });
+        }
     }
 
     private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, true);
@@ -637,6 +658,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var (due, _) = StorageExpiry.OfOutput(order, defaults);
         if (due is null || due > now) throw new CommandRefusedException(NotDue, $"Order: its output is kept {(due is null ? "until it is deleted" : $"until {due:O}")}; nothing expired.", new { field = "Order", expires_at = due });
         await objects.DeleteAsync(ObjectKeys.OutputKey(order));
+        await ForgetModelResultsAsync(request, account, order.Id);
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "expire-job-output", new JsonObject
         {
             ["CorrelationId"] = order.Id, ["TenantId"] = account, ["Reason"] = StorageExpiry.Reason((order.OutputAt ?? order.EndedAt)!.Value, order.KeepDays, order.KeepUntil, defaults)

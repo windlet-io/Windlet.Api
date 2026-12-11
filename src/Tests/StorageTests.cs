@@ -1631,8 +1631,26 @@ public class StorageTests
         Assert.That((await ModelsOf()).Single(m => Prefix(m) == $"orders/{bare}/peft/").GetProperty("has_results").GetBoolean(), Is.False);
         await Upload($"orders/{bare}/peft/results.md", "## Bare\n");
         Assert.That((await ModelsOf()).Single(m => Prefix(m) == $"orders/{bare}/peft/").GetProperty("has_results").GetBoolean(), Is.True);
+        Assert.That((await Query(_agent, _account, $"get-object-url?key={Uri.EscapeDataString($"orders/{bare}/peft/results.md")}")).GetProperty("url").GetString(), Is.Not.Empty, "read as any object of the account");
         await Ok(Send(_agent, _account, "forget-job-output", new { TenantId = _account, Order = bare }));
+        Assert.That(Store.Has($"{_account}/orders/{bare}/peft/results.md"), Is.False, "forgotten with its output");
+        Assert.That((await Query(_agent, _account, $"get-storage?prefix={Uri.EscapeDataString($"orders/{bare}/")}")).GetProperty("objects").GetArrayLength(), Is.EqualTo(0), "and no longer counted");
         Assert.That(await Refusal($"orders/{bare}/peft/results.md"), Does.StartWith("Key:").And.Contain("not stored"), "an output forgotten holds no model");
+
+        var late = OutputOf(_account, at, files: [("peft/adapter_config.json", "{}")]);
+        var opened = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = $"orders/{late}/peft/results.md", Bytes = 5 }))).GetProperty("answer");
+        await Ok(Send(_agent, _account, "forget-job-output", new { TenantId = _account, Order = late }));
+        await Store.PutAsync(Stage(opened), "# Late");
+        Assert.That((await Refused(Send(_agent, _account, "complete-upload", new { TenantId = _account, Upload = opened.GetProperty("upload").GetString() }))).Message, Does.Contain("not stored"), "forgotten while its upload was open");
+        Assert.That(Store.Has($"{_account}/orders/{late}/peft/results.md"), Is.False);
+
+        var nested = OutputOf(_account, at, files: [("a/b/adapter_config.json", "{}")]);
+        await Upload($"orders/{nested}/a/b/results.md", "# First\n");
+        await Upload($"orders/{nested}/a/b/results.md", "# Second\n");
+        Assert.That(await Results($"orders/{nested}/a/b/"), Is.EqualTo(("upload", "# Second\n")), "a folder in a folder, replaced as any key is");
+        Assert.That(Expiry((await Query(_agent, _account, $"get-storage?prefix={Uri.EscapeDataString($"orders/{nested}/")}")).GetProperty("objects")[0]), Is.EqualTo(((string?)null, "own")), "kept as long as its output");
+        Assert.That((await Refused(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = $"orders/{nested}/a/b/results.md", Bytes = 5, KeepDays = 3 }))).Message, Does.StartWith("KeepDays:"));
+        Assert.That((await Refused(Send(_agent, _account, "delete-objects", new { TenantId = _account, Prefix = $"orders/{nested}/a/b/" }))).Message, Does.Contain("platform's"), "by its Key only");
     }
 
     [Test]

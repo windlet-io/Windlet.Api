@@ -233,7 +233,7 @@ public static class StorageQueries
             {
                 var key = QueryParameters.Get(p, "key");
                 if (key is null) return QueryResult.Error("INVALID_PARAMETER", "key is required: an object's key as get-storage lists it.");
-                if (ObjectKeys.Refusal(key, "key") is { } refused) return QueryResult.Error("INVALID_PARAMETER", refused);
+                if (ObjectKeys.Refusal(key, "key", modelResults: true) is { } refused) return QueryResult.Error("INVALID_PARAMETER", refused);
                 var (platformRead, _, urlSeconds) = await PlatformAsync();
                 var (read, held) = await storage.TryGetObjectAsync(tenant, key);
                 if (!platformRead || !read) return Unreadable("object");
