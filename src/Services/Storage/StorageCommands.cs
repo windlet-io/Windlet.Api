@@ -400,10 +400,10 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (order.Output != OutputStates.Stored)
             throw new InvalidPayloadException($"Order: its output is {order.Output}, so there is nothing to delete. get-job-output says which orders hold one.", new { field = "Order", state = order.Output });
         await objects.DeleteAsync(ObjectKeys.OutputKey(order));
-        await ForgetModelResultsAsync(request, account, order.Id);
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "forget-job-output", new JsonObject { ["CorrelationId"] = order.Id, ["TenantId"] = account });
-        if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Forgotten }), Within))
-            throw new PlatformUnavailableException("The output is deleted but its order does not say so yet: read get-job-output in a moment.");
+        var forgotten = await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Forgotten }), Within);
+        await ForgetModelResultsAsync(request, account, order.Id);
+        if (!forgotten) throw new PlatformUnavailableException("The output is deleted but its order does not say so yet: read get-job-output in a moment.");
     }
 
     /// <summary>The results.md uploaded beside an output's models go with it, so none is left holding the quota for a model no longer listed (Windlet.Ui#276).</summary>
@@ -494,6 +494,8 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             var (read, held) = await storage.TryGetObjectAsync(account, key);
             if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
             if (held is null) throw new InvalidPayloadException($"Key: no object {key} is stored. get-storage lists them.", new { field = "Key" });
+            if (ObjectKeys.ModelResultsOf(key) is not null)
+                throw new InvalidPayloadException($"Key: a model's {ObjectKeys.ResultsName} under {ObjectKeys.OrdersPrefix} is kept as long as its order's output and deleted with it; set the output's expiry with Order.", new { field = "Key" });
             await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "set-object-keep",
                 new JsonObject { ["TenantId"] = account, ["Key"] = key, ["Upload"] = held.Upload, ["Days"] = days, ["Until"] = at?.ToString("O") });
             if (!await Settle.UntilAsync(async () => (await storage.TryGetObjectAsync(account, key)) is (true, { } o) && (o.Upload != held.Upload || Same(o.KeepDays, o.KeepUntil, days, at)), Within))
@@ -658,13 +660,13 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var (due, _) = StorageExpiry.OfOutput(order, defaults);
         if (due is null || due > now) throw new CommandRefusedException(NotDue, $"Order: its output is kept {(due is null ? "until it is deleted" : $"until {due:O}")}; nothing expired.", new { field = "Order", expires_at = due });
         await objects.DeleteAsync(ObjectKeys.OutputKey(order));
-        await ForgetModelResultsAsync(request, account, order.Id);
         await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "expire-job-output", new JsonObject
         {
             ["CorrelationId"] = order.Id, ["TenantId"] = account, ["Reason"] = StorageExpiry.Reason((order.OutputAt ?? order.EndedAt)!.Value, order.KeepDays, order.KeepUntil, defaults)
         });
-        if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Forgotten }), Within))
-            throw new PlatformUnavailableException("The output is deleted but its order does not say so yet: read get-job-output in a moment.");
+        var forgotten = await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(order.Id)) is (true, { OutputState: OutputStates.Forgotten }), Within);
+        await ForgetModelResultsAsync(request, account, order.Id);
+        if (!forgotten) throw new PlatformUnavailableException("The output is deleted but its order does not say so yet: read get-job-output in a moment.");
     }
 
     private static bool IsNode(JsonObject data) => Text(data, CommandSender.KindField) == CommandSender.Node;

@@ -1651,6 +1651,7 @@ public class StorageTests
         Assert.That(Expiry((await Query(_agent, _account, $"get-storage?prefix={Uri.EscapeDataString($"orders/{nested}/")}")).GetProperty("objects")[0]), Is.EqualTo(((string?)null, "own")), "kept as long as its output");
         Assert.That((await Refused(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = $"orders/{nested}/a/b/results.md", Bytes = 5, KeepDays = 3 }))).Message, Does.StartWith("KeepDays:"));
         Assert.That((await Refused(Send(_agent, _account, "delete-objects", new { TenantId = _account, Prefix = $"orders/{nested}/a/b/" }))).Message, Does.Contain("platform's"), "by its Key only");
+        Assert.That((await Refused(Send(_agent, _account, "set-expiry", new { TenantId = _account, Key = $"orders/{nested}/a/b/results.md", Until = "deleted" }))).Message, Does.Contain("set the output's expiry"));
     }
 
     [Test]
