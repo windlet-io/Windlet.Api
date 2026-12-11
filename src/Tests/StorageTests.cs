@@ -1545,6 +1545,9 @@ public class StorageTests
         var packed = OutputOf(_account, at, archive: "output.tar.gz", files: [("peft-epoch-1/adapter_config.json", "{}"), ("results.md", "# Packed\n")]);
         var large = OutputOf(_account, at, files: [("peft-epoch-1/adapter_config.json", "{}"), ("results.md", new string('x', ObjectKeys.ResultsMaxBytes + 1))]);
         var empty = OutputOf(_account, at, files: [("peft-epoch-1/adapter_config.json", "{}"), ("results.md", "")]);
+        var ownEmpty = OutputOf(_account, at, files: [("peft-epoch-1/adapter_config.json", "{}"), ("peft-epoch-1/results.md", ""), ("results.md", "# Root\n")]);
+        Uploaded(_account, "models/team/blank/config.json", "{}", at);
+        Uploaded(_account, "models/team/blank/results.md", "", at);
         var ownLarge = OutputOf(_account, at, files: [("peft-epoch-1/adapter_config.json", "{}"), ("peft-epoch-1/results.md", new string('x', ObjectKeys.ResultsMaxBytes + 1)), ("results.md", "# Run\n")]);
 
         async Task<(string? Source, string? Markdown)> Results(string model)
@@ -1561,7 +1564,13 @@ public class StorageTests
         var tooLarge = (await Query(_agent, _account, $"get-model-results?model={Uri.EscapeDataString($"orders/{large}/peft-epoch-1/")}")).GetProperty("unread").GetString();
         Assert.That(tooLarge, Does.StartWith("its order's results.md is "));
         Assert.That(await Results($"orders/{empty}/peft-epoch-1/"), Is.EqualTo(((string?)null, (string?)null)));
-        Assert.That(Has(await ModelsOf(), $"orders/{empty}/peft-epoch-1/"), Is.False, "an empty results.md is none, as get-model-results reads it");
+        var listed = await ModelsOf();
+        Assert.That(Has(listed, $"orders/{empty}/peft-epoch-1/"), Is.False, "an empty results.md is none, as get-model-results reads it");
+        Assert.That(Has(listed, "models/team/blank/"), Is.False, "an empty uploaded results.md too");
+        Assert.That(await Results("models/team/blank/"), Is.EqualTo(((string?)null, (string?)null)));
+        Assert.That(await Results($"orders/{ownEmpty}/peft-epoch-1/"), Is.EqualTo(("order", "# Root\n")), "an empty results.md of its own is none, so its order's show");
+        Assert.That(Has(listed, $"orders/{ownEmpty}/peft-epoch-1/"), Is.True);
+        Assert.That((Has(listed, $"orders/{large}/peft-epoch-1/"), Has(listed, $"orders/{ownLarge}/peft-epoch-1/")), Is.EqualTo((true, true)), "results not read still count, unread saying why");
         var before = await ModelsOf();
         Assert.That((Has(before, $"orders/{epochs}/peft-epoch-2/"), Has(before, $"orders/{bare}/peft-epoch-1/")), Is.EqualTo((true, false)));
 

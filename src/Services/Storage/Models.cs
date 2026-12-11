@@ -123,7 +123,7 @@ public static class Models
             var (name, named) = NameOfUpload(folder.Key, fact);
             var expiry = StorageExpiry.Of(first, keep);
             listed.Add(new Listed(folder.Key, Upload, null, first.Upload, first.Key, folder.Key, name, named, fact?.Tags ?? [], first.StoredAt, expiry.At, expiry.By,
-                folder.Any(o => FileOf(o.Key) == ObjectKeys.ResultsName), false));
+                folder.Any(o => o.Bytes > 0 && FileOf(o.Key) == ObjectKeys.ResultsName), false));
         }
         return (true, listed.OrderByDescending(m => m.StoredAt).ThenBy(m => m.Model, StringComparer.Ordinal).ToList(), outputsCut || uploadsCut);
     }
