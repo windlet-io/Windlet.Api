@@ -186,7 +186,10 @@ send("forget", {"Issue": ISSUE, "MemoryId": second, "Reason": "The correction wa
 eventually("the corrected memory live again", lambda: recalled(workspace, issue=ISSUE) == [(first, "live")])
 if (dict(recalled(workspace, status="all", issue=ISSUE)).get(second)) != "forgotten":
     fail("the forgotten memory does not read forgotten")
-print("ok: a correction supersedes, what cannot be recorded is told back by its field, and a forgotten correction brings the memory back")
+gone = [m for m in ask("recall-memories", workspace, status="forgotten", issue=ISSUE)["memories"] if m["memory_id"] == second]
+if not gone or gone[0]["content"] is not None or not gone[0]["reason"]:
+    fail(f"a forgotten memory keeps why it went and serves no content: {gone}")
+print("ok: a correction supersedes, what cannot be recorded is told back by its field, and a forgotten correction brings the memory back without its content")
 
 # 4. Each change heard on the workspace's stream, never its content.
 def told():
