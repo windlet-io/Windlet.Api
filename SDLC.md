@@ -1,6 +1,6 @@
 # How Windlet is built and shipped
 
-> The one lifecycle of Windlet: Windlet.Accounting, Windlet.Market, Windlet.Fleet, Windlet.Synchroniser, Windlet.Telemetry, Windlet.Api,
+> The one lifecycle of Windlet: Windlet.Accounting, Windlet.Market, Windlet.Fleet, Windlet.Memorising, Windlet.Synchroniser, Windlet.Telemetry, Windlet.Api,
 > Windlet.ProcessManagers, Windlet.Ui, Windlet.Ui.Admin, Windlet.Node and Windlet.Gateway, and
 > Windlet's part of DotQuant.Iac. No other repository has an `SDLC.md`: each holds only its own design and build rules,
 > in `.github/instructions/general.instructions.md`, and points here. It lives in Windlet.Api with what it relies on —
@@ -98,7 +98,7 @@
 
 ## 3. Build — tests first, in a fixed order
 
-- Across repositories, in the order a change ships in: Windlet.Accounting, Windlet.Market and Windlet.Fleet (the command, the aggregate, the event) →
+- Across repositories, in the order a change ships in: Windlet.Accounting, Windlet.Market, Windlet.Fleet and Windlet.Memorising (the command, the aggregate, the event) →
   Windlet.Synchroniser (the fold, the document, what the change stream tells) and Windlet.Telemetry (the readings it keeps) →
   Windlet.Api (the schema, the gate, the query, the recipe) → Windlet.ProcessManagers (what decides when, through the
   API) → Windlet.Ui and Windlet.Ui.Admin (what the pages read and send) and Windlet.Node (what the node reads and reports). Within a
@@ -207,7 +207,7 @@
 
 ## The repositories this applies to
 
-`Windlet.Accounting`, `Windlet.Market`, `Windlet.Fleet`, `Windlet.Synchroniser`, `Windlet.Telemetry`, `Windlet.Api`, `Windlet.ProcessManagers`,
+`Windlet.Accounting`, `Windlet.Market`, `Windlet.Fleet`, `Windlet.Memorising`, `Windlet.Synchroniser`, `Windlet.Telemetry`, `Windlet.Api`, `Windlet.ProcessManagers`,
 `Windlet.Ui`, `Windlet.Ui.Admin`, `Windlet.Node`, `Windlet.Gateway` (all under
 `Amarcode-Studios`), cloned side by side by `testbed/setup-workspace.ps1`. `DotQuant.Iac` (shared with DotQuant and
 Sudio) holds the deployment under `upcloud/windlet`; its image pull requests are merged by `testbed/deploy-prod.sh`.

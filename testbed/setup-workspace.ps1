@@ -8,7 +8,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 # the clone's own transport when it is amarcode-studios', else over https.
 $origin = (git -C (Split-Path -Parent $PSScriptRoot) remote get-url origin) -replace 'Windlet\.Api(\.git)?$', ''
 if ($origin -notmatch '^(https://([^@/]+@)?git\.dotquant\.io(:443)?|ssh://git@git\.dotquant\.io:2222)/amarcode-studios/$') { $origin = 'https://git.dotquant.io/amarcode-studios/' }
-foreach ($repo in 'Windlet.Accounting', 'Windlet.Market', 'Windlet.Fleet', 'Windlet.Synchroniser', 'Windlet.Telemetry', 'Windlet.ProcessManagers', 'Windlet.Ui', 'Windlet.Ui.Admin', 'Windlet.Node', 'Windlet.Gateway') {
+foreach ($repo in 'Windlet.Accounting', 'Windlet.Market', 'Windlet.Fleet', 'Windlet.Memorising', 'Windlet.Synchroniser', 'Windlet.Telemetry', 'Windlet.ProcessManagers', 'Windlet.Ui', 'Windlet.Ui.Admin', 'Windlet.Node', 'Windlet.Gateway') {
     $dir = Join-Path $root $repo
     if (Test-Path (Join-Path $dir '.git')) { Write-Host "$repo is there"; continue }
     git clone "$origin$repo.git" $dir
@@ -19,9 +19,9 @@ $claude = Join-Path $root 'CLAUDE.md'
 @'
 # CLAUDE.md
 
-This folder is a Windlet workspace: Windlet.Accounting, Windlet.Market, Windlet.Fleet, Windlet.Synchroniser, Windlet.Telemetry, Windlet.ProcessManagers,
+This folder is a Windlet workspace: Windlet.Accounting, Windlet.Market, Windlet.Fleet, Windlet.Memorising, Windlet.Synchroniser, Windlet.Telemetry, Windlet.ProcessManagers,
 Windlet.Api, Windlet.Ui, Windlet.Ui.Admin, Windlet.Node and Windlet.Gateway side by side.
-How a change gets from a requirement to windlet.io is `Windlet.Api/SDLC.md`, the one lifecycle of the eleven repositories; the
+How a change gets from a requirement to windlet.io is `Windlet.Api/SDLC.md`, the one lifecycle of the twelve repositories; the
 flow, the kinds of component (processing component, process manager, projector, edge, relay) and what an event may record are
 `Windlet.Api/ARCHITECTURE.md`, which every design and implementation adheres to, read before designing anything or giving any
 component a new job, and raised with the owner when a spec conflicts with it; the local testbed is `Windlet.Api/TESTBED.md`;

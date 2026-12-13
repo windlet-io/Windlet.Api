@@ -49,10 +49,10 @@ cannot wait for a read model. Anything else that looks like one of them follows 
 
 Every backend component of Windlet is exactly ONE of the kinds below, never two. These are the rules DotQuant and Sudio
 run on (DotQuant's workspace rules, `DotQuant.ProcessManagers`, `Synion.ProcessManagers`, `Synion.Synchroniser`), held
-here for the eleven Windlet repositories. Before a component takes on a new job, name its kind and check the job belongs
+here for the twelve Windlet repositories. Before a component takes on a new job, name its kind and check the job belongs
 to it; if it does not, the job is another component's.
 
-## Processing component (Windlet.Accounting, Windlet.Market, Windlet.Fleet)
+## Processing component (Windlet.Accounting, Windlet.Market, Windlet.Fleet, Windlet.Memorising)
 
 A processing component owns the WORK.
 

@@ -30,6 +30,8 @@ $Components = [ordered]@{
                       Cmd = 'dotnet run' }
     market       = @{ Dir = "$WindletRoot\Windlet.Market\src\Host"; Port = 0; Queue = 'sbq-windlet-market'; Match = 'Windlet\.Market\\src\\Host\\bin\\Debug\\[^\\]+\\Host\.exe"?\s*$'
                       Cmd = 'dotnet run' }
+    memorising   = @{ Dir = "$WindletRoot\Windlet.Memorising"; Port = 0; Queue = 'sbq-windlet-memorising'; Match = 'Windlet\.Memorising\\target\\debug\\windlet-memorising\.exe"?\s*$'
+                      Cmd = 'set EVENTSTORE_LINK=esdb://admin:changeit@127.0.0.1:2113?tls=false&& set BUS_LINK=amqp://127.0.0.1&& cargo run -p windlet-memorising' }
     synchroniser = @{ Dir = "$WindletRoot\Windlet.Synchroniser\src\Synchroniser"; Port = 5185; Match = 'Windlet\.Synchroniser\\src\\Synchroniser\\bin\\Debug\\[^\\]+\\Synchroniser\.exe"?\s*$'
                       Cmd = 'dotnet run' }
     telemetry    = @{ Dir = "$WindletRoot\Windlet.Telemetry\src\Host"; Port = 0; Queue = 'windlet-telemetry'; Match = 'Windlet\.Telemetry\\src\\Host\\bin\\Debug\\[^\\]+\\Host\.exe"?\s*$'
@@ -49,7 +51,7 @@ $Components = [ordered]@{
 # logs-windlet data stream, where the admin Logs page reads them, and publishes a copy to the broker for the API to tell live.
 # A component's name on the store is windlet.io's: windlet-<its name>. The batch delay is a second, so a line shows a second after.
 $LogCollector = 'http://127.0.0.1:5195'
-$ShipsLogs = @('accounting', 'market', 'synchroniser', 'telemetry', 'api', 'market-pm')
+$ShipsLogs = @('accounting', 'market', 'memorising', 'synchroniser', 'telemetry', 'api', 'market-pm')
 $LogsUser = 'windlet-logs'
 # The testbed broker's own user for the collector, never a real credential: it may only write to the platform logs exchange.
 $LogsPassword = 'windlet-logs-testbed'
