@@ -187,6 +187,7 @@ public class StorageTests
         Assert.That(await MessageOf($"orders/{order}/output.tar"), Does.Not.Contain("path ="), "the archive is not a file of it");
         Assert.That(await MessageOf($"orders/{order}/output.tar.gz"), Does.Not.Contain("path ="));
         Assert.That(await MessageOf($"orders/{order}/results.md"), Does.Not.Contain("path ="), "the order's results are get-order-results'");
+        Assert.That(await MessageOf($"orders/{order}/peft/results.md"), Does.Contain($"get-job-output with order = {order} and path = peft/results.md"), "a model's results not uploaded may still be a file of the output");
     }
 
     [Test]

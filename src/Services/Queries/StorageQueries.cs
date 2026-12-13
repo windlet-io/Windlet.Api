@@ -238,7 +238,7 @@ public static class StorageQueries
                 var (platformRead, _, urlSeconds) = await PlatformAsync();
                 var (read, held) = await storage.TryGetObjectAsync(tenant, key);
                 if (!platformRead || !read) return Unreadable("object");
-                if (held is null) return QueryResult.Missing("OBJECT_NOT_FOUND", $"The account holds no object {key}. get-storage lists them.");
+                if (held is null) return QueryResult.Missing("OBJECT_NOT_FOUND", $"The account holds no object {key}. get-storage lists them." + (ObjectKeys.ModelResultsOf(key) is var (resultsOrder, folder) ? $" A results.md the run wrote is a file of its output: get-job-output with order = {resultsOrder.ToLowerInvariant()} and path = {folder}{ObjectKeys.ResultsName}." : ""));
                 var expires = TimeSpan.FromSeconds(urlSeconds);
                 return QueryResult.Credential(new { key, bytes = held.Bytes, url = objects.PresignGet(ObjectKeys.Stored(tenant, key), expires), expires_at = DateTime.UtcNow + expires });
             }));
