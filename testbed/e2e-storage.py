@@ -500,7 +500,7 @@ def kept(key):
     return next((o for o in query(owner, "get-storage?prefix=keep/", owner_key)[1].get("objects", []) if o["key"] == key), None)
 
 
-stored_short = eventually("the short-lived object listed", lambda: kept("keep/short.bin"))
+stored_short = eventually("the short-lived object listed with its own expiry", lambda: (o := kept("keep/short.bin")) and o.get("expiry") == "own" and o)
 if stored_short.get("expiry") != "own" or not stored_short.get("expires_at", "").startswith(
         (datetime.datetime.fromisoformat(stored_short["stored_at"].replace("Z", "+00:00")) + datetime.timedelta(days=30)).strftime("%Y-%m-%d")):
     fail(f"an upload's KeepDays is not its own expiry: {stored_short}")
