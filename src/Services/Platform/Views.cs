@@ -26,6 +26,7 @@ public static class Views
         cloud = o.Cloud,
         size = SizeOf(o),
         asked = o.Asked,
+        name = o.Name,
         image = o.Image is { Length: > 0 } image ? image : null,
         args = o.Args,
         inputs = o.Inputs,

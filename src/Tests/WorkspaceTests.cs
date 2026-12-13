@@ -639,6 +639,26 @@ public class WorkspaceTests
     }
 
     [Test]
+    public async Task An_order_says_what_it_is_for_as_run_job_named_it_on_get_order_and_get_orders_and_a_name_over_80_characters_is_refused_in_words()
+    {
+        var workspace = await WithMemberAsync();
+        await Testbed.OwnCardFor(_factory, workspace);
+        var named = (await Created(await Send(_memberAgent, workspace, "run-job", "RunJob",
+            new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Model = Testbed.OwnModel, Image = "busybox:1.36", Name = "  eval full154 on blog " }))).GetProperty("id").GetString()!;
+        var unnamed = (await Created(await Send(_memberAgent, workspace, "run-job", "RunJob",
+            new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Model = Testbed.OwnModel, Image = "busybox:1.36" }))).GetProperty("id").GetString()!;
+
+        Assert.That((await Read(_ownerAgent, workspace, $"get-order?order={named}")).GetProperty("order").GetProperty("name").GetString(), Is.EqualTo("eval full154 on blog"));
+        var names = (await Read(_ownerAgent, workspace, "get-orders")).GetProperty("orders").EnumerateArray()
+            .ToDictionary(o => o.GetProperty("order").GetString()!, o => o.GetProperty("name").ValueKind == JsonValueKind.Null ? null : o.GetProperty("name").GetString());
+        Assert.That((names[named], names[unnamed]), Is.EqualTo(("eval full154 on blog", (string?)null)));
+
+        var refused = await Refused(await Send(_memberAgent, workspace, "run-job", "RunJob",
+            new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Model = Testbed.OwnModel, Image = "busybox:1.36", Name = new string('n', 81) }), HttpStatusCode.BadRequest);
+        Assert.That(refused, Does.Contain("Name"));
+    }
+
+    [Test]
     public async Task The_workspaces_usage_names_each_of_a_members_agent_keys_apart_by_its_label_and_a_revoked_one_still_by_its_label()
     {
         var workspace = await WithMemberAsync();

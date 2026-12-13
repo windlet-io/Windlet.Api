@@ -316,6 +316,7 @@ public sealed class ElasticMarketStore(AppSettings settings, ILogger<ElasticMark
         HostMemoryBytes = d.HostMemoryBytes,
         DiskBytes = d.DiskBytes,
         ImageBytes = d.ImageBytes,
+        Name = d.OrderName,
         Network = d.Network,
         Land = d.Land == true,
         LandedCount = d.LandedCount ?? 0,
