@@ -181,6 +181,12 @@ public class StorageTests
             Assert.That(code, Is.EqualTo("INVALID_PARAMETER"));
             Assert.That(message, Does.Contain($"get-job-output with order = {order} and path = peft/adapter_config.json").And.Contain("range"));
         });
+        async Task<string> MessageOf(string key) => (await Refused(_agent.GetAsync($"{Surface(_account)}/queries/get-object-url?key={Uri.EscapeDataString(key)}"))).Message;
+        Assert.That(await MessageOf($"orders/{order}/../x"), Does.Contain(". or ..").And.Not.Contain("get-job-output"), "a key's shape is refused first");
+        Assert.That(await MessageOf($"orders/{order}//x"), Does.Contain("empty segment").And.Not.Contain("get-job-output"));
+        Assert.That(await MessageOf($"orders/{order}/output.tar"), Does.Not.Contain("path ="), "the archive is not a file of it");
+        Assert.That(await MessageOf($"orders/{order}/output.tar.gz"), Does.Not.Contain("path ="));
+        Assert.That(await MessageOf($"orders/{order}/results.md"), Does.Not.Contain("path ="), "the order's results are get-order-results'");
     }
 
     [Test]
