@@ -61,6 +61,8 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
     public FakeNodeReleases Releases { get; } = new();
     /// <summary>The payment provider, behind its seam.</summary>
     public FakePayments Payments { get; } = new();
+    /// <summary>Windlet.Memorising and the memories its facts fold into (Windlet.Ui#277).</summary>
+    public FakeMemorising Memorising { get; } = new();
 
     public WindletServerFactory() { Storage = new FakeStorage(Accounting, Market); }
 
@@ -113,7 +115,9 @@ public class WindletServerFactory : WebApplicationFactory<Api.Program>
             foreach (var d in services.Where(d => d.ServiceType == typeof(ICommandBus) || d.ServiceType == typeof(IAccountStore)
                          || d.ServiceType == typeof(IMarketStore) || d.ServiceType == typeof(IEventFeed) || d.ServiceType == typeof(IReadingsBus) || d.ServiceType == typeof(IReadingsFeed)
                          || d.ServiceType == typeof(ILogsBus) || d.ServiceType == typeof(ILogsFeed) || d.ServiceType == typeof(IKeyUseBus) || d.ServiceType == typeof(IKeyUsesFeed) || d.ServiceType == typeof(IPlatformLogsFeed) || d.ServiceType == typeof(INodeLogs) || d.ServiceType == typeof(ITelemetryReader)).ToList()) services.Remove(d);
-            services.AddSingleton<ICommandBus>(new FakeQueues(Accounting, Market));
+            services.AddSingleton<ICommandBus>(new FakeQueues(Accounting, Market, Memorising));
+            foreach (var d in services.Where(d => d.ServiceType == typeof(IMemoryStore)).ToList()) services.Remove(d);
+            services.AddSingleton<IMemoryStore>(Memorising);
             services.AddSingleton<IAccountStore>(Accounting);
             services.AddSingleton<IMarketStore>(Market);
             services.AddSingleton<IReadingsBus>(Market);

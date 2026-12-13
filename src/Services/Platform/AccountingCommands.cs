@@ -592,11 +592,11 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
 }
 
 /// <summary>
-/// Sends each command to the component that takes it: the account's to Windlet.Accounting, the market's (orders, nodes) to
+/// Sends each command to the component that takes it: a workspace's memories to Windlet.Memorising, the account's to Windlet.Accounting, the market's (orders, nodes) to
 /// Windlet.Market, and those only for an account Accounting holds open; the market's process manager's decisions whatever the
 /// account's state, so an order of an account closed since still ends.
 /// </summary>
-public sealed class PlatformRouter(AccountingCommands accounting, MarketCommands market, Windlet.Services.Storage.StorageCommands storage, PaymentCommands payments, OrderTokenCommands orderTokens, IAccountStore store) : IMessageSenderFactory
+public sealed class PlatformRouter(AccountingCommands accounting, MarketCommands market, Windlet.Services.Storage.StorageCommands storage, PaymentCommands payments, OrderTokenCommands orderTokens, MemorisingCommands memorising, IAccountStore store) : IMessageSenderFactory
 {
     public IMessageSender Build(CloudEventRequest request)
     {
@@ -604,6 +604,7 @@ public sealed class PlatformRouter(AccountingCommands accounting, MarketCommands
         if (Windlet.Services.Storage.StorageCommands.Takes(schema)) return storage;
         if (PaymentCommands.Takes(schema)) return payments;
         if (OrderTokenCommands.Takes(schema)) return orderTokens;
+        if (MemorisingCommands.Takes(schema)) return memorising;
         if (AccountingCommands.Takes(schema)) return accounting;
         // The market's process manager's decisions and the administrator's on a node go whatever the node's account's state.
         return schema is not null && (MarketCommands.PlatformDecisions.Contains(schema) || MarketCommands.AdminNodeCommands.Contains(schema) || schema == "claim-onboarding")

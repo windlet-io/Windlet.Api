@@ -111,6 +111,8 @@ public class Program
         builder.Services.AddSingleton<AccountingCommands>();
         builder.Services.AddSingleton<PaymentCommands>();
         builder.Services.AddSingleton<OrderTokenCommands>();
+        builder.Services.AddSingleton<MemorisingCommands>();
+        builder.Services.AddSingleton<IMemoryStore, Windlet.DataReader.Elastic.ElasticMemoryStore>();
         builder.Services.AddSingleton<PaymentWebhook>();
         builder.Services.AddSingleton<INodeReleases>(sp => new NodeReleases(settings, new HttpClient { Timeout = NodeReleases.Wait }, TimeProvider.System, sp.GetRequiredService<ILogger<NodeReleases>>()));
         builder.Services.AddSingleton<IImageSizes>(sp => new RegistryImageSizes(settings, sp.GetRequiredService<RegistryTokens>(), new HttpClient { Timeout = RegistryImageSizes.Wait }, sp.GetRequiredService<ILogger<RegistryImageSizes>>()));
@@ -151,6 +153,7 @@ public class Program
             StorageQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IStorageStore>(), sp.GetRequiredService<IObjectStore>(), sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<StackCatalogue>());
             StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), settings);
             ContractQueries.RegisterWith(endpoint, contracts);
+            MemoryQueries.RegisterWith(endpoint, sp.GetRequiredService<IMemoryStore>(), sp.GetRequiredService<IDataReader>());
             if (!string.IsNullOrWhiteSpace(settings.LogStore_Link))
                 LogQueries.RegisterPlatform(endpoint, sp.GetRequiredService<ILogStoreReader>(), TimeProvider.System);
             if (analyticsToken is not null)

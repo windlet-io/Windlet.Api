@@ -635,7 +635,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
 /// The components' queues: Accounting's to its fake, the market's to its own. Every command the API sends either carries who
 /// sent it (Windlet.Ui#48), which the component records in its facts' metadata: one that does not fails the test that sent it.
 /// </summary>
-public sealed class FakeQueues(FakeAccounting accounting, FakeMarket market) : ICommandBus
+public sealed class FakeQueues(FakeAccounting accounting, FakeMarket market, FakeMemorising? memorising = null) : ICommandBus
 {
     public Task SendAsync(CloudEventRequest request, string queue)
     {
@@ -649,6 +649,7 @@ public sealed class FakeQueues(FakeAccounting accounting, FakeMarket market) : I
     {
         "sbq-windlet-accounting" => accounting.SendAsync(request),
         "sbq-windlet-market" => market.Receive(request),
+        "sbq-windlet-memorising" when memorising is not null => memorising.Receive(request),
         _ => throw new AssertionException($"no component takes the queue '{queue}'")
     };
 }

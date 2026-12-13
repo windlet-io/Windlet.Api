@@ -54,6 +54,8 @@ public class AppSettings
     public string AccountingQueue { get; set; } = "sbq-windlet-accounting";
     /// <summary>Windlet.Market's queue: the orders and the nodes.</summary>
     public string MarketQueue { get; set; } = "sbq-windlet-market";
+    /// <summary>Windlet.Memorising's queue (Windlet.Ui#277): a workspace's memories of the issues its agents work.</summary>
+    public string MemorisingQueue { get; set; } = "sbq-windlet-memorising";
 
     /// <summary>The menu the platform sells from, a JSON file beside the host.</summary>
     public string MenuPath { get; set; } = "menu.json";

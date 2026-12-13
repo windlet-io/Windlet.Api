@@ -170,6 +170,21 @@ internal sealed class PlatformDocument
     public DateTime? IdleSince { get; set; }
     public DateTime? KeyRevokedAt { get; set; }
     public string? NodeSettingsJson { get; set; }
+
+    // A Memory (Windlet.Ui#277): Status, the content in Message, CreatedAt when remembered, UpdatedAt when its status last moved.
+    public DateTime? UpdatedAt { get; set; }
+    public string? MemoryId { get; set; }
+    public string? MemoryProject { get; set; }
+    public string? MemoryIssue { get; set; }
+    public string? MemoryKind { get; set; }
+    /// <summary>The tags between bars, <c>|a|b|</c>.</summary>
+    public string? MemoryTags { get; set; }
+    public string? MemoryChangeJson { get; set; }
+    public string? MemorySupersedes { get; set; }
+    public string? MemorySupersededBy { get; set; }
+    public string? MemoryReason { get; set; }
+    public string? MemoryField { get; set; }
+    public string? MemoryCommand { get; set; }
 }
 
 /// <summary>
@@ -235,4 +250,6 @@ internal static class DocTypes
     public const string Feedback = "Feedback";
     public const string SupportReply = "SupportReply";
     public const string SupportThread = "SupportThread";
+    /// <summary>A memory of a workspace's issue, or a remember refused (Windlet.Ui#277): id = memory:&lt;SHA-256 of the issue&gt;:&lt;MemoryId&gt;, in the workspace's partition.</summary>
+    public const string Memory = "Memory";
 }
