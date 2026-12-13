@@ -47,6 +47,31 @@ public sealed class ElasticMemoryStore(AppSettings settings, ILogger<ElasticMemo
         }
     }
 
+    public async Task<(bool Success, IReadOnlyList<MemoryProject> Projects)> TryProjectsAsync(string workspace, int limit)
+    {
+        try
+        {
+            // One terms aggregation on the project, a live count under each; a refusal has no project, so it is in no bucket.
+            var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(0)
+                .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", workspace), Term("docType.keyword", DocTypes.Memory))))
+                .Aggregations(a => a.Add("projects", agg => agg.Terms(t => t.Field("memoryProject.keyword").Size(Math.Clamp(limit, 1, 500)))
+                    .Aggregations(sub => sub.Add("live", l => l.Filter(Term("status.keyword", "live")))))));
+            if (!response.IsValidResponse)
+            {
+                if (response.ApiCallDetails?.HttpStatusCode == 404) return (true, []);
+                logger.LogError("The memory projects search failed: {Status}", response.ApiCallDetails?.HttpStatusCode);
+                return (false, []);
+            }
+            var buckets = response.Aggregations?.GetStringTerms("projects")?.Buckets ?? [];
+            return (true, buckets.Select(b => new MemoryProject(b.Key.ToString(), b.DocCount, b.Aggregations.GetFilter("live")?.DocCount ?? 0)).ToList());
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The memory projects search failed");
+            return (false, []);
+        }
+    }
+
     private static List<Action<QueryDescriptor<PlatformDocument>>> Filters(string workspace, MemoryFilter filter)
     {
         var filters = new List<Action<QueryDescriptor<PlatformDocument>>> { Term("partition.keyword", workspace), Term("docType.keyword", DocTypes.Memory) };

@@ -60,7 +60,7 @@ public class MemoryTests
 
     private static object Remember(string id, string? supersedes = null, string kind = "reasoning") => new
     {
-        MemoryId = id, Project = "windlet", Issue, Change = new[] { "0123456789abcdef0123456789abcdef01234567" }, Kind = kind,
+        MemoryId = id, Project = "windlet", Issue, Change = new[] { "https://git.example.org/team/app/commit/0123456789abcdef0123456789abcdef01234567" }, Kind = kind,
         Content = "Kept the parser pure: the clock is passed in.", Tags = new[] { "testing", "deploy-local" }, Supersedes = supersedes
     };
 
@@ -114,6 +114,9 @@ public class MemoryTests
         Assert.That(await response.Content.ReadAsStringAsync(), Does.Contain("Kind"));
         var tooManyTags = await Send(_workspace, "remember", "Remember", new { MemoryId = First, Project = "windlet", Issue, Kind = "lesson", Content = "x", Tags = new[] { "a-tag-longer-than-twenty-four" } });
         Assert.That(tooManyTags.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a tag is at most 24 characters, so eight fit the index's keyword");
+        var bareSha = await Send(_workspace, "remember", "Remember", new { MemoryId = First, Project = "windlet", Issue, Kind = "lesson", Content = "x", Change = new[] { "0123456789abcdef0123456789abcdef01234567" } });
+        Assert.That(bareSha.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a bare SHA names no repository");
+        Assert.That(await bareSha.Content.ReadAsStringAsync(), Does.Contain("Change"));
         Assert.That(_factory.Memorising.Received, Is.Empty);
     }
 
@@ -140,6 +143,25 @@ public class MemoryTests
         var refused = (await Read("recall-memories?status=refused")).GetProperty("memories").EnumerateArray().Single();
         Assert.That((refused.GetProperty("status").GetString(), refused.GetProperty("content").ValueKind), Is.EqualTo(("refused", JsonValueKind.Null)));
         Assert.That((await Query(_workspace, "recall-memories?status=lost")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
+    [Test]
+    public async Task The_projects_a_workspaces_memories_are_under_are_listed_most_first_with_how_many_are_live()
+    {
+        _factory.Memorising.Add(_workspace, Memory(First, 0) with { Project = "dotquant" });
+        _factory.Memorising.Add(_workspace, Memory(Second, 1));
+        _factory.Memorising.Add(_workspace, Memory("2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e", 2, status: "superseded"));
+        _factory.Memorising.Add(_workspace, Memory("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", 3, status: "refused") with { Project = null });
+        _factory.Memorising.Add(_owner, Memory("4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a", 4) with { Project = "sudio" });
+
+        var projects = (await Read("list-memory-projects")).GetProperty("projects").EnumerateArray()
+            .Select(p => (p.GetProperty("project").GetString(), p.GetProperty("memories").GetInt64(), p.GetProperty("live").GetInt64())).ToArray();
+        Assert.That(projects, Is.EqualTo(new[] { ((string?)"windlet", 2L, 1L), ("dotquant", 1L, 1L) }), "a refusal names no project, and another account's are not read");
+        var onPerson = await Query(_owner, "list-memory-projects");
+        Assert.That(onPerson.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await onPerson.Content.ReadAsStringAsync(), Does.Contain("workspace's route"));
+        _factory.Memorising.Unreadable = true;
+        Assert.That((await Query(_workspace, "list-memory-projects")).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
     }
 
     [Test]

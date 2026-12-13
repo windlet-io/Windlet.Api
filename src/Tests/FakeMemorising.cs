@@ -66,6 +66,18 @@ public sealed class FakeMemorising : IMemoryStore
         }
     }
 
+    public Task<(bool Success, IReadOnlyList<MemoryProject> Projects)> TryProjectsAsync(string workspace, int limit)
+    {
+        if (Unreadable) return Task.FromResult<(bool, IReadOnlyList<MemoryProject>)>((false, []));
+        lock (_gate)
+        {
+            IReadOnlyList<MemoryProject> projects = _memories.Where(m => m.Workspace == workspace && m.Memory.Project is not null).GroupBy(m => m.Memory.Project!)
+                .Select(g => new MemoryProject(g.Key, g.Count(), g.Count(m => m.Memory.Status == "live")))
+                .OrderByDescending(p => p.Memories).ThenBy(p => p.Project, StringComparer.Ordinal).Take(limit).ToList();
+            return Task.FromResult((true, projects));
+        }
+    }
+
     private static bool After(Memory m, string? after) => after is null || string.CompareOrdinal(Pad(m.Cursor), Pad(after)) > 0;
 
     private static string Pad(string cursor) => cursor.Split('_', 2) is [var ms, var id] ? ms.PadLeft(15, '0') + "_" + id : cursor;

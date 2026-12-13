@@ -104,7 +104,7 @@ def recalled(tenant, **params):
 
 def remember(workspace, memory_id, content, kind="reasoning", tags=("testing",), issue=ISSUE, supersedes=None):
     data = {"MemoryId": memory_id, "Project": "windlet", "Issue": issue, "Kind": kind, "Content": content, "Tags": list(tags),
-            "Change": ["0123456789abcdef0123456789abcdef01234567"]}
+            "Change": ["https://git.dotquant.io/Amarcode-Studios/Windlet.Memorising/commit/0123456789abcdef0123456789abcdef01234567"]}
     if supersedes:
         data["Supersedes"] = supersedes
     send("remember", data, workspace)
@@ -172,7 +172,14 @@ if recalled(workspace, tag="terms") != [(lesson, "live")] or recalled(workspace,
 page = ask("recall-memories", workspace, limit=1)
 if [m["memory_id"] for m in page["memories"]] != [first] or not page["next"] or [m["memory_id"] for m in ask("recall-memories", workspace, limit=1, after=page["next"])["memories"]] != [lesson]:
     fail(f"recall-memories pages otherwise: {page}")
-print("ok: remembered on the workspace's route and recalled by issue, tag and kind, a page at a time, with its author")
+if ask("list-memory-projects", workspace)["projects"] != [{"project": "windlet", "memories": 2, "live": 2}]:
+    fail(f"list-memory-projects reads {ask('list-memory-projects', workspace)}")
+if "list-memory-projects" not in json.dumps(recipe):
+    fail("the recipe does not name list-memory-projects before remember")
+code, out, err = best("send", "e2e-memories", "remember", "--tenant", workspace, "--data", json.dumps({"MemoryId": str(uuid.uuid4()), "Project": "windlet", "Issue": ISSUE, "Kind": "lesson", "Content": "x", "Change": ["0123456789abcdef0123456789abcdef01234567"]}), "--yes")
+if code == 0 or "Change" not in out + err:
+    fail(f"a bare SHA in Change was taken, or refused without naming the field ({code}): {(out + err).strip()[:300]}")
+print("ok: remembered on the workspace's route and recalled by issue, tag and kind, a page at a time, with its author; its projects listed, and a bare SHA refused")
 
 # 3. Corrected by a new memory, refused what it cannot take, and a correction forgotten brings back what it corrected.
 remember(workspace, second, "Corrected: the clock is a parameter of the handler, not of the parser.", supersedes=first)
