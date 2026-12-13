@@ -6,7 +6,7 @@
 # to be gone, and print the image the deployment runs; then, once windlet.io answers its /healthz and /.well-known/best,
 # the site lane on windlet.io, and, when the admin UI was deployed, that admin.windlet.io answers.
 #   bash Windlet.Api/testbed/deploy-prod.sh ui                          # the sha is the checkout's origin/main, as pushed
-#   bash Windlet.Api/testbed/deploy-prod.sh synchroniser api ui         # the order a change ships in: accounting, market, fleet, synchroniser, telemetry, api, market-pm, gateway, ui, ui-admin
+#   bash Windlet.Api/testbed/deploy-prod.sh synchroniser api ui         # the order a change ships in: accounting, market, fleet, memorising, synchroniser, telemetry, api, market-pm, gateway, ui, ui-admin
 #   bash Windlet.Api/testbed/deploy-prod.sh api=<full sha>              # a sha of its own: one whose pull request exists
 # deploy-local.py builds only a clean checkout at origin/main, so a sha with no pull request yet must be that.
 # One component is live and checked before the next one's pull request is merged. Stops at a lookup on git.dotquant.io that
@@ -21,7 +21,7 @@ iac=DotQuant.Iac
 deploy_local=${DEPLOY_LOCAL:-}
 for d in C:/code/deploy-local "$HOME/code/deploy-local"; do [ -n "$deploy_local" ] || { [ -f "$d/deploy-local.py" ] && deploy_local=$d; }; done
 [ -n "$deploy_local" ] || { echo "no deploy-local checkout at C:/code/deploy-local or ~/code/deploy-local; set DEPLOY_LOCAL to one"; exit 1; }
-declare -A repo=([accounting]=Windlet.Accounting [market]=Windlet.Market [fleet]=Windlet.Fleet [synchroniser]=Windlet.Synchroniser [telemetry]=Windlet.Telemetry [api]=Windlet.Api [market-pm]=Windlet.ProcessManagers [ui]=Windlet.Ui [ui-admin]=Windlet.Ui.Admin [gateway]=Windlet.Gateway)
+declare -A repo=([accounting]=Windlet.Accounting [market]=Windlet.Market [fleet]=Windlet.Fleet [memorising]=Windlet.Memorising [synchroniser]=Windlet.Synchroniser [telemetry]=Windlet.Telemetry [api]=Windlet.Api [market-pm]=Windlet.ProcessManagers [ui]=Windlet.Ui [ui-admin]=Windlet.Ui.Admin [gateway]=Windlet.Gateway)
 # Windlet.Ui.Admin's workflow names its pull request's branch update-windlet-admin-ui-image-<sha>; every other one's is the component's.
 declare -A branch_name=([ui-admin]=admin-ui)
 
@@ -38,7 +38,7 @@ find_pr() {
 comps=() shas=()
 for arg in "$@"; do
   comp=${arg%%=*}
-  [ -n "${repo[$comp]:-}" ] || { echo "unknown component '$comp'; one of accounting market fleet synchroniser telemetry api market-pm ui ui-admin gateway"; exit 1; }
+  [ -n "${repo[$comp]:-}" ] || { echo "unknown component '$comp'; one of accounting market fleet memorising synchroniser telemetry api market-pm ui ui-admin gateway"; exit 1; }
   if [[ "$arg" == *=* ]]; then sha=${arg#*=}; else git -C "$root/${repo[$comp]}" fetch -q origin; sha=$(git -C "$root/${repo[$comp]}" rev-parse origin/main); fi
   [ ${#sha} -eq 40 ] || { echo "$comp: '$sha' is not a full sha"; exit 1; }
   comps+=("$comp"); shas+=("$sha")

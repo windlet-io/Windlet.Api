@@ -139,8 +139,8 @@
 - **CI** is each repository's workflow, run by git.dotquant.io's Actions on the push; its gate is the check. The image
   and the IaC pull request come from `python C:/code/deploy-local/deploy-local.py <repository>`, which runs the same
   workflow on the maintainer's machine (deploy-local's README): the tests, then the image
-  `git.dotquant.io/amarcode-studios/windlet-<component>:<sha>` (accounting, market, fleet, synchroniser, telemetry, api,
-  market-pm, gateway, ui, ui-admin), then one pull request on DotQuant.Iac, on git.dotquant.io, moving
+  `git.dotquant.io/amarcode-studios/windlet-<component>:<sha>` (accounting, market, fleet, memorising, synchroniser, telemetry,
+  api, market-pm, gateway, ui, ui-admin), then one pull request on DotQuant.Iac, on git.dotquant.io, moving
   `upcloud/windlet/<component>/base/deployment.yaml` to it (branch `update-windlet-<component>-image-<sha>`, Windlet.Ui.Admin's `update-windlet-admin-ui-image-<sha>`).
   `deploy-prod.sh` runs it for a component whose pull request is not there yet.
   Windlet.Node has no image: its push is its release. Once the gate is green, its CI signs the build and puts it in the

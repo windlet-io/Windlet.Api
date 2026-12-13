@@ -46,7 +46,7 @@ public static class MemoryQueries
                       "kind": { "type": "string", "enum": ["reasoning", "dropped", "review", "lesson"] },
                       "tag": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,23}$" },
                       "status": { "type": "string", "enum": ["live", "superseded", "forgotten", "refused", "all"] },
-                      "after": { "type": "string", "pattern": "^[0-9]{1,15}_\\S{1,256}$" },
+                      "after": { "type": "string", "pattern": "^[0-9]{1,13}_\\S{1,256}$" },
                       "limit": { "type": "integer", "minimum": 1, "maximum": {{MostPerPage}} }
                     },
                     "additionalProperties": false

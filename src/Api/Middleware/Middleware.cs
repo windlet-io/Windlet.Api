@@ -62,8 +62,8 @@ public class AuthFailThrottleMiddleware(RequestDelegate next, ILogger<AuthFailTh
 public class RequestLoggingMiddleware(RequestDelegate next, ILogger<RequestLoggingMiddleware> logger)
 {
     private static readonly Regex Secrets = new("((?:^|[?&])(?:token|(?:[$]|%24)?order_token|x-order-token)=|access_token=|device_code=|client_secret=|userCode=|=(?=wot_))[^&]*", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex SecretsInBody = new("(\"(?:UserCode|access_token|ProviderKey)\"\\s*:\\s*\")[^\"]*\"", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    /// <summary>A request record without its secrets: a key answered once, the code a person typed, a person's own model key.</summary>
+    private static readonly Regex SecretsInBody = new("(\"(?:UserCode|access_token|ProviderKey|Content)\"\\s*:\\s*\")(?:[^\"\\\\]|\\\\.)*\"", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    /// <summary>A request record without its secrets: a key answered once, the code a person typed, a person's own model key, what a workspace remembers.</summary>
     public static string SafeBody(string body) => SecretsInBody.Replace(body, "$1[REDACTED]\"");
 
     /// <summary>How much of a body a request or response record keeps: a command's envelope fits; a megabyte a caller sends never becomes one log line.</summary>

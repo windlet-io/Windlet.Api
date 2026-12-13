@@ -13,7 +13,7 @@ for row in "Elasticsearch 9200" "Telemetry ES 5188" "Registry 5187" "Storage 518
 done
 
 if queues="$(curl -sf -u guest:guest http://localhost:15672/api/queues)"; then
-    for q in sbq-windlet-accounting sbq-windlet-market windlet-telemetry; do
+    for q in sbq-windlet-accounting sbq-windlet-market sbq-windlet-memorising windlet-telemetry; do
         jq -e --arg q "$q" 'any(.[]; .name == $q)' <<<"$queues" >/dev/null || echo "$q is not declared: its component has not started"
     done
     jq -r '.[] | select((.name | startswith("sbq-windlet")) or .name == "windlet-telemetry") | select(.name | endswith("-dlq") | not)

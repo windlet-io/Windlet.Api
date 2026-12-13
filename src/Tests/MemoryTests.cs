@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Windlet.Api.Middleware;
 using Windlet.Contracts;
 using Windlet.DataReader.Elastic;
 
@@ -156,5 +157,22 @@ public class MemoryTests
         Assert.That(cursor, Is.EqualTo("1797152400123_memory:abc:0f8e"));
         Assert.That(ElasticMemoryStore.Cursor(cursor), Is.EqualTo(((DateTime At, string Id)?)(at.AddTicks(-4567), "memory:abc:0f8e")));
         Assert.That(ElasticMemoryStore.Cursor("nope"), Is.Null);
+        Assert.That(ElasticMemoryStore.Cursor("9999999999999_memory:abc:0f8e")?.At.Year, Is.EqualTo(2286), "the longest cursor the query takes is a date");
+    }
+
+    [Test]
+    public async Task A_cursor_past_any_date_is_refused_by_its_field_not_a_503()
+    {
+        var response = await Query(_workspace, "recall-memories?after=99999999999999_memory:abc:0f8e");
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await response.Content.ReadAsStringAsync(), Does.Contain("after"));
+    }
+
+    [Test]
+    public void What_a_workspace_remembers_is_never_in_the_request_log()
+    {
+        const string body = """{"data":{"Issue":"https://git.example/x/1","Content":"the key is \"sk-1\", and more","Kind":"lesson"}}""";
+        var logged = RequestLoggingMiddleware.SafeBody(body);
+        Assert.That(logged, Does.Not.Contain("sk-1").And.Not.Contain("and more").And.Contain("\"Content\":\"[REDACTED]\"").And.Contain("lesson"));
     }
 }
