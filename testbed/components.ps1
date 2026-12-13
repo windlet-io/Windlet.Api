@@ -155,8 +155,12 @@ function Wait-Component($name) {
 function Start-Component($name) {
     $c = $Components[$name]
     New-Item -ItemType Directory -Force $TestbedLogs | Out-Null
-    if ($name -eq 'ui' -and -not (Test-Path (Join-Path $c.Dir 'node_modules'))) {
-        Push-Location $c.Dir; npm ci --no-audit --no-fund | Out-Null; Pop-Location
+    if ($name -eq 'ui') {
+        $installed = Join-Path $c.Dir 'node_modules/.package-lock.json'
+        $lock = Join-Path $c.Dir 'package-lock.json'
+        if (-not (Test-Path $installed) -or (Get-Item $lock).LastWriteTimeUtc -gt (Get-Item $installed).LastWriteTimeUtc) {
+            Push-Location $c.Dir; npm ci --no-audit --no-fund | Out-Null; Pop-Location
+        }
     }
     $log = Join-Path $TestbedLogs "$name.log"
     $keys = $PaymentKeys[$name]
