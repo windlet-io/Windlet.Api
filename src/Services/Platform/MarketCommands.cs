@@ -221,7 +221,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (sited) payload["Sites"] = new JsonArray([.. PlatformSettings.Sites(set).Select(s => (JsonNode?)s)]);
         await ForwardAsync(request, "run-job", payload);
         var tenant = Text(payload, "TenantId");
-        if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } order) && order.AccountId == tenant && (name is null || order.Name == name), Within))
+        if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } order) && order.AccountId == tenant && (name is null || order.Name is not null), Within))
             throw new PlatformUnavailableException("The order is not confirmed yet: read get-order by its CorrelationId in a moment before you order it again (with the same CorrelationId, it is never taken twice).");
     }
 
@@ -401,7 +401,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     {
         var raw = Text(payload, "Name");
         if (raw is null) return null;
-        var name = InputText.Sanitise(raw, raw.Length);
+        var name = InputText.Sanitise(InputText.Sanitise(raw, 4 * NameLongest), 4 * NameLongest);
         if (name is not null && name.EnumerateRunes().Count() > NameLongest)
             throw new InvalidPayloadException($"Name: it is {name.EnumerateRunes().Count()} characters long; an order's name is at most {NameLongest}. Say what the order is for in a short line, such as \"eval full154 on blog\".", new { field = "Name" });
         if (name is null) payload.Remove("Name");

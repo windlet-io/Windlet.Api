@@ -657,6 +657,13 @@ public class WorkspaceTests
         var astral = (await Created(await Send(_memberAgent, workspace, "run-job", "RunJob",
             new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Model = Testbed.OwnModel, Image = "busybox:1.36", Name = emoji }))).GetProperty("id").GetString()!;
         Assert.That((await Read(_ownerAgent, workspace, $"get-order?order={astral}")).GetProperty("order").GetProperty("name").GetString(), Is.EqualTo(emoji), "50 characters, whatever their plane");
+        foreach (var (sent, kept) in new[] { ("क़", "क़"), ("e\u0007́", "é") })
+        {
+            var order = (await Created(await Send(_memberAgent, workspace, "run-job", "RunJob",
+                new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Model = Testbed.OwnModel, Image = "busybox:1.36", Name = sent }))).GetProperty("id").GetString()!;
+            Assert.That(_factory.Market.SentOf("run-job").Last()["Name"]!.GetValue<string>(), Is.EqualTo(kept), "the name as the market records it: normalised, its controls stripped, and normalised again");
+            Assert.That((await Read(_ownerAgent, workspace, $"get-order?order={order}")).GetProperty("order").GetProperty("name").GetString(), Is.EqualTo(kept));
+        }
         var bare = (await Created(await Send(_memberAgent, workspace, "run-job", "RunJob",
             new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Model = Testbed.OwnModel, Image = "busybox:1.36", Name = "\u0007 " }))).GetProperty("id").GetString()!;
         Assert.That((await Read(_ownerAgent, workspace, $"get-order?order={bare}")).GetProperty("order").GetProperty("name").ValueKind, Is.EqualTo(JsonValueKind.Null), "nothing left of it, no name, answered without waiting for one");
