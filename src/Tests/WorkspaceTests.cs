@@ -653,6 +653,15 @@ public class WorkspaceTests
             .ToDictionary(o => o.GetProperty("order").GetString()!, o => o.GetProperty("name").ValueKind == JsonValueKind.Null ? null : o.GetProperty("name").GetString());
         Assert.That((names[named], names[unnamed]), Is.EqualTo(("eval full154 on blog", (string?)null)));
 
+        var emoji = string.Concat(Enumerable.Repeat("\U0001F600", 50));
+        var astral = (await Created(await Send(_memberAgent, workspace, "run-job", "RunJob",
+            new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Model = Testbed.OwnModel, Image = "busybox:1.36", Name = emoji }))).GetProperty("id").GetString()!;
+        Assert.That((await Read(_ownerAgent, workspace, $"get-order?order={astral}")).GetProperty("order").GetProperty("name").GetString(), Is.EqualTo(emoji), "50 characters, whatever their plane");
+        var bare = (await Created(await Send(_memberAgent, workspace, "run-job", "RunJob",
+            new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Model = Testbed.OwnModel, Image = "busybox:1.36", Name = "\u0007 " }))).GetProperty("id").GetString()!;
+        Assert.That((await Read(_ownerAgent, workspace, $"get-order?order={bare}")).GetProperty("order").GetProperty("name").ValueKind, Is.EqualTo(JsonValueKind.Null), "nothing left of it, no name, answered without waiting for one");
+        Assert.That(_factory.Market.SentOf("run-job").Last()["Name"], Is.Null, "and the market is sent none");
+
         var refused = await Refused(await Send(_memberAgent, workspace, "run-job", "RunJob",
             new { CorrelationId = Guid.NewGuid().ToString(), TenantId = workspace, Model = Testbed.OwnModel, Image = "busybox:1.36", Name = new string('n', 81) }), HttpStatusCode.BadRequest);
         Assert.That(refused, Does.Contain("Name"));

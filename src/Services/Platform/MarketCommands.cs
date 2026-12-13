@@ -171,6 +171,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!own && ImageRegistry.IsLocal(registry))
             throw new InvalidPayloadException($"Image: its registry, {registry}, is localhost or a loopback, private, link-local or other address that is not public, which no node pulls from, since its Docker would reach the host's own network. Push the image to a public registry, such as ghcr.io or docker.io, and order it from there.", new { field = "Image" });
         BoundArgs(payload["Args"] as JsonArray);
+        var name = NameOf(payload);
         var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
         if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
         var setMenu = menu.SetBy(set);
@@ -220,7 +221,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (sited) payload["Sites"] = new JsonArray([.. PlatformSettings.Sites(set).Select(s => (JsonNode?)s)]);
         await ForwardAsync(request, "run-job", payload);
         var tenant = Text(payload, "TenantId");
-        if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } order) && order.AccountId == tenant, Within))
+        if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } order) && order.AccountId == tenant && (name is null || order.Name == name), Within))
             throw new PlatformUnavailableException("The order is not confirmed yet: read get-order by its CorrelationId in a moment before you order it again (with the same CorrelationId, it is never taken twice).");
     }
 
@@ -392,6 +393,24 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// schema's maxLength, which the validator counts in graphemes, lets combining marks through) and all of them at most
     /// <see cref="ArgsBytes"/> as the event's JSON writes them.
     /// </summary>
+    /// <summary>
+    /// The order's Name as the market records it (Windlet.Ui#281): controls stripped and trimmed, refused in words past <see cref="NameLongest"/>
+    /// characters, and left out when nothing is left, so the market records none and run-job waits for none.
+    /// </summary>
+    private static string? NameOf(JsonObject payload)
+    {
+        var raw = Text(payload, "Name");
+        if (raw is null) return null;
+        var name = InputText.Sanitise(raw, raw.Length);
+        if (name is not null && name.EnumerateRunes().Count() > NameLongest)
+            throw new InvalidPayloadException($"Name: it is {name.EnumerateRunes().Count()} characters long; an order's name is at most {NameLongest}. Say what the order is for in a short line, such as \"eval full154 on blog\".", new { field = "Name" });
+        if (name is null) payload.Remove("Name");
+        else payload["Name"] = name;
+        return name;
+    }
+
+    private const int NameLongest = 80;
+
     private static void BoundArgs(JsonArray? args)
     {
         if (args is null) return;
