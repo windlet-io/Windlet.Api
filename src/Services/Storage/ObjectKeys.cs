@@ -30,6 +30,12 @@ public static partial class ObjectKeys
     public static (string Order, string Folder)? ModelResultsOf(string? key) =>
         key is not null && ModelResultsPattern().Match(key) is { Success: true } m ? (m.Groups[1].Value, m.Groups[2].Value) : null;
 
+    [GeneratedRegex(@"^orders/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/([A-Za-z0-9._/-]+)\z")]
+    private static partial Regex OutputFilePattern();
+
+    public static (string Order, string Path)? OutputFileOf(string? key) =>
+        key is not null && ModelResultsOf(key) is null && OutputFilePattern().Match(key) is { Success: true } m && !m.Groups[2].Value.EndsWith('/') ? (m.Groups[1].Value.ToLowerInvariant(), m.Groups[2].Value) : null;
+
     public static string? Refusal(string? key, string field, bool modelResults = false)
     {
         if (string.IsNullOrEmpty(key)) return $"{field}: name the object's key, such as data/train.csv.";

@@ -171,6 +171,19 @@ public class StorageTests
     }
 
     [Test]
+    public async Task Get_object_url_on_a_file_of_an_order_output_names_get_job_output_with_its_path()
+    {
+        var order = Guid.NewGuid().ToString();
+        var (status, code, message) = await Refused(_agent.GetAsync($"{Surface(_account)}/queries/get-object-url?key={Uri.EscapeDataString($"orders/{order}/peft/adapter_config.json")}"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(status, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That(code, Is.EqualTo("INVALID_PARAMETER"));
+            Assert.That(message, Does.Contain($"get-job-output with order = {order} and path = peft/adapter_config.json").And.Contain("range"));
+        });
+    }
+
+    [Test]
     public async Task An_upload_whose_bytes_differ_from_the_declared_size_is_deleted_and_refused_by_field_Bytes()
     {
         var answer = (await Ok(Send(_agent, _account, "request-upload", new { TenantId = _account, Key = "d.bin", Bytes = 1000 }))).GetProperty("answer");
