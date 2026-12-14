@@ -8,6 +8,8 @@ An account's agent changes a setting of its own node with no edit on the machine
 5. The node says it runs on the new value: value and set agree. Refused and waiting are read as the node said them.
 6. A null puts it back: the answer no longer names it, and the stream holds the second event.
 7. A value past its bounds, a pinned setting and an unknown name are refused in words, naming the field.
+8. The node speaks contract 3, best-peer member's (Windlet.Ui#284): it is answered by its own names, read by them, refused naming them,
+   held from nothing and wanted no build of Windlet's.
 
 Free, a few seconds.
 
@@ -74,8 +76,8 @@ def set_it(name, value):
     return send("set-node-setting", "SetNodeSetting", {"TenantId": tenant, "Node": NAME, "Name": name, "Value": value}, agent)
 
 
-def report(settings):
-    data = {"TenantId": tenant, "Node": NAME, "Driver": "580.95", "Contract": 2, "Devices": []}
+def report(settings, contract=2):
+    data = {"TenantId": tenant, "Node": NAME, "Driver": "580.95", "Contract": contract, "Devices": []}
     if settings is not None:
         data["Settings"] = settings
     s, r = send("report-readings", "ReportReadings", data, node_key)
@@ -182,5 +184,18 @@ eventually("pinned read", lambda: one(settings(), "job_network")["pinned"])
 refused("pinned", set_it("job_network", 1), "WINDLET_PINNED")
 refused("no such setting", set_it("registries", 1), "Name")
 print("7. past its bounds, pinned and unknown are refused in words", flush=True)
+
+s, r = set_it("cpus", 8)
+if s != 201:
+    fail(f"set-node-setting cpus answered {s}: {str(r)[:400]}")
+member = eventually("a member answered by its own names", lambda: (a := report(said({"BEST_PEER_MEMBER_CPUS": 4}, pinned=["BEST_PEER_MEMBER_DISK_FLOOR"]), 3))["settings"].get("BEST_PEER_MEMBER_CPUS") and a)
+if member["settings"] != {"BEST_PEER_MEMBER_CPUS": "8"} or member.get("wanted_build") is not None or member.get("held") is not None:
+    fail(f"a member is answered its names alone, wanted no build and held from nothing: {json.dumps(member)[:400]}")
+read = eventually("a member's settings read", lambda: (a := settings()) and one(a, "cpus")["value"] == 4 and one(a, "disk_floor_bytes")["pinned"] and a)
+if one(read, SETTING)["value"] is not None:
+    fail("a contract 2 name is not a member's")
+refused("pinned on a member", set_it("disk_floor_bytes", GIB), "BEST_PEER_MEMBER_DISK_FLOOR", "BEST_PEER_MEMBER_PINNED")
+eventually("get-node says contract 3, served", lambda: (n := http("GET", f"{API}/api/best/tenants/{tenant}/queries/get-node?node={NAME}", headers={"X-Api-Key": agent})[1]["node"]).get("contract") == 3 and n.get("held") is None)
+print("8. a member of contract 3 is answered, read and refused by its own names, served and wanted no build of Windlet's", flush=True)
 
 print("E2E NODE SETTINGS GREEN", flush=True)

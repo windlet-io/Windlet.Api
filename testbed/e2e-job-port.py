@@ -11,6 +11,7 @@ reaches the node. No key, another account's key and a revoked key are refused, a
 and the engine do is the node's, on its fakes in its own gate; this lane proves neither. Free, about two minutes.
 
     python Windlet.Api/testbed/e2e-job-port.py           (KEEP=1 leaves the account standing)
+    CONTRACT=3 python Windlet.Api/testbed/e2e-job-port.py   (the nodes speak contract 3 and the tunnel is best-peer member's, Windlet.Ui#284)
 
 THE RULE: the run cleans up after itself, whatever happens (atexit): the account, its nodes and its orders (`e2e_support.Cleanup`)
 """
@@ -19,6 +20,7 @@ import datetime
 import hashlib
 import http.client
 import json
+import os
 import socket
 import struct
 import threading
@@ -29,6 +31,8 @@ import uuid
 from e2e_support import API, ES, INDEX, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, fail, http as call, new_account, require_consumer, sweep
 
 GATEWAY = ("127.0.0.1", 5194)
+CONTRACT = int(os.environ.get("CONTRACT", "2"))
+TUNNEL = "best-peer-member-tunnel" if CONTRACT >= 3 else "windlet-tunnel"
 DOMAIN = "localhost:5194"
 EXPIRES_IN = 60
 KEY_BOUND = 2
@@ -119,7 +123,7 @@ def keyed_node(tenant, name):
 def readings(tenant, name, key, port):
     device = {"id": "GPU-e2e-0", "vendor": "nvidia", "name": "NVIDIA A100 80GB PCIe", "memory": {"total_bytes": 80 << 30, "free_bytes": 80 << 30},
               "compute": [{"api": "cuda", "version": "13.0"}], "slicing": "none", "isolation": "user-namespace", "availability": {"state": "free"}}
-    said = {"TenantId": tenant, "Node": name, "Driver": "580.95", "Contract": 2, "Devices": [device], "HostMemoryBytes": 200 << 30, "FreeDiskBytes": 500 << 30, "JobNetwork": True}
+    said = {"TenantId": tenant, "Node": name, "Driver": "580.95", "Contract": CONTRACT, "Devices": [device], "HostMemoryBytes": 200 << 30, "FreeDiskBytes": 500 << 30, "JobNetwork": True}
     if port:
         said["JobPort"] = True
     return command(tenant, "report-readings", "ReportReadings", said, key)
@@ -168,7 +172,7 @@ class Tunnel:
         self.streams = {}
         self.lock = threading.Lock()
         self.socket = socket.create_connection(GATEWAY, timeout=30)
-        self.socket.sendall(f"GET / HTTP/1.1\r\nHost: tunnel.{DOMAIN}\r\nX-Api-Key: {key}\r\nConnection: upgrade\r\nUpgrade: windlet-tunnel\r\n\r\n".encode())
+        self.socket.sendall(f"GET / HTTP/1.1\r\nHost: tunnel.{DOMAIN}\r\nX-Api-Key: {key}\r\nConnection: upgrade\r\nUpgrade: {TUNNEL}\r\n\r\n".encode())
         head = b""
         while not head.endswith(b"\r\n\r\n"):
             byte = self.socket.recv(1)
@@ -177,6 +181,8 @@ class Tunnel:
             head += byte
         if not head.startswith(b"HTTP/1.1 101"):
             fail(f"the gateway did not open the tunnel: {head[:200]}")
+        if f"upgrade: {TUNNEL}\r\n" not in head.decode(errors="replace").lower():
+            fail(f"the gateway answered another name than {TUNNEL}: {head[:200]}")
         self.socket.settimeout(None)
         threading.Thread(target=self.read, daemon=True).start()
 
