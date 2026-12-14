@@ -76,7 +76,7 @@ holds every change to.
 - Contract 2 is Windlet.Node's, 3 (`NodeContract.Member`) best-peer member's (Windlet.Ui#284): the same routes, commands and facts, with the
   member's own names. `NodeSettings.Prefix` puts `WINDLET_` or `BEST_PEER_MEMBER_` before each setting, in what the node says and in what it
   is answered, and a member is wanted no build (`wanted_build` null), since Windlet's releases are Windlet.Node's. A description of a node
-  an account reads names a setting by its `get-node-settings` name, never one contract's env name; onboard-node's fields and note name
+  an account reads names a setting by its `get-node-settings` name, never one contract's env name; onboard-node's description, fields and note name
   Windlet.Node's, since its script installs Windlet.Node (until Windlet.Ui#282 moves it to best-peer member).
 - The account's storage (Windlet.Ui#49) is one platform credential held by this host alone (`Storage:` configuration, sealed in production, never a
   platform setting, never on an event or in a log). An account's objects are under `<account id>/` and nothing else is ever granted: a key is at
