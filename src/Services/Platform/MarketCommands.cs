@@ -586,8 +586,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var said = NodeSettings.SaidBy(node);
         if (node.ObservedAt is not null && said is null)
             throw new InvalidPayloadException($"Node: {name}'s build takes no settings from the platform. Its owner upgrades it by running the install command again, then this can be sent.", new { field = "Node" });
-        if (said?.Pinned.Contains(setting.Env) == true)
-            throw new InvalidPayloadException($"Name: the machine's owner pinned {setting.Name} ({setting.Env} in WINDLET_PINNED, in the node's env file), so the platform may not change it. They take it out of WINDLET_PINNED and restart the node.", new { field = "Name" });
+        var contract = NodeContract.Of(node.Contract, node.Build);
+        if (said?.Pinned.Contains(setting.Key) == true)
+            throw new InvalidPayloadException($"Name: the machine's owner pinned {setting.Name} ({setting.EnvOf(contract)} in {NodeSettings.Prefix(contract)}PINNED, in the node's env file), so the platform may not change it. They take it out of {NodeSettings.Prefix(contract)}PINNED and restart the node.", new { field = "Name" });
         payload["Value"] = value;
         await ForwardAsync(request, "set-node-setting", payload);
     }
@@ -640,9 +641,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         }
         var answer = new JsonObject
         {
-            ["wanted_build"] = await releases.TryGetWantedBuildAsync(), ["upgrades"] = await upgrades.ModeAsync(node.AccountId), ["held"] = NodeContract.Why(contract), ["tunnel"] = settings.Gateway.Tunnel
+            ["wanted_build"] = contract >= NodeContract.Member ? null : await releases.TryGetWantedBuildAsync(), ["upgrades"] = await upgrades.ModeAsync(node.AccountId), ["held"] = NodeContract.Why(contract), ["tunnel"] = settings.Gateway.Tunnel
         };
-        if (NodeSettings.AnswerFor(node.Settings) is { } wanted) answer["settings"] = wanted;
+        if (NodeSettings.AnswerFor(node.Settings, contract) is { } wanted) answer["settings"] = wanted;
         answers.PutPlain(request.Id, answer);
     }
 

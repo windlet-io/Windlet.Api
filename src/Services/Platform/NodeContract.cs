@@ -11,7 +11,12 @@ namespace Windlet.Services.Platform;
 /// </summary>
 public static class NodeContract
 {
-    public const int Current = 2;
+    public const int Current = 3;
+
+    /// <summary>The contract best-peer member speaks, as best-peer's crates/member README defines it: contract 2 with its names its own
+    /// (BEST_PEER_MEMBER_ settings, best-peer-member/ facts, best-peer-member-tunnel), and no build of Windlet's wanted of it.</summary>
+    public const int Member = 3;
+
     public const int Oldest = Current - 1;
 
     public static int Of(int? said, string? build) => said ?? (build is null ? 0 : 1);

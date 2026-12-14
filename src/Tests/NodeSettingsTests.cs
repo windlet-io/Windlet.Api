@@ -41,17 +41,17 @@ public class NodeSettingsTests
     private Task<HttpResponseMessage> Set(string name, long? value, string? node = null) => _agent.PostAsync($"{Surface}/commands",
         Testbed.Envelope("set-node-setting", "SetNodeSetting", new JsonObject { ["TenantId"] = _account, ["Node"] = node ?? _nodeName, ["Name"] = name, ["Value"] = value }));
 
-    private Task<HttpResponseMessage> Readings(object? settings) => _node.PostAsync($"{Surface}/commands",
+    private Task<HttpResponseMessage> Readings(object? settings, int? contract = null) => _node.PostAsync($"{Surface}/commands",
         Testbed.Envelope("report-readings", "ReportReadings", settings is null
-            ? new { TenantId = _account, Node = _nodeName, Devices = Array.Empty<object>() }
-            : new { TenantId = _account, Node = _nodeName, Devices = Array.Empty<object>(), Settings = settings }));
+            ? new { TenantId = _account, Node = _nodeName, Contract = contract, Devices = Array.Empty<object>() }
+            : new { TenantId = _account, Node = _nodeName, Contract = contract, Devices = Array.Empty<object>(), Settings = settings }));
 
     private static object Said(object values, string[]? pinned = null, object[]? refused = null, bool waiting = false) =>
         new { Values = values, Pinned = pinned ?? [], Refused = refused ?? [], Waiting = waiting };
 
-    private async Task<JsonElement> Answered(object? settings)
+    private async Task<JsonElement> Answered(object? settings, int? contract = null)
     {
-        var response = await Readings(settings);
+        var response = await Readings(settings, contract);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Created), await response.Content.ReadAsStringAsync());
         return (await Testbed.Json(response)).GetProperty("answer");
     }
@@ -66,9 +66,11 @@ public class NodeSettingsTests
         var schema = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Schemas", "set-node-setting", "1.0", "schema.json")))!;
         Assert.That(schema["properties"]!["Name"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>()), Is.EqualTo(NodeSettings.All.Select(s => s.Name)));
         Assert.That(NodeSettings.All, Has.Count.EqualTo(18));
-        Assert.That(NodeSettings.All.Select(s => s.Env), Is.Unique.And.All.StartWith("WINDLET_"));
+        Assert.That(NodeSettings.All.Select(s => s.Key), Is.Unique);
+        Assert.That(NodeSettings.All.Select(s => s.EnvOf(2)), Is.EqualTo(NodeSettings.All.Select(s => "WINDLET_" + s.Key)), "Windlet.Node's names");
+        Assert.That(NodeSettings.All.Select(s => s.EnvOf(3)), Is.EqualTo(NodeSettings.All.Select(s => "BEST_PEER_MEMBER_" + s.Key)), "best-peer member's names");
         Assert.That(NodeSettings.All.Select(s => s.Group).Distinct(), Is.EquivalentTo(NodeSettings.Groups));
-        Assert.That(NodeSettings.All.Select(s => s.Env), Has.None.AnyOf("WINDLET_URL", "WINDLET_NODE_KEY", "WINDLET_REGISTRIES", "WINDLET_CLEARTEXT", "WINDLET_RELEASES", "WINDLET_RUNTIMES", "WINDLET_DISK_HELPER", "WINDLET_DATA"), "trust and bootstrap stay on the machine");
+        Assert.That(NodeSettings.All.Select(s => s.EnvOf(2)), Has.None.AnyOf("WINDLET_URL", "WINDLET_NODE_KEY", "WINDLET_REGISTRIES", "WINDLET_CLEARTEXT", "WINDLET_RELEASES", "WINDLET_RUNTIMES", "WINDLET_DISK_HELPER", "WINDLET_DATA"), "trust and bootstrap stay on the machine");
     }
 
     [TestCase("job_network", 1L, "on")]
@@ -137,6 +139,36 @@ public class NodeSettingsTests
     {
         var sent = await Set("job_network", 1);
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+    }
+
+    [Test]
+    public async Task A_best_peer_member_is_answered_and_read_by_its_own_names_and_is_wanted_no_build_of_windlets()
+    {
+        await Set("cpus", 8);
+        var told = await Answered(Said(new { BEST_PEER_MEMBER_CPUS = 4L, WINDLET_IMAGE_BOUND = 8 * GiB }, ["BEST_PEER_MEMBER_DISK_FLOOR"], [new { Name = "BEST_PEER_MEMBER_CPUS", Why = "this host has 4 cores" }]), NodeContract.Member);
+        Assert.That(told.GetProperty("settings").EnumerateObject().Select(s => (s.Name, s.Value.GetString())), Is.EqualTo(new[] { ("BEST_PEER_MEMBER_CPUS", "8") }));
+        Assert.That(told.GetProperty("wanted_build").ValueKind, Is.EqualTo(JsonValueKind.Null), "Windlet's releases are Windlet.Node's builds, never a member's");
+        Assert.That(told.GetProperty("held").ValueKind, Is.EqualTo(JsonValueKind.Null), "contract 3 is served");
+
+        var answer = await Settings();
+        var cpus = One(answer, "cpus");
+        Assert.That((cpus.GetProperty("value").GetInt64(), cpus.GetProperty("refused").GetString()), Is.EqualTo((4L, "this host has 4 cores")));
+        Assert.That(One(answer, "image_bound_bytes").GetProperty("value").ValueKind, Is.EqualTo(JsonValueKind.Null), "a name of the other contract is not this node's");
+        Assert.That(One(answer, "disk_floor_bytes").GetProperty("pinned").GetBoolean(), Is.True);
+
+        var refused = await Set("disk_floor_bytes", GiB);
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        var why = await refused.Content.ReadAsStringAsync();
+        Assert.That(why, Does.Contain("BEST_PEER_MEMBER_DISK_FLOOR in BEST_PEER_MEMBER_PINNED").And.Not.Contain("WINDLET_"));
+    }
+
+    [Test]
+    public async Task Windlet_node_on_contract_2_is_answered_its_names_as_before()
+    {
+        await Set("cpus", 8);
+        var told = await Answered(Said(new { WINDLET_CPUS = 4L }), 2);
+        Assert.That(told.GetProperty("settings").EnumerateObject().Select(s => s.Name), Is.EqualTo(new[] { "WINDLET_CPUS" }));
+        Assert.That(One(await Settings(), "cpus").GetProperty("value").GetInt64(), Is.EqualTo(4L));
     }
 
     [Test]

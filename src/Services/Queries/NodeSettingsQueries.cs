@@ -39,7 +39,7 @@ public static class NodeSettingsQueries
                             "maximum": { "type": "integer" },
                             "value": { "type": ["integer", "null"], "description": "What the node runs on now, as its latest readings said; null when it said nothing of this one" },
                             "set": { "type": ["integer", "null"], "description": "What the account set; null while the machine's own holds" },
-                            "pinned": { "type": "boolean", "description": "The machine's owner named it in WINDLET_PINNED: set-node-setting refuses it" },
+                            "pinned": { "type": "boolean", "description": "The machine's owner named it in WINDLET_PINNED (BEST_PEER_MEMBER_PINNED on a contract 3 node): set-node-setting refuses it" },
                             "refused": { "type": ["string", "null"], "description": "Why the node would not take what was set, in its words, and what to do; the node goes on with the value it has" }
                           }
                         }
@@ -71,10 +71,10 @@ public static class NodeSettingsQueries
                         unit = s.Unit,
                         minimum = s.Minimum,
                         maximum = s.Maximum,
-                        value = said is not null && said.Values.TryGetValue(s.Env, out var value) ? value : (long?)null,
+                        value = said is not null && said.Values.TryGetValue(s.Key, out var value) ? value : (long?)null,
                         set = node.Settings!.TryGetValue(s.Name, out var chosen) ? chosen : (long?)null,
-                        pinned = said?.Pinned.Contains(s.Env) == true,
-                        refused = said is not null && said.Refused.TryGetValue(s.Env, out var why) ? why : null
+                        pinned = said?.Pinned.Contains(s.Key) == true,
+                        refused = said is not null && said.Refused.TryGetValue(s.Key, out var why) ? why : null
                     }).ToArray()
                 });
             }));
