@@ -229,7 +229,7 @@ public class UnitTests
             Assert.That(Said(2), Does.Contain("GPU quota").And.Contain("az quota create").And.Contain("support ticket"), "quota is checked before anything is made (Windlet.Ui#287)");
             Assert.That(Said(2), Does.Contain("AllocationFailed").And.Contain("every ten minutes").And.Contain("send onboard-node again with the same name"), "a capacity refusal is retried, with a new script past expires_at (Windlet.Ui#287)");
             Assert.That(Said(2), Does.Contain("no inbound port open").And.Contain("resource group of its own"), "the node only dials out, and all it brings is deleted at once (Windlet.Ui#287)");
-            Assert.That(Said(2), Does.Contain("--field answer.startup_script --out"), "best-cli keeps the script out of any output (Windlet.Ui#286)");
+            Assert.That(Said(2), Does.Contain("best-cli 0.4.0 or later").And.Contain("--yes").And.Contain("--field answer.startup_script --out").And.Contain("a new file name each time").And.Contain("on Windows the file takes its folder's permissions"), "best-cli keeps the script out of any output, from the release that has it, with the confirmation a script gives and a new file for each try (Windlet.Ui#286)");
             Assert.That(steps[^1].GetProperty("guidance").GetString(), Does.Contain("network card, address and network").And.Contain("resource group"), "everything the machine brought is deleted (Windlet.Ui#287)");
         });
     }
