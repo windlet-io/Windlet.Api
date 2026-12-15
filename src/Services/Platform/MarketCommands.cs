@@ -43,7 +43,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["close-node"] = ["TenantId", "Node"],
         ["retire-node"] = ["TenantId", "Node"],
         ["set-node-setting"] = ["TenantId", "Node", "Name", "Value"],
-        ["store-job-output"] = ["CorrelationId", "TenantId", "Bytes", "Files", "FilesTruncated", "Seconds", "Archive"],
+        ["store-job-output"] = ["CorrelationId", "TenantId", "Bytes", "Files", "FilesTruncated", "Seconds", "Archive", "Store", "Sha256"],
         ["fail-job-output"] = ["CorrelationId", "TenantId", "Reason"],
         ["forget-job-output"] = ["CorrelationId", "TenantId"],
         ["set-job-output-keep"] = ["CorrelationId", "TenantId", "Days", "Until"],
@@ -361,6 +361,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                     throw new InvalidPayloadException($"Inputs: no order {earlier} on this account, so '{entry}' reads nothing. get-orders lists the account's orders.", new { field = "Inputs", entry });
                 if (order.Output != OutputStates.Stored)
                     throw new InvalidPayloadException($"Inputs: order {earlier}'s output is {order.Output}, not stored; get-job-output says when it is.", new { field = "Inputs", entry });
+                if (order.OutputStore is not null)
+                    throw new InvalidPayloadException($"Inputs: order {earlier}'s output is in the account's own store (Windlet.Ui#288), which the platform cannot read, so it is no input here; a job reads it from that store itself.", new { field = "Inputs", entry });
                 Add(Storage.ObjectKeys.OutputEntry(order), order.OutputBytes ?? 0);
             }
             else if (entry.EndsWith('/'))

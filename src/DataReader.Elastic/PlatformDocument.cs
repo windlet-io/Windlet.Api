@@ -142,6 +142,8 @@ internal sealed class PlatformDocument
     public long? OutputBytes { get; set; }
     public int? OutputFileCount { get; set; }
     public string? OutputArchive { get; set; }
+    public string? OutputStore { get; set; }
+    public string? OutputSha256 { get; set; }
     public string? OutputFilesJson { get; set; }
     public string? OutputNamesJson { get; set; }
     public string? ArgsJson { get; set; }

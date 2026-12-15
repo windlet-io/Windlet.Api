@@ -90,7 +90,8 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
         {
             // By placedAt, a date in every index: outputAt is text in one created before it was added, and Elasticsearch refuses to sort it (Windlet.Ui#215).
             var response = await Client.SearchAsync<PlatformDocument>(s => s.Indices(Index).IgnoreUnavailable(true).Size(Math.Clamp(limit, 1, Window))
-                .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Order), Term("outputState.keyword", OutputStates.Stored))))
+                .Query(q => q.Bool(b => b.Filter(Term("partition.keyword", tenantId), Term("docType.keyword", DocTypes.Order), Term("outputState.keyword", OutputStates.Stored))
+                    .MustNot(m => m.Exists(e => e.Field("outputStore")))))
                 .Sort(so => so.Field("placedAt", f => f.Order(SortOrder.Desc).UnmappedType(global::Elastic.Clients.Elasticsearch.Mapping.FieldType.Date))));
             if (!response.IsValidResponse)
             {
@@ -166,6 +167,7 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
                     s => s.Range(r => r.Number(n => n.Field("keepDays").Gt(0))),
                     everything ? NoOwn(Accounts(keepingNothing), but: true) : NoOwn(Accounts(keeping), but: false))));
                 b.Filter(filters.ToArray());
+                if (outputState is not null) b.MustNot(m => m.Exists(e => e.Field("outputStore")));
             });
         }
         async Task<(bool, IReadOnlyList<PlatformDocument>)> SearchAsync(string what, Action<QueryDescriptor<PlatformDocument>> query)

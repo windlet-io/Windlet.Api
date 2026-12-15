@@ -1,24 +1,33 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Windlet.Contracts.Model.Platform;
+using Windlet.Services.Storage;
 
 namespace Windlet.Services.Platform;
 
-/// <summary>One of an account's own settings the edge knows: what it governs, the values it takes, and the one it holds until set.</summary>
-public sealed record TenantSettingDefinition(string Name, string Label, IReadOnlyList<string> Values, string Default, string Description)
+/// <summary>
+/// One of an account's own settings the edge knows: what it governs, the values it takes, and the one it holds until set. A setting
+/// that also takes a value of its own shape (<paramref name="Other"/>: the value written one way, or the refusal naming Value) lists
+/// its named values in Values and takes the rest by that shape.
+/// </summary>
+public sealed record TenantSettingDefinition(string Name, string Label, IReadOnlyList<string> Values, string Default, string Description,
+    Func<string, (string? Value, string? Refusal)>? Other = null)
 {
     /// <summary>The value as text, the way Accounting records it, or the refusal naming Value and the values it takes.</summary>
     public (string? Value, string? Refusal) Canonical(JsonNode? value)
     {
         var text = value is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>().Trim() : null;
-        return text is not null && Values.Contains(text, StringComparer.Ordinal)
-            ? (text, null)
-            : (null, $"Value must be one of {string.Join(", ", Values)} for {Name}.");
+        if (text is not null && Values.Contains(text, StringComparer.Ordinal)) return (text, null);
+        if (text is not null && Other is not null) return Other(text);
+        return (null, $"Value must be one of {string.Join(", ", Values)} for {Name}.");
     }
 
     /// <summary>The value this setting holds: the one the account set, when it is one this catalogue takes, else the default.</summary>
     public string ValueOf(PlatformSetting? set) =>
-        set is not null && Values.Contains(set.Value, StringComparer.Ordinal) ? set.Value : Default;
+        set is null ? Default
+        : Values.Contains(set.Value, StringComparer.Ordinal) ? set.Value
+        : Other?.Invoke(set.Value) is ({ } shaped, null) ? shaped
+        : Default;
 }
 
 /// <summary>
@@ -32,12 +41,34 @@ public static class TenantSettings
     public const string NodeUpgrades = "node.upgrades";
     public const string Manual = "manual";
     public const string Automatic = "automatic";
+    public const string OwnStore = "storage.own_store";
 
     public static readonly IReadOnlyList<TenantSettingDefinition> All =
     [
         new(NodeUpgrades, "How the account's nodes upgrade", [Manual, Automatic], Manual,
-            "How the nodes this account hosts move to a newer build of the node (Windlet.Ui#34). manual: a node stays on its build until its owner runs the installer again on its host (a best-peer member: curl -fsSL https://github.com/behavioralstate/best-peer/releases/latest/download/install-member.sh | sudo sh; a Windlet.Node: curl -fsSL https://erske.upcloudobjects.com/windlet-releases/windlet-node/install.sh | sudo sh); the node's log says when a newer build is released. automatic: a node upgrades itself to the build the platform wants, only while no order runs or is placed on it, checked against its release (a best-peer member against the release's SHA256SUMS, a Windlet.Node against Windlet's release key), and back to its last build if the new one does not come up. A node whose installer is older than self-upgrading does not: it stays on its build until its owner runs the install command again once, and upgrades itself from then on.")
+            "How the nodes this account hosts move to a newer build of the node (Windlet.Ui#34). manual: a node stays on its build until its owner runs the installer again on its host (a best-peer member: curl -fsSL https://github.com/behavioralstate/best-peer/releases/latest/download/install-member.sh | sudo sh; a Windlet.Node: curl -fsSL https://erske.upcloudobjects.com/windlet-releases/windlet-node/install.sh | sudo sh); the node's log says when a newer build is released. automatic: a node upgrades itself to the build the platform wants, only while no order runs or is placed on it, checked against its release (a best-peer member against the release's SHA256SUMS, a Windlet.Node against Windlet's release key), and back to its last build if the new one does not come up. A node whose installer is older than self-upgrading does not: it stays on its build until its owner runs the install command again once, and upgrades itself from then on."),
+        new(OwnStore, "Where the account's orders' outputs are stored", [Storage.OwnStore.Windlet], Storage.OwnStore.Windlet,
+            "Where the outputs of this account's orders are written (Windlet.Ui#288). windlet: the platform's storage, as get-job-output and "
+            + "get-storage serve it. Or the team's own S3-compatible store, https://<endpoint>/<bucket>[/<prefix>]?region=<region> (region us-east-1 "
+            + "when left out): each order's output is written by the node that ran it to <prefix>/orders/<order>/output.tar there, signed with a key "
+            + "that only the team's machines hold (best-peer member's BEST_PEER_MEMBER_STORE, BEST_PEER_MEMBER_STORE_ACCESS_KEY_ID and "
+            + "BEST_PEER_MEMBER_STORE_SECRET_ACCESS_KEY, with the same URL), never sent to the platform, which cannot read the store. Then "
+            + "get-job-output answers where it is, its size, its SHA-256 and its listing, and no download URL; it counts toward no quota of the "
+            + "platform's and nothing expires it there. A node with no key for that store fails the order's output, naming it. It applies to "
+            + "an output stored after it is set.",
+            text => OwnStoreValue(text)),
     ];
+
+    private static (string? Value, string? Refusal) OwnStoreValue(string text) => Storage.OwnStore.Parse(text) switch
+    {
+        ({ } store, _) => (store.Url, null),
+        (null, { } refusal) => (null, refusal),
+        _ => (Storage.OwnStore.Windlet, null)
+    };
+
+    /// <summary>The team's own store an account's outputs go to, or null for the platform's.</summary>
+    public static OwnStore? StoreOf(IReadOnlyList<PlatformSetting> set) =>
+        Storage.OwnStore.Parse(Find(OwnStore)!.ValueOf(set.FirstOrDefault(s => s.Name == OwnStore))).Store;
 
     public static TenantSettingDefinition? Find(string? name) => All.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));
 }

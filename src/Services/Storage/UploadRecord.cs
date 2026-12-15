@@ -4,7 +4,7 @@ using Windlet.Contracts;
 
 namespace Windlet.Services.Storage;
 
-public sealed record UploadRecord(string Account, string Key, long Bytes, string? MultipartId, long PartBytes, string Kind, string? Order, DateTime CreatedAt, DateTime? CompletedAt = null, string? FilesJson = null, bool FilesTruncated = false, int Seconds = 0, int? KeepDays = null)
+public sealed record UploadRecord(string Account, string Key, long Bytes, string? MultipartId, long PartBytes, string Kind, string? Order, DateTime CreatedAt, DateTime? CompletedAt = null, string? FilesJson = null, bool FilesTruncated = false, int Seconds = 0, int? KeepDays = null, string? Store = null, string? Sha256 = null)
 {
     public const string Prefix = "_uploads/open/";
     public const string StagePrefix = "_uploads/stage/";

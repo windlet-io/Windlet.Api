@@ -116,6 +116,10 @@ public sealed class Order
     public int? OutputFileCount { get; set; }
     /// <summary>The archive's name under orders/&lt;order&gt;/, output.tar or output.tar.gz; null for one stored before it was told, an output.tar.gz.</summary>
     public string? OutputArchive { get; set; }
+    /// <summary>The account's own store its output was written to by its node (Windlet.Ui#288), its storage.own_store when it was stored; null for the platform's storage.</summary>
+    public string? OutputStore { get; set; }
+    /// <summary>With OutputStore: the archive's SHA-256 as the node reported it.</summary>
+    public string? OutputSha256 { get; set; }
     public IReadOnlyList<OutputFile> OutputFiles { get; set; } = [];
     /// <summary>The names people gave files of its stored output (Windlet.Ui#252); a file not here reads its made name.</summary>
     public IReadOnlyList<OutputName> OutputNames { get; set; } = [];

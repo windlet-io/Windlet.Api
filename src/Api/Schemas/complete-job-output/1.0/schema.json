@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "CompleteJobOutput",
-  "description": "For a node: completes the output upload from the parts it PUT, with the archive's listing. The platform reads the object's size and the market records the output stored; an archive past the order's disk is deleted and the output fails 'its output was larger than its disk'. Files is the node's own word, at most 1,000 entries; Seconds is how long the pack and upload took. Sending it again after it completed answers success.",
+  "description": "For a node: completes the output upload from the parts it PUT, with the archive's listing. The platform reads the object's size and the market records the output stored; an archive past the order's disk is deleted and the output fails 'its output was larger than its disk'. Files is the node's own word, at most 1,000 entries; Seconds is how long the pack and upload took. Sending it again after it completed answers success. When begin-job-output named the account's own store (its storage.own_store, Windlet.Ui#288), the node wrote the archive there itself: send Store own with the archive's Bytes and Sha256 and no Parts; the platform cannot read that store, so the size, hash and listing are recorded as the node's word, held to the order's disk.",
   "type": "object",
   "properties": {
     "TenantId": {
@@ -80,16 +80,67 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 2147483647
+    },
+    "Store": {
+      "type": "string",
+      "enum": [
+        "own"
+      ],
+      "description": "own: the archive is in the account's own store, where begin-job-output's answer said, written by this node (Windlet.Ui#288)."
+    },
+    "Bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "With Store own: the archive's size in bytes."
+    },
+    "Sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{64}$",
+      "description": "With Store own: the archive's SHA-256, in hex."
     }
   },
   "required": [
     "TenantId",
     "Order",
-    "Parts",
     "Files",
     "FilesTruncated",
     "Seconds"
   ],
+  "if": {
+    "required": [
+      "Store"
+    ]
+  },
+  "then": {
+    "required": [
+      "Bytes",
+      "Sha256"
+    ],
+    "not": {
+      "required": [
+        "Parts"
+      ]
+    }
+  },
+  "else": {
+    "required": [
+      "Parts"
+    ],
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "Bytes"
+          ]
+        },
+        {
+          "required": [
+            "Sha256"
+          ]
+        }
+      ]
+    }
+  },
   "additionalProperties": false,
   "x-source": "platform",
   "x-scope": "node"

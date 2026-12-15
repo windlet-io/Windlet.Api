@@ -122,6 +122,69 @@ public class TenantSettingsTests
         Assert.That((await Setting(otherAgent, other)).GetProperty("value").GetString(), Is.EqualTo("manual"));
     }
 
+    private async Task<JsonElement> Named(HttpClient client, string name)
+    {
+        var read = await client.GetAsync($"/api/best/tenants/{_person}/queries/get-settings");
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), await read.Content.ReadAsStringAsync());
+        return (await Testbed.Json(read)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("name").GetString() == name);
+    }
+
+    [Test]
+    public async Task The_account_names_its_own_store_for_its_outputs_written_one_way_and_puts_the_platforms_back()
+    {
+        using var agent = await Agent();
+        var before = await Named(agent, "storage.own_store");
+        Assert.That((before.GetProperty("value").GetString(), before.GetProperty("is_default").GetBoolean()), Is.EqualTo(("windlet", true)));
+        Assert.That(before.GetProperty("description").GetString(), Does.Contain("BEST_PEER_MEMBER_STORE_SECRET_ACCESS_KEY").And.Contain("never sent to the platform"));
+
+        var set = await Set(agent, " https://S3.Example.com/team-models/runs/2026?region=eu-west-1 ", "storage.own_store");
+        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
+        var own = await Named(agent, "storage.own_store");
+        Assert.That((own.GetProperty("value").GetString(), own.GetProperty("is_default").GetBoolean()),
+            Is.EqualTo(("https://s3.example.com/team-models/runs/2026?region=eu-west-1", false)), "written one way: the host in lower case, the region kept");
+
+        var plain = await Set(agent, "https://store.example.org/bucket-1", "storage.own_store");
+        Assert.That(plain.StatusCode, Is.EqualTo(HttpStatusCode.Created), await plain.Content.ReadAsStringAsync());
+        Assert.That((await Named(agent, "storage.own_store")).GetProperty("value").GetString(), Is.EqualTo("https://store.example.org/bucket-1?region=us-east-1"), "no region: us-east-1");
+
+        var back = await Set(agent, "windlet", "storage.own_store");
+        Assert.That(back.StatusCode, Is.EqualTo(HttpStatusCode.Created), await back.Content.ReadAsStringAsync());
+        Assert.That((await Named(agent, "storage.own_store")).GetProperty("value").GetString(), Is.EqualTo("windlet"));
+    }
+
+    [Test]
+    public async Task A_store_that_is_not_a_public_https_bucket_is_a_400_naming_Value_and_nothing_is_sent()
+    {
+        using var agent = await Agent();
+        foreach (var value in new[]
+                 {
+                     "http://s3.example.com/bucket", "https://localhost/bucket", "https://10.0.0.5/bucket", "https://[::1]/bucket", "https://169.254.169.254/bucket",
+                     "https://user:secret@s3.example.com/bucket", "https://s3.example.com/", "https://s3.example.com/Bucket", "https://s3.example.com/ab",
+                     "https://s3.example.com/bucket/../up", "https://s3.example.com/bucket?region=EU", "https://s3.example.com/bucket?key=1",
+                     "https://s3.example.com/bucket#x", "s3://bucket", $"https://s3.example.com/bucket/{new string('a', 300)}"
+                 })
+        {
+            var refused = await Set(agent, value, "storage.own_store");
+            Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), value);
+            var body = await refused.Content.ReadAsStringAsync();
+            Assert.That(body, Does.Contain("Value"), value);
+            if (value.Length <= 256) Assert.That(body, Does.Contain("Windlet.Ui#288"), value);
+        }
+        Assert.That(_factory.Accounting.Sent.Where(r => r.DataSchema!.ToString() == "set-setting/1.0"), Is.Empty);
+        Assert.That((await Named(agent, "storage.own_store")).GetProperty("value").GetString(), Is.EqualTo("windlet"));
+    }
+
+    [Test]
+    public void A_store_puts_each_orders_output_under_its_prefix()
+    {
+        var (store, refusal) = Windlet.Services.Storage.OwnStore.Parse("https://s3.example.com:9000/team/a/b?region=auto");
+        Assert.That(refusal, Is.Null);
+        Assert.That((store!.Endpoint, store.Bucket, store.Prefix, store.Region), Is.EqualTo(("https://s3.example.com:9000", "team", "a/b", "auto")));
+        Assert.That(store.OutputKey("o-1", "output.tar"), Is.EqualTo("a/b/orders/o-1/output.tar"));
+        Assert.That(Windlet.Services.Storage.OwnStore.Parse("https://s3.example.com/team").Store!.OutputKey("o-1", "output.tar"), Is.EqualTo("orders/o-1/output.tar"));
+        Assert.That(Windlet.Services.Storage.OwnStore.Parse("windlet"), Is.EqualTo(((Windlet.Services.Storage.OwnStore?)null, (string?)null)));
+    }
+
     [Test]
     public void The_schemas_Name_takes_every_setting_of_the_catalogue_and_no_other()
     {

@@ -191,7 +191,7 @@ public class UnitTests
             var followed = JsonSerializer.SerializeToElement(BestWorkflowCatalogue.BuildRecipe(id, "https://h")!, JsonSerializerOptions.Web);
             Assert.That(followed.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("guidance").GetString()), Has.None.Contains("get-orders"), $"{id} follows its one order by its id, never through the list");
         }
-        Assert.That(BestWorkflowCatalogue.BuildIndex().Length, Is.EqualTo(30), "twenty-two on an account's lane, eight on the admin lane");
+        Assert.That(BestWorkflowCatalogue.BuildIndex().Length, Is.EqualTo(31), "twenty-three on an account's lane, eight on the admin lane");
         Assert.That(BestWorkflowCatalogue.WorkflowsByCommand["set-platform-setting"], Is.EquivalentTo(new[] { "io.windlet.workflows.change-a-platform-setting" }));
         Assert.That(BestWorkflowCatalogue.WorkflowsByQuery["get-fleet-node"], Is.EquivalentTo(new[] { "io.windlet.workflows.onboard-a-node", "io.windlet.workflows.take-a-node-off-the-market" }));
         Assert.That(BestWorkflowCatalogue.WorkflowsByCommand["revoke-admin-key"], Is.EqualTo(new[] { "io.windlet.workflows.revoke-this-admin-agent" }));

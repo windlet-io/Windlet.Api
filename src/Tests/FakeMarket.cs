@@ -256,6 +256,8 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 {
                     var files = (data["Files"] as JsonArray ?? []).OfType<JsonObject>().Select(f => new OutputFile(Text(f, "Path")!, f["Bytes"]!.GetValue<long>(), f["Offset"]?.GetValue<long>())).ToList();
                     toStore.OutputArchive = Text(data, "Archive");
+                    toStore.OutputStore = Text(data, "Store");
+                    toStore.OutputSha256 = Text(data, "Sha256");
                     toStore.OutputState = OutputStates.Stored; toStore.OutputAt = now; toStore.OutputBytes = data["Bytes"]!.GetValue<long>(); toStore.OutputFileCount = files.Count;
                     toStore.OutputFiles = files; toStore.OutputFilesTruncated = data["FilesTruncated"]!.GetValue<bool>(); toStore.OutputSeconds = data["Seconds"]!.GetValue<int>();
                     Feed.Tell(tenant, "OutputsStored", new JsonObject { ["order"] = toStore.Id, ["bytes"] = toStore.OutputBytes, ["files"] = new JsonArray(files.Take(100).Select(f => (JsonNode)new JsonObject { ["path"] = f.Path, ["bytes"] = f.Bytes }).ToArray()),
@@ -608,7 +610,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
     {
         Id = o.Id, AccountId = o.AccountId, Size = o.Size, Asked = o.Asked, Accepted = o.Accepted, Offer = o.Offer, Model = o.Model, Image = o.Image, Name = o.Name, Args = o.Args, DeadlineSeconds = o.DeadlineSeconds, PricePerSecond = o.PricePerSecond, Currency = o.Currency,
         MemoryBytes = o.MemoryBytes, ComputeApi = o.ComputeApi, ComputeVersion = o.ComputeVersion, HostMemoryBytes = o.HostMemoryBytes,
-        DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Network = o.Network, Land = o.Land, LandedCount = o.LandedCount, ExitCode = o.ExitCode, LandedBytes = o.LandedBytes, Sites = o.Sites, Port = o.Port, Endpoint = o.Endpoint, ListeningAt = o.ListeningAt, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount, OutputArchive = o.OutputArchive,
+        DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Network = o.Network, Land = o.Land, LandedCount = o.LandedCount, ExitCode = o.ExitCode, LandedBytes = o.LandedBytes, Sites = o.Sites, Port = o.Port, Endpoint = o.Endpoint, ListeningAt = o.ListeningAt, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount, OutputArchive = o.OutputArchive, OutputStore = o.OutputStore, OutputSha256 = o.OutputSha256,
         OutputFiles = o.OutputFiles, OutputNames = o.OutputNames, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason, OutputAt = o.OutputAt, KeepDays = o.KeepDays, KeepUntil = o.KeepUntil, ResultsBytes = o.ResultsBytes, ResultsSetAt = o.ResultsSetAt,
         OrderedBy = o.OrderedBy, OrderedByKind = o.OrderedByKind, OrderedByKey = o.OrderedByKey, OrderedByKeyLabel = o.OrderedByKeyLabel, Phase = o.Phase, Attempt = o.Attempt, Attempts = o.Attempts, RequeuedAt = o.RequeuedAt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, MeteredSeconds = o.MeteredSeconds, BilledSeconds = o.BilledSeconds, BilledMillionths = o.BilledMillionths, MeteredCause = o.MeteredCause, DrawnMillionths = o.DrawnMillionths, Outcome = o.Outcome,
         Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince

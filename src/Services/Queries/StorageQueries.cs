@@ -47,6 +47,7 @@ public static class StorageQueries
     {
         if (order.Output != OutputStates.Stored || order.OutputFiles.FirstOrDefault(f => f.Path == folder + ObjectKeys.ResultsName) is not { } file) return (null, null);
         if (file.Bytes == 0) return (null, null);
+        if (order.OutputStore is not null) return (null, "its output is in the account's own store, which the platform cannot read (Windlet.Ui#288)");
         if (file.Bytes > ObjectKeys.ResultsMaxBytes) return (null, $"its results.md is {file.Bytes} bytes, over 256 KiB ({ObjectKeys.ResultsMaxBytes} bytes)");
         if (file.Offset is not { } offset)
             return (null, order.OutputArchive == ObjectKeys.PlainArchiveName
@@ -335,7 +336,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-job-output",
             Version: "1.0",
-            Description: "What an order's job left in its /output: state (none: it never started, or it failed where nothing could be packed: its node lost, stopping or restarted, or the container engine gone; pending: stored once its node has uploaded it; stored; failed, with reason; forgotten: deleted by forget-job-output, or by the platform once it expired, which reason says), the archive's bytes, while stored expires_at and expiry (when the platform deletes it, null kept until deleted, and whose value decides: own, account or platform, Windlet.Ui#248; set-expiry changes it), its files (path, bytes; files_truncated when the list was cut) and, once stored, archive, its name (output.tar, plain, or output.tar.gz from a node of an earlier release), a short-lived download url of the whole archive (GET it with curl, no credential: `curl -o <archive> '<url>'`) and url_expires_at. With path, one of the files it lists, it also answers file: that file's path, bytes and range, the bytes of the archive that are the file itself, read alone with the same url (`curl -r <range> -o <its name> '<url>'`, or a GET with the header Range: bytes=<range>); an empty file has no range and nothing to read. Read a run's small files this way (its losses, its scores, which checkpoint is best) and take one model file elsewhere without the whole archive. An output.tar.gz is read whole only: path on it, and a path it does not list, answer FILE_NOT_FOUND saying why; on an output not stored (pending, failed or forgotten) path answers its state alone, with no file. The listing is the node's own word. Parameters: order (its id), path (optional). ORDER_NOT_FOUND for an order that is not the account's.",
+            Description: "What an order's job left in its /output: state (none: it never started, or it failed where nothing could be packed: its node lost, stopping or restarted, or the container engine gone; pending: stored once its node has uploaded it; stored; failed, with reason; forgotten: deleted by forget-job-output, or by the platform once it expired, which reason says), the archive's bytes, while stored expires_at and expiry (when the platform deletes it, null kept until deleted, and whose value decides: own, account or platform, Windlet.Ui#248; set-expiry changes it), its files (path, bytes; files_truncated when the list was cut) and, once stored, archive, its name (output.tar, plain, or output.tar.gz from a node of an earlier release), a short-lived download url of the whole archive (GET it with curl, no credential: `curl -o <archive> '<url>'`) and url_expires_at. With path, one of the files it lists, it also answers file: that file's path, bytes and range, the bytes of the archive that are the file itself, read alone with the same url (`curl -r <range> -o <its name> '<url>'`, or a GET with the header Range: bytes=<range>); an empty file has no range and nothing to read. Read a run's small files this way (its losses, its scores, which checkpoint is best) and take one model file elsewhere without the whole archive. An output.tar.gz is read whole only: path on it, and a path it does not list, answer FILE_NOT_FOUND saying why; on an output not stored (pending, failed or forgotten) path answers its state alone, with no file. The listing is the node's own word. An output the node wrote to the account's own store (its storage.own_store, Windlet.Ui#288) answers store (url, the store, and key, where the archive is in it) and sha256, the archive's hash as the node reported it, and no url: the platform holds no key to that store, so it is read there with the team's own key, and with path, file's range is the bytes to read of that object; it has no expiry, the platform deletes nothing there, and get-storage does not list it. Parameters: order (its id), path (optional). ORDER_NOT_FOUND for an order that is not the account's.",
             ParametersSchema: """
                 {
                   "description": "An order's output.",
@@ -355,6 +356,8 @@ public static class StorageQueries
                       "archive": { "type": "string", "enum": ["output.tar", "output.tar.gz"] },
                       "url": { "type": "string" },
                       "url_expires_at": { "type": "string", "format": "date-time" },
+                      "store": { "type": "object", "description": "For an output in the account's own store (Windlet.Ui#288): url, the store, and key, where the archive is in it.", "properties": { "url": { "type": "string" }, "key": { "type": "string" } } },
+                      "sha256": { "type": "string", "description": "With store: the archive's SHA-256 as the node reported it." },
                       "file": { "type": "object", "description": "With path: the file, and range, the bytes of the archive at url that are the file (first-last, inclusive), null for an empty file.", "properties": { "path": { "type": "string" }, "bytes": { "type": "integer" }, "range": { "type": ["string", "null"] } } },
                       "landed": { "type": "object", "description": "For an order that asked with Land: how many files of /land are stored so far, their bytes, and the prefix get-storage lists them under. They stand whatever the order's end.", "properties": { "count": { "type": "integer" }, "bytes": { "type": "integer" }, "prefix": { "type": "string" } } }
                     }
@@ -380,7 +383,12 @@ public static class StorageQueries
                     ["files_truncated"] = stored && (order.OutputFilesTruncated || order.OutputFiles.Count < order.OutputFileCount),
                     ["reason"] = order.OutputState is OutputStates.Failed or OutputStates.Forgotten ? order.OutputReason : null
                 };
-                if (stored)
+                if (stored && order.OutputStore is not null)
+                {
+                    answer["expires_at"] = null;
+                    answer["expiry"] = null;
+                }
+                else if (stored)
                 {
                     if (await KeepOf(tenant) is not { } keep) return Unreadable("settings");
                     var (expiresAt, expiry) = StorageExpiry.OfOutput(order, keep);
@@ -400,6 +408,12 @@ public static class StorageQueries
                     answer["file"] = new { path = file.Path, bytes = file.Bytes, range = file.Bytes > 0 ? $"{offset}-{offset + file.Bytes - 1}" : null };
                 }
                 answer["archive"] = order.OutputArchive ?? ObjectKeys.ArchiveName;
+                if (order.OutputStore is { } own && OwnStore.Parse(own).Store is { } store)
+                {
+                    answer["store"] = new { url = store.Url, key = store.OutputKey(order.Id, order.OutputArchive ?? ObjectKeys.PlainArchiveName) };
+                    answer["sha256"] = order.OutputSha256;
+                    return QueryResult.Ok(answer);
+                }
                 answer["url"] = objects.PresignGet(ObjectKeys.OutputKey(order), expires);
                 answer["url_expires_at"] = DateTime.UtcNow + expires;
                 return QueryResult.Credential(answer);

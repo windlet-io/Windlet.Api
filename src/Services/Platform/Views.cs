@@ -54,7 +54,8 @@ public static class Views
         billed = Metered(o) is var (billedSeconds, billedCost) ? new { seconds = (long)billedSeconds, cost = billedCost, cause = o.MeteredCause } : null,
         landed_bytes = o.LandedBytes,
         output_state = o.Output,
-        output_expires_at = outputExpiresAt,
+        output_expires_at = o.OutputStore is null ? outputExpiresAt : null,
+        output_store = OwnStoreOf(o),
         results_set_at = o.ResultsSetAt,
         results_bytes = o.ResultsBytes,
         node = OnOwnNode(o) ? o.Node : null,
@@ -111,6 +112,12 @@ public static class Views
         output_state = own ? o.Output : null,
         holder = own ? "self" : Opaque(o.AccountId)
     };
+
+    /// <summary>Where an output in the account's own store is (Windlet.Ui#288): the store, the key, and the size and hash its node reported; null otherwise.</summary>
+    private static object? OwnStoreOf(Order o) =>
+        o.Output == OutputStates.Stored && o.OutputStore is { } own && Storage.OwnStore.Parse(own).Store is { } store
+            ? new { url = store.Url, key = store.OutputKey(o.Id, o.OutputArchive ?? Storage.ObjectKeys.PlainArchiveName), bytes = o.OutputBytes, sha256 = o.OutputSha256 }
+            : null;
 
     /// <summary>A node as its own account reads it.</summary>
     public static object Node(NodeRecord n) => new

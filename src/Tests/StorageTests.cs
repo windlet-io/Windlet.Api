@@ -582,6 +582,72 @@ public class StorageTests
     }
 
     [Test]
+    public async Task An_account_that_names_its_own_store_has_its_nodes_write_outputs_there_and_the_platform_records_where_and_keeps_nothing()
+    {
+        await Ok(Send(_agent, _account, "set-setting", new { TenantId = _account, Name = "storage.own_store", Value = "https://s3.team.example/models/runs?region=eu-west-1" }));
+        var order = await RunToEnd(await Order(_agent, _account));
+
+        var begun = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order, Archive = "output.tar" }))).GetProperty("answer");
+        Assert.Multiple(() =>
+        {
+            Assert.That(begun.GetProperty("store").GetProperty("url").GetString(), Is.EqualTo("https://s3.team.example/models/runs?region=eu-west-1"));
+            Assert.That(begun.GetProperty("store").GetProperty("key").GetString(), Is.EqualTo($"runs/orders/{order}/output.tar"));
+            Assert.That(begun.TryGetProperty("upload", out _), Is.False, "no upload in the platform's store");
+            Assert.That(begun.GetProperty("part_bytes").GetInt64(), Is.GreaterThan(0));
+        });
+        Assert.That((await _node.GetAsync($"{Surface(_host)}/queries/get-job-output-part?order={order}&part=1")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "no part of the platform's store to sign");
+
+        var asParts = await Refused(Send(_node, _host, "complete-job-output", new
+        {
+            TenantId = _host, Order = order, Parts = new[] { new { Number = 1, ETag = "\"e1\"" } }, Files = new[] { new { Path = "model.bin", Bytes = 9L, Offset = 512L } }, FilesTruncated = false, Seconds = 3
+        }));
+        Assert.That(asParts.Message, Does.StartWith("Store:"));
+
+        var hash = new string('c', 64);
+        await Ok(Send(_node, _host, "complete-job-output", new
+        {
+            TenantId = _host, Order = order, Store = "own", Bytes = 2048L, Sha256 = hash, Files = new[] { new { Path = "model.bin", Bytes = 9L, Offset = 512L } }, FilesTruncated = false, Seconds = 3
+        }));
+        var output = await Query(_agent, _account, $"get-job-output?order={order}&path=model.bin");
+        Assert.Multiple(() =>
+        {
+            Assert.That(output.GetProperty("state").GetString(), Is.EqualTo("stored"));
+            Assert.That(output.GetProperty("bytes").GetInt64(), Is.EqualTo(2048));
+            Assert.That(output.GetProperty("store").GetProperty("key").GetString(), Is.EqualTo($"runs/orders/{order}/output.tar"));
+            Assert.That(output.GetProperty("sha256").GetString(), Is.EqualTo(hash));
+            Assert.That(output.GetProperty("file").GetProperty("range").GetString(), Is.EqualTo("512-520"));
+            Assert.That(output.TryGetProperty("url", out _), Is.False, "no download from the platform");
+            Assert.That(output.GetProperty("expires_at").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(Testbed.Json(_agent.GetAsync($"{Surface(_account)}/queries/get-order?order={order}").Result).Result.GetProperty("order").GetProperty("output_store").GetProperty("sha256").GetString(), Is.EqualTo(hash), "get-order names it too");
+            Assert.That(Store.Keys.Where(k => k.Contains($"orders/{order}/")), Is.Empty, "nothing of it in the platform's store");
+        });
+
+        var keep = await Refused(Send(_agent, _account, "set-expiry", new { TenantId = _account, Order = order, Until = "deleted" }));
+        Assert.That(keep.Message, Does.StartWith("Order:").And.Contain("own store"));
+        var asInput = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", Inputs = new[] { $"orders/{order}/" } }));
+        Assert.That(asInput.Message, Does.StartWith("Inputs:").And.Contain("own store"));
+
+        await Ok(Send(_agent, _account, "set-setting", new { TenantId = _account, Name = "storage.own_store", Value = "windlet" }));
+        var next = await RunToEnd(await Order(_agent, _account));
+        Assert.That((await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = next }))).GetProperty("answer").GetProperty("upload").GetString(), Is.Not.Empty, "the platform's store again");
+    }
+
+    [Test]
+    public async Task An_output_bound_for_the_accounts_own_store_past_its_disk_fails_and_a_door_answer_is_refused_without_Store()
+    {
+        await Ok(Send(_agent, _account, "set-setting", new { TenantId = _account, Name = "storage.own_store", Value = "https://s3.team.example/models" }));
+        var order = await RunToEnd(await Order(_agent, _account));
+        await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order, Archive = "output.tar" }));
+        var disk = _factory.Market.Order(order)!.DiskBytes!.Value;
+        await Ok(Send(_node, _host, "complete-job-output", new
+        {
+            TenantId = _host, Order = order, Store = "own", Bytes = disk + 1, Sha256 = new string('d', 64), Files = Array.Empty<object>(), FilesTruncated = false, Seconds = 1
+        }));
+        var output = await Query(_agent, _account, $"get-job-output?order={order}");
+        Assert.That((output.GetProperty("state").GetString(), output.GetProperty("reason").GetString()), Is.EqualTo(("failed", "its output was larger than its disk")));
+    }
+
+    [Test]
     public async Task A_job_that_failed_on_a_node_that_lives_has_its_output_stored_and_one_that_says_nothing_has_none()
     {
         var order = await Order(_agent, _account);
