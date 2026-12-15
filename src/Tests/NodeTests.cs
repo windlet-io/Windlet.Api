@@ -436,6 +436,7 @@ public class NodeTests
         Assert.That((await Node("get-nodes")).GetProperty("idle_since").ValueKind, Is.EqualTo(JsonValueKind.Null), "a node nobody said idle reads none");
         var board = await Testbed.Json(await pm.GetAsync($"{Surface}/queries/get-market-board"));
         Assert.That(board.GetProperty("settings").GetProperty("market_idle_node_seconds").GetInt32(), Is.EqualTo(1800), "market-pm waits the platform's market.idle_node_seconds, half an hour unless set");
+        Assert.That(board.GetProperty("settings").GetProperty("market_queue_wait_seconds").GetInt32(), Is.EqualTo(86400), "an order waits the platform's market.queue_wait_seconds for a card, a day unless set (Windlet.Ui#278)");
 
         var since = DateTime.UtcNow.AddMinutes(-31);
         var missing = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-idle", "MarkNodeIdle", new { TenantId = _account, Node = _nodeName }));

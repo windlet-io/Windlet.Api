@@ -39,7 +39,7 @@ public static class MarketBoardQueries
                         "devices": { "type": "array" }, "host_memory_bytes": { "type": ["integer", "null"] }, "free_disk_bytes": { "type": ["integer", "null"] }, "image_bound_bytes": { "type": ["integer", "null"] }, "job_network": { "type": "boolean" }, "job_port": { "type": "boolean" }, "job_land": { "type": "boolean" }, "draining": { "type": "boolean", "description": "Draining to upgrade itself (Windlet.Ui#34): nothing is placed on it" }, "held": { "type": "boolean", "description": "Held for a contract below the platform's (Windlet.Ui#34): nothing is placed on it" } } } },
                       "outputs": { "type": "array", "items": { "type": "object", "properties": {
                         "order": { "type": "string" }, "tenant_id": { "type": "string" }, "ended_at": { "type": "string", "format": "date-time" }, "node_id": { "type": ["string", "null"] }, "disk_bytes": { "type": ["integer", "null"] } } } },
-                      "settings": { "type": "object", "properties": { "storage_input_seconds": { "type": "integer" }, "storage_output_seconds": { "type": "integer" }, "market_idle_node_seconds": { "type": "integer", "description": "How long a node may be open and up with nothing placed on it before it is said idle; 0: never" } } },
+                      "settings": { "type": "object", "properties": { "storage_input_seconds": { "type": "integer" }, "storage_output_seconds": { "type": "integer" }, "market_idle_node_seconds": { "type": "integer", "description": "How long a node may be open and up with nothing placed on it before it is said idle; 0: never" }, "market_queue_wait_seconds": { "type": "integer", "description": "How long an order waits for a card, from when it was queued or queued again, before it fails no-node-in-time (Windlet.Ui#278)" } } },
                       "telemetry": { "type": "object", "properties": {
                         "pulse_at": { "type": ["string", "null"], "format": "date-time" }, "caught_up": { "type": "boolean" } } }
                     }
@@ -64,7 +64,8 @@ public static class MarketBoardQueries
                     {
                         storage_input_seconds = PlatformSettings.Value(set, PlatformSettings.StorageInputSeconds),
                         storage_output_seconds = PlatformSettings.Value(set, PlatformSettings.StorageOutputSeconds),
-                        market_idle_node_seconds = PlatformSettings.Value(set, PlatformSettings.MarketIdleNodeSeconds)
+                        market_idle_node_seconds = PlatformSettings.Value(set, PlatformSettings.MarketIdleNodeSeconds),
+                        market_queue_wait_seconds = PlatformSettings.Value(set, PlatformSettings.MarketQueueWaitSeconds)
                     }
                 });
             },

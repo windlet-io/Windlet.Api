@@ -121,6 +121,10 @@ public class JobPortTests
         var one = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-order?order={order}"));
         Assert.That(one.GetProperty("order").GetProperty("waits_for").EnumerateArray().Select(r => r.GetString()), Is.EqualTo(new[] { Placement.ShortBooked, Placement.ShortDisk }));
         Assert.That(one.GetRawText(), Does.Not.Contain("roomy").And.Not.Contain("GPU-a100"), "reasons only, never a node or a device");
+        var queuedAt = one.GetProperty("order").GetProperty("queued_at").GetDateTime();
+        Assert.That(one.GetProperty("order").GetProperty("gives_up_at").GetDateTime(), Is.EqualTo(queuedAt.AddDays(1)), "a day after it was queued, the platform's market.queue_wait_seconds, whatever its run limit (Windlet.Ui#278)");
+        var placed = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-order?order={other}"));
+        Assert.That(placed.GetProperty("order").GetProperty("gives_up_at").ValueKind, Is.EqualTo(JsonValueKind.Null), "placed: it gives up on nothing");
 
         _factory.Market.End(other, "finished", "exited 0");
         Assert.That(await WaitsFor(order), Is.Empty, "roomy's card is free again");

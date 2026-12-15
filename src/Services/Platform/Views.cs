@@ -19,7 +19,7 @@ public static class Views
     /// was placed on when that node is the account's own (Windlet.Ui#233); another account's node, which only an order taken before Windlet.Ui#234 could
     /// have run on, stays opaque.
     /// </summary>
-    public static object Order(Order o, IReadOnlyList<string>? waitsFor, DateTime? outputExpiresAt = null) => new
+    public static object Order(Order o, IReadOnlyList<string>? waitsFor, DateTime? outputExpiresAt = null, long? queueWaitSeconds = null) => new
     {
         job = o.Job ?? o.Id,
         order = o.Id,
@@ -43,6 +43,7 @@ public static class Views
         outcome = o.Outcome,
         reason = ReasonOf(o),
         waits_for = Waiting(o) ? waitsFor : null,
+        gives_up_at = Waiting(o) && queueWaitSeconds is { } wait ? (o.RequeuedAt ?? o.QueuedAt).AddSeconds(wait) : (DateTime?)null,
         deadline_seconds = o.DeadlineSeconds,
         network = o.Network ?? "none",
         port = o.Port,

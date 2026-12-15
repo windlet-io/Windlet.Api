@@ -88,6 +88,7 @@ public static partial class PlatformSettings
     public const string JobsOrderTokenSeconds = "jobs.order_token_seconds";
     public const string JobsTrainingDays = "jobs.training_days";
     public const string MarketIdleNodeSeconds = "market.idle_node_seconds";
+    public const string MarketQueueWaitSeconds = "market.queue_wait_seconds";
     public const string MarketMenuStepBytes = "market.menu_step_bytes";
     public const string MarketOwnDiskBytes = "market.own_disk_bytes";
     public const string MarketOwnJobMemoryBytes = "market.own_job_memory_bytes";
@@ -145,6 +146,8 @@ public static partial class PlatformSettings
             "How long a job's training lines (windlet-training/1) are kept from when they are written, long after its logs: get-job-training and the order page's Training tab read them and say until when (kept_until). kept_until reads a new value at once; the store takes it, for what it already keeps too, from the next training line or end of run any job sends. From then a smaller value lets older lines go, for good, and a larger one keeps longer what is still there: it brings nothing back."),
         new(MarketIdleNodeSeconds, "Idle node notice", "seconds", 1800, 0, 604800,
             "How long a node may be open and up with no order placed on it before the market says it is idle (Windlet.Ui#204): get-nodes and get-node then give its idle_since, and its account's stream tells NodeChanged (event NodeIdled), once for the stretch, until an order is placed on it (NodeIdleEnded) or it is closed, retired or lost, each told as its own change. A rented machine left on is charged by its provider all that time. 0: no node is ever said idle. A node already said idle stays so until its stretch ends."),
+        new(MarketQueueWaitSeconds, "Queue wait", "seconds", 86400, 60, 604800,
+            "How long an order waits for a card before it ends unplaced, failed no-node-in-time at no charge (Windlet.Ui#278): counted from when it was queued, or queued again after a node gave it back. Apart from run-job's DeadlineSeconds, which bounds the run only, from when it starts, so work queued behind a long run on the same card waits for it. get-order's gives_up_at says when a queued order stops waiting; stop-job ends a wait sooner."),
         new(MarketMenuStepBytes, "Menu step", "bytes", 5 * GiB, 0, 100 * GiB,
             "The step a node's free disk moves by before its readings read the menu again for its account's stream (Menu): a figure that hovers within a step reads nothing again. 0: every move reads it. get-menu tells the exact figures whatever this says. Applies to the streams from the next readings."),
         new(MarketOwnDiskBytes, "Own card disk", "bytes", 50 * GiB, GiB, 10240 * GiB,

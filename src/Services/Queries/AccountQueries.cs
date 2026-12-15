@@ -35,7 +35,8 @@ public static class AccountQueries
             "ended_at": { "type": ["string", "null"], "format": "date-time" },
             "outcome": { "type": ["string", "null"], "enum": ["finished", "failed", "stopped", "lost", null] },
             "reason": { "type": ["string", "null"] },
-            "waits_for": { "type": ["array", "null"], "items": { "type": "string", "enum": ["not_offered", "network", "port", "land", "image", "booked", "owner", "disk", "draining", "contract", "down"] }, "description": "While it waits for a node (queued and not placed), what it waits for, in get-menu's words, from the floors it was queued with, on its own account's nodes it has not already tried: not_offered, no such node on the market serves them; network, port, land or image, no node that serves them gives the network, port or landing it asked for or pulls its image; disk, none of those that are up has its disk free (a node that is not up counts as down); else short_of's reasons why they have no free card (booked, owner, draining, contract, down). Empty when a card could take it now, which happens within moments. Null once it is placed or ended, and on get-job-stats, which does not tell it. It waits until its deadline and then ends unplaced at no charge" },
+            "waits_for": { "type": ["array", "null"], "items": { "type": "string", "enum": ["not_offered", "network", "port", "land", "image", "booked", "owner", "disk", "draining", "contract", "down"] }, "description": "While it waits for a node (queued and not placed), what it waits for, in get-menu's words, from the floors it was queued with, on its own account's nodes it has not already tried: not_offered, no such node on the market serves them; network, port, land or image, no node that serves them gives the network, port or landing it asked for or pulls its image; disk, none of those that are up has its disk free (a node that is not up counts as down); else short_of's reasons why they have no free card (booked, owner, draining, contract, down). Empty when a card could take it now, which happens within moments. Null once it is placed or ended, and on get-job-stats, which does not tell it. It waits until gives_up_at and then ends unplaced at no charge" },
+            "gives_up_at": { "type": ["string", "null"], "format": "date-time", "description": "While it waits for a node, when it stops waiting and ends unplaced, failed no-node-in-time: the platform's market.queue_wait_seconds after it was queued, or queued again (Windlet.Ui#278). Its deadline_seconds bounds the run only, from when it starts. Null once it is placed or ended" },
             "deadline_seconds": { "type": ["integer", "null"] },
             "land": { "type": "boolean", "description": "Whether what the order's job moves into /land reaches the account's storage as it runs" },
             "exit_code": { "type": ["integer", "null"], "description": "What its job exited with, once it finished: 0 is the job's own success, and any other number is the job's own failure, though outcome still says finished and it is billed as run (get-job-logs says why). Null for an order that did not finish, whose reason says why" },
@@ -160,6 +161,9 @@ public static class AccountQueries
     /// <summary>The most jobs get-usage's team view reads of one node in its window; a node that ran as many reads null, so a shorter window is asked rather than a count cut short.</summary>
     internal const int RunsPerNode = 10_000;
 
+    private static async Task<long?> QueueWaitOf(IDataReader reader) =>
+        await reader.TryGetPlatformSettingsAsync() is (true, var set) ? PlatformSettings.Value(set, PlatformSettings.MarketQueueWaitSeconds) : null;
+
     private static Task<StorageExpiry.Defaults?> KeepOf(IDataReader reader, string tenant) =>
         StorageExpiry.ReadAsync(reader.TryGetPlatformSettingsAsync, () => reader.TryGetTenantSettingsAsync(tenant));
 
@@ -256,7 +260,8 @@ public static class AccountQueries
                 if (!read) return Unreadable();
                 var waits = await WaitsAsync(market, orders);
                 var keep = await KeepOf(reader, tenant);
-                return waits is null || keep is null ? Unreadable() : QueryResult.Ok(new { orders = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id), StorageExpiry.OfOutput(o, keep!).At)).ToArray() });
+                var wait = await QueueWaitOf(reader);
+                return waits is null || keep is null || wait is null ? Unreadable() : QueryResult.Ok(new { orders = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id), StorageExpiry.OfOutput(o, keep!).At, wait)).ToArray() });
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -280,7 +285,8 @@ public static class AccountQueries
                     return QueryResult.Missing("ORDER_NOT_FOUND", $"order: no order {id} on this account. get-orders lists them.");
                 var waits = await WaitsAsync(market, [order]);
                 var keep = await KeepOf(reader, tenant);
-                return waits is null || keep is null ? Unreadable() : QueryResult.Ok(new { order = Views.Order(order, waits.GetValueOrDefault(order.Id), StorageExpiry.OfOutput(order, keep).At) });
+                var wait = await QueueWaitOf(reader);
+                return waits is null || keep is null || wait is null ? Unreadable() : QueryResult.Ok(new { order = Views.Order(order, waits.GetValueOrDefault(order.Id), StorageExpiry.OfOutput(order, keep).At, wait) });
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -300,7 +306,8 @@ public static class AccountQueries
                 if (!read) return Unreadable();
                 var waits = await WaitsAsync(market, orders);
                 var keep = await KeepOf(reader, tenant);
-                return waits is null || keep is null ? Unreadable() : QueryResult.Ok(new { workloads = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id), StorageExpiry.OfOutput(o, keep!).At)).ToArray() });
+                var wait = await QueueWaitOf(reader);
+                return waits is null || keep is null || wait is null ? Unreadable() : QueryResult.Ok(new { workloads = orders.Select(o => Views.Order(o, waits.GetValueOrDefault(o.Id), StorageExpiry.OfOutput(o, keep!).At, wait)).ToArray() });
             }));
 
         endpoint.Register(new QueryRegistration(
