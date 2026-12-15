@@ -161,7 +161,7 @@ public class TenantSettingsTests
                      "http://s3.example.com/bucket", "https://localhost/bucket", "https://10.0.0.5/bucket", "https://[::1]/bucket", "https://169.254.169.254/bucket",
                      "https://user:secret@s3.example.com/bucket", "https://s3.example.com/", "https://s3.example.com/Bucket", "https://s3.example.com/ab",
                      "https://s3.example.com/bucket/../up", "https://s3.example.com/bucket?region=EU", "https://s3.example.com/bucket?key=1",
-                     "https://s3.example.com/bucket#x", "s3://bucket", $"https://s3.example.com/bucket/{new string('a', 300)}"
+                     "https://s3.example.com/bucket#x", "s3://bucket", $"https://s3.example.com/bucket/{new string('a', 300)}", $"https://s3.example.com/bucket/{string.Join('/', Enumerable.Repeat(new string('p', 60), 3))}/{new string('q', 30)}"
                  })
         {
             var refused = await Set(agent, value, "storage.own_store");

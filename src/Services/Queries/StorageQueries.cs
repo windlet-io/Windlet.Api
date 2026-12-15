@@ -336,7 +336,7 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-job-output",
             Version: "1.0",
-            Description: "What an order's job left in its /output: state (none: it never started, or it failed where nothing could be packed: its node lost, stopping or restarted, or the container engine gone; pending: stored once its node has uploaded it; stored; failed, with reason; forgotten: deleted by forget-job-output, or by the platform once it expired, which reason says), the archive's bytes, while stored expires_at and expiry (when the platform deletes it, null kept until deleted, and whose value decides: own, account or platform, Windlet.Ui#248; set-expiry changes it), its files (path, bytes; files_truncated when the list was cut) and, once stored, archive, its name (output.tar, plain, or output.tar.gz from a node of an earlier release), a short-lived download url of the whole archive (GET it with curl, no credential: `curl -o <archive> '<url>'`) and url_expires_at. With path, one of the files it lists, it also answers file: that file's path, bytes and range, the bytes of the archive that are the file itself, read alone with the same url (`curl -r <range> -o <its name> '<url>'`, or a GET with the header Range: bytes=<range>); an empty file has no range and nothing to read. Read a run's small files this way (its losses, its scores, which checkpoint is best) and take one model file elsewhere without the whole archive. An output.tar.gz is read whole only: path on it, and a path it does not list, answer FILE_NOT_FOUND saying why; on an output not stored (pending, failed or forgotten) path answers its state alone, with no file. The listing is the node's own word. An output the node wrote to the account's own store (its storage.own_store, Windlet.Ui#288) answers store (url, the store, and key, where the archive is in it) and sha256, the archive's hash as the node reported it, and no url: the platform holds no key to that store, so it is read there with the team's own key, and with path, file's range is the bytes to read of that object; it has no expiry, the platform deletes nothing there, and get-storage does not list it. Parameters: order (its id), path (optional). ORDER_NOT_FOUND for an order that is not the account's.",
+            Description: "What an order's job left in its /output: state (none: it never started, or it failed where nothing could be packed: its node lost, stopping or restarted, or the container engine gone; pending: stored once its node has uploaded it; stored; failed, with reason; forgotten: deleted by forget-job-output, or by the platform once it expired, which reason says), the archive's bytes, while stored expires_at and expiry (when the platform deletes it, null kept until deleted, and whose value decides: own, account or platform, Windlet.Ui#248; set-expiry changes it), its files (path, bytes; files_truncated when the list was cut) and, once stored, archive, its name (output.tar, plain, or output.tar.gz from a node of an earlier release), a short-lived download url of the whole archive (GET it with curl, no credential: `curl -o <archive> '<url>'`) and url_expires_at. With path, one of the files it lists, it also answers file: that file's path, bytes and range, the bytes of the archive that are the file itself, read alone with the same url (`curl -r <range> -o <its name> '<url>'`, or a GET with the header Range: bytes=<range>); an empty file has no range and nothing to read. Read a run's small files this way (its losses, its scores, which checkpoint is best) and take one model file elsewhere without the whole archive. An output.tar.gz is read whole only: path on it, and a path it does not list, answer FILE_NOT_FOUND saying why; on an output not stored (pending, failed or forgotten) path answers its state alone, with no file. The listing is the node's own word. An output the node wrote to the account's own store (its storage.own_store, Windlet.Ui#288) answers store (url, the store, and key, where the archive is in it) and sha256, the archive's hash as the node reported it, and no url: the platform holds no key to that store, so it is read there with the team's own key, and with path, file's range is the bytes to read of that object; it has no expiry, the platform deletes nothing there, and get-storage does not list it; once forgotten (forget-job-output) it still names store and sha256, since the archive stays there. Parameters: order (its id), path (optional). ORDER_NOT_FOUND for an order that is not the account's.",
             ParametersSchema: """
                 {
                   "description": "An order's output.",
@@ -396,6 +396,14 @@ public static class StorageQueries
                     answer["expiry"] = expiry;
                 }
                 if (order.Land) answer["landed"] = new { count = order.LandedCount, bytes = order.LandedBytes, prefix = $"{ObjectKeys.LandedPrefix}{order.Id}/" };
+                var teamStore = order.OutputStore is { } kept && OwnStore.Parse(kept).Store is { } keptIn
+                    ? new { url = keptIn.Url, key = keptIn.OutputKey(order.Id, order.OutputArchive ?? ObjectKeys.PlainArchiveName) }
+                    : null;
+                if (teamStore is not null)
+                {
+                    answer["store"] = teamStore;
+                    answer["sha256"] = order.OutputSha256;
+                }
                 if (!stored) return QueryResult.Ok(answer);
                 if (QueryParameters.Get(p, "path") is { } path)
                 {
@@ -408,12 +416,7 @@ public static class StorageQueries
                     answer["file"] = new { path = file.Path, bytes = file.Bytes, range = file.Bytes > 0 ? $"{offset}-{offset + file.Bytes - 1}" : null };
                 }
                 answer["archive"] = order.OutputArchive ?? ObjectKeys.ArchiveName;
-                if (order.OutputStore is { } own && OwnStore.Parse(own).Store is { } store)
-                {
-                    answer["store"] = new { url = store.Url, key = store.OutputKey(order.Id, order.OutputArchive ?? ObjectKeys.PlainArchiveName) };
-                    answer["sha256"] = order.OutputSha256;
-                    return QueryResult.Ok(answer);
-                }
+                if (teamStore is not null) return QueryResult.Ok(answer);
                 answer["url"] = objects.PresignGet(ObjectKeys.OutputKey(order), expires);
                 answer["url_expires_at"] = DateTime.UtcNow + expires;
                 return QueryResult.Credential(answer);

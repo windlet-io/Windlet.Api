@@ -621,6 +621,7 @@ public class StorageTests
             Assert.That(Testbed.Json(_agent.GetAsync($"{Surface(_account)}/queries/get-order?order={order}").Result).Result.GetProperty("order").GetProperty("output_store").GetProperty("sha256").GetString(), Is.EqualTo(hash), "get-order names it too");
             Assert.That(Store.Keys.Where(k => k.Contains($"orders/{order}/")), Is.Empty, "nothing of it in the platform's store");
         });
+        Assert.That((await Testbed.Json(await _agent.GetAsync($"{Surface(_account)}/queries/get-storage"))).GetProperty("used_bytes").GetInt64(), Is.Zero, "the platform's quota counts nothing of it");
 
         var keep = await Refused(Send(_agent, _account, "set-expiry", new { TenantId = _account, Order = order, Until = "deleted" }));
         Assert.That(keep.Message, Does.StartWith("Order:").And.Contain("own store"));
@@ -630,6 +631,10 @@ public class StorageTests
         await Ok(Send(_agent, _account, "set-setting", new { TenantId = _account, Name = "storage.own_store", Value = "windlet" }));
         var next = await RunToEnd(await Order(_agent, _account));
         Assert.That((await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = next }))).GetProperty("answer").GetProperty("upload").GetString(), Is.Not.Empty, "the platform's store again");
+
+        await Ok(Send(_agent, _account, "forget-job-output", new { TenantId = _account, Order = order }));
+        var forgotten = await Testbed.Json(await _agent.GetAsync($"{Surface(_account)}/queries/get-job-output?order={order}"));
+        Assert.That((forgotten.GetProperty("state").GetString(), forgotten.GetProperty("store").GetProperty("key").GetString()), Is.EqualTo(("forgotten", $"runs/orders/{order}/output.tar")), "a forgotten one still says where the archive stays");
     }
 
     [Test]

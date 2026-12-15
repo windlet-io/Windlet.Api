@@ -46,7 +46,8 @@ public sealed partial record OwnStore(string Endpoint, string Bucket, string Pre
             region = given;
         }
         var endpoint = $"https://{uri.Host.ToLowerInvariant()}{(uri.IsDefaultPort ? "" : ":" + uri.Port)}";
-        return (new OwnStore(endpoint, segments[0], string.Join('/', segments.Skip(1)), region), null);
+        var store = new OwnStore(endpoint, segments[0], string.Join('/', segments.Skip(1)), region);
+        return store.Url.Length > MostLength ? (null, $"{Shape}, at most {MostLength} characters written with its region.") : (store, null);
     }
 
     [GeneratedRegex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")]

@@ -20,13 +20,13 @@ public sealed class FakeStorage(FakeAccounting accounting, FakeMarket market) : 
     public async Task<(bool Success, long OrderBytes)> TryGetOrderBytesAsync(string tenantId)
     {
         var (read, orders) = await market.TryGetOrdersAsync(tenantId, null, false, int.MaxValue);
-        return (Readable && read, orders.Where(o => o.OutputState == OutputStates.Stored).Sum(o => o.OutputBytes ?? 0) + orders.Sum(o => o.ResultsBytes ?? 0));
+        return (Readable && read, orders.Where(o => o.OutputState == OutputStates.Stored && o.OutputStore is null).Sum(o => o.OutputBytes ?? 0) + orders.Sum(o => o.ResultsBytes ?? 0));
     }
 
     public async Task<(bool Success, IReadOnlyList<StoredOutput> Outputs)> TryListOutputsAsync(string tenantId, int limit)
     {
         var (read, orders) = await market.TryGetOrdersAsync(tenantId, null, false, int.MaxValue);
-        return (Readable && read, orders.Where(o => o.OutputState == OutputStates.Stored).Take(Math.Clamp(limit, 1, Windlet.DataReader.Elastic.ElasticStorageStore.Window))
+        return (Readable && read, orders.Where(o => o.OutputState == OutputStates.Stored && o.OutputStore is null).Take(Math.Clamp(limit, 1, Windlet.DataReader.Elastic.ElasticStorageStore.Window))
             .Select(o => new StoredOutput(o.Id, o.OutputBytes ?? 0, o.OutputFiles, o.OutputFilesTruncated || o.OutputFiles.Count < o.OutputFileCount, o.OutputAt, o.KeepDays, o.KeepUntil, o.Image, o.Args, o.Inputs, o.OutputNames, o.ResultsSetAt)).ToList());
     }
 

@@ -229,6 +229,7 @@ public sealed class ElasticStorageStore(AppSettings settings, ILogger<ElasticSto
                     var filters = new List<Action<QueryDescriptor<PlatformDocument>>> { Term("partition.keyword", tenantId), Term("docType.keyword", docType) };
                     if (outputState is not null) filters.Add(Term("outputState.keyword", outputState));
                     b.Filter(filters.ToArray());
+                    if (outputState is not null) b.MustNot(m => m.Exists(e => e.Field("outputStore")));
                 }))
                 .Aggregations(a => a.Add("bytes", agg => agg.Sum(sum => sum.Field(field)))));
             if (!response.IsValidResponse)
