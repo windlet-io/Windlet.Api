@@ -161,6 +161,7 @@ public class NodeTests
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Created), await response.Content.ReadAsStringAsync());
         var created = await Testbed.Json(response);
         Assert.That(created.GetProperty("correlationId").GetString(), Is.EqualTo(FakeMarket.NodeIdOf(_account, "lab-c")));
+        Assert.That(created.GetProperty("answer").GetProperty("door_registry").GetString(), Is.EqualTo(WindletServerFactory.RegistryHost), "the node is told the platform's registry, which best-peer member allows only when named");
         Assert.That(created.GetProperty("id").GetString(), Is.EqualTo(created.GetProperty("correlationId").GetString()), "one identifier, as for every command");
 
         var noId = await person.PostAsync($"{Surface}/commands",

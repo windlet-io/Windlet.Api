@@ -173,6 +173,17 @@ public class JobNetworkTests
         Assert.That(Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z"), Does.Contain("BEST_PEER_MEMBER_JOB_NETWORK=on"));
 
     [Test]
+    public void The_startup_script_names_the_platforms_public_registry_as_the_doors_and_never_a_local_one()
+    {
+        var DoorRegistry = Windlet.Services.Platform.NodeOnboarding.DoorRegistry;
+        Assert.That((DoorRegistry("registry.windlet.io"), DoorRegistry("Registry.Windlet.IO "), DoorRegistry("localhost:5187"), DoorRegistry("127.0.0.1:5000"), DoorRegistry("registry"), DoorRegistry(null)),
+            Is.EqualTo(("registry.windlet.io", "registry.windlet.io", (string?)null, (string?)null, (string?)null, (string?)null)));
+        var script = Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z", null, "registry.windlet.io");
+        Assert.That(script, Does.Contain("echo BEST_PEER_MEMBER_DOOR_REGISTRY=registry.windlet.io >> /etc/best-peer-member/env"));
+        Assert.That(Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z"), Does.Not.Contain("DOOR_REGISTRY"));
+    }
+
+    [Test]
     public void The_startup_script_writes_the_owner_settings_it_is_given_and_leaves_the_rest_to_the_node()
     {
         var Script = Windlet.Services.Platform.NodeOnboarding.Script;

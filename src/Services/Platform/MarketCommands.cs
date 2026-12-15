@@ -478,6 +478,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             ["token_type"] = "apikey",
             ["tenant_id"] = tenant,
             ["node"] = name,
+            ["door_registry"] = NodeOnboarding.DoorRegistry(settings.Registry.Host),
             ["note"] = SignInGuidance.Token + " This is a NODE's key: it opens the node's own commands (report-readings, report-logs, report-facts) and the account's event stream filtered to the node, nothing else. Give it to the node's operator once; it is never shown again. Registering the same name again replaces it."
         });
     }

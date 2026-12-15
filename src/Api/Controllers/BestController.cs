@@ -239,7 +239,7 @@ public class BestController(
         var body = new JsonObject { ["id"] = correlationId, ["correlationId"] = correlationId };
         // What the command answers once (a key minted here): taken into this 201 and gone.
         if (answers.TakePlain(ce.Id) is { } plain) body["answer"] = plain;
-        else if (answers.Take(ce.Id) is { } answer) body["answer"] = NodeOnboarding.IsPending(answer) ? NodeOnboarding.Answer(answer, Origin) : Completed(answer, tenantId);
+        else if (answers.Take(ce.Id) is { } answer) body["answer"] = NodeOnboarding.IsPending(answer) ? NodeOnboarding.Answer(answer, Origin, NodeOnboarding.DoorRegistry(settings.Registry.Host)) : Completed(answer, tenantId);
         return StatusCode(StatusCodes.Status201Created, body);
     }
 

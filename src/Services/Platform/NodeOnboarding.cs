@@ -88,7 +88,7 @@ public static class NodeOnboarding
     }
 
     /// <summary>The 201's answer: the startup script with the token in it, and when the token stops working. The token is in the script alone.</summary>
-    public static JsonObject Answer(JsonObject pending, string origin)
+    public static JsonObject Answer(JsonObject pending, string origin, string? doorRegistry = null)
     {
         var node = (string)pending["node"]!;
         var account = (string)pending["account"]!;
@@ -104,7 +104,7 @@ public static class NodeOnboarding
             ["node"] = node,
             ["expires_at"] = expiresAt,
             ["needs"] = needs.DeepClone(),
-            ["startup_script"] = Script(origin, account, node, (string)pending[TokenField]!, expiresAt, owner),
+            ["startup_script"] = Script(origin, account, node, (string)pending[TokenField]!, expiresAt, owner, doorRegistry),
             ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs best-peer member from {Installer} and starts it as the best-peer-member service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} needs' one entry, offer own with no model, is what the machine needs for run-job's Model orders on any card of the account's own, whatever its model: disk_gib (the system's {SystemGiB} GiB, the images it holds up to the image bound this script writes ({owner.ImageBoundGiB ?? DefaultImageBoundGiB} GiB: an order's image larger than it waits, saying image, until set-node-setting raises image_bound_bytes, as io.windlet.workflows.change-a-node-setting leads), and the larger of the disk floor and the disk such an order takes, market.own_disk_bytes unless its DiskBytes names another, since the floor is held only while the image is pulled and the order's disk is made after it, all on one disk), memory_gib as MemTotal counts it ({ReservedGiB} GiB for the host and job_memory_gib for one job at a time: each holds {ownNeed?["job_memory_gib"]} GiB of the jobs' memory, market.own_job_memory_bytes, so the jobs run at once on the machine are as many as that memory holds) and image_bound_gib, the image bound the script writes.{Short(needs, owner)} It is for the machine's first boot: run again on a running node, it rewrites /etc/best-peer-member/env and restarts the node, ending its orders. {((bool)pending[OpensField]! ? "get-node shows it onboarding until the machine has claimed it, then open, and it takes this account's orders from then on: there is nothing more to send." : "get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node.")}"
         };
     }
@@ -112,7 +112,11 @@ public static class NodeOnboarding
     /// <summary>What the node the script makes offers orders (Windlet.Ui#153): it turns BEST_PEER_MEMBER_JOB_NETWORK on.</summary>
     public const string Offers = "The script turns BEST_PEER_MEMBER_JOB_NETWORK on, so the node offers orders a network (on Docker 26 or later) and, while its tunnel to the gateway is up, a port, and lands results while it makes disks; the node's job_network, job_port and job_land in get-node, or get-fleet-node on the administrators' lane, say what it offers.";
 
-    public static string Script(string origin, string account, string node, string token, string expiresAt, OwnerSettings? owner = null) => $"""
+    /// <summary>The platform's registry as the node is told it (BEST_PEER_MEMBER_DOOR_REGISTRY, always allowed and pulled from with the account's credential); null for one on localhost or a bare name, which the member refuses.</summary>
+    public static string? DoorRegistry(string? host) =>
+        string.IsNullOrWhiteSpace(host) || !host.Contains('.') || host.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) || host.StartsWith("127.", StringComparison.Ordinal) || host.StartsWith('[') ? null : host.Trim().ToLowerInvariant();
+
+    public static string Script(string origin, string account, string node, string token, string expiresAt, OwnerSettings? owner = null, string? doorRegistry = null) => $"""
         #!/bin/sh
         # Windlet: installs best-peer member and onboards this machine as node {node}. The token below works once, until {expiresAt}:
         # keep this script secret.
@@ -132,6 +136,7 @@ public static class NodeOnboarding
         BEST_PEER_MEMBER_RELEASES={Releases}
         BEST_PEER_MEMBER
         chmod 0600 /etc/best-peer-member/env
+        {(doorRegistry is { } registry ? $"echo BEST_PEER_MEMBER_DOOR_REGISTRY={registry} >> /etc/best-peer-member/env" : "")}
         {(owner?.DiskFloorGiB is { } floor ? $"echo BEST_PEER_MEMBER_DISK_FLOOR={floor}G >> /etc/best-peer-member/env" : "")}
         {(owner?.ImageBoundGiB is { } bound ? $"echo BEST_PEER_MEMBER_IMAGE_BOUND={bound}G >> /etc/best-peer-member/env" : "")}
         [ "$memory" -ge 1 ] || memory=1
