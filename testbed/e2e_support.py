@@ -16,6 +16,7 @@ the lane ever learned its id (a device endpoint that answered 503 had already qu
     python Windlet.Api/testbed/e2e_support.py ready                                            (a lane in another language)
     python Windlet.Api/testbed/e2e_support.py cleanup <e2e-account> [<registration id> ...]
 """
+import atexit
 import base64
 import json
 import os
@@ -77,6 +78,32 @@ def http(method, url, body=None, headers=None, auth=None, form=None):
             return e.code, json.loads(raw)
         except ValueError:
             return e.code, raw.decode(errors="replace")
+
+
+def queue_wait(seconds, source):
+    """Sets the platform's market.queue_wait_seconds for this run, so an order nothing can take ends unplaced within it (Windlet.Ui#278),
+    and puts back what it found when the run ends, whatever happens."""
+    admin = {"X-Api-Key": PLATFORM_KEY, "X-On-Behalf-Of": "admin:e2e-admin-testbed", "Content-Type": "application/cloudevents+json"}
+
+    def set_to(value):
+        envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": source, "type": "SetPlatformSetting", "datacontenttype": "application/json",
+                    "dataschema": "set-platform-setting/1.0", "data": {"Name": "market.queue_wait_seconds", "Value": value}}
+        return http("POST", f"{API}/api/best/tenants/{PLATFORM}/commands", envelope, headers=admin)
+
+    s, r = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/get-platform-settings", headers=admin)
+    if s != 200:
+        fail(f"get-platform-settings answered {s}")
+    found = next(x["value"] for x in r["settings"] if x["name"] == "market.queue_wait_seconds")
+
+    def put_back():
+        s, r = set_to(found)
+        if s != 201:
+            print(f"WARNING: market.queue_wait_seconds could not be put back to {found}: {s} {str(r)[:200]}; set it by hand", flush=True)
+
+    atexit.register(put_back)
+    s, r = set_to(seconds)
+    if s != 201:
+        fail(f"market.queue_wait_seconds could not be set to {seconds}: {s} {str(r)[:200]}")
 
 
 def fail(message):

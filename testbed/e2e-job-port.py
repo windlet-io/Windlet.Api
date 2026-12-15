@@ -2,7 +2,7 @@
 
 A throwaway account is onboarded and keyed through the bus, and a node of its own that offers no port is brought up, which this lane
 plays with its key. run-job refuses a Port a job cannot bind, a Port with no DiskBytes, an Endpoint of the caller's and an id in capitals,
-each naming the field. An order with a port is left queued by market-pm on that node, and ends unplaced at its deadline with nothing
+each naming the field. An order with a port is left queued by market-pm on that node, and ends unplaced once the platform's queue wait (market.queue_wait_seconds, set to 60 s for the run) is over, with nothing
 billed. A second node holds a tunnel to the real gateway (the lane speaks its yamux itself, as Windlet.Node does) at the address the
 readings' answer names, and says JobPort: get-nodes says it gives one, the next order with a port is placed on it alone, and the
 JobPlaced it hears carries the port and never the address. JobStarted, then JobListening told by the node: the account hears the endpoint
@@ -28,7 +28,7 @@ import time
 import urllib.parse
 import uuid
 
-from e2e_support import API, ES, INDEX, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, fail, http as call, new_account, require_consumer, sweep
+from e2e_support import API, ES, INDEX, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, fail, http as call, new_account, queue_wait, require_consumer, sweep
 
 GATEWAY = ("127.0.0.1", 5194)
 CONTRACT = int(os.environ.get("CONTRACT", "2"))
@@ -281,9 +281,10 @@ refused(owner, owner_key, "DiskBytes", Port=8080)
 refused(owner, owner_key, "Endpoint", Port=8080, DiskBytes=disk, Endpoint="https://elsewhere.example")
 refused(owner, owner_key, "CorrelationId", order=str(uuid.uuid4()).upper(), Port=8080, DiskBytes=disk)
 
+queue_wait(EXPIRES_IN, "e2e-job-port")
 unplaced = str(uuid.uuid4())
 command(owner, "run-job", "RunJob", {"CorrelationId": unplaced, "TenantId": owner, "Model": "NVIDIA A100 80GB PCIe", "Image": "ollama/ollama", "DeadlineSeconds": EXPIRES_IN, "Port": 11434, "DiskBytes": disk}, owner_key)
-ended = eventually("the order nothing can take ending at its deadline", lambda: (o := order_read(owner, unplaced, owner_key)) and o["phase"] == "ended" and o, seconds=EXPIRES_IN + 60)
+ended = eventually("the order nothing can take ending once its queue wait is over", lambda: (o := order_read(owner, unplaced, owner_key)) and o["phase"] == "ended" and o, seconds=EXPIRES_IN + 60)
 s, usage = query(owner, "get-usage", owner_key)
 if ended["outcome"] != "failed" or ended.get("started_at") or s != 200 or unplaced in json.dumps(usage):
     fail(f"an order nothing could take did not end unstarted, with nothing on the account's usage: {ended} {str(usage)[:300]}")

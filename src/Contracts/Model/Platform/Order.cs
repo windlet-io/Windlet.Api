@@ -138,7 +138,7 @@ public sealed class Order
     /// <summary>The attempts before this one, which their nodes failed before the job started, oldest first.</summary>
     public IReadOnlyList<OrderAttempt> Attempts { get; set; } = [];
     public DateTime QueuedAt { get; init; }
-    /// <summary>When it was queued again after its node failed it: its deadline to be placed counts from here.</summary>
+    /// <summary>When it was queued again after its node failed it: its wait to be placed, the platform's market.queue_wait_seconds, counts from here.</summary>
     public DateTime? RequeuedAt { get; set; }
     public DateTime? PlacedAt { get; set; }
     public DateTime? StartedAt { get; set; }
