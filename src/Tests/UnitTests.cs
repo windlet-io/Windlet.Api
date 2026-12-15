@@ -225,6 +225,12 @@ public class UnitTests
             Assert.That(BestWorkflowCatalogue.BuildRecipe(id, "https://h", (_, s) => s != "onboard-node"), Is.Null, "hidden where onboard-node is");
             Assert.That(Said(0), Does.Contain("anyone in it brings a machine of their own on").And.Contain("closes and retires only the machines they brought on").And.Contain("say so before renting anything").And.Contain("/api/best/tenants/{workspace_id}"), "where the machine goes comes first, and who may manage it after (Windlet.Ui#208, Windlet.Ui#223)");
             Assert.That(Said(2), Does.Contain("the cheapest of them first").And.Contain("never a default"), "the provider is paid for the whole machine: the cheapest that meets needs is offered first (Windlet.Ui#207)");
+            Assert.That(Said(2), Does.Contain("microsoft-dsvm:ubuntu-hpc:2404").And.Contain("Azure's is 30 GB"), "an image with the driver, Docker and the NVIDIA runtime, and a system volume that holds disk_gib (Windlet.Ui#287)");
+            Assert.That(Said(2), Does.Contain("GPU quota").And.Contain("az quota create").And.Contain("support ticket"), "quota is checked before anything is made (Windlet.Ui#287)");
+            Assert.That(Said(2), Does.Contain("AllocationFailed").And.Contain("every ten minutes").And.Contain("send onboard-node again with the same name"), "a capacity refusal is retried, with a new script past expires_at (Windlet.Ui#287)");
+            Assert.That(Said(2), Does.Contain("no inbound port open").And.Contain("resource group of its own"), "the node only dials out, and all it brings is deleted at once (Windlet.Ui#287)");
+            Assert.That(Said(2), Does.Contain("--field answer.startup_script --out"), "best-cli keeps the script out of any output (Windlet.Ui#286)");
+            Assert.That(steps[^1].GetProperty("guidance").GetString(), Does.Contain("network card, address and network").And.Contain("resource group"), "everything the machine brought is deleted (Windlet.Ui#287)");
         });
     }
 
