@@ -14,7 +14,7 @@ public static class NodeContract
     public const int Current = 3;
 
     /// <summary>The contract best-peer member speaks, as best-peer's crates/member README defines it: contract 2 with its names its own
-    /// (BEST_PEER_MEMBER_ settings, best-peer-member/ facts, best-peer-member-tunnel), and no build of Windlet's wanted of it.</summary>
+    /// (BEST_PEER_MEMBER_ settings, best-peer-member/ facts, best-peer-member-tunnel), wanted on the build best-peer's latest release names.</summary>
     public const int Member = 3;
 
     public const int Oldest = Current - 1;
@@ -29,6 +29,6 @@ public static class NodeContract
     public static string? Why(NodeRecord node) => Held(node) ? Why(Of(node.Contract, node.Build)) : null;
 
     public static string? Why(int contract) => Held(contract)
-        ? $"This node's build speaks the node's contract {contract}, and the platform serves {Oldest} and {Current}: no order is placed on it until its owner upgrades it, by running the install command again on its host (curl -fsSL {NodeOnboarding.Installer} | sudo sh)."
+        ? $"This node's build speaks the node's contract {contract}, and the platform serves {Oldest} and {Current}: no order is placed on it until its owner moves it to best-peer member, the node that replaces Windlet.Node: on its host, sudo systemctl disable --now windlet-node windlet-node-upgrade.path, then curl -fsSL {NodeOnboarding.Installer} | sudo sh, and /etc/best-peer-member/env given the node's account, name and key as BEST_PEER_MEMBER_ACCOUNT, BEST_PEER_MEMBER_NODE and BEST_PEER_MEMBER_NODE_KEY (or onboard-node sent again for a new startup script)."
         : null;
 }
