@@ -217,7 +217,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                 {
                     if (Text(data, "Why") == "node-lost" && toFail.NodeId is not null) EndOrder(toFail, OrderOutcomes.Lost, "the node that ran it was lost", now);
                     if (Text(data, "Why") == "inputs-not-fetched" && toFail.NodeId is not null && toFail.StartedAt is null) EndOrder(toFail, OrderOutcomes.Failed, "its inputs were not fetched within storage.input_seconds", now);
-                    if (Text(data, "Why") == "no-node-in-time" && toFail.NodeId is null) EndOrder(toFail, OrderOutcomes.Failed, "no node could take it before its deadline", now);
+                    if (Text(data, "Why") == "no-node-in-time" && toFail.NodeId is null) EndOrder(toFail, OrderOutcomes.Failed, "no node could take it within the platform's queue wait", now);
                 }
                 break;
             case "stop-overdue-job":

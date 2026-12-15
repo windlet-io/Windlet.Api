@@ -502,7 +502,7 @@ public class NodeTests
 
         var failed = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("fail-job", "FailJob", new { CorrelationId = orderId, TenantId = _account, Why = "no-node-in-time" }));
         Assert.That(failed.StatusCode, Is.EqualTo(HttpStatusCode.Created), await failed.Content.ReadAsStringAsync());
-        Assert.That(_factory.Market.Order(orderId)!.Reason, Is.EqualTo("no node could take it before its deadline"));
+        Assert.That(_factory.Market.Order(orderId)!.Reason, Is.EqualTo("no node could take it within the platform's queue wait"));
     }
 
     [Test]
@@ -530,7 +530,7 @@ public class NodeTests
         Assert.Multiple(() =>
         {
             Assert.That(onBoard.GetProperty("tried_nodes").EnumerateArray().Select(n => n.GetString()), Is.EqualTo(new[] { FakeMarket.NodeIdOf(_account, _nodeName) }));
-            Assert.That((onBoard.GetProperty("attempt").GetInt32(), onBoard.GetProperty("requeued_at").ValueKind), Is.EqualTo((2, JsonValueKind.String)), "its deadline counts from there");
+            Assert.That((onBoard.GetProperty("attempt").GetInt32(), onBoard.GetProperty("requeued_at").ValueKind), Is.EqualTo((2, JsonValueKind.String)), "its queue wait counts from there");
         });
 
         var decided = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("fail-job", "FailJob", new { CorrelationId = orderId, TenantId = _account, Why = "node-lost", NodeId = FakeMarket.NodeIdOf(_account, _nodeName) }));
@@ -551,7 +551,7 @@ public class NodeTests
         Assert.That(failed.StatusCode, Is.EqualTo(HttpStatusCode.Created), "refused, the order would be queued and tried every tick for ever: " + await failed.Content.ReadAsStringAsync());
         var lost = await pm.PostAsync($"{Surface}/commands", Testbed.Envelope("mark-node-lost", "MarkNodeLost", new { TenantId = _account, Node = _nodeName }));
         Assert.That(lost.StatusCode, Is.EqualTo(HttpStatusCode.Created), await lost.Content.ReadAsStringAsync());
-        Assert.That(_factory.Market.Order(orderId)!.Reason, Is.EqualTo("no node could take it before its deadline"));
+        Assert.That(_factory.Market.Order(orderId)!.Reason, Is.EqualTo("no node could take it within the platform's queue wait"));
 
         var nodeId = _factory.Market.Node(_account, _nodeName)!.Id;
         foreach (var (schema, type, data) in new (string, string, object)[]

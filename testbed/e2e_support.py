@@ -94,8 +94,15 @@ def queue_wait(seconds, source):
     if s != 200:
         fail(f"get-platform-settings answered {s}")
     found = next(x["value"] for x in r["settings"] if x["name"] == "market.queue_wait_seconds")
+    if str(found) == str(seconds):
+        fail(f"market.queue_wait_seconds is {found} already: another lane holds it, or a run left it so; wait for that lane, or set it back by hand, then run again")
 
     def put_back():
+        s, r = http("GET", f"{API}/api/best/tenants/{PLATFORM}/queries/get-platform-settings", headers=admin)
+        now = next((x["value"] for x in r["settings"] if x["name"] == "market.queue_wait_seconds"), None) if s == 200 else None
+        if str(now) != str(seconds):
+            print(f"WARNING: market.queue_wait_seconds is {now}, not this run's {seconds}: someone else changed it, so it is left as it is", flush=True)
+            return
         s, r = set_to(found)
         if s != 201:
             print(f"WARNING: market.queue_wait_seconds could not be put back to {found}: {s} {str(r)[:200]}; set it by hand", flush=True)
