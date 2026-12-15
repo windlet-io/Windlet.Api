@@ -90,7 +90,7 @@ public class WorkspaceRoleTests
         Send(by, tenant, "onboard-node", "OnboardNode", new { TenantId = tenant, Name = name });
 
     private Task<HttpResponseMessage> Claim(string account, string node, string script, string key = "the-machines-own-key") =>
-        _factory.CreateClient().PostAsJsonAsync(NodeOnboarding.ClaimPath, new { account, node, token = Regex.Match(script, "WINDLET_ONBOARDING_TOKEN=(\\S+)").Groups[1].Value, key_hash = Keys.Sha256Hex(key) });
+        _factory.CreateClient().PostAsJsonAsync(NodeOnboarding.ClaimPath, new { account, node, token = Regex.Match(script, "BEST_PEER_MEMBER_ONBOARDING_TOKEN=(\\S+)").Groups[1].Value, key_hash = Keys.Sha256Hex(key) });
 
     private static async Task<string> ScriptOf(HttpResponseMessage sent) => (await Created(sent)).GetProperty("answer").GetProperty("startup_script").GetString()!;
 
@@ -159,7 +159,7 @@ public class WorkspaceRoleTests
         var answer = (await Created(sent)).GetProperty("answer");
         var script = answer.GetProperty("startup_script").GetString()!;
 
-        Assert.That(script, Does.Contain($"WINDLET_ACCOUNT={_workspace}").And.Contain("WINDLET_NODE=lab-a"));
+        Assert.That(script, Does.Contain($"BEST_PEER_MEMBER_ACCOUNT={_workspace}").And.Contain("BEST_PEER_MEMBER_NODE=lab-a"));
         Assert.That(answer.GetProperty("note").GetString(), Does.Contain("get-node").And.Not.Contain("open-node"), "on an account there is nothing more to send");
         Assert.That((await Read(_ownerAgent, _workspace, "get-node?node=lab-a")).GetProperty("node").GetProperty("status").GetString(), Is.EqualTo("onboarding"));
 
@@ -175,8 +175,8 @@ public class WorkspaceRoleTests
     [Test]
     public async Task A_person_sends_it_on_their_own_account_and_a_workspaces_owner_on_the_workspace()
     {
-        Assert.That(await ScriptOf(await Onboard(_memberAgent, _member)), Does.Contain($"WINDLET_ACCOUNT={_member}"));
-        Assert.That(await ScriptOf(await Onboard(_ownerAgent, _workspace)), Does.Contain($"WINDLET_ACCOUNT={_workspace}"));
+        Assert.That(await ScriptOf(await Onboard(_memberAgent, _member)), Does.Contain($"BEST_PEER_MEMBER_ACCOUNT={_member}"));
+        Assert.That(await ScriptOf(await Onboard(_ownerAgent, _workspace)), Does.Contain($"BEST_PEER_MEMBER_ACCOUNT={_workspace}"));
     }
 
     [Test]
@@ -318,7 +318,7 @@ public class WorkspaceRoleTests
 
         Assert.That((await Claim(_owner, "lab-a", script)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
         Assert.That((await Claim("", "lab-a", script)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
-        Assert.That((await Claim(_workspace, "lab-a", script.Replace("WINDLET_ONBOARDING_TOKEN=", "WINDLET_ONBOARDING_TOKEN=x"))).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That((await Claim(_workspace, "lab-a", script.Replace("BEST_PEER_MEMBER_ONBOARDING_TOKEN=", "BEST_PEER_MEMBER_ONBOARDING_TOKEN=x"))).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
     }
 
     [Test]

@@ -186,8 +186,8 @@ A lane that makes an account makes a real one, in the store every testbed on the
 
 A maintainer with merge rights on DotQuant.Iac and the cluster's kube context deploys (`SDLC.md` section 4):
 `bash Windlet.Api/testbed/deploy-prod.sh <component> ...` (accounting, market, fleet, synchroniser, telemetry, api, market-pm, gateway, ui, ui-admin, in that order) after the push.
-Windlet.Node has no deployment: its push is its release, which its CI signs and puts in the bucket `windlet-releases`,
-and a host owner installs or upgrades it with that bucket's `install.sh` (its README, Install and upgrade).
+The node has no deployment: it is best-peer member, released by behavioralstate/best-peer, and `onboard-node`'s script
+installs it with that release's `install-member.sh`. Windlet.Node is deprecated and archived (Windlet.Ui#282).
 For each it takes the sha the component's `origin/main` holds, finds the DotQuant.Iac pull request for it on git.dotquant.io,
 or, when there is none yet, runs `deploy-local.py` (from `$DEPLOY_LOCAL`, else `C:/code/deploy-local` or `~/code/deploy-local`) on the component's checkout, which must be clean and at
 `origin/main`, that sha (its tests, the image, that pull request; stopping at a red test and at a lookup on git.dotquant.io that failed), squash-merges it at the head it checked, nudges the component's Argo CD Application (`refresh=hard`), waits for the

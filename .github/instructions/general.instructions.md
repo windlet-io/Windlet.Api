@@ -75,9 +75,10 @@ holds every change to.
   Raising `Current` holds every node of the oldest contract still served: it ships after a release of the node that speaks it.
 - Contract 2 is Windlet.Node's, 3 (`NodeContract.Member`) best-peer member's (Windlet.Ui#284): the same routes, commands and facts, with the
   member's own names. `NodeSettings.Prefix` puts `WINDLET_` or `BEST_PEER_MEMBER_` before each setting, in what the node says and in what it
-  is answered, and a member is wanted no build (`wanted_build` null), since Windlet's releases are Windlet.Node's. A description of a node
-  an account reads names a setting by its `get-node-settings` name, never one contract's env name; onboard-node's description, fields and note name
-  Windlet.Node's, since its script installs Windlet.Node (until Windlet.Ui#282 moves it to best-peer member).
+  is answered, and each is wanted the build its own releases name as `latest` (`NodeReleases`: `NodeReleasesUrl` Windlet.Node's,
+  `MemberReleasesUrl` best-peer's on GitHub). `onboard-node`'s script installs best-peer member with best-peer's `install-member.sh`
+  (Windlet.Ui#282); Windlet.Node is deprecated, served only for the hosts that still run it. A description of a node an account reads names
+  a setting by its `get-node-settings` name; onboard-node's description, fields and note name best-peer member's.
 - The account's storage (Windlet.Ui#49) is one platform credential held by this host alone (`Storage:` configuration, sealed in production, never a
   platform setting, never on an event or in a log). An account's objects are under `<account id>/` and nothing else is ever granted: a key is at
   most 256 bytes (the index's `ignore_above`), never under `orders/`, and every reference by the caller is checked against its own prefix by field

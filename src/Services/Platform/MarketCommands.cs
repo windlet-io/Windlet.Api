@@ -641,7 +641,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         }
         var answer = new JsonObject
         {
-            ["wanted_build"] = contract >= NodeContract.Member ? null : await releases.TryGetWantedBuildAsync(), ["upgrades"] = await upgrades.ModeAsync(node.AccountId), ["held"] = NodeContract.Why(contract), ["tunnel"] = settings.Gateway.Tunnel
+            ["wanted_build"] = await releases.TryGetWantedBuildAsync(contract), ["upgrades"] = await upgrades.ModeAsync(node.AccountId), ["held"] = NodeContract.Why(contract), ["tunnel"] = settings.Gateway.Tunnel
         };
         if (NodeSettings.AnswerFor(node.Settings, contract) is { } wanted) answer["settings"] = wanted;
         answers.PutPlain(request.Id, answer);

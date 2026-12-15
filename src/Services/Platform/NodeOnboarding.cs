@@ -12,11 +12,14 @@ public static class NodeOnboarding
 {
     public const string ClaimPath = "/api/best/auth/node-onboarding";
 
-    /// <summary>Windlet.Node's installer: it installs the latest signed build and runs it as the windlet-node service.</summary>
-    public const string Installer = "https://erske.upcloudobjects.com/windlet-releases/windlet-node/install.sh";
+    /// <summary>Where best-peer's builds are released: the latest release's assets, its <c>latest</c> naming its build (Windlet.Ui#284).</summary>
+    public const string Releases = "https://github.com/behavioralstate/best-peer/releases/latest/download";
+
+    /// <summary>best-peer's member installer: it installs the latest release, checked against its SHA256SUMS, and runs it as the best-peer-member service.</summary>
+    public const string Installer = Releases + "/install-member.sh";
 
     /// <summary>What a machine needs for the startup script to install the node and join.</summary>
-    public const string Needs = "Linux on x86_64 with systemd (glibc 2.35 and Linux 5.8 or later, as Ubuntu 22.04 has), an NVIDIA driver, Docker with the NVIDIA container runtime, and curl, openssl and mkfs.ext4 (e2fsprogs), and the disk and the memory answer.needs gives (memory_gib, as /proc/meminfo's MemTotal counts it, so a machine sold as that many GB has less: 8 GiB stay with the host, and the rest holds the jobs, each of market.own_job_memory_bytes), which onboard-node's answer works out from the platform's settings, so send it before the machine is chosen (the system, its images and its orders' disks share one disk, and 50 GiB of it stay free while an image is pulled, before the order's disk is made)";
+    public const string Needs = "Linux on x86_64 with systemd (glibc 2.35 and Linux 5.8 or later, as Ubuntu 22.04 has), an NVIDIA driver, Docker with the NVIDIA container runtime, and curl, tar and mkfs.ext4 (e2fsprogs), and the disk and the memory answer.needs gives (memory_gib, as /proc/meminfo's MemTotal counts it, so a machine sold as that many GB has less: 8 GiB stay with the host, and the rest holds the jobs, each of market.own_job_memory_bytes), which onboard-node's answer works out from the platform's settings, so send it before the machine is chosen (the system, its images and its orders' disks share one disk, and 50 GiB of it stay free while an image is pulled, before the order's disk is made)";
     private const string TokenField = "onboarding_token";
     private const string NeedsField = "needs";
     private const string OpensField = "opens_on_claim";
@@ -24,7 +27,7 @@ public static class NodeOnboarding
     /// <summary>What the system, Docker and the NVIDIA runtime take of a machine's disk, with room to spare: the node of Windlet.Ui#153 reported 144 GiB free on a 200 GB (186 GiB) disk.</summary>
     public const long SystemGiB = 50;
 
-    /// <summary>What a node keeps free on its engine's disk while it pulls when its env names nothing: Windlet.Node's WINDLET_DISK_FLOOR default.</summary>
+    /// <summary>What a node keeps free on its engine's disk while it pulls when its env names nothing: best-peer member's BEST_PEER_MEMBER_DISK_FLOOR default.</summary>
     public const long DefaultDiskFloorGiB = 50;
 
     /// <summary>What a fleet machine keeps of its host memory for itself; its jobs share the rest, since it runs nothing but the node.</summary>
@@ -49,7 +52,7 @@ public static class NodeOnboarding
     /// <summary>A node's owner settings its startup script writes, each in GiB; left out, the node's own default, and for job memory the machine's less <see cref="ReservedGiB"/>.</summary>
     public sealed record OwnerSettings(long? DiskFloorGiB, long? ImageBoundGiB, long? JobMemoryGiB);
 
-    /// <summary>The image bound a node pulls to when its env names none: Windlet.Node's WINDLET_IMAGE_BOUND default.</summary>
+    /// <summary>The image bound a node pulls to when its env names none: best-peer member's BEST_PEER_MEMBER_IMAGE_BOUND default.</summary>
     public const long DefaultImageBoundGiB = 25;
 
     /// <summary>
@@ -102,36 +105,37 @@ public static class NodeOnboarding
             ["expires_at"] = expiresAt,
             ["needs"] = needs.DeepClone(),
             ["startup_script"] = Script(origin, account, node, (string)pending[TokenField]!, expiresAt, owner),
-            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs windlet-node from {Installer} and starts it as the windlet-node service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} needs' one entry, offer own with no model, is what the machine needs for run-job's Model orders on any card of the account's own, whatever its model: disk_gib (the system's {SystemGiB} GiB, the images it holds up to the image bound this script writes ({owner.ImageBoundGiB ?? DefaultImageBoundGiB} GiB: an order's image larger than it waits, saying image, until set-node-setting raises image_bound_bytes, as io.windlet.workflows.change-a-node-setting leads), and the larger of the disk floor and the disk such an order takes, market.own_disk_bytes unless its DiskBytes names another, since the floor is held only while the image is pulled and the order's disk is made after it, all on one disk), memory_gib as MemTotal counts it ({ReservedGiB} GiB for the host and job_memory_gib for one job at a time: each holds {ownNeed?["job_memory_gib"]} GiB of the jobs' memory, market.own_job_memory_bytes, so the jobs run at once on the machine are as many as that memory holds) and image_bound_gib, the image bound the script writes.{Short(needs, owner)} It is for the machine's first boot: run again on a running node, it rewrites /etc/windlet-node/env and restarts the node, ending its orders. {((bool)pending[OpensField]! ? "get-node shows it onboarding until the machine has claimed it, then open, and it takes this account's orders from then on: there is nothing more to send." : "get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node.")}"
+            ["note"] = $"Give startup_script to the machine as its user-data (or run it as root on the machine) before {expiresAt}; it works once. It holds a secret: keep it where only you can read it, never in a message or any output. It installs best-peer member from {Installer} and starts it as the best-peer-member service, its jobs sharing {(owner.JobMemoryGiB is { } shared ? $"{shared} GiB of the machine's memory" : $"the machine's memory less {ReservedGiB} GiB")}; the machine needs {Needs}.{(owner is { DiskFloorGiB: null, ImageBoundGiB: null, JobMemoryGiB: null } ? "" : " What this command named replaces those defaults in the script.")} {Offers} needs' one entry, offer own with no model, is what the machine needs for run-job's Model orders on any card of the account's own, whatever its model: disk_gib (the system's {SystemGiB} GiB, the images it holds up to the image bound this script writes ({owner.ImageBoundGiB ?? DefaultImageBoundGiB} GiB: an order's image larger than it waits, saying image, until set-node-setting raises image_bound_bytes, as io.windlet.workflows.change-a-node-setting leads), and the larger of the disk floor and the disk such an order takes, market.own_disk_bytes unless its DiskBytes names another, since the floor is held only while the image is pulled and the order's disk is made after it, all on one disk), memory_gib as MemTotal counts it ({ReservedGiB} GiB for the host and job_memory_gib for one job at a time: each holds {ownNeed?["job_memory_gib"]} GiB of the jobs' memory, market.own_job_memory_bytes, so the jobs run at once on the machine are as many as that memory holds) and image_bound_gib, the image bound the script writes.{Short(needs, owner)} It is for the machine's first boot: run again on a running node, it rewrites /etc/best-peer-member/env and restarts the node, ending its orders. {((bool)pending[OpensField]! ? "get-node shows it onboarding until the machine has claimed it, then open, and it takes this account's orders from then on: there is nothing more to send." : "get-fleet-node shows the node onboarded once the machine has claimed it; then open it with open-node.")}"
         };
     }
 
-    /// <summary>What the node the script makes offers orders (Windlet.Ui#153): it turns WINDLET_JOB_NETWORK on.</summary>
-    public const string Offers = "The script turns WINDLET_JOB_NETWORK on, so the node offers orders a network (on Docker 26 or later) and, while its tunnel to the gateway is up, a port, and lands results while it makes disks; the node's job_network, job_port and job_land in get-node, or get-fleet-node on the administrators' lane, say what it offers.";
+    /// <summary>What the node the script makes offers orders (Windlet.Ui#153): it turns BEST_PEER_MEMBER_JOB_NETWORK on.</summary>
+    public const string Offers = "The script turns BEST_PEER_MEMBER_JOB_NETWORK on, so the node offers orders a network (on Docker 26 or later) and, while its tunnel to the gateway is up, a port, and lands results while it makes disks; the node's job_network, job_port and job_land in get-node, or get-fleet-node on the administrators' lane, say what it offers.";
 
     public static string Script(string origin, string account, string node, string token, string expiresAt, OwnerSettings? owner = null) => $"""
         #!/bin/sh
-        # Windlet: installs windlet-node and onboards this machine as node {node}. The token below works once, until {expiresAt}:
+        # Windlet: installs best-peer member and onboards this machine as node {node}. The token below works once, until {expiresAt}:
         # keep this script secret.
         set -eu
         umask 077
         machine=$(( $(grep -m1 '^MemTotal:' /proc/meminfo | tr -dc 0-9) / 1048576 ))
         memory={(owner?.JobMemoryGiB is { } job ? job.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"$(( machine - {ReservedGiB} ))")}
         {(owner?.JobMemoryGiB is null ? "" : "[ \"$memory\" -le \"$machine\" ] || { echo \"JobMemoryGiB: this machine has $machine GiB of memory and the node does not start on $memory: send onboard-node again with no more than that, and at least the job_memory_gib its needs name, or use a larger machine\" >&2; exit 1; }")}
-        install -d -m 0700 /etc/windlet-node
-        cat > /etc/windlet-node/env <<'WINDLET'
-        WINDLET_URL={origin}
-        WINDLET_ACCOUNT={account}
-        WINDLET_NODE={node}
-        WINDLET_ONBOARDING_TOKEN={token}
-        WINDLET_DATA=/var/lib/windlet-node
-        WINDLET_JOB_NETWORK=on
-        WINDLET
-        chmod 0600 /etc/windlet-node/env
-        {(owner?.DiskFloorGiB is { } floor ? $"echo WINDLET_DISK_FLOOR={floor}G >> /etc/windlet-node/env" : "")}
-        {(owner?.ImageBoundGiB is { } bound ? $"echo WINDLET_IMAGE_BOUND={bound}G >> /etc/windlet-node/env" : "")}
+        install -d -m 0700 /etc/best-peer-member
+        cat > /etc/best-peer-member/env <<'BEST_PEER_MEMBER'
+        BEST_PEER_MEMBER_DOOR={origin}
+        BEST_PEER_MEMBER_ACCOUNT={account}
+        BEST_PEER_MEMBER_NODE={node}
+        BEST_PEER_MEMBER_ONBOARDING_TOKEN={token}
+        BEST_PEER_MEMBER_DATA=/var/lib/best-peer-member
+        BEST_PEER_MEMBER_JOB_NETWORK=on
+        BEST_PEER_MEMBER_RELEASES={Releases}
+        BEST_PEER_MEMBER
+        chmod 0600 /etc/best-peer-member/env
+        {(owner?.DiskFloorGiB is { } floor ? $"echo BEST_PEER_MEMBER_DISK_FLOOR={floor}G >> /etc/best-peer-member/env" : "")}
+        {(owner?.ImageBoundGiB is { } bound ? $"echo BEST_PEER_MEMBER_IMAGE_BOUND={bound}G >> /etc/best-peer-member/env" : "")}
         [ "$memory" -ge 1 ] || memory=1
-        echo "WINDLET_JOB_MEMORY=$memory"G >> /etc/windlet-node/env
+        echo "BEST_PEER_MEMBER_JOB_MEMORY=$memory"G >> /etc/best-peer-member/env
         installer=$(mktemp)
         curl -fsSL --retry 5 --retry-connrefused {Installer} -o "$installer"
         sh "$installer"

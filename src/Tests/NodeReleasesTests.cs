@@ -44,7 +44,7 @@ public class NodeReleasesTests
     {
         _store = new Store();
         _clock = new Clock(new DateTimeOffset(2026, 10, 31, 12, 0, 0, TimeSpan.Zero));
-        _releases = new NodeReleases(new AppSettings { NodeReleasesUrl = "https://releases.test/windlet-node/" }, new HttpClient(_store), _clock, NullLogger<NodeReleases>.Instance);
+        _releases = new NodeReleases(new AppSettings { NodeReleasesUrl = "https://releases.test/windlet-node/", MemberReleasesUrl = "https://releases.test/best-peer/" }, new HttpClient(_store), _clock, NullLogger<NodeReleases>.Instance);
     }
 
     [TearDown]
@@ -54,24 +54,24 @@ public class NodeReleasesTests
     public async Task The_latest_is_read_once_and_held_for_a_few_minutes()
     {
         _store.Answer = () => Text(First + "\n");
-        Assert.That(await _releases.TryGetWantedBuildAsync(), Is.EqualTo(First));
+        Assert.That(await _releases.TryGetWantedBuildAsync(2), Is.EqualTo(First));
         Assert.That(_store.Asked, Is.EqualTo(new[] { "https://releases.test/windlet-node/latest" }));
 
         _store.Answer = () => Text(Second);
         _clock.Advance(NodeReleases.Fresh - TimeSpan.FromSeconds(1));
-        Assert.That(await _releases.TryGetWantedBuildAsync(), Is.EqualTo(First), "read at the API's pace, never at the readings'");
+        Assert.That(await _releases.TryGetWantedBuildAsync(2), Is.EqualTo(First), "read at the API's pace, never at the readings'");
         _clock.Advance(TimeSpan.FromSeconds(1));
-        Assert.That(await _releases.TryGetWantedBuildAsync(), Is.EqualTo(Second));
+        Assert.That(await _releases.TryGetWantedBuildAsync(2), Is.EqualTo(Second));
         Assert.That(_store.Asked, Has.Count.EqualTo(2));
     }
 
     [Test]
     public async Task A_store_that_fails_or_names_no_sha_leaves_the_last_build_and_is_tried_again_later()
     {
-        Assert.That(await _releases.TryGetWantedBuildAsync(), Is.Null, "nothing read yet: no build wanted");
+        Assert.That(await _releases.TryGetWantedBuildAsync(2), Is.Null, "nothing read yet: no build wanted");
         _clock.Advance(NodeReleases.Fresh);
         _store.Answer = () => Text(First);
-        Assert.That(await _releases.TryGetWantedBuildAsync(), Is.EqualTo(First));
+        Assert.That(await _releases.TryGetWantedBuildAsync(2), Is.EqualTo(First));
 
         foreach (var answer in new Func<HttpResponseMessage>[]
                  {
@@ -81,15 +81,27 @@ public class NodeReleasesTests
         {
             _store.Answer = answer;
             _clock.Advance(NodeReleases.Fresh);
-            Assert.That(await _releases.TryGetWantedBuildAsync(), Is.EqualTo(First));
+            Assert.That(await _releases.TryGetWantedBuildAsync(2), Is.EqualTo(First));
         }
+    }
+
+    [Test]
+    public async Task A_member_is_wanted_best_peers_latest_and_windlet_node_its_own_each_read_and_held_apart()
+    {
+        _store.Answer = () => Text(First);
+        Assert.That(await _releases.TryGetWantedBuildAsync(2), Is.EqualTo(First));
+        _store.Answer = () => Text(Second);
+        Assert.That(await _releases.TryGetWantedBuildAsync(3), Is.EqualTo(Second));
+        Assert.That(await _releases.TryGetWantedBuildAsync(2), Is.EqualTo(First), "each store's latest is held on its own");
+        Assert.That(_store.Asked, Is.EqualTo(new[] { "https://releases.test/windlet-node/latest", "https://releases.test/best-peer/latest" }));
     }
 
     [Test]
     public async Task No_store_configured_wants_no_build()
     {
-        var none = new NodeReleases(new AppSettings { NodeReleasesUrl = "" }, new HttpClient(_store), _clock, NullLogger<NodeReleases>.Instance);
-        Assert.That(await none.TryGetWantedBuildAsync(), Is.Null);
+        var none = new NodeReleases(new AppSettings { NodeReleasesUrl = "", MemberReleasesUrl = "" }, new HttpClient(_store), _clock, NullLogger<NodeReleases>.Instance);
+        Assert.That(await none.TryGetWantedBuildAsync(2), Is.Null);
+        Assert.That(await none.TryGetWantedBuildAsync(3), Is.Null);
         Assert.That(_store.Asked, Is.Empty);
     }
 }

@@ -143,10 +143,10 @@
   api, market-pm, gateway, ui, ui-admin), then one pull request on DotQuant.Iac, on git.dotquant.io, moving
   `upcloud/windlet/<component>/base/deployment.yaml` to it (branch `update-windlet-<component>-image-<sha>`, Windlet.Ui.Admin's `update-windlet-admin-ui-image-<sha>`).
   `deploy-prod.sh` runs it for a component whose pull request is not there yet.
-  Windlet.Node has no image: its push is its release. Once the gate is green, its CI signs the build and puts it in the
-  public bucket `windlet-releases`, and a host owner installs or upgrades it with that bucket's `install.sh` (its
-  README, Install and upgrade); nothing reaches a node until its owner runs it. The release job releases nothing (it says so
-  in a notice) until the owner has set its three secrets and `packaging/release-key.pub` is in Windlet.Node.
+  The node has no image: it is best-peer member, released by behavioralstate/best-peer (its SDLC.md, a release is a tag),
+  and `onboard-node`'s script installs it with that release's `install-member.sh`; windlet.io wants a member on the build
+  the release's `latest` names. Windlet.Node is deprecated and its repository archived (Windlet.Ui#282): the hosts that
+  still run it keep their build until they move to best-peer member.
 - **The deploy follows at once**: `bash testbed/deploy-prod.sh <component> ...`, in the §3 order, by a maintainer with
   merge rights on DotQuant.Iac, deploy-local's setup (a Forgejo token in `~/.forgejo/token`, Docker signed in to
   git.dotquant.io) and the cluster's kube context. It finds each pull request (`C:/code/deploy-local/forgejo_pr.py`), or

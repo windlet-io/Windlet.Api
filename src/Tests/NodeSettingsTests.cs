@@ -142,12 +142,14 @@ public class NodeSettingsTests
     }
 
     [Test]
-    public async Task A_best_peer_member_is_answered_and_read_by_its_own_names_and_is_wanted_no_build_of_windlets()
+    public async Task A_best_peer_member_is_answered_and_read_by_its_own_names_and_is_wanted_best_peers_latest_build()
     {
+        _factory.Releases.Wanted = new string('a', 40);
+        _factory.Releases.MemberWanted = new string('b', 40);
         await Set("cpus", 8);
         var told = await Answered(Said(new { BEST_PEER_MEMBER_CPUS = 4L, WINDLET_IMAGE_BOUND = 8 * GiB }, ["BEST_PEER_MEMBER_DISK_FLOOR"], [new { Name = "BEST_PEER_MEMBER_CPUS", Why = "this host has 4 cores" }]), NodeContract.Member);
         Assert.That(told.GetProperty("settings").EnumerateObject().Select(s => (s.Name, s.Value.GetString())), Is.EqualTo(new[] { ("BEST_PEER_MEMBER_CPUS", "8") }));
-        Assert.That(told.GetProperty("wanted_build").ValueKind, Is.EqualTo(JsonValueKind.Null), "Windlet's releases are Windlet.Node's builds, never a member's");
+        Assert.That(told.GetProperty("wanted_build").GetString(), Is.EqualTo(new string('b', 40)), "a member is wanted best-peer's latest release, never a Windlet.Node build");
         Assert.That(told.GetProperty("held").ValueKind, Is.EqualTo(JsonValueKind.Null), "contract 3 is served");
 
         var answer = await Settings();

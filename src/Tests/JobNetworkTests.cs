@@ -170,21 +170,21 @@ public class JobNetworkTests
 
     [Test]
     public void The_startup_script_turns_the_network_on_for_a_machine_of_the_fleet() =>
-        Assert.That(Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z"), Does.Contain("WINDLET_JOB_NETWORK=on"));
+        Assert.That(Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z"), Does.Contain("BEST_PEER_MEMBER_JOB_NETWORK=on"));
 
     [Test]
     public void The_startup_script_writes_the_owner_settings_it_is_given_and_leaves_the_rest_to_the_node()
     {
         var Script = Windlet.Services.Platform.NodeOnboarding.Script;
         var plain = Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z", null);
-        Assert.That(plain, Does.Not.Contain("WINDLET_DISK_FLOOR").And.Not.Contain("WINDLET_IMAGE_BOUND").And.Contain("MemTotal"));
+        Assert.That(plain, Does.Not.Contain("BEST_PEER_MEMBER_DISK_FLOOR").And.Not.Contain("BEST_PEER_MEMBER_IMAGE_BOUND").And.Contain("MemTotal").And.Contain("BEST_PEER_MEMBER_JOB_NETWORK=on"));
 
         var set = Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z", new(30, 60, 12));
-        Assert.That(set, Does.Contain("echo WINDLET_DISK_FLOOR=30G >> /etc/windlet-node/env")
-            .And.Contain("echo WINDLET_IMAGE_BOUND=60G >> /etc/windlet-node/env")
+        Assert.That(set, Does.Contain("echo BEST_PEER_MEMBER_DISK_FLOOR=30G >> /etc/best-peer-member/env")
+            .And.Contain("echo BEST_PEER_MEMBER_IMAGE_BOUND=60G >> /etc/best-peer-member/env")
             .And.Contain("memory=12\n").And.Contain("JobMemoryGiB: this machine has"));
         Assert.That(plain, Does.Not.Contain("JobMemoryGiB"), "the machine's own memory less the host's share cannot be over the machine");
-        Assert.That(set.IndexOf("JobMemoryGiB: this machine has", StringComparison.Ordinal), Is.LessThan(set.IndexOf("WINDLET_ONBOARDING_TOKEN", StringComparison.Ordinal)), "it stops before the token is on the machine's disk or anything is installed");
+        Assert.That(set.IndexOf("JobMemoryGiB: this machine has", StringComparison.Ordinal), Is.LessThan(set.IndexOf("BEST_PEER_MEMBER_ONBOARDING_TOKEN", StringComparison.Ordinal)), "it stops before the token is on the machine's disk or anything is installed");
     }
 
     [TestCase("pypi.org,HuggingFace.co, pypi.org ", "pypi.org,huggingface.co")]

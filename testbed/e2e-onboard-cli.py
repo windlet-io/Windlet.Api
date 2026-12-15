@@ -98,7 +98,7 @@ def send(person, schema, data, tenant=None):
 
 def hidden(text):
     """A wrongly answered onboard-node carries the script's token: never on a failure's line either."""
-    return re.sub(r"WINDLET_ONBOARDING_TOKEN=\S+", "WINDLET_ONBOARDING_TOKEN=<hidden>", text)
+    return re.sub(r"BEST_PEER_MEMBER_ONBOARDING_TOKEN=\S+", "BEST_PEER_MEMBER_ONBOARDING_TOKEN=<hidden>", text)
 
 
 def refused(person, schema, data, tenant, words):
@@ -179,8 +179,8 @@ print("ok: list-workspace-roles says a member brings their own machines on and a
 # 3. The member's agent sends it on the workspace's route; the script comes once and names the workspace.
 answer = send("e2e-maria", "onboard-node", {"TenantId": workspace, "Name": NODE}, tenant=workspace)["answer"]
 script = answer["startup_script"]
-token = re.search(r"WINDLET_ONBOARDING_TOKEN=(\S+)", script).group(1)
-if f"WINDLET_ACCOUNT={workspace}" not in script or f"WINDLET_NODE={NODE}" not in script:
+token = re.search(r"BEST_PEER_MEMBER_ONBOARDING_TOKEN=(\S+)", script).group(1)
+if f"BEST_PEER_MEMBER_ACCOUNT={workspace}" not in script or f"BEST_PEER_MEMBER_NODE={NODE}" not in script:
     fail("the startup script does not name the workspace and the node")
 listed = eventually("the node onboarding", lambda: next((n for n in ask("e2e-owner", "get-nodes", tenant=workspace)["nodes"] if n["name"] == NODE), None))
 if listed["status"] != "onboarding" or token in json.dumps(listed):
@@ -276,7 +276,7 @@ print("ok: the member closed the machine they brought on and retired it")
 
 # 6. A node the owner brought on: the member is refused it and told who may; made admin, they close it; taken back, it holds on their next call.
 OTHER = "e2e-onboard-other"
-owners = re.search(r"WINDLET_ONBOARDING_TOKEN=(\S+)", send("e2e-owner", "onboard-node", {"TenantId": workspace, "Name": OTHER}, tenant=workspace)["answer"]["startup_script"]).group(1)
+owners = re.search(r"BEST_PEER_MEMBER_ONBOARDING_TOKEN=(\S+)", send("e2e-owner", "onboard-node", {"TenantId": workspace, "Name": OTHER}, tenant=workspace)["answer"]["startup_script"]).group(1)
 told_who_may("e2e-maria", "onboard-node", "OnboardNode", {"TenantId": workspace, "Name": OTHER}, ["someone else", "another Name"])
 s, r = http("POST", CLAIM, {"account": workspace, "node": OTHER, "token": owners, "key_hash": hashlib.sha256(uuid.uuid4().hex.encode()).hexdigest()})
 if s != 200:

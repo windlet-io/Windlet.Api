@@ -62,7 +62,7 @@ public class AdminFleetTests
         var sent = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = name }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         var script = (await Testbed.Json(sent)).GetProperty("answer").GetProperty("startup_script").GetString()!;
-        var token = System.Text.RegularExpressions.Regex.Match(script, "WINDLET_ONBOARDING_TOKEN=(\\S+)").Groups[1].Value;
+        var token = System.Text.RegularExpressions.Regex.Match(script, "BEST_PEER_MEMBER_ONBOARDING_TOKEN=(\\S+)").Groups[1].Value;
         var claimed = await _factory.CreateClient().PostAsJsonAsync(NodeOnboarding.ClaimPath, new { account = Fleet, node = name, token, key_hash = Keys.Sha256Hex(key) });
         Assert.That(claimed.StatusCode, Is.EqualTo(HttpStatusCode.OK), await claimed.Content.ReadAsStringAsync());
     }
@@ -73,7 +73,7 @@ public class AdminFleetTests
         var sent = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-offers" }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         var answer = (await Testbed.Json(sent)).GetProperty("answer");
-        Assert.That(answer.GetProperty("startup_script").GetString(), Does.Contain("WINDLET_JOB_NETWORK=on"));
+        Assert.That(answer.GetProperty("startup_script").GetString(), Does.Contain("BEST_PEER_MEMBER_JOB_NETWORK=on"));
         Assert.That(answer.GetProperty("note").GetString(), Does.Contain(NodeOnboarding.Offers));
         var schema = File.ReadAllText(Path.Combine(Testbed.SrcDir(), "Api", "Schemas", "onboard-node", "1.0", "schema.json"));
         Assert.That(System.Text.Json.JsonDocument.Parse(schema).RootElement.GetProperty("description").GetString(), Does.Contain(NodeOnboarding.Offers), "an agent reads it before it sends the command (Windlet.Ui#153)");
@@ -108,7 +108,7 @@ public class AdminFleetTests
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
         var answer = (await Testbed.Json(sent)).GetProperty("answer");
         var script = answer.GetProperty("startup_script").GetString()!;
-        Assert.That(script, Does.Contain("WINDLET_DISK_FLOOR=20G").And.Contain("WINDLET_IMAGE_BOUND=40G").And.Contain("memory=17"));
+        Assert.That(script, Does.Contain("BEST_PEER_MEMBER_DISK_FLOOR=20G").And.Contain("BEST_PEER_MEMBER_IMAGE_BOUND=40G").And.Contain("memory=17"));
         Assert.That(answer.GetProperty("note").GetString(), Does.Contain("17 GiB of the machine's memory").And.Contain("replaces those defaults").And.Not.Contain("less 8"));
 
         var refused = await _admin.PostAsync($"{Lane}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "fleet-no-disk", DiskFloorGiB = 0 }));
