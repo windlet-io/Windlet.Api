@@ -178,6 +178,8 @@ public class JobNetworkTests
         var DoorRegistry = Windlet.Services.Platform.NodeOnboarding.DoorRegistry;
         Assert.That((DoorRegistry("registry.windlet.io"), DoorRegistry("Registry.Windlet.IO "), DoorRegistry("localhost:5187"), DoorRegistry("127.0.0.1:5000"), DoorRegistry("registry"), DoorRegistry(null)),
             Is.EqualTo(("registry.windlet.io", "registry.windlet.io", (string?)null, (string?)null, (string?)null, (string?)null)));
+        Assert.That(new[] { " localhost", "registry.localhost:5187", "10.0.0.5:5000", "192.168.1.20:5000", "8.8.8.8", "a.example/path", "a.example,b.example", "a b.example" }.Select(DoorRegistry), Is.All.Null);
+        Assert.That(DoorRegistry("registry.example:5000"), Is.EqualTo("registry.example:5000"));
         var script = Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z", null, "registry.windlet.io");
         Assert.That(script, Does.Contain("echo BEST_PEER_MEMBER_DOOR_REGISTRY=registry.windlet.io >> /etc/best-peer-member/env"));
         Assert.That(Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z"), Does.Not.Contain("DOOR_REGISTRY"));

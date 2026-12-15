@@ -248,7 +248,7 @@ held by no person: no session or agent key opens its route, only its nodes' keys
 `onboard-node` mints a one-time token, sends only its hash and its expiry (`NodeOnboardingMinutes`, 60) to Windlet.Market,
 and answers once a startup script holding the token: it writes `/etc/best-peer-member/env` (`BEST_PEER_MEMBER_DOOR`,
 `BEST_PEER_MEMBER_ACCOUNT`, `BEST_PEER_MEMBER_NODE`, `BEST_PEER_MEMBER_ONBOARDING_TOKEN`, `BEST_PEER_MEMBER_DATA`, `BEST_PEER_MEMBER_JOB_NETWORK`,
-`BEST_PEER_MEMBER_RELEASES`, what of `BEST_PEER_MEMBER_DISK_FLOOR` and `BEST_PEER_MEMBER_IMAGE_BOUND` the command names, and `BEST_PEER_MEMBER_JOB_MEMORY` as the command names it or as the machine's
+`BEST_PEER_MEMBER_RELEASES`, `BEST_PEER_MEMBER_DOOR_REGISTRY` as `Registry.Host` when it is a public name (`NodeOnboarding.DoorRegistry`, which register-node's answer gives as `door_registry` too), what of `BEST_PEER_MEMBER_DISK_FLOOR` and `BEST_PEER_MEMBER_IMAGE_BOUND` the command names, and `BEST_PEER_MEMBER_JOB_MEMORY` as the command names it or as the machine's
 `MemTotal` less `NodeOnboarding.ReservedGiB`, 8 GiB, since a fleet machine runs nothing but the node, Windlet.Ui#56), downloads best-peer's
 `install-member.sh` from its latest release and runs it, which checks the release against its `SHA256SUMS` and starts `best-peer member` as its
 service (Windlet.Ui#55, Windlet.Ui#282); the answer and the `onboard-a-node` workflow say what the

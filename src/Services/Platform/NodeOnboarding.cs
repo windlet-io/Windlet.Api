@@ -112,9 +112,15 @@ public static class NodeOnboarding
     /// <summary>What the node the script makes offers orders (Windlet.Ui#153): it turns BEST_PEER_MEMBER_JOB_NETWORK on.</summary>
     public const string Offers = "The script turns BEST_PEER_MEMBER_JOB_NETWORK on, so the node offers orders a network (on Docker 26 or later) and, while its tunnel to the gateway is up, a port, and lands results while it makes disks; the node's job_network, job_port and job_land in get-node, or get-fleet-node on the administrators' lane, say what it offers.";
 
-    /// <summary>The platform's registry as the node is told it (BEST_PEER_MEMBER_DOOR_REGISTRY, always allowed and pulled from with the account's credential); null for one on localhost or a bare name, which the member refuses.</summary>
-    public static string? DoorRegistry(string? host) =>
-        string.IsNullOrWhiteSpace(host) || !host.Contains('.') || host.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) || host.StartsWith("127.", StringComparison.Ordinal) || host.StartsWith('[') ? null : host.Trim().ToLowerInvariant();
+    /// <summary>The platform's registry as the node is told it (BEST_PEER_MEMBER_DOOR_REGISTRY, always allowed and pulled from with the account's credential): a public host name, with its port if any; null for what the member refuses (localhost, a .localhost name, an IP address, a bare name, or anything with a path, a list or a space).</summary>
+    public static string? DoorRegistry(string? host)
+    {
+        var name = host?.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(name) || name.IndexOfAny(['/', ',', '*', ' ', '\t', '[', ']', '@']) >= 0) return null;
+        var bare = name.Split(':')[0];
+        if (name.Count(c => c == ':') > 1 || !bare.Contains('.') || bare == "localhost" || bare.EndsWith(".localhost", StringComparison.Ordinal) || System.Net.IPAddress.TryParse(bare, out _)) return null;
+        return name;
+    }
 
     public static string Script(string origin, string account, string node, string token, string expiresAt, OwnerSettings? owner = null, string? doorRegistry = null) => $"""
         #!/bin/sh
