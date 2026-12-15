@@ -29,6 +29,6 @@ public static class NodeContract
     public static string? Why(NodeRecord node) => Held(node) ? Why(Of(node.Contract, node.Build)) : null;
 
     public static string? Why(int contract) => Held(contract)
-        ? $"This node's build speaks the node's contract {contract}, and the platform serves {Oldest} and {Current}: no order is placed on it until its owner moves it to best-peer member, the node that replaces Windlet.Node: on its host, sudo systemctl disable --now windlet-node windlet-node-upgrade.path, then curl -fsSL {NodeOnboarding.Installer} | sudo sh, and /etc/best-peer-member/env given the node's account, name and key as BEST_PEER_MEMBER_ACCOUNT, BEST_PEER_MEMBER_NODE and BEST_PEER_MEMBER_NODE_KEY (or onboard-node sent again for a new startup script)."
+        ? $"This node's build speaks the node's contract {contract}, and the platform serves {Oldest} and {Current}: no order is placed on it until its owner moves it to best-peer member, the node that replaces Windlet.Node, keeping its node and key, as the Connect a machine guide (/docs/connect-a-machine) says under Move a machine from Windlet.Node: Windlet.Node stopped, its disk helper settings removed, its settings and key carried into /etc/best-peer-member/env, then curl -fsSL {NodeOnboarding.Installer} | sudo sh."
         : null;
 }
