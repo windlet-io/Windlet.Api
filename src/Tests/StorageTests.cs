@@ -584,13 +584,13 @@ public class StorageTests
     [Test]
     public async Task An_account_that_names_its_own_store_has_its_nodes_write_outputs_there_and_the_platform_records_where_and_keeps_nothing()
     {
-        await Ok(Send(_agent, _account, "set-setting", new { TenantId = _account, Name = "storage.own_store", Value = "https://s3.team.example/models/runs?region=eu-west-1" }));
+        await Ok(Send(_agent, _account, "set-setting", new { TenantId = _account, Name = "storage.own_store", Value = "s3:https://s3.team.example/models/runs?region=eu-west-1" }));
         var order = await RunToEnd(await Order(_agent, _account));
 
         var begun = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order, Archive = "output.tar" }))).GetProperty("answer");
         Assert.Multiple(() =>
         {
-            Assert.That(begun.GetProperty("store").GetProperty("url").GetString(), Is.EqualTo("https://s3.team.example/models/runs?region=eu-west-1"));
+            Assert.That(begun.GetProperty("store").GetProperty("url").GetString(), Is.EqualTo("s3:https://s3.team.example/models/runs?region=eu-west-1"));
             Assert.That(begun.GetProperty("store").GetProperty("key").GetString(), Is.EqualTo($"runs/orders/{order}/output.tar"));
             Assert.That(begun.TryGetProperty("upload", out _), Is.False, "no upload in the platform's store");
             Assert.That(begun.GetProperty("part_bytes").GetInt64(), Is.GreaterThan(0));
@@ -640,7 +640,7 @@ public class StorageTests
     [Test]
     public async Task An_output_bound_for_the_accounts_own_store_past_its_disk_fails_and_a_door_answer_is_refused_without_Store()
     {
-        await Ok(Send(_agent, _account, "set-setting", new { TenantId = _account, Name = "storage.own_store", Value = "https://s3.team.example/models" }));
+        await Ok(Send(_agent, _account, "set-setting", new { TenantId = _account, Name = "storage.own_store", Value = "azure-blob:https://teamacct.blob.core.windows.net/models" }));
         var order = await RunToEnd(await Order(_agent, _account));
         await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order, Archive = "output.tar" }));
         var disk = _factory.Market.Order(order)!.DiskBytes!.Value;

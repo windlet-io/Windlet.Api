@@ -135,17 +135,21 @@ public class TenantSettingsTests
         using var agent = await Agent();
         var before = await Named(agent, "storage.own_store");
         Assert.That((before.GetProperty("value").GetString(), before.GetProperty("is_default").GetBoolean()), Is.EqualTo(("windlet", true)));
-        Assert.That(before.GetProperty("description").GetString(), Does.Contain("BEST_PEER_MEMBER_STORE_SECRET_ACCESS_KEY").And.Contain("never sent to the platform"));
+        Assert.That(before.GetProperty("description").GetString(), Does.Contain("BEST_PEER_MEMBER_STORE_KEY_ID").And.Contain("azure-blob:").And.Contain("never sent to the platform"));
 
-        var set = await Set(agent, " https://S3.Example.com/team-models/runs/2026?region=eu-west-1 ", "storage.own_store");
+        var set = await Set(agent, " s3:https://S3.Example.com/team-models/runs/2026?region=eu-west-1 ", "storage.own_store");
         Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
         var own = await Named(agent, "storage.own_store");
         Assert.That((own.GetProperty("value").GetString(), own.GetProperty("is_default").GetBoolean()),
-            Is.EqualTo(("https://s3.example.com/team-models/runs/2026?region=eu-west-1", false)), "written one way: the host in lower case, the region kept");
+            Is.EqualTo(("s3:https://s3.example.com/team-models/runs/2026?region=eu-west-1", false)), "written one way: the host in lower case, the region kept");
 
-        var plain = await Set(agent, "https://store.example.org/bucket-1", "storage.own_store");
+        var plain = await Set(agent, "s3:https://store.example.org/bucket-1", "storage.own_store");
         Assert.That(plain.StatusCode, Is.EqualTo(HttpStatusCode.Created), await plain.Content.ReadAsStringAsync());
-        Assert.That((await Named(agent, "storage.own_store")).GetProperty("value").GetString(), Is.EqualTo("https://store.example.org/bucket-1?region=us-east-1"), "no region: us-east-1");
+        Assert.That((await Named(agent, "storage.own_store")).GetProperty("value").GetString(), Is.EqualTo("s3:https://store.example.org/bucket-1?region=us-east-1"), "no region: us-east-1");
+
+        var azure = await Set(agent, "azure-blob:https://TeamAcct.blob.core.windows.net/runs/2026", "storage.own_store");
+        Assert.That(azure.StatusCode, Is.EqualTo(HttpStatusCode.Created), await azure.Content.ReadAsStringAsync());
+        Assert.That((await Named(agent, "storage.own_store")).GetProperty("value").GetString(), Is.EqualTo("azure-blob:https://teamacct.blob.core.windows.net/runs/2026"), "an Azure container, no region");
 
         var back = await Set(agent, "windlet", "storage.own_store");
         Assert.That(back.StatusCode, Is.EqualTo(HttpStatusCode.Created), await back.Content.ReadAsStringAsync());
@@ -158,10 +162,13 @@ public class TenantSettingsTests
         using var agent = await Agent();
         foreach (var value in new[]
                  {
-                     "http://s3.example.com/bucket", "https://localhost/bucket", "https://10.0.0.5/bucket", "https://[::1]/bucket", "https://169.254.169.254/bucket",
-                     "https://user:secret@s3.example.com/bucket", "https://s3.example.com/", "https://s3.example.com/Bucket", "https://s3.example.com/ab",
-                     "https://s3.example.com/bucket/../up", "https://s3.example.com/bucket?region=EU", "https://s3.example.com/bucket?key=1",
-                     "https://s3.example.com/bucket#x", "s3://bucket", $"https://s3.example.com/bucket/{new string('a', 300)}", $"https://s3.example.com/bucket/{string.Join('/', Enumerable.Repeat(new string('p', 60), 3))}/{new string('q', 30)}"
+                     "https://s3.example.com/bucket", "gcs:https://s3.example.com/bucket",
+                     "s3:http://s3.example.com/bucket", "s3:https://localhost/bucket", "s3:https://10.0.0.5/bucket", "s3:https://[::1]/bucket", "s3:https://169.254.169.254/bucket",
+                     "s3:https://user:secret@s3.example.com/bucket", "s3:https://s3.example.com/", "s3:https://s3.example.com/Bucket", "s3:https://s3.example.com/ab",
+                     "s3:https://s3.example.com/bucket/../up", "s3:https://s3.example.com/bucket?region=EU", "s3:https://s3.example.com/bucket?key=1",
+                     "s3:https://s3.example.com/bucket#x", "s3://bucket", $"s3:https://s3.example.com/bucket/{new string('a', 300)}", $"s3:https://s3.example.com/bucket/{string.Join('/', Enumerable.Repeat(new string('p', 60), 3))}/{new string('q', 27)}",
+                     "azure-blob:https://team-acct.blob.core.windows.net/runs", "azure-blob:https://teamacct.blob.core.windows.net/", "azure-blob:https://teamacct.blob.core.windows.net/my.runs",
+                     "azure-blob:https://teamacct.blob.core.windows.net/my--runs", "azure-blob:https://teamacct.blob.core.windows.net/runs?region=x", "azure-blob:https://127.0.0.1/teamacct/runs"
                  })
         {
             var refused = await Set(agent, value, "storage.own_store");
@@ -177,11 +184,14 @@ public class TenantSettingsTests
     [Test]
     public void A_store_puts_each_orders_output_under_its_prefix()
     {
-        var (store, refusal) = Windlet.Services.Storage.OwnStore.Parse("https://s3.example.com:9000/team/a/b?region=auto");
+        var (store, refusal) = Windlet.Services.Storage.OwnStore.Parse("s3:https://s3.example.com:9000/team/a/b?region=auto");
         Assert.That(refusal, Is.Null);
-        Assert.That((store!.Endpoint, store.Bucket, store.Prefix, store.Region), Is.EqualTo(("https://s3.example.com:9000", "team", "a/b", "auto")));
+        Assert.That((store!.Kind, store.Endpoint, store.Bucket, store.Prefix, store.Region), Is.EqualTo(("s3", "https://s3.example.com:9000", "team", "a/b", "auto")));
         Assert.That(store.OutputKey("o-1", "output.tar"), Is.EqualTo("a/b/orders/o-1/output.tar"));
-        Assert.That(Windlet.Services.Storage.OwnStore.Parse("https://s3.example.com/team").Store!.OutputKey("o-1", "output.tar"), Is.EqualTo("orders/o-1/output.tar"));
+        Assert.That(Windlet.Services.Storage.OwnStore.Parse("s3:https://s3.example.com/team").Store!.OutputKey("o-1", "output.tar"), Is.EqualTo("orders/o-1/output.tar"));
+        var azure = Windlet.Services.Storage.OwnStore.Parse("azure-blob:https://teamacct.blob.core.windows.net/runs/a").Store!;
+        Assert.That((azure.Kind, azure.Bucket, azure.Prefix, azure.Url), Is.EqualTo(("azure-blob", "runs", "a", "azure-blob:https://teamacct.blob.core.windows.net/runs/a")));
+        Assert.That(azure.OutputKey("o-1", "output.tar"), Is.EqualTo("a/orders/o-1/output.tar"));
         Assert.That(Windlet.Services.Storage.OwnStore.Parse("windlet"), Is.EqualTo(((Windlet.Services.Storage.OwnStore?)null, (string?)null)));
     }
 
