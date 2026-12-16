@@ -318,6 +318,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// something, each orders/&lt;order&gt;/ must be an earlier order of this account whose output is stored. The expansion is recorded on the
     /// order, so what the job reads is fixed. An account over its storage quota is refused by name.
     /// </summary>
+    /// <summary>An input entry naming a file in the account's own store (Windlet.Ui#288): store:data/train.csv reads &lt;prefix&gt;/data/train.csv at /input/data/train.csv.</summary>
+    public const string StoreInput = "store:";
+
     private async Task ResolveStorageAsync(string tenantId, string label, long? disk, JsonObject payload)
     {
         var entries = (payload["Inputs"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList();
@@ -343,9 +346,13 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new InvalidPayloadException($"Inputs: {label} has no disk for them. Ask for a disk that holds the inputs with DiskBytes (get-menu's max_disk_bytes is the most).", new { field = "Inputs" });
         var resolved = new List<InputObject>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        void Add(string key, long bytes)
+        Storage.OwnStore? own = null;
+        var ownRead = false;
+        void Add(string key, long bytes, string? store = null)
         {
-            if (seen.Add(key)) resolved.Add(new InputObject(key, bytes));
+            if (seen.Add(key)) resolved.Add(new InputObject(key, bytes, store));
+            else if (resolved.Single(r => r.Key == key).Store != store)
+                throw new InvalidPayloadException($"Inputs: /input/{key} is named both in the account's own store and on the platform's storage; name one of them.", new { field = "Inputs", key });
             if (resolved.Count > MaxInputObjects)
                 throw new InvalidPayloadException($"Inputs: they expand past {MaxInputObjects} objects. Name fewer, or pack the files into an archive and name that.", new { field = "Inputs" });
         }
@@ -361,9 +368,26 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                     throw new InvalidPayloadException($"Inputs: no order {earlier} on this account, so '{entry}' reads nothing. get-orders lists the account's orders.", new { field = "Inputs", entry });
                 if (order.Output != OutputStates.Stored)
                     throw new InvalidPayloadException($"Inputs: order {earlier}'s output is {order.Output}, not stored; get-job-output says when it is.", new { field = "Inputs", entry });
-                if (order.OutputStore is not null)
-                    throw new InvalidPayloadException($"Inputs: order {earlier}'s output is in the account's own store (Windlet.Ui#288), which the platform cannot read, so it is no input here; a job reads it from that store itself.", new { field = "Inputs", entry });
-                Add(Storage.ObjectKeys.OutputEntry(order), order.OutputBytes ?? 0);
+                Add(Storage.ObjectKeys.OutputEntry(order), order.OutputBytes ?? 0, order.OutputStore);
+            }
+            else if (entry.StartsWith(StoreInput, StringComparison.Ordinal))
+            {
+                if (!ownRead)
+                {
+                    var (settingsRead, tenantSet) = await accounts.TryGetTenantSettingsAsync(tenantId);
+                    if (!settingsRead) throw new PlatformUnavailableException("The account's settings could not be read, so where its inputs are is not known: ask again in a moment.");
+                    own = TenantSettings.StoreOf(tenantSet);
+                    ownRead = true;
+                }
+                if (own is null)
+                    throw new InvalidPayloadException($"Inputs: '{entry}' reads the account's own store, and the account names none (storage.own_store is windlet). Name its store with set-setting first, or name a key of the platform's storage.", new { field = "Inputs", entry });
+                var key = entry[StoreInput.Length..];
+                if (key.EndsWith('/'))
+                    throw new InvalidPayloadException($"Inputs: '{entry}' is a prefix, and the platform cannot list the account's own store. Name each file, or pack them into one archive and name that.", new { field = "Inputs", entry });
+                if (Storage.ObjectKeys.Refusal(key, "Inputs") is { } refused) throw new InvalidPayloadException(refused, new { field = "Inputs", entry });
+                if (Storage.ObjectKeys.IsOrderKey(key))
+                    throw new InvalidPayloadException($"Inputs: '{entry}' is under orders/, which an earlier order's output reads at /input; name that one orders/<order id>/ without store:.", new { field = "Inputs", entry });
+                Add(key, 0, own.Url);
             }
             else if (entry.EndsWith('/'))
             {
@@ -387,7 +411,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var total = resolved.Sum(r => r.Bytes);
         if (disk is { } limit && total > limit)
             throw new InvalidPayloadException($"Inputs: they take {total} bytes and the order's disk is {limit}. Ask for more with DiskBytes (get-menu's max_disk_bytes is the most), or name less.", new { field = "Inputs", bytes = total, disk_bytes = limit });
-        payload["ResolvedInputs"] = new JsonArray(resolved.Select(r => (JsonNode)new JsonObject { ["Key"] = r.Key, ["Bytes"] = r.Bytes }).ToArray());
+        payload["ResolvedInputs"] = new JsonArray(resolved.Select(r => (JsonNode)(r.Store is null
+            ? new JsonObject { ["Key"] = r.Key, ["Bytes"] = r.Bytes }
+            : new JsonObject { ["Key"] = r.Key, ["Bytes"] = r.Bytes, ["Store"] = r.Store })).ToArray());
     }
 
     /// <summary>

@@ -17,7 +17,8 @@ public static class OrderOutcomes
     public const string Lost = "lost";
 }
 
-public sealed record InputObject(string Key, long Bytes);
+/// <summary>One input at /input/<see cref="Key"/>: on the platform's storage, or in the account's own <see cref="Store"/> (Windlet.Ui#288), whose size the platform reads only for an earlier order's output (0 otherwise).</summary>
+public sealed record InputObject(string Key, long Bytes, string? Store = null);
 
 /// <summary>A file of an order's output as its node listed it; <see cref="Offset"/> is where its bytes begin in a plain output.tar (Windlet.Ui#247), null in an output.tar.gz.</summary>
 public sealed record OutputFile(string Path, long Bytes, long? Offset = null);

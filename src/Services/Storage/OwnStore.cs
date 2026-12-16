@@ -21,6 +21,9 @@ public sealed partial record OwnStore(string Kind, string Endpoint, string Bucke
     public string Url => $"{Kind}:{Endpoint}/{Bucket}{(Prefix.Length == 0 ? "" : "/" + Prefix)}{(Kind == S3 ? $"?region={Region}" : "")}";
 
     /// <summary>Where an order's output archive is written in the store.</summary>
+    /// <summary>Where an input read at /input/&lt;key&gt; is in the store: under its prefix, an earlier order's output at its own key.</summary>
+    public string InputKey(string key) => $"{(Prefix.Length == 0 ? "" : Prefix + "/")}{key}";
+
     public string OutputKey(string order, string archive) => $"{(Prefix.Length == 0 ? "" : Prefix + "/")}orders/{order}/{archive}";
 
     /// <summary>Where the files an order's job moved into /land are written in the store, each under its name.</summary>

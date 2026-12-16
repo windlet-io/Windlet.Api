@@ -163,7 +163,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                     Network = Text(data, "Network"), Land = data["Land"] is JsonValue land && land.GetValue<bool>(), Sites = (data["Sites"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList(),
                     Port = data["Port"]?.GetValue<int>(), Endpoint = Text(data, "Endpoint"), Name = Text(data, "Name")?.Trim() is { Length: > 0 } name ? name : null, KeepDays = data["DiskBytes"] is null ? null : data["KeepDays"]?.GetValue<int>(),
                     Inputs = (data["Inputs"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList(),
-                    ResolvedInputs = (data["ResolvedInputs"] as JsonArray ?? []).OfType<JsonObject>().Select(i => new InputObject(Text(i, "Key")!, i["Bytes"]!.GetValue<long>())).ToList()
+                    ResolvedInputs = (data["ResolvedInputs"] as JsonArray ?? []).OfType<JsonObject>().Select(i => new InputObject(Text(i, "Key")!, i["Bytes"]!.GetValue<long>(), Text(i, "Store"))).ToList()
                 };
                 _orders[id] = order;
                 _runs[id] = data;

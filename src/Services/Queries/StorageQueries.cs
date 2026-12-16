@@ -589,13 +589,13 @@ public static class StorageQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-job-inputs",
             Version: "1.0",
-            Description: "For a node: the inputs of an order placed on it and not started, each as a list entry with its key (the path under /input), its bytes (as the order recorded them), a url to GET it (it works for storage.url_seconds, from this answer) and unpack, true for an earlier order's archive, which is unpacked into /input/orders/<order>/ as it downloads. Served no-store, never written to a log. Ask again for later fetches. ORDER_NOT_FOUND for an order not placed on this node or already started.",
+            Description: "For a node: the inputs of an order placed on it and not started, each as a list entry with its key (the path under /input), its bytes (as the order recorded them; null for a file in the account's own store, whose size the platform does not know), a url to GET it (it works for storage.url_seconds, from this answer), or, for an input in the account's own store (Windlet.Ui#288), no url and store {url, key}, the store and the object the node reads with the store's key on the machine, and unpack, true for an earlier order's archive, which is unpacked into /input/orders/<order>/ as it downloads. Served no-store, never written to a log. Ask again for later fetches. ORDER_NOT_FOUND for an order not placed on this node or already started.",
             ParametersSchema: """
                 {
                   "description": "The inputs of an order placed on this node.",
                   "parameters": { "type": "object", "required": ["order"], "properties": { "order": { "type": "string", "maxLength": 64 } }, "additionalProperties": false },
                   "response": { "type": "array", "items": { "type": "object", "properties": {
-                    "key": { "type": "string" }, "bytes": { "type": "integer" }, "url": { "type": "string" }, "unpack": { "type": "boolean" } } } }
+                    "key": { "type": "string" }, "bytes": { "type": ["integer", "null"] }, "url": { "type": "string" }, "store": { "type": "object", "properties": { "url": { "type": "string" }, "key": { "type": "string" } } }, "unpack": { "type": "boolean" } } } }
                 }
                 """,
             Execute: async (tenant, p) =>
@@ -612,13 +612,21 @@ public static class StorageQueries
                 var (platformRead, _, urlSeconds) = await PlatformAsync();
                 if (!platformRead) return Unreadable("settings");
                 var expires = TimeSpan.FromSeconds(urlSeconds);
-                return QueryResult.Credential(order.ResolvedInputs.Select(i => new
-                {
-                    key = i.Key,
-                    bytes = i.Bytes,
-                    url = objects.PresignGet(ObjectKeys.Stored(order.AccountId, i.Key), expires),
-                    unpack = ObjectKeys.IsOrderKey(i.Key)
-                }).ToArray());
+                return QueryResult.Credential(order.ResolvedInputs.Select(i => i.Store is { } own && OwnStore.Parse(own).Store is { } store
+                    ? (object)new
+                    {
+                        key = i.Key,
+                        bytes = ObjectKeys.IsOrderKey(i.Key) ? (long?)i.Bytes : null,
+                        store = new { url = store.Url, key = store.InputKey(i.Key) },
+                        unpack = ObjectKeys.IsOrderKey(i.Key)
+                    }
+                    : new
+                    {
+                        key = i.Key,
+                        bytes = (long?)i.Bytes,
+                        url = objects.PresignGet(ObjectKeys.Stored(order.AccountId, i.Key), expires),
+                        unpack = ObjectKeys.IsOrderKey(i.Key)
+                    }).ToArray());
             },
             Scope: QueryLanes.Node));
 

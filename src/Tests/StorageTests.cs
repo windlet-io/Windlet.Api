@@ -625,10 +625,34 @@ public class StorageTests
 
         var keep = await Refused(Send(_agent, _account, "set-expiry", new { TenantId = _account, Order = order, Until = "deleted" }));
         Assert.That(keep.Message, Does.StartWith("Order:").And.Contain("own store"));
-        var asInput = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", Inputs = new[] { $"orders/{order}/" } }));
-        Assert.That(asInput.Message, Does.StartWith("Inputs:").And.Contain("own store"));
+        var reads = await Order(_agent, _account, new[] { $"orders/{order}/", "store:data/train.csv" });
+        Assert.That(_factory.Market.Order(reads)!.ResolvedInputs, Is.EqualTo(new[]
+        {
+            new InputObject($"orders/{order}/output.tar", 2048, "s3:https://s3.team.example/models/runs?region=eu-west-1"),
+            new InputObject("data/train.csv", 0, "s3:https://s3.team.example/models/runs?region=eu-west-1")
+        }), "an earlier order's output in the store and a file of it are inputs, recorded with the store");
+        _factory.Market.Place(reads, _host, "lab-a");
+        var fetched = (await Testbed.Json(await _node.GetAsync($"{Surface(_host)}/queries/get-job-inputs?order={reads}"))).EnumerateArray().ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(fetched.Select(f => f.GetProperty("store").GetProperty("key").GetString()), Is.EqualTo(new[] { $"runs/orders/{order}/output.tar", "runs/data/train.csv" }), "under the store's prefix");
+            Assert.That(fetched.Select(f => f.GetProperty("store").GetProperty("url").GetString()).Distinct(), Is.EqualTo(new[] { "s3:https://s3.team.example/models/runs?region=eu-west-1" }));
+            Assert.That(fetched.Any(f => f.TryGetProperty("url", out _)), Is.False, "nothing to sign on the platform's store");
+            Assert.That((fetched[0].GetProperty("bytes").GetInt64(), fetched[0].GetProperty("unpack").GetBoolean()), Is.EqualTo((2048L, true)), "the earlier output's size is known and it is unpacked");
+            Assert.That((fetched[1].GetProperty("bytes").ValueKind, fetched[1].GetProperty("unpack").GetBoolean()), Is.EqualTo((JsonValueKind.Null, false)), "a file's size is not");
+        });
+        foreach (var (entry, says) in new[] { ("store:data/", "prefix"), ("store:orders/x/output.tar", "orders/"), ("store:", "Inputs:") })
+        {
+            var bad = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", DiskBytes = GiB, Inputs = new[] { entry } }));
+            Assert.That(bad.Message, Does.StartWith("Inputs:").And.Contain(says), entry);
+        }
+        await Store1(_account, _agent, "data/train.csv", 10);
+        var both = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", DiskBytes = GiB, Inputs = new[] { "data/train.csv", "store:data/train.csv" } }));
+        Assert.That(both.Message, Does.StartWith("Inputs:").And.Contain("both"));
 
         await Ok(Send(_agent, _account, "set-setting", new { TenantId = _account, Name = "storage.own_store", Value = "windlet" }));
+        var none = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", DiskBytes = GiB, Inputs = new[] { "store:data/train.csv" } }));
+        Assert.That(none.Message, Does.StartWith("Inputs:").And.Contain("names none"));
         var next = await RunToEnd(await Order(_agent, _account));
         Assert.That((await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = next }))).GetProperty("answer").GetProperty("upload").GetString(), Is.Not.Empty, "the platform's store again");
 
