@@ -380,6 +380,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-object-deleted", new JsonObject { ["TenantId"] = account, ["Key"] = target.Key, ["Upload"] = target.Upload });
         await objects.DeletePrefixAsync(ObjectKeys.AccountPrefix(account));
         await objects.DeletePrefixAsync(UploadRecord.AccountPrefix(account));
+        await objects.DeletePrefixAsync(UploadRecord.LandingsOfAccount(account));
     }
 
     // ── an order's output ──
@@ -717,9 +718,10 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (ObjectKeys.LandedNameRefusal(name, "Name") is { } refused) throw new InvalidPayloadException(refused, new { field = "Name" });
         var bytes = Whole(data, "Bytes");
         // An order's files all land where its first one did, so the order names one place for them whatever storage.own_store says since.
-        var landings = await UploadRecord.LandedOfAsync(objects, order.AccountId, order.Id);
+        // One listing and at most two records read, however many files the order has landed.
+        var landings = await objects.ListAsync(UploadRecord.LandingsOf(order.AccountId, order.Id));
         var onPlatform = (await objects.ListAsync(ObjectKeys.Stored(order.AccountId, $"{ObjectKeys.LandedPrefix}{order.Id}/"))).Count;
-        var firstStore = landings.Select(r => r.Record.Store).FirstOrDefault(s => s is not null) ?? order.LandedStore;
+        var firstStore = order.LandedStore ?? (landings.Count > 0 ? (await UploadRecord.ReadAsync(objects, landings[0].Key))?.Store : null);
         var store = firstStore is not null ? OwnStore.Parse(firstStore).Store
             : onPlatform > 0 || order.LandedCount > 0 ? null
             : await OwnStoreOfAsync(order.AccountId);
@@ -733,14 +735,14 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
         var most = PlatformSettings.Value(set, PlatformSettings.JobsLandedPerOrder);
         // The order's count is the fold's, a moment behind a fast job; each store holds each file before its completion answers, and a file deleted since still counted.
-        var inStore = landings.Where(r => r.Record.CompletedAt is not null).ToList();
-        var landed = Math.Max(order.LandedCount, onPlatform + inStore.Count);
+        // A name begun in the team's store counts once, completed or not, since its node asks again for the same one.
+        var landed = Math.Max(order.LandedCount, onPlatform + landings.Count);
         if (landed >= most)
             throw new InvalidPayloadException($"Name: this order has landed {landed} files, the most it may (jobs.landed_per_order). Write the rest to /output.", new { field = "Name" });
         var key = ObjectKeys.Landed(order.Id, name!);
         var (read, held) = await storage.TryGetObjectAsync(order.AccountId, key);
         if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
-        if (held is not null || inStore.Any(r => r.Id == UploadRecord.LandingId(order.Id, name!)))
+        if (held is not null || (landings.Count > 0 && await UploadRecord.ReadAsync(objects, UploadRecord.KeyOfLanding(order.AccountId, order.Id, UploadRecord.LandingId(order.Id, name!))) is { CompletedAt: not null }))
             throw new InvalidPayloadException($"Name: {name} has landed already; a landed file is never replaced. Give the new one another name.", new { field = "Name" });
         if (store is not null)
         {

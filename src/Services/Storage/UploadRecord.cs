@@ -7,10 +7,12 @@ namespace Windlet.Services.Storage;
 public sealed record UploadRecord(string Account, string Key, long Bytes, string? MultipartId, long PartBytes, string Kind, string? Order, DateTime CreatedAt, DateTime? CompletedAt = null, string? FilesJson = null, bool FilesTruncated = false, int Seconds = 0, int? KeepDays = null, string? Store = null, string? Sha256 = null)
 {
     public const string Prefix = "_uploads/open/";
+    /// <summary>Where an order's landings in the account's own store are kept, apart from the open uploads: no sweep reads them and they hold no room (Windlet.Ui#288).</summary>
+    public const string LandedRecordsPrefix = "_landed/";
     public const string StagePrefix = "_uploads/stage/";
     public const string ObjectKind = "object";
     public const string OutputKind = "output";
-    /// <summary>A file of /land its node writes to the account's own store (Windlet.Ui#288). Kept once completed, so the same name is refused while the account lasts.</summary>
+    /// <summary>A file of /land its node writes to the account's own store (Windlet.Ui#288). Kept while the account lasts, so the same name is refused and the order's count held.</summary>
     public const string LandedKind = "landed";
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
@@ -30,19 +32,14 @@ public sealed record UploadRecord(string Account, string Key, long Bytes, string
     }
 
     public static string KeyOfOutput(string account, string order) => $"{Prefix}{account}/order-{order}";
-    public static string KeyOfLanding(string account, string order, string upload) => $"{Prefix}{account}/order-{order}/landed/{upload}";
+    public static string LandingsOf(string account, string order) => $"{LandedRecordsPrefix}{account}/{order}/";
+    public static string KeyOfLanding(string account, string order, string upload) => LandingsOf(account, order) + upload;
+    public static string LandingsOfAccount(string account) => $"{LandedRecordsPrefix}{account}/";
 
     /// <summary>The upload of a file of /land in the account's own store, one per name, so a node asking again for a file reopens the same one.</summary>
     public static string LandingId(string order, string name) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{order}/{name}")))[..32].ToLowerInvariant();
 
-    /// <summary>The order's landings in the account's own store, with their ids, whether completed or not.</summary>
-    public static async Task<List<(string Id, UploadRecord Record)>> LandedOfAsync(IObjectStore objects, string account, string order)
-    {
-        var items = await objects.ListAsync($"{Prefix}{account}/order-{order}/landed/");
-        var read = await Task.WhenAll(items.Select(async i => (Id: i.Key[(i.Key.LastIndexOf('/') + 1)..], Record: await ReadAsync(objects, i.Key))));
-        return read.Where(r => r.Record is { Kind: LandedKind } && r.Record.Order == order).Select(r => (r.Id, r.Record!)).ToList();
-    }
 
     public static string NewId() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 

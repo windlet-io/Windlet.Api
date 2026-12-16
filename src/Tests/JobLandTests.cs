@@ -152,7 +152,8 @@ public class JobLandTests
 
         await Ok(Begin(order, "left.bin", 10));
         var sweeper = new Windlet.Services.Storage.UploadSweeper(_factory.Objects, _factory.Accounting, new Windlet.Contracts.Model.AppSettings { Storage = { Endpoint = "x", Bucket = "b" } }, new Later(DateTime.UtcNow.AddHours(25)), Microsoft.Extensions.Logging.Abstractions.NullLogger<Windlet.Services.Storage.UploadSweeper>.Instance);
-        Assert.That(await sweeper.SweepAsync(), Is.EqualTo(1), "the landing never completed goes; the completed one stays");
+        Assert.That(await sweeper.SweepAsync(), Is.EqualTo(0), "a landing in the team's store is no upload: the sweep reads none");
+        Assert.That((await _factory.Objects.ListAsync("_landed/")).Count, Is.EqualTo(2), "one record per name begun, apart from the open uploads");
         Assert.That(await Refused(Begin(order, "model.bin", 10)), Does.Contain("landed already"), "a name that landed is still refused after the sweep");
     }
 
