@@ -23,6 +23,14 @@ public sealed partial record OwnStore(string Kind, string Endpoint, string Bucke
     /// <summary>Where an order's output archive is written in the store.</summary>
     public string OutputKey(string order, string archive) => $"{(Prefix.Length == 0 ? "" : Prefix + "/")}orders/{order}/{archive}";
 
+    /// <summary>Where the files an order's job moved into /land are written in the store, each under its name.</summary>
+    public string LandedPrefix(string order) => $"{(Prefix.Length == 0 ? "" : Prefix + "/")}landed/{order}/";
+
+    public string LandedKey(string order, string name) => LandedPrefix(order) + name;
+
+    /// <summary>The most a landed file may be, since the node writes it in one request: one PUT on S3, one Put Blob on Azure.</summary>
+    public long SingleMaxBytes => Kind == AzureBlob ? 5000L * 1024 * 1024 : 5L * 1024 * 1024 * 1024;
+
     /// <summary>The store a setting's value names, or the refusal naming Value; <c>windlet</c> is no store of the team's (null, null).</summary>
     public static (OwnStore? Store, string? Refusal) Parse(string? text)
     {

@@ -120,6 +120,48 @@ public class JobLandTests
     }
 
     [Test]
+    public async Task An_account_with_its_own_store_has_its_node_write_each_file_there_and_the_platform_keeps_where_and_nothing_else()
+    {
+        const string store = "azure-blob:https://teamacct.blob.core.windows.net/runs/windlet";
+        await Ok(Send(_agent, _renter, "set-setting", new { TenantId = _renter, Name = "storage.own_store", Value = store }));
+        var order = await Placed();
+
+        var answer = (await Ok(Begin(order, "model.bin", 10))).GetProperty("answer");
+        var upload = answer.GetProperty("upload").GetString()!;
+        Assert.Multiple(() =>
+        {
+            Assert.That((answer.GetProperty("store").GetProperty("url").GetString(), answer.GetProperty("store").GetProperty("key").GetString()), Is.EqualTo((store, $"windlet/landed/{order}/model.bin")));
+            Assert.That(answer.TryGetProperty("url", out _), Is.False, "no url of the platform's storage");
+        });
+        Assert.That((await Ok(Begin(order, "model.bin", 10))).GetProperty("answer").GetProperty("upload").GetString(), Is.EqualTo(upload), "asked again before it completes, the same upload");
+        await Ok(Complete(order, upload));
+        await Ok(Complete(order, upload));
+
+        var landed = (await Query(_agent, _renter, $"get-job-output?order={order}")).GetProperty("landed");
+        var storage = (await Query(_agent, _renter, "get-storage")).ToString();
+        var read = (await Query(_agent, _renter, $"get-order?order={order}")).GetProperty("order");
+        Assert.Multiple(() =>
+        {
+            Assert.That((landed.GetProperty("count").GetInt32(), landed.GetProperty("bytes").GetInt64()), Is.EqualTo((1, 10L)), "completing twice counts once");
+            Assert.That((landed.GetProperty("store").GetProperty("url").GetString(), landed.GetProperty("store").GetProperty("prefix").GetString()), Is.EqualTo((store, $"windlet/landed/{order}/")));
+            Assert.That(landed.TryGetProperty("prefix", out _), Is.False);
+            Assert.That(storage, Does.Not.Contain($"landed/{order}/"), "nothing on the platform's storage");
+            Assert.That(read.GetProperty("landed_store").GetProperty("prefix").GetString(), Is.EqualTo($"windlet/landed/{order}/"));
+        });
+        Assert.That(await Refused(Begin(order, "huge.bin", 5000L * 1024 * 1024 + 1)), Does.Contain("in the account's own store"), "past one Put Blob");
+
+        await Ok(Begin(order, "left.bin", 10));
+        var sweeper = new Windlet.Services.Storage.UploadSweeper(_factory.Objects, _factory.Accounting, new Windlet.Contracts.Model.AppSettings { Storage = { Endpoint = "x", Bucket = "b" } }, new Later(DateTime.UtcNow.AddHours(25)), Microsoft.Extensions.Logging.Abstractions.NullLogger<Windlet.Services.Storage.UploadSweeper>.Instance);
+        Assert.That(await sweeper.SweepAsync(), Is.EqualTo(1), "the landing never completed goes; the completed one stays");
+        Assert.That(await Refused(Begin(order, "model.bin", 10)), Does.Contain("landed already"), "a name that landed is still refused after the sweep");
+    }
+
+    private sealed class Later(DateTime now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(now, TimeSpan.Zero);
+    }
+
+    [Test]
     public async Task Completing_twice_stores_and_counts_once()
     {
         var order = await Placed();

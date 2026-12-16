@@ -50,7 +50,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         ["set-job-output-name"] = ["CorrelationId", "TenantId", "Path", "Name"],
         ["record-order-results"] = ["CorrelationId", "TenantId", "Bytes"],
         ["expire-job-output"] = ["CorrelationId", "TenantId", "Reason"],
-        ["land-job-result"] = ["CorrelationId", "TenantId", "Name", "Bytes", "Sha256"]
+        ["land-job-result"] = ["CorrelationId", "TenantId", "Name", "Bytes", "Sha256", "Store"]
     };
 
     /// <summary>The commands on a node's life (x-scope tenant-or-admin): on the administrators' lane a node of the fleet unless TenantId names another account's, on an account's route that account's.</summary>

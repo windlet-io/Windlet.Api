@@ -129,6 +129,7 @@ internal sealed class PlatformDocument
     public int? LandedCount { get; set; }
     public int? ExitCode { get; set; }
     public long? LandedBytes { get; set; }
+    public string? LandedStore { get; set; }
     public string? SitesJson { get; set; }
     public int? Port { get; set; }
     public string? Endpoint { get; set; }

@@ -53,6 +53,7 @@ public static class Views
         exit_code = o.ExitCode,
         billed = Metered(o) is var (billedSeconds, billedCost) ? new { seconds = (long)billedSeconds, cost = billedCost, cause = o.MeteredCause } : null,
         landed_bytes = o.LandedBytes,
+        landed_store = LandedStoreOf(o),
         output_state = o.Output,
         output_expires_at = o.OutputStore is null ? outputExpiresAt : null,
         output_store = OwnStoreOf(o),
@@ -118,6 +119,10 @@ public static class Views
         o.Output == OutputStates.Stored && o.OutputStore is { } own && Storage.OwnStore.Parse(own).Store is { } store
             ? new { url = store.Url, key = store.OutputKey(o.Id, o.OutputArchive ?? Storage.ObjectKeys.PlainArchiveName), bytes = o.OutputBytes, sha256 = o.OutputSha256 }
             : null;
+
+    /// <summary>Where the files of /land are in the account's own store (Windlet.Ui#288): the store and the prefix they are under; null otherwise.</summary>
+    public static object? LandedStoreOf(Order o) =>
+        o.LandedStore is { } own && Storage.OwnStore.Parse(own).Store is { } store ? new { url = store.Url, prefix = store.LandedPrefix(o.Id) } : null;
 
     /// <summary>A node as its own account reads it.</summary>
     public static object Node(NodeRecord n) => new

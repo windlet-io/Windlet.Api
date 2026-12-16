@@ -50,6 +50,7 @@ public static class AccountQueries
             "results_bytes": { "type": ["integer", "null"], "description": "The size of the results set on it, counted in the account's storage; null when none are. set-order-results with an empty Markdown frees them" },
             "landed_count": { "type": "integer", "description": "How many files of /land are stored, as objects under landed/<order>/" },
             "landed_bytes": { "type": "integer", "description": "Their bytes" },
+            "landed_store": { "type": ["object", "null"], "description": "For files of /land its node wrote to the account's own store (storage.own_store, Windlet.Ui#288): url, the store, and prefix, where they are in it, each under its name. The platform cannot read them there and keeps nothing of them on the account's storage." },
             "network": { "type": "string", "enum": ["none", "sites"], "description": "What the order asked to reach: none, or the sites get-menu's job_network lists" },
             "port": { "type": ["integer", "null"], "description": "The one port the order's job answers on; null for none" },
             "endpoint": { "type": ["string", "null"], "description": "The address the order's port answers at, once its job first answered and until the order ends, with the account's key on every request (X-Api-Key or Authorization: Bearer); null otherwise" },

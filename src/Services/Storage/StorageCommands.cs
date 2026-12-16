@@ -716,14 +716,21 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var name = Text(data, "Name");
         if (ObjectKeys.LandedNameRefusal(name, "Name") is { } refused) throw new InvalidPayloadException(refused, new { field = "Name" });
         var bytes = Whole(data, "Bytes");
-        if (bytes > SingleMaxBytes)
-            throw new InvalidPayloadException($"Bytes: a file in /land is at most {SingleMaxBytes} bytes; write a larger one to /output, which is stored when the job ends.", new { field = "Bytes" });
+        var store = await OwnStoreOfAsync(order.AccountId);
+        var single = store?.SingleMaxBytes ?? SingleMaxBytes;
+        if (bytes > single)
+            throw new InvalidPayloadException($"Bytes: a file in /land is at most {single} bytes{(store is null ? "" : " in the account's own store")}; write a larger one to /output, which is stored when the job ends.", new { field = "Bytes" });
         var (_, _, outputSeconds) = await PlatformAsync();
         if (order.EndedAt is { } ended && DateTime.UtcNow - ended > TimeSpan.FromSeconds(outputSeconds))
             throw new InvalidPayloadException($"Order: the {outputSeconds} seconds a file has after the end are over.", new { field = "Order" });
         var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
         if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
         var most = PlatformSettings.Value(set, PlatformSettings.JobsLandedPerOrder);
+        if (store is not null)
+        {
+            await BeginLandingInStoreAsync(request, order, name!, bytes, store, most);
+            return;
+        }
         // The order's count is the fold's, a moment behind a fast job; the store holds each file before its completion answers, and a file deleted since still counted.
         var landed = Math.Max(order.LandedCount, (await objects.ListAsync(ObjectKeys.Stored(order.AccountId, $"{ObjectKeys.LandedPrefix}{order.Id}/"))).Count);
         if (landed >= most)
@@ -743,11 +750,42 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         answers.PutPlain(request.Id, new JsonObject { ["upload"] = upload, ["url"] = objects.PresignPut(UploadRecord.StageKey(upload), expires, bytes), ["expires_at"] = (DateTime.UtcNow + expires).ToString("O") });
     }
 
+    /// <summary>
+    /// A file of /land for an account with its own store (Windlet.Ui#288): the node writes it there with a key the platform never holds, so the
+    /// platform takes no room, signs nothing and reads nothing back. The order's landings are kept as records, so the count and a name that
+    /// landed already are held to without reading the team's store.
+    /// </summary>
+    private async Task BeginLandingInStoreAsync(CloudEventRequest request, Order order, string name, long bytes, OwnStore store, long most)
+    {
+        var records = await UploadRecord.LandedOfAsync(objects, order.AccountId, order.Id);
+        var landed = Math.Max(order.LandedCount, records.Count(r => r.Record.CompletedAt is not null));
+        if (landed >= most)
+            throw new InvalidPayloadException($"Name: this order has landed {landed} files, the most it may (jobs.landed_per_order). Write the rest to /output.", new { field = "Name" });
+        var upload = UploadRecord.LandingId(order.Id, name);
+        if (records.Any(r => r.Id == upload && r.Record.CompletedAt is not null))
+            throw new InvalidPayloadException($"Name: {name} has landed already; a landed file is never replaced. Give the new one another name.", new { field = "Name" });
+        await EnsureOpenAsync(order.AccountId);
+        var key = store.LandedKey(order.Id, name);
+        await objects.PutAsync(UploadRecord.KeyOfLanding(order.AccountId, order.Id, upload), new UploadRecord(order.AccountId, key, bytes, null, 0, UploadRecord.LandedKind, order.Id, DateTime.UtcNow, Store: store.Url).ToJson());
+        answers.PutPlain(request.Id, new JsonObject { ["upload"] = upload, ["store"] = new JsonObject { ["url"] = store.Url, ["key"] = key } });
+    }
+
     /// <summary>The file is uploaded: read back and held to its size as any object, then told to the order. The same completion twice stores and tells once.</summary>
     private async Task CompleteLandingAsync(CloudEventRequest request, JsonObject data)
     {
         var order = await OrderForCallerAsync(data);
         var upload = Text(data, "Upload")!;
+        var landingKey = UploadRecord.KeyOfLanding(order.AccountId, order.Id, upload);
+        if (await UploadRecord.ReadAsync(objects, landingKey) is { Kind: UploadRecord.LandedKind, Store: { } inStore } landing && landing.Order == order.Id)
+        {
+            var sha256 = landing.Sha256 ?? Text(data, "Sha256")!;
+            if (landing.CompletedAt is null) await objects.PutAsync(landingKey, (landing with { CompletedAt = DateTime.UtcNow, Sha256 = sha256 }).ToJson());
+            await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "land-job-result", new JsonObject
+            {
+                ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Name"] = landing.Key[(landing.Key.LastIndexOf('/') + 1)..], ["Bytes"] = landing.Bytes, ["Sha256"] = sha256, ["Store"] = inStore
+            });
+            return;
+        }
         var record = await UploadRecord.ReadAsync(objects, UploadRecord.KeyOf(order.AccountId, upload));
         if (record is null || record.Kind != UploadRecord.ObjectKind || record.Order != order.Id || !record.Key.StartsWith($"{ObjectKeys.LandedPrefix}{order.Id}/", StringComparison.Ordinal))
             throw new InvalidPayloadException("Upload: no landing of this order with this id. begin-job-landing opens one.", new { field = "Upload" });
@@ -787,7 +825,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
     private async Task<OwnStore?> OwnStoreOfAsync(string account) =>
         await accounts.TryGetTenantSettingsAsync(account) is (true, var set)
             ? TenantSettings.StoreOf(set)
-            : throw new PlatformUnavailableException("The account's settings could not be read, so where its output goes is not known: begin-job-output again in a moment.");
+            : throw new PlatformUnavailableException("The account's settings could not be read, so where its files go is not known: ask again in a moment.");
 
     private async Task CompleteOutputAsync(CloudEventRequest request, JsonObject data)
     {

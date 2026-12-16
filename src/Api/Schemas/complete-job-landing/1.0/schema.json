@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "CompleteJobLanding",
-  "description": "For a node: the file begin-job-landing opened is uploaded. The platform reads its size back, discards it if it is not the size begun or the account's quota no longer holds it, stores it as the account's object landed/<order>/<name> and records ResultLandedV1 on the order, whatever the order's phase. Completing again is safe.",
+  "description": "For a node: the file begin-job-landing opened is uploaded. The platform reads its size back, discards it if it is not the size begun or the account's quota no longer holds it, stores it as the account's object landed/<order>/<name> and records ResultLandedV1 on the order, whatever the order's phase. For an upload into the account's own store, the platform reads nothing back and records ResultLandedV2 with the store, its size the one begun and the SHA-256 the node's word. Completing again is safe.",
   "type": "object",
   "properties": {
     "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64 },

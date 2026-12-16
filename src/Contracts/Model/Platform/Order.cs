@@ -101,6 +101,8 @@ public sealed class Order
     /// <summary>What its job exited with, as its node told it. Null: it did not finish, or its node said none.</summary>
     public int? ExitCode { get; set; }
     public long LandedBytes { get; set; }
+    /// <summary>The account's own store its node wrote the files of /land to (Windlet.Ui#288); null for the platform's storage.</summary>
+    public string? LandedStore { get; set; }
     /// <summary>The sites the order may reach, as the platform listed them when it was taken.</summary>
     public IReadOnlyList<string> Sites { get; init; } = [];
     /// <summary>The one port the order's job answers on (Windlet.Ui#104); null for none.</summary>

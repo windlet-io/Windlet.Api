@@ -47,6 +47,7 @@ public sealed class UploadSweeper(IObjectStore objects, IAccountStore accounts, 
         foreach (var item in records)
         {
             var record = await UploadRecord.ReadAsync(objects, item.Key, ct);
+            if (record is { Kind: UploadRecord.LandedKind, CompletedAt: not null }) continue;
             var due = record is { Kind: UploadRecord.OutputKind } ? record.CreatedAt + outputWindow < now : item.LastModified <= cutoff;
             if (!due) continue;
             if (record is { MultipartId: { } multipart, CompletedAt: null })

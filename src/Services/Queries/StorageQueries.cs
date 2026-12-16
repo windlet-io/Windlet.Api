@@ -359,7 +359,7 @@ public static class StorageQueries
                       "store": { "type": "object", "description": "For an output in the account's own store (Windlet.Ui#288): url, the store, and key, where the archive is in it.", "properties": { "url": { "type": "string" }, "key": { "type": "string" } } },
                       "sha256": { "type": "string", "description": "With store: the archive's SHA-256 as the node reported it." },
                       "file": { "type": "object", "description": "With path: the file, and range, the bytes of the archive at url that are the file (first-last, inclusive), null for an empty file.", "properties": { "path": { "type": "string" }, "bytes": { "type": "integer" }, "range": { "type": ["string", "null"] } } },
-                      "landed": { "type": "object", "description": "For an order that asked with Land: how many files of /land are stored so far, their bytes, and the prefix get-storage lists them under. They stand whatever the order's end.", "properties": { "count": { "type": "integer" }, "bytes": { "type": "integer" }, "prefix": { "type": "string" } } }
+                      "landed": { "type": "object", "description": "For an order that asked with Land: how many files of /land are stored so far, their bytes, and the prefix get-storage lists them under; for files its node wrote to the account's own store (Windlet.Ui#288), store instead of prefix: its url, and the prefix they are under in it, which the platform cannot read. They stand whatever the order's end.", "properties": { "count": { "type": "integer" }, "bytes": { "type": "integer" }, "prefix": { "type": "string" }, "store": { "type": "object", "properties": { "url": { "type": "string" }, "prefix": { "type": "string" } } } } }
                     }
                   }
                 }
@@ -395,7 +395,10 @@ public static class StorageQueries
                     answer["expires_at"] = expiresAt;
                     answer["expiry"] = expiry;
                 }
-                if (order.Land) answer["landed"] = new { count = order.LandedCount, bytes = order.LandedBytes, prefix = $"{ObjectKeys.LandedPrefix}{order.Id}/" };
+                if (order.Land)
+                    answer["landed"] = Views.LandedStoreOf(order) is { } landedIn
+                        ? new { count = order.LandedCount, bytes = order.LandedBytes, store = landedIn }
+                        : new { count = order.LandedCount, bytes = order.LandedBytes, prefix = $"{ObjectKeys.LandedPrefix}{order.Id}/" };
                 var teamStore = order.OutputStore is { } kept && OwnStore.Parse(kept).Store is { } keptIn
                     ? new { url = keptIn.Url, key = keptIn.OutputKey(order.Id, order.OutputArchive ?? ObjectKeys.PlainArchiveName) }
                     : null;

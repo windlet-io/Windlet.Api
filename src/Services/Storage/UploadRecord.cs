@@ -10,6 +10,8 @@ public sealed record UploadRecord(string Account, string Key, long Bytes, string
     public const string StagePrefix = "_uploads/stage/";
     public const string ObjectKind = "object";
     public const string OutputKind = "output";
+    /// <summary>A file of /land its node writes to the account's own store (Windlet.Ui#288). Kept once completed, so the same name is refused while the account lasts.</summary>
+    public const string LandedKind = "landed";
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
@@ -28,6 +30,19 @@ public sealed record UploadRecord(string Account, string Key, long Bytes, string
     }
 
     public static string KeyOfOutput(string account, string order) => $"{Prefix}{account}/order-{order}";
+    public static string KeyOfLanding(string account, string order, string upload) => $"{Prefix}{account}/order-{order}/landed/{upload}";
+
+    /// <summary>The upload of a file of /land in the account's own store, one per name, so a node asking again for a file reopens the same one.</summary>
+    public static string LandingId(string order, string name) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{order}/{name}")))[..32].ToLowerInvariant();
+
+    /// <summary>The order's landings in the account's own store, with their ids, whether completed or not.</summary>
+    public static async Task<List<(string Id, UploadRecord Record)>> LandedOfAsync(IObjectStore objects, string account, string order)
+    {
+        var items = await objects.ListAsync($"{Prefix}{account}/order-{order}/landed/");
+        var read = await Task.WhenAll(items.Select(async i => (Id: i.Key[(i.Key.LastIndexOf('/') + 1)..], Record: await ReadAsync(objects, i.Key))));
+        return read.Where(r => r.Record is { Kind: LandedKind } && r.Record.Order == order).Select(r => (r.Id, r.Record!)).ToList();
+    }
 
     public static string NewId() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 
