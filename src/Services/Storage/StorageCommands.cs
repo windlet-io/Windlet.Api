@@ -99,6 +99,10 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
 
     private Task<List<(string Id, UploadRecord Record)>> OpenRecordsAsync(string account) => UploadRecord.OfAccountAsync(objects, account);
 
+    /// <summary>A file of the order begun on the platform's storage and not completed yet: the order's first file, so the order lands there.</summary>
+    private async Task<bool> LandingOpenOnPlatformAsync(Order order) =>
+        (await OpenRecordsAsync(order.AccountId)).Any(r => r.Record.CompletedAt is null && r.Record.Order == order.Id && r.Record.Key.StartsWith($"{ObjectKeys.LandedPrefix}{order.Id}/", StringComparison.Ordinal));
+
     private async Task EnsureOpenAsync(string account)
     {
         var (read, held) = await accounts.TryGetAccountAsync(account);
@@ -727,7 +731,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var anyRecord = done.Concat(open).Select(l => l.Key).FirstOrDefault();
         var firstStore = order.LandedStore ?? (anyRecord is null ? null : (await UploadRecord.ReadAsync(objects, anyRecord))?.Store);
         var store = firstStore is not null ? OwnStore.Parse(firstStore).Store
-            : onPlatform > 0 || order.LandedCount > 0 ? null
+            : onPlatform > 0 || order.LandedCount > 0 || await LandingOpenOnPlatformAsync(order) ? null
             : await OwnStoreOfAsync(order.AccountId);
         var single = store?.SingleMaxBytes ?? SingleMaxBytes;
         if (bytes > single)

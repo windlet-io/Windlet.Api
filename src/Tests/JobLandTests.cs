@@ -184,6 +184,17 @@ public class JobLandTests
         Assert.That((await Ok(Begin(other, "e.bin"))).GetProperty("answer").TryGetProperty("store", out _), Is.True, "and after the setting goes back to windlet");
     }
 
+    [Test]
+    public async Task An_order_whose_first_file_is_still_uploading_to_the_platform_lands_its_next_there_too()
+    {
+        var order = await Placed();
+        var first = (await Ok(Begin(order, "a.bin", 10))).GetProperty("answer");
+        Assert.That(first.TryGetProperty("url", out _), Is.True);
+        await Ok(Send(_agent, _renter, "set-setting", new { TenantId = _renter, Name = "storage.own_store", Value = "s3:https://s3.team.example/runs?region=eu-west-1" }));
+        var next = (await Ok(Begin(order, "b.bin", 10))).GetProperty("answer");
+        Assert.That((next.TryGetProperty("url", out _), next.TryGetProperty("store", out _)), Is.EqualTo((true, false)), "where its first file went, though that one has not completed");
+    }
+
     private sealed class Later(DateTime now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => new(now, TimeSpan.Zero);
