@@ -156,6 +156,20 @@ public class JobLandTests
         Assert.That(await Refused(Begin(order, "model.bin", 10)), Does.Contain("landed already"), "a name that landed is still refused after the sweep");
     }
 
+    [Test]
+    public async Task A_name_landed_in_one_store_is_refused_in_the_other_when_the_setting_changes_while_the_order_runs()
+    {
+        var order = await Placed();
+        await Land(order, "a.bin");
+        await Ok(Send(_agent, _renter, "set-setting", new { TenantId = _renter, Name = "storage.own_store", Value = "s3:https://s3.team.example/runs?region=eu-west-1" }));
+        Assert.That(await Refused(Begin(order, "a.bin")), Does.Contain("landed already"), "landed on the platform's storage");
+
+        var upload = (await Ok(Begin(order, "b.bin"))).GetProperty("answer").GetProperty("upload").GetString()!;
+        await Ok(Complete(order, upload));
+        await Ok(Send(_agent, _renter, "set-setting", new { TenantId = _renter, Name = "storage.own_store", Value = "windlet" }));
+        Assert.That(await Refused(Begin(order, "b.bin")), Does.Contain("landed already"), "landed in the team's store");
+    }
+
     private sealed class Later(DateTime now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => new(now, TimeSpan.Zero);

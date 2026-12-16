@@ -726,19 +726,22 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
         if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
         var most = PlatformSettings.Value(set, PlatformSettings.JobsLandedPerOrder);
-        if (store is not null)
-        {
-            await BeginLandingInStoreAsync(request, order, name!, bytes, store, most);
-            return;
-        }
-        // The order's count is the fold's, a moment behind a fast job; the store holds each file before its completion answers, and a file deleted since still counted.
-        var landed = Math.Max(order.LandedCount, (await objects.ListAsync(ObjectKeys.Stored(order.AccountId, $"{ObjectKeys.LandedPrefix}{order.Id}/"))).Count);
+        // The order's count is the fold's, a moment behind a fast job; each store holds each file before its completion answers, and a file deleted since still counted.
+        // Both stores are read whichever one this file goes to, since storage.own_store may change while an order runs.
+        var inStore = (await UploadRecord.LandedOfAsync(objects, order.AccountId, order.Id)).Where(r => r.Record.CompletedAt is not null).ToList();
+        var landed = Math.Max(order.LandedCount, (await objects.ListAsync(ObjectKeys.Stored(order.AccountId, $"{ObjectKeys.LandedPrefix}{order.Id}/"))).Count + inStore.Count);
         if (landed >= most)
             throw new InvalidPayloadException($"Name: this order has landed {landed} files, the most it may (jobs.landed_per_order). Write the rest to /output.", new { field = "Name" });
         var key = ObjectKeys.Landed(order.Id, name!);
         var (read, held) = await storage.TryGetObjectAsync(order.AccountId, key);
         if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
-        if (held is not null) throw new InvalidPayloadException($"Name: {name} has landed already; a landed file is never replaced. Give the new one another name.", new { field = "Name" });
+        if (held is not null || inStore.Any(r => r.Id == UploadRecord.LandingId(order.Id, name!)))
+            throw new InvalidPayloadException($"Name: {name} has landed already; a landed file is never replaced. Give the new one another name.", new { field = "Name" });
+        if (store is not null)
+        {
+            await BeginLandingInStoreAsync(request, order, name!, bytes, store);
+            return;
+        }
         await EnsureOpenAsync(order.AccountId);
         // A node asks again for a file whose last try failed: that try holds no room and no open upload any more, since only the node ever knew its id.
         foreach (var (id, earlier) in await OpenRecordsAsync(order.AccountId))
@@ -755,15 +758,9 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
     /// platform takes no room, signs nothing and reads nothing back. The order's landings are kept as records, so the count and a name that
     /// landed already are held to without reading the team's store.
     /// </summary>
-    private async Task BeginLandingInStoreAsync(CloudEventRequest request, Order order, string name, long bytes, OwnStore store, long most)
+    private async Task BeginLandingInStoreAsync(CloudEventRequest request, Order order, string name, long bytes, OwnStore store)
     {
-        var records = await UploadRecord.LandedOfAsync(objects, order.AccountId, order.Id);
-        var landed = Math.Max(order.LandedCount, records.Count(r => r.Record.CompletedAt is not null));
-        if (landed >= most)
-            throw new InvalidPayloadException($"Name: this order has landed {landed} files, the most it may (jobs.landed_per_order). Write the rest to /output.", new { field = "Name" });
         var upload = UploadRecord.LandingId(order.Id, name);
-        if (records.Any(r => r.Id == upload && r.Record.CompletedAt is not null))
-            throw new InvalidPayloadException($"Name: {name} has landed already; a landed file is never replaced. Give the new one another name.", new { field = "Name" });
         await EnsureOpenAsync(order.AccountId);
         var key = store.LandedKey(order.Id, name);
         await objects.PutAsync(UploadRecord.KeyOfLanding(order.AccountId, order.Id, upload), new UploadRecord(order.AccountId, key, bytes, null, 0, UploadRecord.LandedKind, order.Id, DateTime.UtcNow, Store: store.Url).ToJson());
