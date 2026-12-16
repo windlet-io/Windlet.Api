@@ -313,14 +313,14 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         return bytes;
     }
 
+    /// <summary>An input entry naming a file in the account's own store (Windlet.Ui#288): store:data/train.csv reads &lt;prefix&gt;/data/train.csv at /input/data/train.csv.</summary>
+    public const string StoreInput = "store:";
+
     /// <summary>
     /// The order's inputs, expanded at ingest against the account's own facts: each key must be stored, each prefix must hold
     /// something, each orders/&lt;order&gt;/ must be an earlier order of this account whose output is stored. The expansion is recorded on the
     /// order, so what the job reads is fixed. An account over its storage quota is refused by name.
     /// </summary>
-    /// <summary>An input entry naming a file in the account's own store (Windlet.Ui#288): store:data/train.csv reads &lt;prefix&gt;/data/train.csv at /input/data/train.csv.</summary>
-    public const string StoreInput = "store:";
-
     private async Task ResolveStorageAsync(string tenantId, string label, long? disk, JsonObject payload)
     {
         var entries = (payload["Inputs"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList();
@@ -384,9 +384,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 var key = entry[StoreInput.Length..];
                 if (key.EndsWith('/'))
                     throw new InvalidPayloadException($"Inputs: '{entry}' is a prefix, and the platform cannot list the account's own store. Name each file, or pack them into one archive and name that.", new { field = "Inputs", entry });
-                if (Storage.ObjectKeys.Refusal(key, "Inputs") is { } refused) throw new InvalidPayloadException(refused, new { field = "Inputs", entry });
                 if (Storage.ObjectKeys.IsOrderKey(key))
-                    throw new InvalidPayloadException($"Inputs: '{entry}' is under orders/, which an earlier order's output reads at /input; name that one orders/<order id>/ without store:.", new { field = "Inputs", entry });
+                    throw new InvalidPayloadException($"Inputs: '{entry}' is under orders/, where an earlier order's output is read from; name that one orders/<order id>/ without store:.", new { field = "Inputs", entry });
+                if (Storage.ObjectKeys.Refusal(key, "Inputs") is { } refused) throw new InvalidPayloadException(refused, new { field = "Inputs", entry });
                 Add(key, 0, own.Url);
             }
             else if (entry.EndsWith('/'))
@@ -697,7 +697,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 ["objects"] = Whole(entry, "Objects"),
                 ["objects_fetched"] = Whole(entry, "ObjectsFetched"),
                 ["bytes"] = Whole(entry, "Bytes"),
-                ["total_bytes"] = Whole(entry, "TotalBytes")
+                ["total_bytes"] = entry["TotalBytes"] is JsonValue total && total.TryGetValue<double>(out var all) ? (long)all : null
             });
         }
         return told.Count == 0 ? null : told;

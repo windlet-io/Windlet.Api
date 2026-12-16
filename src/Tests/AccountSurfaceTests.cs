@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Windlet.Tests;
 
@@ -83,8 +84,8 @@ public class AccountSurfaceTests
             TenantId = _account, Node = node, Devices = Array.Empty<object>(),
             Fetching = new[]
             {
-                new { Order = placed, Objects = 7, ObjectsFetched = 2, Bytes = 1024L, TotalBytes = 4096L },
-                new { Order = elsewhere, Objects = 1, ObjectsFetched = 0, Bytes = 0L, TotalBytes = 1L }
+                (object)new { Order = placed, Objects = 7, ObjectsFetched = 2, Bytes = 1024L, TotalBytes = 4096L },
+                new Dictionary<string, object?> { ["Order"] = elsewhere, ["Objects"] = 1, ["ObjectsFetched"] = 0, ["Bytes"] = 0L, ["TotalBytes"] = null }
             }
         }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
@@ -95,6 +96,17 @@ public class AccountSurfaceTests
         Assert.That(told["attempt"]!.GetValue<int>(), Is.EqualTo(1));
         Assert.That((told["account"]!.GetValue<string>(), told["order"]!.GetValue<string>(), told["objects_fetched"]!.GetValue<long>(), told["total_bytes"]!.GetValue<long>()),
             Is.EqualTo((_account, placed, 2L, 4096L)), "read back off the exchange as the stream tells it");
+
+        var unsized = await peer.PostAsync($"/api/best/tenants/{_account}/commands", Testbed.Envelope("report-readings", "ReportReadings", new
+        {
+            TenantId = _account, Node = node, Devices = Array.Empty<object>(),
+            Fetching = new[] { new Dictionary<string, object?> { ["Order"] = placed, ["Objects"] = 2, ["ObjectsFetched"] = 1, ["Bytes"] = 2048L, ["TotalBytes"] = null } }
+        }));
+        Assert.That(unsized.StatusCode, Is.EqualTo(HttpStatusCode.Created), await unsized.Content.ReadAsStringAsync());
+        var unsizedMessage = Windlet.Bus.RabbitMq.RabbitMqReadingsBus.Message(_factory.Market.Published.Last());
+        var unsizedTold = Windlet.Bus.RabbitMq.RabbitMqReadingsFeed.Read(new RabbitMQ.Client.Events.BasicDeliverEventArgs("c", 2, false, "", "windlet-readings", unsizedMessage.Properties, unsizedMessage.Body))!.Fetching!.Single()!.AsObject();
+        Assert.That((unsizedTold["bytes"]!.GetValue<long>(), unsizedTold.ContainsKey("total_bytes"), unsizedTold["total_bytes"]), Is.EqualTo((2048L, true, (JsonNode?)null)),
+            "an input in the account's own store has no size the platform knows: its total is null, never 0 (Windlet.Ui#288)");
     }
 
     /// <summary>The order placed on the account's own node, which runs it to its end and tells each step as best-peer would.</summary>

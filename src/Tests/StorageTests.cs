@@ -641,7 +641,7 @@ public class StorageTests
             Assert.That((fetched[0].GetProperty("bytes").GetInt64(), fetched[0].GetProperty("unpack").GetBoolean()), Is.EqualTo((2048L, true)), "the earlier output's size is known and it is unpacked");
             Assert.That((fetched[1].GetProperty("bytes").ValueKind, fetched[1].GetProperty("unpack").GetBoolean()), Is.EqualTo((JsonValueKind.Null, false)), "a file's size is not");
         });
-        foreach (var (entry, says) in new[] { ("store:data/", "prefix"), ("store:orders/x/output.tar", "orders/"), ("store:", "Inputs:") })
+        foreach (var (entry, says) in new[] { ("store:data/", "prefix"), ("store:orders/x/output.tar", "without store:"), ("store:", "Inputs:") })
         {
             var bad = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", DiskBytes = GiB, Inputs = new[] { entry } }));
             Assert.That(bad.Message, Does.StartWith("Inputs:").And.Contain(says), entry);

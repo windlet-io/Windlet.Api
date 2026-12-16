@@ -47,7 +47,7 @@ public static class TenantSettings
     [
         new(NodeUpgrades, "How the account's nodes upgrade", [Manual, Automatic], Manual,
             "How the nodes this account hosts move to a newer build of the node (Windlet.Ui#34). manual: a node stays on its build until its owner runs the installer again on its host (a best-peer member: curl -fsSL https://github.com/behavioralstate/best-peer/releases/latest/download/install-member.sh | sudo sh; a Windlet.Node: curl -fsSL https://erske.upcloudobjects.com/windlet-releases/windlet-node/install.sh | sudo sh); the node's log says when a newer build is released. automatic: a node upgrades itself to the build the platform wants, only while no order runs or is placed on it, checked against its release (a best-peer member against the release's SHA256SUMS, a Windlet.Node against Windlet's release key), and back to its last build if the new one does not come up. A node whose installer is older than self-upgrading does not: it stays on its build until its owner runs the install command again once, and upgrades itself from then on."),
-        new(OwnStore, "Where the account's orders' outputs are stored", [Storage.OwnStore.Windlet], Storage.OwnStore.Windlet,
+        new(OwnStore, "The account's own store, for its orders' outputs and inputs", [Storage.OwnStore.Windlet], Storage.OwnStore.Windlet,
             "Where the outputs of this account's orders, and the files their jobs land, are written (Windlet.Ui#288). windlet: the platform's storage, as get-job-output and "
             + "get-storage serve it. Or the team's own store, its kind first: an S3-compatible bucket, s3:https://<endpoint>/<bucket>[/<prefix>]"
             + "?region=<region> (region us-east-1 when left out), or an Azure Blob container, azure-blob:https://<account>.blob.core.windows.net/"
@@ -58,7 +58,9 @@ public static class TenantSettings
             + "or the account key), never sent to the platform, which cannot read the store. Then "
             + "get-job-output answers where it is, its size, its SHA-256 and its listing, and no download URL; it counts toward no quota of the "
             + "platform's and nothing expires it there. A node with no key for that store fails the order's output, naming it, and keeps a "
-            + "landed file on the order's disk, its logs saying why. It applies to an output stored after it is set, and to the files of an order that lands its first file after it: an order keeps landing where its first file went.",
+            + "landed file on the order's disk, its logs saying why. It applies to an output stored after it is set, and to the files of an order that lands its first file after it: an order keeps landing where its first file went. "
+            + "A job also reads from it: run-job's Inputs store:<key> is <prefix>/<key> there, read at /input/<key>, and orders/<order>/ an earlier output kept there, "
+            + "each read by the node with the same key; set to windlet, a store: input is refused.",
             text => OwnStoreValue(text)),
     ];
 
