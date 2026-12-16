@@ -163,7 +163,7 @@ public class TenantSettingsTests
         foreach (var value in new[]
                  {
                      "https://s3.example.com/bucket", "gcs:https://s3.example.com/bucket",
-                     "s3:http://s3.example.com/bucket", "s3:https://localhost/bucket", "s3:https://10.0.0.5/bucket", "s3:https://[::1]/bucket", "s3:https://169.254.169.254/bucket",
+                     "s3:http://s3.example.com/bucket", "s3:https://localhost/bucket", "s3:https://10.0.0.5/bucket", "s3:https://[::1]/bucket", "s3:https://169.254.169.254/bucket", "s3:https://my_host.example/bucket", "s3:https://[2001:db8::1]/bucket", "s3:https://bücket.example/bucket", "s3:https://a..b/bucket",
                      "s3:https://user:secret@s3.example.com/bucket", "s3:https://s3.example.com/", "s3:https://s3.example.com/Bucket", "s3:https://s3.example.com/ab",
                      "s3:https://s3.example.com/bucket/../up", "s3:https://s3.example.com/bucket?region=EU", "s3:https://s3.example.com/bucket?key=1",
                      "s3:https://s3.example.com/bucket#x", "s3://bucket", $"s3:https://s3.example.com/bucket/{new string('a', 300)}", $"s3:https://s3.example.com/bucket/{string.Join('/', Enumerable.Repeat(new string('p', 60), 3))}/{new string('q', 27)}",

@@ -716,7 +716,13 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var name = Text(data, "Name");
         if (ObjectKeys.LandedNameRefusal(name, "Name") is { } refused) throw new InvalidPayloadException(refused, new { field = "Name" });
         var bytes = Whole(data, "Bytes");
-        var store = await OwnStoreOfAsync(order.AccountId);
+        // An order's files all land where its first one did, so the order names one place for them whatever storage.own_store says since.
+        var landings = await UploadRecord.LandedOfAsync(objects, order.AccountId, order.Id);
+        var onPlatform = (await objects.ListAsync(ObjectKeys.Stored(order.AccountId, $"{ObjectKeys.LandedPrefix}{order.Id}/"))).Count;
+        var firstStore = landings.Select(r => r.Record.Store).FirstOrDefault(s => s is not null) ?? order.LandedStore;
+        var store = firstStore is not null ? OwnStore.Parse(firstStore).Store
+            : onPlatform > 0 || order.LandedCount > 0 ? null
+            : await OwnStoreOfAsync(order.AccountId);
         var single = store?.SingleMaxBytes ?? SingleMaxBytes;
         if (bytes > single)
             throw new InvalidPayloadException($"Bytes: a file in /land is at most {single} bytes{(store is null ? "" : " in the account's own store")}; write a larger one to /output, which is stored when the job ends.", new { field = "Bytes" });
@@ -727,9 +733,8 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
         var most = PlatformSettings.Value(set, PlatformSettings.JobsLandedPerOrder);
         // The order's count is the fold's, a moment behind a fast job; each store holds each file before its completion answers, and a file deleted since still counted.
-        // Both stores are read whichever one this file goes to, since storage.own_store may change while an order runs.
-        var inStore = (await UploadRecord.LandedOfAsync(objects, order.AccountId, order.Id)).Where(r => r.Record.CompletedAt is not null).ToList();
-        var landed = Math.Max(order.LandedCount, (await objects.ListAsync(ObjectKeys.Stored(order.AccountId, $"{ObjectKeys.LandedPrefix}{order.Id}/"))).Count + inStore.Count);
+        var inStore = landings.Where(r => r.Record.CompletedAt is not null).ToList();
+        var landed = Math.Max(order.LandedCount, onPlatform + inStore.Count);
         if (landed >= most)
             throw new InvalidPayloadException($"Name: this order has landed {landed} files, the most it may (jobs.landed_per_order). Write the rest to /output.", new { field = "Name" });
         var key = ObjectKeys.Landed(order.Id, name!);

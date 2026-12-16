@@ -157,17 +157,24 @@ public class JobLandTests
     }
 
     [Test]
-    public async Task A_name_landed_in_one_store_is_refused_in_the_other_when_the_setting_changes_while_the_order_runs()
+    public async Task An_orders_files_all_land_where_its_first_did_when_the_setting_changes_while_it_runs()
     {
         var order = await Placed();
         await Land(order, "a.bin");
         await Ok(Send(_agent, _renter, "set-setting", new { TenantId = _renter, Name = "storage.own_store", Value = "s3:https://s3.team.example/runs?region=eu-west-1" }));
-        Assert.That(await Refused(Begin(order, "a.bin")), Does.Contain("landed already"), "landed on the platform's storage");
+        Assert.That(await Refused(Begin(order, "a.bin")), Does.Contain("landed already"));
+        var next = (await Ok(Begin(order, "b.bin"))).GetProperty("answer");
+        Assert.That((next.TryGetProperty("url", out _), next.TryGetProperty("store", out _)), Is.EqualTo((true, false)), "still the platform's storage");
 
-        var upload = (await Ok(Begin(order, "b.bin"))).GetProperty("answer").GetProperty("upload").GetString()!;
-        await Ok(Complete(order, upload));
+        var other = await Placed();
+        var first = (await Ok(Begin(other, "c.bin"))).GetProperty("answer");
+        await Ok(Complete(other, first.GetProperty("upload").GetString()!));
+        await Ok(Send(_agent, _renter, "set-setting", new { TenantId = _renter, Name = "storage.own_store", Value = "azure-blob:https://teamacct.blob.core.windows.net/runs" }));
+        var then = (await Ok(Begin(other, "d.bin"))).GetProperty("answer");
+        Assert.That(then.GetProperty("store").GetProperty("url").GetString(), Is.EqualTo("s3:https://s3.team.example/runs?region=eu-west-1"), "still the store its first file went to");
         await Ok(Send(_agent, _renter, "set-setting", new { TenantId = _renter, Name = "storage.own_store", Value = "windlet" }));
-        Assert.That(await Refused(Begin(order, "b.bin")), Does.Contain("landed already"), "landed in the team's store");
+        Assert.That(await Refused(Begin(other, "c.bin")), Does.Contain("landed already"));
+        Assert.That((await Ok(Begin(other, "e.bin"))).GetProperty("answer").TryGetProperty("store", out _), Is.True, "and after the setting goes back to windlet");
     }
 
     private sealed class Later(DateTime now) : TimeProvider

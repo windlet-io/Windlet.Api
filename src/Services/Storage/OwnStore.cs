@@ -49,6 +49,8 @@ public sealed partial record OwnStore(string Kind, string Endpoint, string Bucke
         if (ImageRegistry.IsLocal(uri.Host))
             return (null, $"{Shape}: {uri.Host} is localhost or a loopback, private or link-local address; name the store by a public host.");
         var host = uri.Host.ToLowerInvariant();
+        if (!HostName().IsMatch(host))
+            return (null, $"{Shape}: the host is a name of a-z 0-9 - between dots, never an address in brackets or another letter.");
         if (kind == AzureBlob && !AccountName().IsMatch(host.Split('.')[0]))
             return (null, $"{Shape}: an azure-blob store's host starts with its storage account's name, 3 to 24 of a-z 0-9.");
         var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
@@ -89,4 +91,7 @@ public sealed partial record OwnStore(string Kind, string Endpoint, string Bucke
 
     [GeneratedRegex("^[a-z0-9-]{1,32}$")]
     private static partial Regex RegionName();
+
+    [GeneratedRegex(@"^[a-z0-9-]+(\.[a-z0-9-]+)*$")]
+    private static partial Regex HostName();
 }
