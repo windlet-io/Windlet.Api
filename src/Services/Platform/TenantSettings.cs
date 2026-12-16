@@ -58,7 +58,7 @@ public static class TenantSettings
             + "or the account key), never sent to the platform, which cannot read the store. Then "
             + "get-job-output answers where it is, its size, its SHA-256 and its listing, and no download URL; it counts toward no quota of the "
             + "platform's and nothing expires it there. A node with no key for that store fails the order's output, naming it, and keeps a "
-            + "landed file on the order's disk, its logs saying why. It applies to an output stored, and a file landed, after it is set.",
+            + "landed file on the order's disk, its logs saying why. It applies to an output stored after it is set, and to the files of an order that lands its first file after it: an order keeps landing where its first file went.",
             text => OwnStoreValue(text)),
     ];
 

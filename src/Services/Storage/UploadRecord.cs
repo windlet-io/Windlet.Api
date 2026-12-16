@@ -33,7 +33,9 @@ public sealed record UploadRecord(string Account, string Key, long Bytes, string
 
     public static string KeyOfOutput(string account, string order) => $"{Prefix}{account}/order-{order}";
     public static string LandingsOf(string account, string order) => $"{LandedRecordsPrefix}{account}/{order}/";
-    public static string KeyOfLanding(string account, string order, string upload) => LandingsOf(account, order) + upload;
+    /// <summary>A landing begun and not yet completed; completing moves it to <see cref="KeyOfLanded"/>, so only what landed counts.</summary>
+    public static string KeyOfLanding(string account, string order, string upload) => $"{LandingsOf(account, order)}open/{upload}";
+    public static string KeyOfLanded(string account, string order, string upload) => $"{LandingsOf(account, order)}done/{upload}";
     public static string LandingsOfAccount(string account) => $"{LandedRecordsPrefix}{account}/";
 
     /// <summary>The upload of a file of /land in the account's own store, one per name, so a node asking again for a file reopens the same one.</summary>

@@ -721,6 +721,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         // One listing and at most two records read, however many files the order has landed.
         var landings = await objects.ListAsync(UploadRecord.LandingsOf(order.AccountId, order.Id));
         var onPlatform = (await objects.ListAsync(ObjectKeys.Stored(order.AccountId, $"{ObjectKeys.LandedPrefix}{order.Id}/"))).Count;
+        var landedHere = landings.Where(l => l.Key.Contains("/done/", StringComparison.Ordinal)).Select(l => l.Key[(l.Key.LastIndexOf('/') + 1)..]).ToHashSet(StringComparer.Ordinal);
         var firstStore = order.LandedStore ?? (landings.Count > 0 ? (await UploadRecord.ReadAsync(objects, landings[0].Key))?.Store : null);
         var store = firstStore is not null ? OwnStore.Parse(firstStore).Store
             : onPlatform > 0 || order.LandedCount > 0 ? null
@@ -735,14 +736,14 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
         var most = PlatformSettings.Value(set, PlatformSettings.JobsLandedPerOrder);
         // The order's count is the fold's, a moment behind a fast job; each store holds each file before its completion answers, and a file deleted since still counted.
-        // A name begun in the team's store counts once, completed or not, since its node asks again for the same one.
-        var landed = Math.Max(order.LandedCount, onPlatform + landings.Count);
+        // Only what landed counts, as on the platform's storage: a landing begun and not completed holds no slot, so its node may ask again.
+        var landed = Math.Max(order.LandedCount, onPlatform + landedHere.Count);
         if (landed >= most)
             throw new InvalidPayloadException($"Name: this order has landed {landed} files, the most it may (jobs.landed_per_order). Write the rest to /output.", new { field = "Name" });
         var key = ObjectKeys.Landed(order.Id, name!);
         var (read, held) = await storage.TryGetObjectAsync(order.AccountId, key);
         if (!read) throw new PlatformUnavailableException("The account's storage could not be read; try again in a moment.");
-        if (held is not null || (landings.Count > 0 && await UploadRecord.ReadAsync(objects, UploadRecord.KeyOfLanding(order.AccountId, order.Id, UploadRecord.LandingId(order.Id, name!))) is { CompletedAt: not null }))
+        if (held is not null || landedHere.Contains(UploadRecord.LandingId(order.Id, name!)))
             throw new InvalidPayloadException($"Name: {name} has landed already; a landed file is never replaced. Give the new one another name.", new { field = "Name" });
         if (store is not null)
         {
@@ -779,11 +780,17 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
     {
         var order = await OrderForCallerAsync(data);
         var upload = Text(data, "Upload")!;
-        var landingKey = UploadRecord.KeyOfLanding(order.AccountId, order.Id, upload);
-        if (await UploadRecord.ReadAsync(objects, landingKey) is { Kind: UploadRecord.LandedKind, Store: { } inStore } landing && landing.Order == order.Id)
+        var landedKey = UploadRecord.KeyOfLanded(order.AccountId, order.Id, upload);
+        var landing = await UploadRecord.ReadAsync(objects, landedKey);
+        if (landing is null && await UploadRecord.ReadAsync(objects, UploadRecord.KeyOfLanding(order.AccountId, order.Id, upload)) is { Kind: UploadRecord.LandedKind } begun && begun.Order == order.Id)
+        {
+            landing = begun with { CompletedAt = DateTime.UtcNow, Sha256 = Text(data, "Sha256") };
+            await objects.PutAsync(landedKey, landing.ToJson());
+            await objects.DeleteAsync(UploadRecord.KeyOfLanding(order.AccountId, order.Id, upload));
+        }
+        if (landing is { Kind: UploadRecord.LandedKind, Store: { } inStore } && landing.Order == order.Id)
         {
             var sha256 = landing.Sha256 ?? Text(data, "Sha256")!;
-            if (landing.CompletedAt is null) await objects.PutAsync(landingKey, (landing with { CompletedAt = DateTime.UtcNow, Sha256 = sha256 }).ToJson());
             await SendAsync(request, MarketCommands.Source, settings.MarketQueue, "land-job-result", new JsonObject
             {
                 ["CorrelationId"] = order.Id, ["TenantId"] = order.AccountId, ["Name"] = landing.Key[(landing.Key.LastIndexOf('/') + 1)..], ["Bytes"] = landing.Bytes, ["Sha256"] = sha256, ["Store"] = inStore

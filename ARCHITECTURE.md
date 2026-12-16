@@ -31,8 +31,10 @@ cannot wait for a read model. Anything else that looks like one of them follows 
   the fact is the component's event. It records nothing itself, and refuses what does not verify.
 - Object storage (`StorageCommands`): the edge signs links and drives uploads and deletes, and what becomes a fact goes on to
   the component as a command. An account that names its own store (`storage.own_store`, Windlet.Ui#288) is the one case the edge
-  signs nothing: the node writes the output there with a key only the team's machines hold, and the edge records where it is and
-  what the node says it wrote (its size, SHA-256 and listing), held to the order's disk, and deletes nothing there.
+  signs nothing: the node writes the output, and each file its job lands, there with a key only the team's machines hold, and the
+  edge records where it is and what the node says it wrote (its size, SHA-256 and the output's listing), held to the order's disk,
+  keeps one record per landed name (`_landed/<account>/<order>/`) to hold the order's count and refuse a name twice without
+  reading the team's store, and deletes nothing there.
 - A key shown once (`CommandAnswers`): held in memory until the 201 collects it, never read again.
 - An order token (`issue-order-token`, `OrderTokenCommands`): the edge signs a short-lived token for one order's port, answered in the 201
   and kept nowhere, so a server calling a loaded model for a signed-in person never holds the account's key. It is checked by its
