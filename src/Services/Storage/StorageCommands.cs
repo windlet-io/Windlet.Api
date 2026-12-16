@@ -380,7 +380,8 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             await SendAsync(request, AccountingCommands.Source, settings.AccountingQueue, "record-object-deleted", new JsonObject { ["TenantId"] = account, ["Key"] = target.Key, ["Upload"] = target.Upload });
         await objects.DeletePrefixAsync(ObjectKeys.AccountPrefix(account));
         await objects.DeletePrefixAsync(UploadRecord.AccountPrefix(account));
-        await objects.DeletePrefixAsync(UploadRecord.LandingsOfAccount(account));
+        await objects.DeletePrefixAsync($"{UploadRecord.LandingsOpenPrefix}{account}/");
+        await objects.DeletePrefixAsync($"{UploadRecord.LandingsDonePrefix}{account}/");
     }
 
     // ── an order's output ──
@@ -719,10 +720,12 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var bytes = Whole(data, "Bytes");
         // An order's files all land where its first one did, so the order names one place for them whatever storage.own_store says since.
         // One listing and at most two records read, however many files the order has landed.
-        var landings = await objects.ListAsync(UploadRecord.LandingsOf(order.AccountId, order.Id));
+        var open = await objects.ListAsync(UploadRecord.OpenLandingsOf(order.AccountId, order.Id));
+        var done = await objects.ListAsync(UploadRecord.DoneLandingsOf(order.AccountId, order.Id));
         var onPlatform = (await objects.ListAsync(ObjectKeys.Stored(order.AccountId, $"{ObjectKeys.LandedPrefix}{order.Id}/"))).Count;
-        var landedHere = landings.Where(l => l.Key.Contains("/done/", StringComparison.Ordinal)).Select(l => l.Key[(l.Key.LastIndexOf('/') + 1)..]).ToHashSet(StringComparer.Ordinal);
-        var firstStore = order.LandedStore ?? (landings.Count > 0 ? (await UploadRecord.ReadAsync(objects, landings[0].Key))?.Store : null);
+        var landedHere = done.Select(l => l.Key[(l.Key.LastIndexOf('/') + 1)..]).ToHashSet(StringComparer.Ordinal);
+        var anyRecord = done.Concat(open).Select(l => l.Key).FirstOrDefault();
+        var firstStore = order.LandedStore ?? (anyRecord is null ? null : (await UploadRecord.ReadAsync(objects, anyRecord))?.Store);
         var store = firstStore is not null ? OwnStore.Parse(firstStore).Store
             : onPlatform > 0 || order.LandedCount > 0 ? null
             : await OwnStoreOfAsync(order.AccountId);
@@ -750,7 +753,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             // As storage.max_open_uploads bounds the platform's open uploads, it bounds the landings an order has begun in the team's store and not completed; the sweep removes one left past Storage:AbortAfterHours.
             var cap = PlatformSettings.Value(set, PlatformSettings.StorageMaxOpenUploads);
             var landingId = UploadRecord.LandingId(order.Id, name!);
-            var begun = landings.Count(l => l.Key.Contains("/open/", StringComparison.Ordinal) && !l.Key.EndsWith("/" + landingId, StringComparison.Ordinal));
+            var begun = open.Count(l => !l.Key.EndsWith("/" + landingId, StringComparison.Ordinal));
             if (begun >= cap)
                 throw new InvalidPayloadException($"Name: this order has {cap} files begun and not completed in the account's own store, the most it may (storage.max_open_uploads). Complete those first.", new { field = "Name", max_open_uploads = cap });
             await BeginLandingInStoreAsync(request, order, name!, bytes, store);

@@ -7,8 +7,10 @@ namespace Windlet.Services.Storage;
 public sealed record UploadRecord(string Account, string Key, long Bytes, string? MultipartId, long PartBytes, string Kind, string? Order, DateTime CreatedAt, DateTime? CompletedAt = null, string? FilesJson = null, bool FilesTruncated = false, int Seconds = 0, int? KeepDays = null, string? Store = null, string? Sha256 = null)
 {
     public const string Prefix = "_uploads/open/";
-    /// <summary>Where an order's landings in the account's own store are kept, apart from the open uploads: no sweep reads them and they hold no room (Windlet.Ui#288).</summary>
-    public const string LandedRecordsPrefix = "_landed/";
+    /// <summary>An order's landings in the account's own store begun and not completed, apart from the open uploads; the sweep reads only these (Windlet.Ui#288).</summary>
+    public const string LandingsOpenPrefix = "_landed/open/";
+    /// <summary>An order's landings in the account's own store completed, kept while the account lasts and never read by a sweep.</summary>
+    public const string LandingsDonePrefix = "_landed/done/";
     public const string StagePrefix = "_uploads/stage/";
     public const string ObjectKind = "object";
     public const string OutputKind = "output";
@@ -32,11 +34,11 @@ public sealed record UploadRecord(string Account, string Key, long Bytes, string
     }
 
     public static string KeyOfOutput(string account, string order) => $"{Prefix}{account}/order-{order}";
-    public static string LandingsOf(string account, string order) => $"{LandedRecordsPrefix}{account}/{order}/";
+    public static string OpenLandingsOf(string account, string order) => $"{LandingsOpenPrefix}{account}/{order}/";
+    public static string DoneLandingsOf(string account, string order) => $"{LandingsDonePrefix}{account}/{order}/";
     /// <summary>A landing begun and not yet completed; completing moves it to <see cref="KeyOfLanded"/>, so only what landed counts.</summary>
-    public static string KeyOfLanding(string account, string order, string upload) => $"{LandingsOf(account, order)}open/{upload}";
-    public static string KeyOfLanded(string account, string order, string upload) => $"{LandingsOf(account, order)}done/{upload}";
-    public static string LandingsOfAccount(string account) => $"{LandedRecordsPrefix}{account}/";
+    public static string KeyOfLanding(string account, string order, string upload) => OpenLandingsOf(account, order) + upload;
+    public static string KeyOfLanded(string account, string order, string upload) => DoneLandingsOf(account, order) + upload;
 
     /// <summary>The upload of a file of /land in the account's own store, one per name, so a node asking again for a file reopens the same one.</summary>
     public static string LandingId(string order, string name) =>

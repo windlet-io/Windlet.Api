@@ -56,8 +56,8 @@ public sealed class UploadSweeper(IObjectStore objects, IAccountStore accounts, 
             await objects.DeleteAsync(item.Key, ct);
             swept++;
         }
-        foreach (var item in await objects.ListAsync(UploadRecord.LandedRecordsPrefix, ct))
-            if (item.Key.Contains("/open/", StringComparison.Ordinal) && item.LastModified <= cutoff)
+        foreach (var item in await objects.ListAsync(UploadRecord.LandingsOpenPrefix, ct))
+            if (item.LastModified <= cutoff)
             {
                 await objects.DeleteAsync(item.Key, ct);
                 swept++;
