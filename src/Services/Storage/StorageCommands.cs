@@ -747,6 +747,12 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
             throw new InvalidPayloadException($"Name: {name} has landed already; a landed file is never replaced. Give the new one another name.", new { field = "Name" });
         if (store is not null)
         {
+            // As storage.max_open_uploads bounds the platform's open uploads, it bounds the landings an order has begun in the team's store and not completed; the sweep removes one left past Storage:AbortAfterHours.
+            var cap = PlatformSettings.Value(set, PlatformSettings.StorageMaxOpenUploads);
+            var landingId = UploadRecord.LandingId(order.Id, name!);
+            var begun = landings.Count(l => l.Key.Contains("/open/", StringComparison.Ordinal) && !l.Key.EndsWith("/" + landingId, StringComparison.Ordinal));
+            if (begun >= cap)
+                throw new InvalidPayloadException($"Name: this order has {cap} files begun and not completed in the account's own store, the most it may (storage.max_open_uploads). Complete those first.", new { field = "Name", max_open_uploads = cap });
             await BeginLandingInStoreAsync(request, order, name!, bytes, store);
             return;
         }

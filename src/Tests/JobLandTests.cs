@@ -152,11 +152,14 @@ public class JobLandTests
 
         await Ok(Begin(order, "left.bin", 10));
         var sweeper = new Windlet.Services.Storage.UploadSweeper(_factory.Objects, _factory.Accounting, new Windlet.Contracts.Model.AppSettings { Storage = { Endpoint = "x", Bucket = "b" } }, new Later(DateTime.UtcNow.AddHours(25)), Microsoft.Extensions.Logging.Abstractions.NullLogger<Windlet.Services.Storage.UploadSweeper>.Instance);
-        Assert.That(await sweeper.SweepAsync(), Is.EqualTo(0), "a landing in the team's store is no upload: the sweep reads none");
-        Assert.That((await _factory.Objects.ListAsync("_landed/")).Count, Is.EqualTo(2), "one record per name begun, apart from the open uploads");
+        Assert.That(await sweeper.SweepAsync(), Is.EqualTo(1), "the landing begun and never completed goes; the one that landed stays");
+        Assert.That((await _factory.Objects.ListAsync("_landed/")).Count, Is.EqualTo(1), "the record of the name that landed, apart from the open uploads");
         using var admin = _factory.WithKey(await Testbed.AdminKeyFor(_factory, Guid.NewGuid().ToString()));
         await Ok(admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "jobs.landed_per_order", Value = 2 })));
         Assert.That((await Ok(Begin(order, "left.bin", 10))).GetProperty("answer").GetProperty("upload").GetString(), Is.Not.Empty, "a landing begun and not completed holds no slot, so the last one may be asked again");
+        await Ok(admin.PostAsync("/api/best/tenants/platform-001/commands", Testbed.Envelope("set-platform-setting", "SetPlatformSetting", new { Name = "storage.max_open_uploads", Value = 1 })));
+        Assert.That((await Ok(Begin(order, "left.bin", 10))).GetProperty("answer").TryGetProperty("store", out _), Is.True, "the same name asked again is not one more");
+        Assert.That(await Refused(Begin(order, "other.bin", 10)), Does.Contain("storage.max_open_uploads"), "a second begun and not completed is one too many");
         Assert.That(await Refused(Begin(order, "model.bin", 10)), Does.Contain("landed already"), "a name that landed is still refused after the sweep");
     }
 
