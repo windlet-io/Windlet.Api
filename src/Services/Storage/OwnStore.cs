@@ -84,8 +84,8 @@ public sealed partial record OwnStore(string Kind, string Endpoint, string Bucke
         return store.Url.Length > MostLength ? (null, $"{Shape}, at most {MostLength} characters written in full.") : (store, null);
     }
 
-    /// <summary>The directories a store on a node may not be in: the system's own, and /home, which the node's service cannot reach.</summary>
-    private static readonly string[] SystemRoots = ["bin", "boot", "dev", "etc", "home", "lib", "lib32", "lib64", "proc", "root", "run", "sbin", "sys", "usr"];
+    /// <summary>The directories a store on a node may not be in: the system's own, /var with the node's own state and its images, and /home, which the node's service cannot reach.</summary>
+    private static readonly string[] SystemRoots = ["bin", "boot", "dev", "etc", "home", "lib", "lib32", "lib64", "proc", "root", "run", "sbin", "sys", "usr", "var"];
 
     private static (OwnStore? Store, string? Refusal) ParseLocal(string rest, string shape)
     {
@@ -102,7 +102,7 @@ public sealed partial record OwnStore(string Kind, string Endpoint, string Bucke
         return store.Url.Length > MostLength ? (null, $"{shape}, at most {MostLength} characters written in full.") : (store, null);
     }
 
-    [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,63}$")]
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{0,63}\z")]
     private static partial Regex NodeName();
 
     [GeneratedRegex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")]
@@ -114,7 +114,7 @@ public sealed partial record OwnStore(string Kind, string Endpoint, string Bucke
     [GeneratedRegex("^[a-z0-9]{3,24}$")]
     private static partial Regex AccountName();
 
-    [GeneratedRegex("^[A-Za-z0-9._-]{1,63}$")]
+    [GeneratedRegex(@"^[A-Za-z0-9._-]{1,63}\z")]
     private static partial Regex PrefixPart();
 
     [GeneratedRegex("^[a-z0-9-]{1,32}$")]

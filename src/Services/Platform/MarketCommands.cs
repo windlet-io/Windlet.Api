@@ -177,7 +177,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var (settingsRead, set) = await accounts.TryGetPlatformSettingsAsync();
         if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
         var setMenu = menu.SetBy(set);
-        var (size, label) = await OwnCardAsync(setMenu, Text(data, "Model")!, tenantId);
+        var localStore = await LocalStoreAsync(tenantId);
+        var (size, label) = await OwnCardAsync(setMenu, Text(data, "Model")!, tenantId, localStore?.Node);
         var (read, existing) = await market.TryGetOrderAsync(id);
         if (!read) throw new PlatformUnavailableException("The orders could not be read; try again in a moment.");
         if (existing is not null) throw new InvalidPayloadException("CorrelationId: an order with this id exists; mint a fresh one for a new order.", new { field = "CorrelationId" });
@@ -207,10 +208,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         payload["DiskBytes"] = disk;
         if (payload["Land"] is not JsonValue land || !land.TryGetValue<bool>(out var lands) || !lands) payload.Remove("Land");
         await ResolveStorageAsync(tenantId, label, disk, payload);
-        var heldTo = await HoldToStoreNodeAsync(tenantId, Text(data, "Model")!, payload);
+        var heldTo = await HoldToStoreNodeAsync(localStore, tenantId, Text(data, "Model")!, payload);
         if (own && await images.TryGetBytesAsync(image) is { } imageBytes)
         {
-            await HeldSomewhereAsync(size, label, imageBytes, tenantId);
+            await HeldSomewhereAsync(size, label, imageBytes, tenantId, heldTo);
             payload["ImageBytes"] = imageBytes;
         }
         // An own card has no price (Windlet.Ui#171): the account's machines are its own.
@@ -228,17 +229,22 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new PlatformUnavailableException("The order is not confirmed yet: read get-order by its CorrelationId in a moment before you order it again (with the same CorrelationId, it is never taken twice).");
     }
 
+    /// <summary>The account's store when it is a directory on one of its own nodes' disks (Windlet.Ui#288), the node every order of it runs on; null when it is not.</summary>
+    private async Task<Storage.OwnStore?> LocalStoreAsync(string tenantId)
+    {
+        var (settingsRead, tenantSet) = await accounts.TryGetTenantSettingsAsync(tenantId);
+        if (!settingsRead) throw new PlatformUnavailableException("The account's settings could not be read, so where its outputs go is not known: ask again in a moment.");
+        return TenantSettings.StoreOf(tenantSet) is { Kind: Storage.OwnStore.Local } local ? local : null;
+    }
+
     /// <summary>
     /// An account whose store is a directory on one of its own nodes (<c>local:&lt;node&gt;:/&lt;path&gt;</c>, Windlet.Ui#288) runs every order on that node,
     /// since the order's inputs are read there and its output and landed files written there: the order is held to it (Node, Store), and refused
     /// when that node is not the account's or reports no such card. An input kept on a node's disk is read on that node only, so it is refused
     /// for an order that runs anywhere else. Returns the node, or null when the order may run on any.
     /// </summary>
-    private async Task<string?> HoldToStoreNodeAsync(string tenantId, string model, JsonObject payload)
+    private async Task<string?> HoldToStoreNodeAsync(Storage.OwnStore? store, string tenantId, string model, JsonObject payload)
     {
-        var (settingsRead, tenantSet) = await accounts.TryGetTenantSettingsAsync(tenantId);
-        if (!settingsRead) throw new PlatformUnavailableException("The account's settings could not be read, so where its outputs go is not known: ask again in a moment.");
-        var store = TenantSettings.StoreOf(tenantSet) is { Kind: Storage.OwnStore.Local } local ? local : null;
         foreach (var input in payload["ResolvedInputs"] as JsonArray ?? [])
             if (input?["Store"]?.GetValue<string>() is { } kept && Storage.OwnStore.Parse(kept).Store is { Kind: Storage.OwnStore.Local } on && on.Node != store?.Node)
                 throw new InvalidPayloadException($"Inputs: /input/{input["Key"]} is kept on node {on.Node}'s own disk ({kept}), which only that node reads, and this order "
@@ -262,7 +268,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <see cref="Placement.OwnDisk"/> says unless DiskBytes names another. Placed only on the account's own nodes, at no price. Refused, naming the account's own models, when none reports it; and, naming
     /// market.own_job_memory_bytes and the node setting that raises it, when every node with the card gives its jobs less memory than one holds (Windlet.Ui#185).
     /// </summary>
-    private async Task<(Size Floors, string Label)> OwnCardAsync(Menu setMenu, string model, string tenantId)
+    private async Task<(Size Floors, string Label)> OwnCardAsync(Menu setMenu, string model, string tenantId, string? heldTo)
     {
         var (read, nodes) = await market.TryGetKeyedNodesAsync();
         if (!read) throw new PlatformUnavailableException("The account's nodes could not be read; try again in a moment.");
@@ -271,9 +277,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             ?? throw new InvalidPayloadException(models.Count == 0
                 ? $"Model: no node of this account reports a card, so none is named '{model}'. A node shows its card once it reports its readings (get-nodes), so a node already registered need only come up, and registering its name again replaces its key. A new machine comes on with onboard-node, which the account's owner, anyone in a workspace, or their agent sends, or with register-node, which its signed-in owner sends. Then read get-menu's own_models."
                 : $"Model: no node of this account reports a card named '{model}'. Its cards are {string.Join(", ", models.Select(m => m.Name))}: read get-menu's own_models and copy a model as it is.", new { field = "Model" });
-        var pools = Placement.Own(nodes, tenantId).Where(n => n.OnMarket && n.KeyHash is not null && n.Devices.OfType<JsonObject>().Any(d => Placement.Named(d, [card.Name]))).Select(n => n.HostMemoryBytes).ToList();
+        var pools = Placement.Own(nodes, tenantId).Where(n => n.OnMarket && n.KeyHash is not null && (heldTo is null || string.Equals(n.Name, heldTo, StringComparison.Ordinal)) && n.Devices.OfType<JsonObject>().Any(d => Placement.Named(d, [card.Name]))).Select(n => n.HostMemoryBytes).ToList();
         if (pools.Count > 0 && pools.All(p => p is { } pool && pool < setMenu.OwnJobMemoryBytes))
-            throw new InvalidPayloadException($"Model: each job of an order by one of the account's own cards holds {Gib(setMenu.OwnJobMemoryBytes)} of its node's job memory (the platform's market.own_job_memory_bytes), and no node of this account with a card named '{card.Name}' gives its jobs that much: the most is {Gib(pools.Max()!.Value)}. Give a node's jobs more memory with set-node-setting's job_memory_bytes (io.windlet.workflows.change-a-node-setting), or have an administrator lower market.own_job_memory_bytes.",
+            throw new InvalidPayloadException($"Model: each job of an order by one of the account's own cards holds {Gib(setMenu.OwnJobMemoryBytes)} of its node's job memory (the platform's market.own_job_memory_bytes), and {(heldTo is null ? $"no node of this account with a card named '{card.Name}' gives" : $"node {heldTo}, where the account's store is and so every order runs, does not give")} its jobs that much: the most is {Gib(pools.Max()!.Value)}. Give a node's jobs more memory with set-node-setting's job_memory_bytes (io.windlet.workflows.change-a-node-setting), or have an administrator lower market.own_job_memory_bytes.",
                 new { field = "Model", job_memory_bytes = setMenu.OwnJobMemoryBytes, largest_job_memory_bytes = pools.Max() });
         return (Placement.OwnCard(card, Placement.OwnDisk(setMenu), setMenu.OwnJobMemoryBytes), $"model {card.Name}");
     }
@@ -286,10 +292,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// With no such node at all, or nodes that cannot be read, the order is taken and waits as any other; market-pm places it only on a node
     /// that holds the image.
     /// </summary>
-    private async Task HeldSomewhereAsync(Size floors, string label, long imageBytes, string tenantId)
+    private async Task HeldSomewhereAsync(Size floors, string label, long imageBytes, string tenantId, string? heldTo)
     {
         var (read, all) = await market.TryGetKeyedNodesAsync();
-        var nodes = Placement.Own(all, tenantId);
+        var nodes = Placement.Own(all, tenantId).Where(n => heldTo is null || string.Equals(n.Name, heldTo, StringComparison.Ordinal)).ToList();
         if (!read) return;
         var serving = nodes.Where(n => Placement.Serves(n, floors)).ToList();
         if (serving.Count == 0 || serving.Any(n => Placement.HoldsImage(n, imageBytes))) return;

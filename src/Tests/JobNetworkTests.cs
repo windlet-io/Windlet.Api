@@ -178,7 +178,7 @@ public class JobNetworkTests
         var script = Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z");
         var nft = script.IndexOf("if ! command -v nft", StringComparison.Ordinal);
         Assert.That(nft, Is.GreaterThan(0).And.LessThan(script.IndexOf("sh \"$installer\"", StringComparison.Ordinal)));
-        Assert.That(script, Does.Contain("apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q nftables"));
+        Assert.That(script, Does.Contain("apt-get -o DPkg::Lock::Timeout=300 update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q nftables >/dev/null && break; sleep 20; done"));
     }
 
     [Test]

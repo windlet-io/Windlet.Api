@@ -208,6 +208,7 @@ public class TenantSettingsTests
             ("local:Cam-01:/srv/team", "node's name"), ("local::/srv/team", "node's name"), ("local:cam-01", "node's name"),
             ("local:cam-01:srv/team", "absolute"), ("local:cam-01:/", "absolute"), ("local:cam-01:/srv/team/", "absolute"), ("local:cam-01:/srv/../etc", "never . or .."),
             ("local:cam-01:/srv//team", "absolute"), ("local:cam-01:/etc/team", "/etc is the system's own"), ("local:cam-01:/home/me/runs", "/home is the system's own"),
+            ("local:cam-01:/var/lib/best-peer-member", "/var is the system's own"), ("local:cam-01\n:/srv/team", "node's name"), ("local:cam-01:/srv\n/team", "absolute"),
         })
         {
             var (store, refused) = Windlet.Services.Storage.OwnStore.Parse(value);

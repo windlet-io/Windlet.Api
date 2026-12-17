@@ -31,7 +31,7 @@ cannot wait for a read model. Anything else that looks like one of them follows 
   the fact is the component's event. It records nothing itself, and refuses what does not verify.
 - Object storage (`StorageCommands`): the edge signs links and drives uploads and deletes, and what becomes a fact goes on to
   the component as a command. An account that names its own store (`storage.own_store`, Windlet.Ui#288) is the one case the edge
-  signs nothing: the node writes the output, and each file its job lands, there, and reads the inputs named there, with a key only the team's machines hold, and the
+  signs nothing: the node writes the output, and each file its job lands, there, and reads the inputs named there, with a key only the team's machines hold (or, for `local:<node>:/<path>`, on that node's own disk, every order then held to that node), and the
   edge records where it is and what the node says it wrote (its size, SHA-256 and the output's listing), held to the order's disk,
   keeps one record per landed name (under `_landed/`) to hold the order's count and refuse a name twice without
   reading the team's store, and deletes nothing there.

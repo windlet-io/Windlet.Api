@@ -130,7 +130,7 @@ public static class Placement
         var floors = new Size(order.Asked ?? order.Size, null, order.MemoryBytes, new Compute(order.ComputeApi, order.ComputeVersion), order.HostMemoryBytes, 1, 0,
             order.DiskBytes, order.Accepted.Count > 0 ? names : null);
         var tried = order.Attempts.Select(a => a.NodeId).OfType<string>().ToHashSet();
-        var serving = keyedNodes.Where(n => !tried.Contains(n.Id) && Serves(n, floors)).ToList();
+        var serving = keyedNodes.Where(n => (order.HeldToNode is null || string.Equals(n.Name, order.HeldToNode, StringComparison.Ordinal)) && !tried.Contains(n.Id) && Serves(n, floors)).ToList();
         if (serving.Count == 0) return [WaitNotOffered];
         var missing = new List<string>();
         if (!serving.Any(n => GivesNetwork(n, order.Network))) missing.Add(WaitNetwork);

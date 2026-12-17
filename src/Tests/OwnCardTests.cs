@@ -74,6 +74,26 @@ public class OwnCardTests
     private async Task<JsonElement> OwnModels() =>
         (await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-menu"))).GetProperty("own_models");
 
+    [Test]
+    public async Task An_order_held_to_its_stores_node_is_judged_on_that_node_alone_and_waits_for_it()
+    {
+        const string Rtx = "NVIDIA GeForce RTX 5090";
+        await Node(_renter, "store-node", Card(Rtx, 32 * GiB), up: false);
+        await Node(_renter, "spare", Card(Rtx, 32 * GiB));
+        var set = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("set-setting", "SetSetting", new { TenantId = _renter, Name = "storage.own_store", Value = "local:store-node:/srv/team" }));
+        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
+        var order = Guid.NewGuid().ToString();
+        var sent = await RunJob(order, new { Model = Rtx, DiskBytes = 2 * GiB });
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        Assert.That(await WaitsFor(order), Is.EqualTo(new[] { Placement.ShortDown }), "the spare node is up and free, but the order runs only on the store's node, which is down");
+
+        var small = Guid.NewGuid().ToString();
+        await Node(_renter, "store-node", Card(Rtx, 32 * GiB), up: false, hostMemory: GiB);
+        var refused = await RunJob(small, new { Model = Rtx, DiskBytes = 2 * GiB });
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the spare node gives its jobs enough memory, but the store's node, where it would run, does not");
+        Assert.That(await refused.Content.ReadAsStringAsync(), Does.Contain("node store-node, where the account's store is"));
+    }
+
     private async Task<string[]?> WaitsFor(string order) =>
         (await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-orders"))).GetProperty("orders").EnumerateArray()
             .Single(o => o.GetProperty("order").GetString() == order).GetProperty("waits_for") is { ValueKind: JsonValueKind.Array } w ? [.. w.EnumerateArray().Select(r => r.GetString()!)] : null;
