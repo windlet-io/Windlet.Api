@@ -27,10 +27,13 @@ jobs:
         run: bash scripts/gate.sh
 
   # A manual run on another ref runs the gate only: what ships is main, after the gate and the review. The image builds
-  # beside the gate; only a green gate moves DotQuant.Iac to it.
+  # beside the gate; only a green gate moves windlet-io/Windlet.Deploy to it.
   image:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,7 +43,7 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GHCR_PAT }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       # The Dockerfile's context is src/ (it copies the projects and nuget.config from there).
       - name: Build and push the image
@@ -50,31 +53,32 @@ jobs:
           docker build -f src/Api/Dockerfile -t $IMAGE src
           docker push $IMAGE
 
-  update-iac:
+  update-deploy:
     needs: [gate, image]
+    if: vars.DEPLOY_REPO != ''
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout IaC repo
+      - name: Checkout the deploy repo
         uses: actions/checkout@v4
         with:
-          repository: ${{ secrets.IAC_REPO }}
-          token: ${{ secrets.IAC_PAT }}
-          ref: ${{ secrets.IAC_BRANCH }}
+          repository: ${{ vars.DEPLOY_REPO }}
+          token: ${{ secrets.DEPLOY_TOKEN }}
+          ref: main
 
       - name: Update the image in deployment.yaml
         run: |
           REPO_OWNER_LC=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          FILE=upcloud/windlet/api/base/deployment.yaml
+          FILE=api/deployment.yaml
           sed -i 's|^\([[:space:]]*\)image:.*|\1image: ghcr.io/'"$REPO_OWNER_LC"'/windlet-api:'"${{ github.sha }}"'|g' $FILE
           grep 'image:' $FILE
 
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@v7
         with:
-          token: ${{ secrets.IAC_PAT }}
+          token: ${{ secrets.DEPLOY_TOKEN }}
           commit-message: "Update Windlet API image to ${{ github.sha }}"
           branch: update-windlet-api-image-${{ github.sha }}
-          base: ${{ secrets.IAC_BRANCH }}
+          base: main
           title: "Update Windlet API image to ${{ github.sha }}"
           body: "Automated update of the Windlet API image tag to ${{ github.sha }}"
           committer: github-actions[bot] <github-actions[bot]@users.noreply.github.com>
