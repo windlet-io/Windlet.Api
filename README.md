@@ -15,7 +15,7 @@ same way: its commands go to its queue, its orders and nodes are read from the s
 is the Synchroniser's change stream (`windlet-changes`, a RabbitMQ stream kept a day, Windlet.Ui#24). When an order is placed,
 failed or stopped for its deadline, and when a node is up or lost, is decided by the market's process manager (market-pm,
 Windlet.ProcessManagers), which follows the market's events and the readings exchange, reads `get-market-board` only to
-align, and sends the market's commands here with the platform's credential. It serves the nodes (Windlet.Node, built on windlet-node) the same way: a node is an agent of the platform
+align, and sends the market's commands here with the platform's credential. It serves the nodes (windlet-node member, from windlet-io/Windlet.Node; a few hosts may still run the earlier, archived node, Windlet.Node-archived) the same way: a node is an agent of the platform
 with a `node`-scoped key. A node's readings are telemetry, never an event: they go to the `windlet-readings` exchange,
 **Windlet.Telemetry** keeps each node's latest in its own index (`windlet-telemetry`) and each device's readings in a
 history kept 14 days, on a store of its own (`TelemetryElastic_Link`, apart from the read models'), and the reads join them

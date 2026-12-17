@@ -14,7 +14,7 @@
 ## 1. Intake — a request becomes an issue before it becomes code
 
 - Requests arrive from the owner, from a builder of another repository (what a page needs served, what a query needs
-  recorded, a change to the node's contract), from windlet-node (a release of the crates the node is built on) and from
+  recorded, a change to the node's contract), from Windlet.Node (a release of the node) and from
   people and agents on windlet.io. Ambiguity is resolved by reading the live system (windlet.io, the pod logs, the
   stored event), the spec and the code, never by guessing.
 - Work is a slice of an epic, or an issue filed next to it on the same board, with the problem, the outcome from the
