@@ -94,6 +94,8 @@ public sealed class Order
     public long? ImageBytes { get; init; }
     /// <summary>What the order is for, in its sender's words, as run-job named it (Windlet.Ui#281); null when it has none.</summary>
     public string? Name { get; init; }
+    /// <summary>The one node of its account the order runs on, the node whose own disk is the account's store (Windlet.Ui#288); null for any.</summary>
+    public string? HeldToNode { get; init; }
     /// <summary>What the order asked to reach (Windlet.Ui#104): sites; null for no network at all.</summary>
     public string? Network { get; init; }
     /// <summary>Whether what the order's job moves into /land reaches the account's storage as it runs (Windlet.Ui#108), and how many files and bytes have.</summary>

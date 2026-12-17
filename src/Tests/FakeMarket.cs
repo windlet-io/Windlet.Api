@@ -163,7 +163,8 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
                     Network = Text(data, "Network"), Land = data["Land"] is JsonValue land && land.GetValue<bool>(), Sites = (data["Sites"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList(),
                     Port = data["Port"]?.GetValue<int>(), Endpoint = Text(data, "Endpoint"), Name = Text(data, "Name")?.Trim() is { Length: > 0 } name ? name : null, KeepDays = data["DiskBytes"] is null ? null : data["KeepDays"]?.GetValue<int>(),
                     Inputs = (data["Inputs"] as JsonArray ?? []).Select(n => n!.GetValue<string>()).ToList(),
-                    ResolvedInputs = (data["ResolvedInputs"] as JsonArray ?? []).OfType<JsonObject>().Select(i => new InputObject(Text(i, "Key")!, i["Bytes"]!.GetValue<long>(), Text(i, "Store"))).ToList()
+                    ResolvedInputs = (data["ResolvedInputs"] as JsonArray ?? []).OfType<JsonObject>().Select(i => new InputObject(Text(i, "Key")!, i["Bytes"]!.GetValue<long>(), Text(i, "Store"))).ToList(),
+                    HeldToNode = Text(data, "Node")
                 };
                 _orders[id] = order;
                 _runs[id] = data;
@@ -615,7 +616,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         DiskBytes = o.DiskBytes, ImageBytes = o.ImageBytes, Network = o.Network, Land = o.Land, LandedCount = o.LandedCount, ExitCode = o.ExitCode, LandedBytes = o.LandedBytes, LandedStore = o.LandedStore, Sites = o.Sites, Port = o.Port, Endpoint = o.Endpoint, ListeningAt = o.ListeningAt, Inputs = o.Inputs, ResolvedInputs = o.ResolvedInputs, OutputState = o.OutputState, OutputBytes = o.OutputBytes, OutputFileCount = o.OutputFileCount, OutputArchive = o.OutputArchive, OutputStore = o.OutputStore, OutputSha256 = o.OutputSha256,
         OutputFiles = o.OutputFiles, OutputNames = o.OutputNames, OutputFilesTruncated = o.OutputFilesTruncated, OutputSeconds = o.OutputSeconds, OutputReason = o.OutputReason, OutputAt = o.OutputAt, KeepDays = o.KeepDays, KeepUntil = o.KeepUntil, ResultsBytes = o.ResultsBytes, ResultsSetAt = o.ResultsSetAt,
         OrderedBy = o.OrderedBy, OrderedByKind = o.OrderedByKind, OrderedByKey = o.OrderedByKey, OrderedByKeyLabel = o.OrderedByKeyLabel, Phase = o.Phase, Attempt = o.Attempt, Attempts = o.Attempts, RequeuedAt = o.RequeuedAt, QueuedAt = o.QueuedAt, PlacedAt = o.PlacedAt, StartedAt = o.StartedAt, EndedAt = o.EndedAt, MeteredSeconds = o.MeteredSeconds, BilledSeconds = o.BilledSeconds, BilledMillionths = o.BilledMillionths, MeteredCause = o.MeteredCause, DrawnMillionths = o.DrawnMillionths, Outcome = o.Outcome,
-        Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince
+        Reason = o.Reason, Job = o.Job, Node = o.Node, NodeId = o.NodeId, NodeTenantId = o.NodeTenantId, Device = o.Device, StoppingSince = o.StoppingSince, HeldToNode = o.HeldToNode
     };
 
     /// <summary>A node as the store answers it: its readings only when asked for them, as the telemetry's index is joined in only then.</summary>

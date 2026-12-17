@@ -31,7 +31,7 @@ public static class MarketBoardQueries
                         "deadline_seconds": { "type": ["integer", "null"] }, "memory_bytes": { "type": "integer" }, "compute_api": { "type": "string" },
                         "compute_version": { "type": ["string", "null"] }, "host_memory_bytes": { "type": ["integer", "null"] }, "disk_bytes": { "type": ["integer", "null"] }, "image_bytes": { "type": ["integer", "null"] }, "network": { "type": ["string", "null"] }, "port": { "type": ["integer", "null"] }, "land": { "type": "boolean" }, "placed_at": { "type": ["string", "null"], "format": "date-time" }, "node_id": { "type": ["string", "null"] }, "device": { "type": ["string", "null"] },
                         "started_at": { "type": ["string", "null"], "format": "date-time" }, "stopping_since": { "type": ["string", "null"], "format": "date-time" },
-                        "attempt": { "type": "integer" }, "requeued_at": { "type": ["string", "null"], "format": "date-time" }, "tried_nodes": { "type": "array", "items": { "type": "string" } },
+                        "attempt": { "type": "integer" }, "requeued_at": { "type": ["string", "null"], "format": "date-time" }, "held_to": { "type": ["string", "null"], "description": "The one node of its account the order is placed on, the node whose own disk is the account's store (Windlet.Ui#288); null for any of its account's nodes" }, "tried_nodes": { "type": "array", "items": { "type": "string" } },
                         "accepted": { "type": ["array", "null"], "description": "The offers the order accepts, each with the device names a card is matched by as it was queued: own for one of the account's own cards (Windlet.Ui#171). Null for an order by size, an older kind, which is placed no more", "items": { "type": "object", "properties": { "offer": { "type": "string" }, "device_names": { "type": "array", "items": { "type": "string" } } } } } } } },
                       "nodes": { "type": "array", "items": { "type": "object", "properties": {
                         "node_id": { "type": "string" }, "tenant_id": { "type": "string" }, "name": { "type": "string" }, "state": { "type": "string" }, "status": { "type": ["string", "null"] },
@@ -76,7 +76,7 @@ public static class MarketBoardQueries
     {
         order = o.Id, tenant_id = o.AccountId, queued_at = o.QueuedAt, deadline_seconds = o.DeadlineSeconds, memory_bytes = o.MemoryBytes,
         compute_api = o.ComputeApi, compute_version = o.ComputeVersion, host_memory_bytes = o.HostMemoryBytes, disk_bytes = o.DiskBytes, image_bytes = o.ImageBytes, network = o.Network, port = o.Port, land = o.Land, placed_at = o.PlacedAt, node_id = o.NodeId, device = o.Device, started_at = o.StartedAt,
-        stopping_since = o.StoppingSince, attempt = o.Attempt, requeued_at = o.RequeuedAt,
+        stopping_since = o.StoppingSince, attempt = o.Attempt, requeued_at = o.RequeuedAt, held_to = o.HeldToNode,
         tried_nodes = o.Attempts.Select(a => a.NodeId).OfType<string>().Distinct().ToArray(),
         accepted = o.Asked is null ? null : o.Accepted.Select(a => new { offer = a.Offer, device_names = a.DeviceNames ?? [] }).ToArray()
     };

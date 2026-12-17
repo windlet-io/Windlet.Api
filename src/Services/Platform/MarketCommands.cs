@@ -24,7 +24,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// <summary>The commands the market takes, each with the fields its schema declares (Windlet.Market's src/Adapter/Schemas).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["run-job"] = ["CorrelationId", "TenantId", "Asked", "Accepted", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Network", "Sites", "Port", "Endpoint", "Land", "KeepDays", "Name", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
+        ["run-job"] = ["CorrelationId", "TenantId", "Asked", "Accepted", "Image", "Args", "DeadlineSeconds", "MemoryBytes", "ComputeApi", "ComputeVersion", "HostMemoryBytes", "DiskBytes", "ImageBytes", "Network", "Sites", "Port", "Endpoint", "Land", "KeepDays", "Name", "Node", "Store", "Inputs", "ResolvedInputs", "PricePerSecond", "Currency"],
         ["stop-job"] = ["CorrelationId", "TenantId"],
         ["register-node"] = ["TenantId", "Name", "KeyHash"],
         ["revoke-node-key"] = ["TenantId", "Node"],
@@ -143,6 +143,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         // What an order accepts, the reserved offer own at no price, is the edge's to write, never the sender's.
         payload.Remove("Asked");
         payload.Remove("Accepted");
+        payload.Remove("Node");
+        payload.Remove("Store");
         var id = Text(payload, "CorrelationId")!;
         if (Guid.TryParse(id, out var uuid) && uuid == Guid.Empty)
             throw new InvalidPayloadException("CorrelationId: the empty UUID is no order's id; mint a fresh one.", new { field = "CorrelationId" });
@@ -205,6 +207,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         payload["DiskBytes"] = disk;
         if (payload["Land"] is not JsonValue land || !land.TryGetValue<bool>(out var lands) || !lands) payload.Remove("Land");
         await ResolveStorageAsync(tenantId, label, disk, payload);
+        var heldTo = await HoldToStoreNodeAsync(tenantId, Text(data, "Model")!, payload);
         if (own && await images.TryGetBytesAsync(image) is { } imageBytes)
         {
             await HeldSomewhereAsync(size, label, imageBytes, tenantId);
@@ -221,8 +224,36 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (sited) payload["Sites"] = new JsonArray([.. PlatformSettings.Sites(set).Select(s => (JsonNode?)s)]);
         await ForwardAsync(request, "run-job", payload);
         var tenant = Text(payload, "TenantId");
-        if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } order) && order.AccountId == tenant && (name is null || order.Name is not null), Within))
+        if (!await Settle.UntilAsync(async () => (await market.TryGetOrderAsync(id)) is (true, { } order) && order.AccountId == tenant && (name is null || order.Name is not null) && (heldTo is null || order.HeldToNode is not null), Within))
             throw new PlatformUnavailableException("The order is not confirmed yet: read get-order by its CorrelationId in a moment before you order it again (with the same CorrelationId, it is never taken twice).");
+    }
+
+    /// <summary>
+    /// An account whose store is a directory on one of its own nodes (<c>local:&lt;node&gt;:/&lt;path&gt;</c>, Windlet.Ui#288) runs every order on that node,
+    /// since the order's inputs are read there and its output and landed files written there: the order is held to it (Node, Store), and refused
+    /// when that node is not the account's or reports no such card. An input kept on a node's disk is read on that node only, so it is refused
+    /// for an order that runs anywhere else. Returns the node, or null when the order may run on any.
+    /// </summary>
+    private async Task<string?> HoldToStoreNodeAsync(string tenantId, string model, JsonObject payload)
+    {
+        var (settingsRead, tenantSet) = await accounts.TryGetTenantSettingsAsync(tenantId);
+        if (!settingsRead) throw new PlatformUnavailableException("The account's settings could not be read, so where its outputs go is not known: ask again in a moment.");
+        var store = TenantSettings.StoreOf(tenantSet) is { Kind: Storage.OwnStore.Local } local ? local : null;
+        foreach (var input in payload["ResolvedInputs"] as JsonArray ?? [])
+            if (input?["Store"]?.GetValue<string>() is { } kept && Storage.OwnStore.Parse(kept).Store is { Kind: Storage.OwnStore.Local } on && on.Node != store?.Node)
+                throw new InvalidPayloadException($"Inputs: /input/{input["Key"]} is kept on node {on.Node}'s own disk ({kept}), which only that node reads, and this order "
+                    + (store is null ? "may run on any node of the account" : $"runs on node {store.Node}, where the account's store is") + ". Copy it to where the order reads, or set storage.own_store to that node's store.", new { field = "Inputs", input = input["Key"]?.GetValue<string>() });
+        if (store is null) return null;
+        var (read, nodes) = await market.TryGetKeyedNodesAsync();
+        if (!read) throw new PlatformUnavailableException("The account's nodes could not be read; try again in a moment.");
+        var node = Placement.Own(nodes, tenantId).Where(n => string.Equals(n.Name, store.Node, StringComparison.Ordinal)).ToList();
+        if (node.Count == 0)
+            throw new InvalidPayloadException($"storage.own_store: the account's store is {store.Url}, on node {store.Node}, which is not one of the account's nodes on the market, so no order of it can run. Bring that node on (get-nodes), or set storage.own_store to another store.", new { field = "storage.own_store", node = store.Node });
+        if (!Placement.OwnModels(node).Any(m => string.Equals(m.Name, model.Trim(), StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidPayloadException($"Model: the account's store is on node {store.Node} ({store.Url}), where every order runs, and that node reports no {model.Trim()}. Order one of its own cards (get-menu's own_models, on {store.Node}), or set storage.own_store to another store.", new { field = "Model", node = store.Node });
+        payload["Node"] = store.Node;
+        payload["Store"] = store.Url;
+        return store.Node;
     }
 
     /// <summary>

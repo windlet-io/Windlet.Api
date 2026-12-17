@@ -196,6 +196,27 @@ public class TenantSettingsTests
     }
 
     [Test]
+    public void A_store_on_a_nodes_own_disk_names_the_node_and_an_absolute_directory_outside_the_systems()
+    {
+        var (local, refusal) = Windlet.Services.Storage.OwnStore.Parse(" local:cam-01:/srv/team ");
+        Assert.That(refusal, Is.Null);
+        Assert.That((local!.Kind, local.Node, local.Prefix, local.Url), Is.EqualTo(("local", "cam-01", "srv/team", "local:cam-01:/srv/team")));
+        Assert.That((local.OutputKey("o-1", "output.tar"), local.LandedKey("o-1", "m.bin"), local.InputKey("data.tar")),
+            Is.EqualTo(("srv/team/orders/o-1/output.tar", "srv/team/landed/o-1/m.bin", "srv/team/data.tar")));
+        foreach (var (value, says) in new[]
+        {
+            ("local:Cam-01:/srv/team", "node's name"), ("local::/srv/team", "node's name"), ("local:cam-01", "node's name"),
+            ("local:cam-01:srv/team", "absolute"), ("local:cam-01:/", "absolute"), ("local:cam-01:/srv/team/", "absolute"), ("local:cam-01:/srv/../etc", "never . or .."),
+            ("local:cam-01:/srv//team", "absolute"), ("local:cam-01:/etc/team", "/etc is the system's own"), ("local:cam-01:/home/me/runs", "/home is the system's own"),
+        })
+        {
+            var (store, refused) = Windlet.Services.Storage.OwnStore.Parse(value);
+            Assert.That(store, Is.Null, value);
+            Assert.That(refused, Does.Contain(says).And.Contain("local:<node>:/<path>"), value);
+        }
+    }
+
+    [Test]
     public void The_schemas_Name_takes_every_setting_of_the_catalogue_and_no_other()
     {
         var schema = JsonNode.Parse(File.ReadAllText(Path.Combine(Testbed.SchemasDir(), "set-setting", "1.0", "schema.json")))!;

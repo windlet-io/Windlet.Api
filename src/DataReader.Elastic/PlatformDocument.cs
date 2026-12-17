@@ -124,6 +124,7 @@ internal sealed class PlatformDocument
     public long? DiskBytes { get; set; }
     public long? ImageBytes { get; set; }
     public string? OrderName { get; set; }
+    public string? HeldToNode { get; set; }
     public string? Network { get; set; }
     public bool? Land { get; set; }
     public int? LandedCount { get; set; }

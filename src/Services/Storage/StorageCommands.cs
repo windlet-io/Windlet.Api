@@ -733,6 +733,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var store = firstStore is not null ? OwnStore.Parse(firstStore).Store
             : onPlatform > 0 || order.LandedCount > 0 || await LandingOpenOnPlatformAsync(order) ? null
             : await OwnStoreOfAsync(order.AccountId);
+        OnItsNode(store, order, "Name", "file");
         var single = store?.SingleMaxBytes ?? SingleMaxBytes;
         if (bytes > single)
             throw new InvalidPayloadException($"Bytes: a file in /land is at most {single} bytes{(store is null ? "" : " in the account's own store")}; write a larger one to /output, which is stored when the job ends.", new { field = "Bytes" });
@@ -835,6 +836,7 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var partBytes = PartBytesFor(order.DiskBytes ?? 1024 * OneGiB);
         if (await OwnStoreOfAsync(order.AccountId) is { } store)
         {
+            OnItsNode(store, order, "Order", "output");
             var key = store.OutputKey(order.Id, archive);
             await objects.PutAsync(recordKey, new UploadRecord(order.AccountId, key, order.DiskBytes ?? 0, null, partBytes, UploadRecord.OutputKind, order.Id, DateTime.UtcNow, Store: store.Url).ToJson());
             answers.PutPlain(request.Id, new JsonObject { ["store"] = new JsonObject { ["url"] = store.Url, ["key"] = key }, ["part_bytes"] = partBytes, ["output_seconds"] = outputSeconds });
@@ -843,6 +845,17 @@ public sealed class StorageCommands(ICommandBus bus, IObjectStore objects, IStor
         var multipart = await objects.CreateMultipartAsync(ObjectKeys.OutputKey(order.AccountId, order.Id, archive));
         await objects.PutAsync(recordKey, new UploadRecord(order.AccountId, $"{ObjectKeys.OrdersPrefix}{order.Id}/{archive}", order.DiskBytes ?? 0, multipart, partBytes, UploadRecord.OutputKind, order.Id, DateTime.UtcNow).ToJson());
         answers.PutPlain(request.Id, new JsonObject { ["upload"] = multipart, ["part_bytes"] = partBytes, ["output_seconds"] = outputSeconds });
+    }
+
+    /// <summary>
+    /// A store on a node's own disk (Windlet.Ui#288) is written by that node only: an order that ran on another (the setting changed while it ran,
+    /// or it was taken before) is refused, so its files never go where the account did not say.
+    /// </summary>
+    private static void OnItsNode(OwnStore? store, Order order, string field, string what)
+    {
+        if (store is { Kind: OwnStore.Local } local && (order.Node != local.Node || order.NodeTenantId != order.AccountId))
+            throw new InvalidPayloadException($"{field}: the account's store is {local.Url}, on node {local.Node}'s own disk, and order {order.Id} runs on {order.Node ?? "no node"}, so its {what} is not written there. "
+                + "Orders taken while storage.own_store names that store run on that node.", new { field, node = local.Node });
     }
 
     /// <summary>The account's own store its outputs go to (Windlet.Ui#288), or null for the platform's; a settings read that fails refuses, never the platform's store in its place.</summary>

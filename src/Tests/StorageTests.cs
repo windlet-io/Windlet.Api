@@ -662,6 +662,42 @@ public class StorageTests
     }
 
     [Test]
+    public async Task A_store_on_a_nodes_own_disk_holds_the_accounts_orders_to_that_node_and_only_that_node_writes_or_lands_there()
+    {
+        const string local = "local:lab-a:/srv/team";
+        await Ok(Send(_agent, _account, "set-setting", new { TenantId = _account, Name = "storage.own_store", Value = local }));
+        var order = await Order(_agent, _account);
+        Assert.That(_factory.Market.Order(order)!.HeldToNode, Is.EqualTo("lab-a"), "held to the node the store is on");
+
+        await RunToEnd(order);
+        var begun = (await Ok(Send(_node, _host, "begin-job-output", new { TenantId = _host, Order = order, Archive = "output.tar" }))).GetProperty("answer");
+        Assert.That((begun.GetProperty("store").GetProperty("url").GetString(), begun.GetProperty("store").GetProperty("key").GetString()),
+            Is.EqualTo((local, $"srv/team/orders/{order}/output.tar")));
+
+        var reads = await Order(_agent, _account, new[] { $"store:data/train.csv" });
+        Assert.That(_factory.Market.Order(reads)!.ResolvedInputs.Single().Store, Is.EqualTo(local));
+
+        var other = await Testbed.OwnCardFor(_factory, _account, "lab-b", up: false);
+        using var otherNode = _factory.WithKey(other.Key);
+        var elsewhere = await Order(_agent, _account);
+        _factory.Market.Up(_host, "lab-b");
+        _factory.Market.Place(elsewhere, _host, "lab-b");
+        await Ok(Send(otherNode, _host, "report-facts", new { TenantId = _host, Node = "lab-b", Facts = new[] { Fact("JobStarted", elsewhere), Fact("JobFinished", elsewhere) } }));
+        var refused = await Refused(Send(otherNode, _host, "begin-job-output", new { TenantId = _host, Order = elsewhere, Archive = "output.tar" }));
+        Assert.That(refused.Message, Does.Contain("lab-a"), "a node other than the store's writes nothing to it");
+
+        await Ok(Send(_agent, _account, "set-setting", new { TenantId = _account, Name = "storage.own_store", Value = "local:lab-z:/srv/team" }));
+        var nowhere = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2" }));
+        Assert.That(nowhere.Message, Does.Contain("lab-z"), "the store's node is not one of the account's");
+
+        await Ok(Send(_agent, _account, "set-setting", new { TenantId = _account, Name = "storage.own_store", Value = "windlet" }));
+        var input = await Refused(Send(_agent, _account, "run-job", new { CorrelationId = Guid.NewGuid().ToString(), TenantId = _account, Model = Testbed.OwnModel, Image = "ghcr.io/example/train:1.2", DiskBytes = GiB, Inputs = new[] { "store:data/train.csv" } }));
+        Assert.That(input.Message, Does.StartWith("Inputs:"));
+        var free = await Order(_agent, _account);
+        Assert.That(_factory.Market.Order(free)!.HeldToNode, Is.Null, "the platform's store holds an order to no node");
+    }
+
+    [Test]
     public async Task An_output_bound_for_the_accounts_own_store_past_its_disk_fails_and_a_door_answer_is_refused_without_Store()
     {
         await Ok(Send(_agent, _account, "set-setting", new { TenantId = _account, Name = "storage.own_store", Value = "azure-blob:https://teamacct.blob.core.windows.net/models" }));
