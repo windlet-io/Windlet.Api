@@ -173,6 +173,15 @@ public class JobNetworkTests
         Assert.That(Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z"), Does.Contain("BEST_PEER_MEMBER_JOB_NETWORK=on"));
 
     [Test]
+    public void The_startup_script_installs_nftables_for_the_nodes_firewall_before_the_installer_when_the_machine_has_no_nft()
+    {
+        var script = Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z");
+        var nft = script.IndexOf("if ! command -v nft", StringComparison.Ordinal);
+        Assert.That(nft, Is.GreaterThan(0).And.LessThan(script.IndexOf("sh \"$installer\"", StringComparison.Ordinal)));
+        Assert.That(script, Does.Contain("apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q nftables"));
+    }
+
+    [Test]
     public void The_startup_script_names_the_platforms_public_registry_as_the_doors_and_never_a_local_one()
     {
         var DoorRegistry = Windlet.Services.Platform.NodeOnboarding.DoorRegistry;

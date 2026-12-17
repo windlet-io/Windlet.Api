@@ -147,6 +147,7 @@ public static class NodeOnboarding
         {(owner?.ImageBoundGiB is { } bound ? $"echo BEST_PEER_MEMBER_IMAGE_BOUND={bound}G >> /etc/best-peer-member/env" : "")}
         [ "$memory" -ge 1 ] || memory=1
         echo "BEST_PEER_MEMBER_JOB_MEMORY=$memory"G >> /etc/best-peer-member/env
+        if ! command -v nft >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q nftables >/dev/null; fi
         installer=$(mktemp)
         curl -fsSL --retry 5 --retry-connrefused {Installer} -o "$installer"
         sh "$installer"
