@@ -147,7 +147,7 @@ public static class NodeOnboarding
         {(owner?.ImageBoundGiB is { } bound ? $"echo BEST_PEER_MEMBER_IMAGE_BOUND={bound}G >> /etc/best-peer-member/env" : "")}
         [ "$memory" -ge 1 ] || memory=1
         echo "BEST_PEER_MEMBER_JOB_MEMORY=$memory"G >> /etc/best-peer-member/env
-        if ! command -v nft >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then for attempt in 1 2 3 4 5 6; do DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q nftables >/dev/null && break; sleep 20; done; fi
+        if ! command -v nft >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q nftables >/dev/null && break; sleep 20; done; command -v nft >/dev/null 2>&1 || (echo "nftables could not be installed, and the node's firewall needs it: install nftables, then run this script again" >&2; exit 1); fi
         installer=$(mktemp)
         curl -fsSL --retry 5 --retry-connrefused {Installer} -o "$installer"
         sh "$installer"

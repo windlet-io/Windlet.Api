@@ -178,7 +178,7 @@ public class JobNetworkTests
         var script = Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z");
         var nft = script.IndexOf("if ! command -v nft", StringComparison.Ordinal);
         Assert.That(nft, Is.GreaterThan(0).And.LessThan(script.IndexOf("sh \"$installer\"", StringComparison.Ordinal)));
-        Assert.That(script, Does.Contain("apt-get -o DPkg::Lock::Timeout=300 update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q nftables >/dev/null && break; sleep 20; done"));
+        Assert.That(script, Does.Contain("apt-get -o DPkg::Lock::Timeout=300 update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q nftables >/dev/null && break; sleep 20; done; command -v nft >/dev/null 2>&1 || (echo"), "with no nft after its tries, the script stops before the installer rather than bring a node on with no firewall");
     }
 
     [Test]
