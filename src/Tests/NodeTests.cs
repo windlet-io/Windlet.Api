@@ -65,7 +65,7 @@ public class NodeTests
 
     private static object Fact(string type, string order, object data) => new
     {
-        specversion = "1.0", id = Guid.NewGuid().ToString(), source = "best-peer/lab-a", type, time = DateTime.UtcNow.ToString("O"), datacontenttype = "application/json",
+        specversion = "1.0", id = Guid.NewGuid().ToString(), source = "windlet-node/lab-a", type, time = DateTime.UtcNow.ToString("O"), datacontenttype = "application/json",
         correlationid = order, data
     };
 
@@ -161,7 +161,7 @@ public class NodeTests
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Created), await response.Content.ReadAsStringAsync());
         var created = await Testbed.Json(response);
         Assert.That(created.GetProperty("correlationId").GetString(), Is.EqualTo(FakeMarket.NodeIdOf(_account, "lab-c")));
-        Assert.That(created.GetProperty("answer").GetProperty("door_registry").GetString(), Is.EqualTo(WindletServerFactory.RegistryHost), "the node is told the platform's registry, which best-peer member allows only when named");
+        Assert.That(created.GetProperty("answer").GetProperty("door_registry").GetString(), Is.EqualTo(WindletServerFactory.RegistryHost), "the node is told the platform's registry, which windlet-node member allows only when named");
         Assert.That(created.GetProperty("id").GetString(), Is.EqualTo(created.GetProperty("correlationId").GetString()), "one identifier, as for every command");
 
         var noId = await person.PostAsync($"{Surface}/commands",
@@ -339,7 +339,7 @@ public class NodeTests
         var retold = await accountStream;
         Assert.That(retold.Select(e => e.Type()), Is.EqualTo(new[] { "JobQueued", "JobPlaced", "ImagePulling", "ImagePulled", "JobStarted", "JobFinished" }));
         var started = retold.Single(e => e.Type() == "JobStarted").Data;
-        Assert.That(started.GetProperty("source").GetString(), Is.EqualTo("best-peer/lab-a"), "the node's own event, verbatim");
+        Assert.That(started.GetProperty("source").GetString(), Is.EqualTo("windlet-node/lab-a"), "the node's own event, verbatim");
         Assert.That(started.GetProperty("correlationid").GetString(), Is.EqualTo(orderId), "under the order's correlation");
         Assert.That(started.GetProperty("data").GetProperty("peer").GetString(), Is.EqualTo(_nodeName));
 

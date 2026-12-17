@@ -165,7 +165,7 @@ public sealed class Order
     public string? Outcome { get; set; }
     public string? Reason { get; set; }
 
-    /// <summary>The job's id once the node started it (best-peer's job), else the order's own.</summary>
+    /// <summary>The job's id once the node started it (windlet-node's job), else the order's own.</summary>
     public string? Job { get; set; }
     /// <summary>The node it was placed on, by the name its operator gave it.</summary>
     public string? Node { get; set; }

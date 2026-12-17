@@ -34,7 +34,7 @@ public sealed record NodeSettingDefinition(string Name, string Key, string Group
 /// <summary>
 /// The settings of a node its account changes from the platform (Windlet.Ui#154), and what the node said of them. The list is the edge's: Windlet.Market
 /// records what is set, and the node takes these names and no others from its readings' answer: WINDLET_ before each on contract 2 (Windlet.Node),
-/// BEST_PEER_MEMBER_ on contract 3 (best-peer member). What stays on the machine (its
+/// WINDLET_NODE_MEMBER_ on contract 3 (windlet-node member). What stays on the machine (its
 /// address, its key, the registries it may pull from) is trust or bootstrap, and is never here.
 /// </summary>
 public static class NodeSettings
@@ -96,7 +96,7 @@ public static class NodeSettings
     ];
 
     /// <summary>What a node of this contract puts before each setting's name in its env file, its readings and its answer.</summary>
-    public static string Prefix(int contract) => contract >= NodeContract.Member ? "BEST_PEER_MEMBER_" : "WINDLET_";
+    public static string Prefix(int contract) => contract >= NodeContract.Member ? "WINDLET_NODE_MEMBER_" : "WINDLET_";
 
     public static NodeSettingDefinition? Find(string? name) => All.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));
 

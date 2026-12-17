@@ -154,7 +154,7 @@ def run_job(tenant, key, fields):
 
 
 def fact(tenant, name, key, kind, order, data=None):
-    event = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": f"best-peer/{name}", "type": kind,
+    event = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": f"windlet-node/{name}", "type": kind,
              "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "datacontenttype": "application/json",
              "correlationid": order, "data": {"job": order, "order": order, **(data or {})}}
     command(tenant, "report-facts", "ReportFacts", {"TenantId": tenant, "Node": name, "Facts": [event]}, key)

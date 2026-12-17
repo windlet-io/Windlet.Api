@@ -11,7 +11,7 @@ reaches the node. No key, another account's key and a revoked key are refused, a
 and the engine do is the node's, on its fakes in its own gate; this lane proves neither. Free, about two minutes.
 
     python Windlet.Api/testbed/e2e-job-port.py           (KEEP=1 leaves the account standing)
-    CONTRACT=3 python Windlet.Api/testbed/e2e-job-port.py   (the nodes speak contract 3 and the tunnel is best-peer member's, Windlet.Ui#284)
+    CONTRACT=3 python Windlet.Api/testbed/e2e-job-port.py   (the nodes speak contract 3 and the tunnel is windlet-node member's, Windlet.Ui#284)
 
 THE RULE: the run cleans up after itself, whatever happens (atexit): the account, its nodes and its orders (`e2e_support.Cleanup`)
 """
@@ -32,7 +32,7 @@ from e2e_support import API, ES, INDEX, MARKET_QUEUE, QUEUE, RABBIT, Cleanup, fa
 
 GATEWAY = ("127.0.0.1", 5194)
 CONTRACT = int(os.environ.get("CONTRACT", "2"))
-TUNNEL = "best-peer-member-tunnel" if CONTRACT >= 3 else "windlet-tunnel"
+TUNNEL = "windlet-node-member-tunnel" if CONTRACT >= 3 else "windlet-tunnel"
 DOMAIN = "localhost:5194"
 EXPIRES_IN = 60
 KEY_BOUND = 2
@@ -136,7 +136,7 @@ def up(tenant, name, node_id, key, port):
 
 
 def fact(kind, order, name, data=None):
-    return {"specversion": "1.0", "id": str(uuid.uuid4()), "source": f"best-peer/{name}", "type": kind,
+    return {"specversion": "1.0", "id": str(uuid.uuid4()), "source": f"windlet-node/{name}", "type": kind,
             "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "datacontenttype": "application/json",
             "correlationid": order, "data": {"job": order, "order": order, **(data or {})}}
 

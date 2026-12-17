@@ -73,12 +73,12 @@ holds every change to.
   node below is held, up and counted, never placed on, and told why in words its owner acts on (the readings' answer, get-nodes,
   get-node, get-fleet-node). The edge puts `held` on the readings exchange and the board, so market-pm never reads the contract.
   Raising `Current` holds every node of the oldest contract still served: it ships after a release of the node that speaks it.
-- Contract 2 is Windlet.Node's, 3 (`NodeContract.Member`) best-peer member's (Windlet.Ui#284): the same routes, commands and facts, with the
-  member's own names. `NodeSettings.Prefix` puts `WINDLET_` or `BEST_PEER_MEMBER_` before each setting, in what the node says and in what it
+- Contract 2 is Windlet.Node's, 3 (`NodeContract.Member`) windlet-node member's (Windlet.Ui#284): the same routes, commands and facts, with the
+  member's own names. `NodeSettings.Prefix` puts `WINDLET_` or `WINDLET_NODE_MEMBER_` before each setting, in what the node says and in what it
   is answered, and each is wanted the build its own releases name as `latest` (`NodeReleases`: `NodeReleasesUrl` Windlet.Node's,
-  `MemberReleasesUrl` best-peer's on GitHub). `onboard-node`'s script installs best-peer member with best-peer's `install-member.sh`
+  `MemberReleasesUrl` windlet-node's on GitHub). `onboard-node`'s script installs windlet-node member with windlet-node's `install-member.sh`
   (Windlet.Ui#282); Windlet.Node is deprecated, served only for the hosts that still run it. A description of a node an account reads names
-  a setting by its `get-node-settings` name; onboard-node's description, fields and note name best-peer member's.
+  a setting by its `get-node-settings` name; onboard-node's description, fields and note name windlet-node member's.
 - The account's storage (Windlet.Ui#49) is one platform credential held by this host alone (`Storage:` configuration, sealed in production, never a
   platform setting, never on an event or in a log). An account's objects are under `<account id>/` and nothing else is ever granted: a key is at
   most 256 bytes (the index's `ignore_above`), never under `orders/`, and every reference by the caller is checked against its own prefix by field
@@ -113,7 +113,7 @@ holds every change to.
   with the platform's credential; no account or node key sends them. The components answer nothing and refuse silently, so the edge refuses in words first, and a door
   a caller waits on answers once the store shows the effect, 503 past `SettleSeconds` (the token endpoint: pending,
   and the same one key on the next poll). A store that cannot be read is a 503, never "invalid key". A change keeps the seams and the
-  shapes the UI reads (snake_case, best-peer's where they match, no other account's node on an
+  shapes the UI reads (snake_case, windlet-node's where they match, no other account's node on an
   order: an order names the account's own machine and card it was placed on, Windlet.Ui#233).
 - A low-level dependency (the broker, Elasticsearch) sits behind a seam the code owns, in a thin adapter project
   (`Bus.RabbitMq`, `DataReader.Elastic`); tests use a fake of the seam, or of the wire for the adapter itself.

@@ -2,7 +2,7 @@ using Windlet.Contracts;
 
 namespace Windlet.Tests;
 
-/// <summary>The release stores, Windlet.Node's and best-peer's: the build a test names as each one's latest, none until it does.</summary>
+/// <summary>The release stores, Windlet.Node's and windlet-node's: the build a test names as each one's latest, none until it does.</summary>
 public sealed class FakeNodeReleases : INodeReleases
 {
     public string? Wanted { get; set; }

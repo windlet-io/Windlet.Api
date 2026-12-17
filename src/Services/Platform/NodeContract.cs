@@ -13,8 +13,8 @@ public static class NodeContract
 {
     public const int Current = 3;
 
-    /// <summary>The contract best-peer member speaks, as best-peer's crates/member README defines it: contract 2 with its names its own
-    /// (BEST_PEER_MEMBER_ settings, best-peer-member/ facts, best-peer-member-tunnel), wanted on the build best-peer's latest release names.</summary>
+    /// <summary>The contract windlet-node member speaks, as windlet-node's crates/member README defines it: contract 2 with its names its own
+    /// (WINDLET_NODE_MEMBER_ settings, windlet-node-member/ facts, windlet-node-member-tunnel), wanted on the build windlet-node's latest release names.</summary>
     public const int Member = 3;
 
     public const int Oldest = Current - 1;
@@ -29,6 +29,6 @@ public static class NodeContract
     public static string? Why(NodeRecord node) => Held(node) ? Why(Of(node.Contract, node.Build)) : null;
 
     public static string? Why(int contract) => Held(contract)
-        ? $"This node's build speaks the node's contract {contract}, and the platform serves {Oldest} and {Current}: no order is placed on it until its owner moves it to best-peer member, the node that replaces Windlet.Node, keeping its node and key, as the Connect a machine guide (/docs/connect-a-machine) says under Move a machine from Windlet.Node: Windlet.Node stopped, its disk helper settings removed, its settings and key carried into /etc/best-peer-member/env, then curl -fsSL {NodeOnboarding.Installer} | sudo sh."
+        ? $"This node's build speaks the node's contract {contract}, and the platform serves {Oldest} and {Current}: no order is placed on it until its owner moves it to windlet-node member, the node that replaces Windlet.Node, keeping its node and key, as the Connect a machine guide (/docs/connect-a-machine) says under Move a machine from Windlet.Node: Windlet.Node stopped, its disk helper settings removed, its settings and key carried into /etc/windlet-node-member/env, then curl -fsSL {NodeOnboarding.Installer} | sudo sh."
         : null;
 }

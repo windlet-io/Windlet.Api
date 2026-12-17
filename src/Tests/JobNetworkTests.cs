@@ -170,7 +170,7 @@ public class JobNetworkTests
 
     [Test]
     public void The_startup_script_turns_the_network_on_for_a_machine_of_the_fleet() =>
-        Assert.That(Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z"), Does.Contain("BEST_PEER_MEMBER_JOB_NETWORK=on"));
+        Assert.That(Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z"), Does.Contain("WINDLET_NODE_MEMBER_JOB_NETWORK=on"));
 
     [Test]
     public void The_startup_script_installs_nftables_for_the_nodes_firewall_before_the_installer_when_the_machine_has_no_nft()
@@ -190,7 +190,7 @@ public class JobNetworkTests
         Assert.That(new[] { " localhost", "registry.localhost:5187", "10.0.0.5:5000", "192.168.1.20:5000", "8.8.8.8", "a.example/path", "a.example,b.example", "a b.example" }.Select(DoorRegistry), Is.All.Null);
         Assert.That(DoorRegistry("registry.example:5000"), Is.EqualTo("registry.example:5000"));
         var script = Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z", null, "registry.windlet.io");
-        Assert.That(script, Does.Contain("echo BEST_PEER_MEMBER_DOOR_REGISTRY=registry.windlet.io >> /etc/best-peer-member/env"));
+        Assert.That(script, Does.Contain("echo WINDLET_NODE_MEMBER_DOOR_REGISTRY=registry.windlet.io >> /etc/windlet-node-member/env"));
         Assert.That(Windlet.Services.Platform.NodeOnboarding.Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z"), Does.Not.Contain("DOOR_REGISTRY"));
     }
 
@@ -199,14 +199,14 @@ public class JobNetworkTests
     {
         var Script = Windlet.Services.Platform.NodeOnboarding.Script;
         var plain = Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z", null);
-        Assert.That(plain, Does.Not.Contain("BEST_PEER_MEMBER_DISK_FLOOR").And.Not.Contain("BEST_PEER_MEMBER_IMAGE_BOUND").And.Contain("MemTotal").And.Contain("BEST_PEER_MEMBER_JOB_NETWORK=on"));
+        Assert.That(plain, Does.Not.Contain("WINDLET_NODE_MEMBER_DISK_FLOOR").And.Not.Contain("WINDLET_NODE_MEMBER_IMAGE_BOUND").And.Contain("MemTotal").And.Contain("WINDLET_NODE_MEMBER_JOB_NETWORK=on"));
 
         var set = Script("https://windlet.io", "fleet", "verda-1", "token", "2026-11-01T00:00:00Z", new(30, 60, 12));
-        Assert.That(set, Does.Contain("echo BEST_PEER_MEMBER_DISK_FLOOR=30G >> /etc/best-peer-member/env")
-            .And.Contain("echo BEST_PEER_MEMBER_IMAGE_BOUND=60G >> /etc/best-peer-member/env")
+        Assert.That(set, Does.Contain("echo WINDLET_NODE_MEMBER_DISK_FLOOR=30G >> /etc/windlet-node-member/env")
+            .And.Contain("echo WINDLET_NODE_MEMBER_IMAGE_BOUND=60G >> /etc/windlet-node-member/env")
             .And.Contain("memory=12\n").And.Contain("JobMemoryGiB: this machine has"));
         Assert.That(plain, Does.Not.Contain("JobMemoryGiB"), "the machine's own memory less the host's share cannot be over the machine");
-        Assert.That(set.IndexOf("JobMemoryGiB: this machine has", StringComparison.Ordinal), Is.LessThan(set.IndexOf("BEST_PEER_MEMBER_ONBOARDING_TOKEN", StringComparison.Ordinal)), "it stops before the token is on the machine's disk or anything is installed");
+        Assert.That(set.IndexOf("JobMemoryGiB: this machine has", StringComparison.Ordinal), Is.LessThan(set.IndexOf("WINDLET_NODE_MEMBER_ONBOARDING_TOKEN", StringComparison.Ordinal)), "it stops before the token is on the machine's disk or anything is installed");
     }
 
     [TestCase("pypi.org,HuggingFace.co, pypi.org ", "pypi.org,huggingface.co")]

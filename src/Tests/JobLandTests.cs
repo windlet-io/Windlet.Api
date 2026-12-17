@@ -98,7 +98,7 @@ public class JobLandTests
             TenantId = _host, Node = "lab-a",
             Facts = new[] { "JobStarted", end }.Select(type => new
             {
-                specversion = "1.0", id = Guid.NewGuid().ToString(), source = "best-peer/lab-a", type, time = DateTime.UtcNow.ToString("O"), datacontenttype = "application/json",
+                specversion = "1.0", id = Guid.NewGuid().ToString(), source = "windlet-node/lab-a", type, time = DateTime.UtcNow.ToString("O"), datacontenttype = "application/json",
                 correlationid = order, data = new { job = order }
             })
         }));

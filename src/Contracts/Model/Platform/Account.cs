@@ -88,7 +88,7 @@ public sealed class NodeRecord
     public string? Driver { get; set; }
     /// <summary>When the edge took its latest readings: when the node was last heard. Null: never.</summary>
     public DateTime? ObservedAt { get; set; }
-    /// <summary>The devices as the node last reported them (Windlet.Telemetry's): best-peer's get-hardware-state device, verbatim, with availability.</summary>
+    /// <summary>The devices as the node last reported them (Windlet.Telemetry's): windlet-node's get-hardware-state device, verbatim, with availability.</summary>
     public System.Text.Json.Nodes.JsonArray Devices { get; set; } = [];
     /// <summary>The host memory the node's jobs share, as its latest readings said (Windlet.Telemetry's). Null: they said none.</summary>
     public long? HostMemoryBytes { get; set; }

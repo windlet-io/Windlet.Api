@@ -180,7 +180,7 @@ def saved_key(connection):
 
 
 def fact(kind, order, node, data=None):
-    return {"specversion": "1.0", "id": str(uuid.uuid4()), "source": f"best-peer/{node}", "type": kind,
+    return {"specversion": "1.0", "id": str(uuid.uuid4()), "source": f"windlet-node/{node}", "type": kind,
             "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "datacontenttype": "application/json",
             "correlationid": order, "data": {"job": order, "order": order, **(data or {})}}
 
@@ -324,7 +324,7 @@ def node_doc():
 
 
 def by_node(schema, kind, payload):
-    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": f"best-peer/{node}", "type": kind,
+    envelope = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": f"windlet-node/{node}", "type": kind,
                 "datacontenttype": "application/json", "dataschema": f"{schema}/1.0", "data": {"TenantId": workspace, "Node": node, **payload}}
     s, r = http("POST", f"{API}/api/best/tenants/{workspace}/commands", envelope, headers={"X-Api-Key": node_key, "Content-Type": "application/cloudevents+json"})
     if s != 201:

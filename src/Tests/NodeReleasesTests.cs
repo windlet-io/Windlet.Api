@@ -44,7 +44,7 @@ public class NodeReleasesTests
     {
         _store = new Store();
         _clock = new Clock(new DateTimeOffset(2026, 10, 31, 12, 0, 0, TimeSpan.Zero));
-        _releases = new NodeReleases(new AppSettings { NodeReleasesUrl = "https://releases.test/windlet-node/", MemberReleasesUrl = "https://releases.test/best-peer/" }, new HttpClient(_store), _clock, NullLogger<NodeReleases>.Instance);
+        _releases = new NodeReleases(new AppSettings { NodeReleasesUrl = "https://releases.test/windlet-node/", MemberReleasesUrl = "https://releases.test/windlet-node/" }, new HttpClient(_store), _clock, NullLogger<NodeReleases>.Instance);
     }
 
     [TearDown]
@@ -86,14 +86,14 @@ public class NodeReleasesTests
     }
 
     [Test]
-    public async Task A_member_is_wanted_best_peers_latest_and_windlet_node_its_own_each_read_and_held_apart()
+    public async Task A_member_is_wanted_windlet_nodes_latest_and_windlet_node_its_own_each_read_and_held_apart()
     {
         _store.Answer = () => Text(First);
         Assert.That(await _releases.TryGetWantedBuildAsync(2), Is.EqualTo(First));
         _store.Answer = () => Text(Second);
         Assert.That(await _releases.TryGetWantedBuildAsync(3), Is.EqualTo(Second));
         Assert.That(await _releases.TryGetWantedBuildAsync(2), Is.EqualTo(First), "each store's latest is held on its own");
-        Assert.That(_store.Asked, Is.EqualTo(new[] { "https://releases.test/windlet-node/latest", "https://releases.test/best-peer/latest" }));
+        Assert.That(_store.Asked, Is.EqualTo(new[] { "https://releases.test/windlet-node/latest", "https://releases.test/windlet-node/latest" }));
     }
 
     [Test]

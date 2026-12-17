@@ -39,7 +39,7 @@ public static class NodeSettingsQueries
                             "maximum": { "type": "integer" },
                             "value": { "type": ["integer", "null"], "description": "What the node runs on now, as its latest readings said; null when it said nothing of this one" },
                             "set": { "type": ["integer", "null"], "description": "What the account set; null while the machine's own holds" },
-                            "pinned": { "type": "boolean", "description": "The machine's owner named it in WINDLET_PINNED (BEST_PEER_MEMBER_PINNED on a contract 3 node): set-node-setting refuses it" },
+                            "pinned": { "type": "boolean", "description": "The machine's owner named it in WINDLET_PINNED (WINDLET_NODE_MEMBER_PINNED on a contract 3 node): set-node-setting refuses it" },
                             "refused": { "type": ["string", "null"], "description": "Why the node would not take what was set, in its words, and what to do; the node goes on with the value it has" }
                           }
                         }

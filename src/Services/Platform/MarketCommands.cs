@@ -875,9 +875,9 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             if (BestEvents.Text(fact, "id") is null)
                 throw new InvalidPayloadException($"Facts: '{type}' has no id; every fact carries the CloudEvent id it was told with, the same one when told again.", new { field = "Facts", type });
             var source = BestEvents.Text(fact, "source")
-                ?? throw new InvalidPayloadException($"Facts: '{type}' has no source; a node's fact carries the node's own, such as best-peer/{node.Name}.", new { field = "Facts", type });
+                ?? throw new InvalidPayloadException($"Facts: '{type}' has no source; a node's fact carries the node's own, such as windlet-node/{node.Name}.", new { field = "Facts", type });
             if (source.StartsWith("io.windlet", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidPayloadException($"Facts: '{type}' names the platform as its source; a node's fact carries the node's own source, such as best-peer/{node.Name}.", new { field = "Facts", type });
+                throw new InvalidPayloadException($"Facts: '{type}' names the platform as its source; a node's fact carries the node's own source, such as windlet-node/{node.Name}.", new { field = "Facts", type });
             var factBytes = Encoding.UTF8.GetByteCount(fact.ToJsonString());
             if (factBytes > FactBytes)
                 throw new InvalidPayloadException($"Facts: '{type}' takes {factBytes} bytes as JSON; a fact is at most {FactBytes} (16 KiB), since each is re-told as one event on the account's stream. Send a job's output with report-logs.", new { field = "Facts", type });

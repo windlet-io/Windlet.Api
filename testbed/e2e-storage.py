@@ -161,7 +161,7 @@ def eventually(what, probe, seconds=30):
 
 
 def fact(kind, order, data=None):
-    return {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "best-peer/e2e-out", "type": kind, "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    return {"specversion": "1.0", "id": str(uuid.uuid4()), "source": "windlet-node/e2e-out", "type": kind, "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "datacontenttype": "application/json", "correlationid": order, "data": data or {"job": order}}
 
 

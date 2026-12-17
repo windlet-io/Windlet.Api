@@ -383,7 +383,7 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
         {
             // As the Synchroniser re-tells it: another account's node is opaque to the orderer.
             fact = (JsonObject)fact.DeepClone();
-            fact["source"] = "best-peer";
+            fact["source"] = "windlet-node";
             if (fact["data"] is JsonObject told) Opaque(told);
         }
         Feed.Retell(order.AccountId, fact, order.Id, same ? order.NodeId : null);

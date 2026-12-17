@@ -163,14 +163,14 @@ public class NodeUpgradeTests
     {
         var answer = await Report(contract: null, build: Wanted);
         _factory.Market.Up(_host, _node);
-        Assert.That(answer.GetProperty("held").GetString(), Does.Contain("contract 1").And.Contain("serves 2 and 3").And.Contain("Move a machine from Windlet.Node").And.Contain(Windlet.Services.Platform.NodeOnboarding.Installer).And.Not.Contain("onboard-node sent again"), "a held Windlet.Node is moved to best-peer member, never sent its old installer");
+        Assert.That(answer.GetProperty("held").GetString(), Does.Contain("contract 1").And.Contain("serves 2 and 3").And.Contain("Move a machine from Windlet.Node").And.Contain(Windlet.Services.Platform.NodeOnboarding.Installer).And.Not.Contain("onboard-node sent again"), "a held Windlet.Node is moved to windlet-node member, never sent its old installer");
         var (owner, _, board) = await Held();
         Assert.That((owner.GetProperty("contract").GetInt32(), board), Is.EqualTo((1, true)));
         Assert.That(await CardFree(), Is.False);
     }
 
     [Test]
-    public async Task Windlet_node_on_contract_2_and_a_best_peer_member_on_3_are_both_served()
+    public async Task Windlet_node_on_contract_2_and_a_windlet_node_member_on_3_are_both_served()
     {
         foreach (var contract in new[] { 2, Windlet.Services.Platform.NodeContract.Member })
         {

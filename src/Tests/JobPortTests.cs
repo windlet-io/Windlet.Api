@@ -264,7 +264,7 @@ public class JobPortTests
             var told = await peer.PostAsync($"/api/best/tenants/{tenant}/commands", Testbed.Envelope("report-facts", "ReportFacts", new
             {
                 TenantId = tenant, Node = node,
-                Facts = new[] { new { specversion = "1.0", id = Guid.NewGuid().ToString(), source = $"best-peer/{node}", type, time = DateTime.UtcNow.ToString("O"), correlationid = order, data } }
+                Facts = new[] { new { specversion = "1.0", id = Guid.NewGuid().ToString(), source = $"windlet-node/{node}", type, time = DateTime.UtcNow.ToString("O"), correlationid = order, data } }
             }));
             Assert.That(told.StatusCode, Is.EqualTo(HttpStatusCode.Created), await told.Content.ReadAsStringAsync());
         }

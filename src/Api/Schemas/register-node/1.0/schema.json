@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RegisterNode",
-  "description": "Registers a machine as a node of the account, and mints the node's own key: sent by the person themselves, signed in, never by an agent. The 201 answers the key ONCE (answer.access_token) with the node's name, where it is used, and answer.door_registry, the platform's registry the node is told to pull from (BEST_PEER_MEMBER_DOOR_REGISTRY); only its hash is kept. The node signs in with it on this account's surface (node scope): it reads the event stream filtered to itself for the orders placed on it, and sends report-readings, report-facts and report-logs (what its jobs write). Registering a name again replaces that node's key.",
+  "description": "Registers a machine as a node of the account, and mints the node's own key: sent by the person themselves, signed in, never by an agent. The 201 answers the key ONCE (answer.access_token) with the node's name, where it is used, and answer.door_registry, the platform's registry the node is told to pull from (WINDLET_NODE_MEMBER_DOOR_REGISTRY); only its hash is kept. The node signs in with it on this account's surface (node scope): it reads the event stream filtered to itself for the orders placed on it, and sends report-readings, report-facts and report-logs (what its jobs write). Registering a name again replaces that node's key.",
   "type": "object",
   "properties": {
     "CorrelationId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "Optional and not kept: the node's id is derived from the account and the name, and the 201's correlationId is it, the correlation its events carry." },

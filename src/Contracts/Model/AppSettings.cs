@@ -31,10 +31,10 @@ public class AppSettings
     public string NodeReleasesUrl { get; set; } = "https://erske.upcloudobjects.com/windlet-releases/windlet-node";
 
     /// <summary>
-    /// Where best-peer's builds are released, its <c>latest</c> naming the build a member on contract 3 is wanted on, as best-peer's
+    /// Where windlet-node's builds are released, its <c>latest</c> naming the build a member on contract 3 is wanted on, as windlet-node's
     /// <c>install-member.sh</c> reads it (Windlet.Ui#284). Empty: no build is wanted of a member.
     /// </summary>
-    public string MemberReleasesUrl { get; set; } = "https://github.com/behavioralstate/best-peer/releases/latest/download";
+    public string MemberReleasesUrl { get; set; } = "https://github.com/windlet-io/Windlet.Node/releases/latest/download";
 
     /// <summary>The people's Hanko project.</summary>
     public JwtSettings JwtSettings { get; set; } = new();

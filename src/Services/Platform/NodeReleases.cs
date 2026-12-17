@@ -7,7 +7,7 @@ namespace Windlet.Services.Platform;
 
 /// <summary>
 /// <see cref="INodeReleases"/> on the release stores of the two nodes windlet.io serves: Windlet.Node's
-/// (<see cref="AppSettings.NodeReleasesUrl"/>) for contract 2, best-peer's (<see cref="AppSettings.MemberReleasesUrl"/>) for a member on
+/// (<see cref="AppSettings.NodeReleasesUrl"/>) for contract 2, windlet-node's (<see cref="AppSettings.MemberReleasesUrl"/>) for a member on
 /// contract 3. Each store's <c>latest</c>, the sha of the build its installer installs, is read at most once every <see cref="Fresh"/> and
 /// within <see cref="Wait"/>. What it last read holds while the store does not answer; an answer that is not a sha is no build. Every
 /// node's readings are answered from what is held here, so a store is read at the API's pace, never at the readings'.
@@ -18,7 +18,7 @@ public sealed class NodeReleases(AppSettings settings, HttpClient client, TimePr
     public static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
 
     private readonly Store _node = new(settings.NodeReleasesUrl, "Windlet.Node", client, clock, logger);
-    private readonly Store _member = new(settings.MemberReleasesUrl, "best-peer", client, clock, logger);
+    private readonly Store _member = new(settings.MemberReleasesUrl, "windlet-node", client, clock, logger);
 
     public Task<string?> TryGetWantedBuildAsync(int contract, CancellationToken cancellationToken = default) =>
         (contract >= NodeContract.Member ? _member : _node).TryGetAsync(cancellationToken);

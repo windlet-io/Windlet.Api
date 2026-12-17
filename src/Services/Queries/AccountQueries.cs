@@ -64,7 +64,7 @@ public static class AccountQueries
     private const string DeviceSchema = """
         {
           "type": "object",
-          "description": "best-peer's get-hardware-state device, as the node reported it, with its availability",
+          "description": "windlet-node's get-hardware-state device, as the node reported it, with its availability",
           "properties": {
             "id": { "type": "string" }, "vendor": { "type": "string" }, "name": { "type": "string" },
             "memory": { "type": "object", "properties": { "total_bytes": { "type": "integer" }, "free_bytes": { "type": "integer" } } },

@@ -109,7 +109,7 @@ public class AccountSurfaceTests
             "an input in the account's own store has no size the platform knows: its total is null, never 0 (Windlet.Ui#288)");
     }
 
-    /// <summary>The order placed on the account's own node, which runs it to its end and tells each step as best-peer would.</summary>
+    /// <summary>The order placed on the account's own node, which runs it to its end and tells each step as windlet-node would.</summary>
     private async Task RunOnOwnNode(string id, TimeSpan? running = null, int exitCode = 0)
     {
         var (key, node, _) = _card;
@@ -120,7 +120,7 @@ public class AccountSurfaceTests
             var told = await peer.PostAsync($"{Surface}/commands", Testbed.Envelope("report-facts", "ReportFacts", new
             {
                 TenantId = _account, Node = node,
-                Facts = new[] { new { specversion = "1.0", id = Guid.NewGuid().ToString(), source = $"best-peer/{node}", type, time = DateTime.UtcNow.ToString("O"), correlationid = id, data } }
+                Facts = new[] { new { specversion = "1.0", id = Guid.NewGuid().ToString(), source = $"windlet-node/{node}", type, time = DateTime.UtcNow.ToString("O"), correlationid = id, data } }
             }));
             Assert.That(told.StatusCode, Is.EqualTo(HttpStatusCode.Created), await told.Content.ReadAsStringAsync());
         }

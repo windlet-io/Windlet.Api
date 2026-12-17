@@ -4,7 +4,7 @@ using Windlet.Contracts.Model.Platform;
 
 namespace Windlet.Services.Platform;
 
-/// <summary>A compute API an order's card needs (or a device offers), at a version or newer: best-peer's shape.</summary>
+/// <summary>A compute API an order's card needs (or a device offers), at a version or newer: windlet-node's shape.</summary>
 public sealed record Compute(string Api, string? Version = null);
 
 /// <summary>
@@ -87,6 +87,6 @@ public sealed class Menu
         return JsonSerializer.Deserialize<Menu>(File.ReadAllText(path), Json) ?? new Menu();
     }
 
-    /// <summary>The name shape a node (and a stack) has: best-peer's NAME_SHAPE (<c>\z</c>, since <c>$</c> also matches before a final newline).</summary>
+    /// <summary>The name shape a node (and a stack) has: windlet-node's NAME_SHAPE (<c>\z</c>, since <c>$</c> also matches before a final newline).</summary>
     public static readonly System.Text.RegularExpressions.Regex NameShape = new(@"^[a-z0-9][a-z0-9-]{0,63}\z", System.Text.RegularExpressions.RegexOptions.Compiled);
 }

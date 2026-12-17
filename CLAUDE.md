@@ -37,4 +37,4 @@ fakes is [`README.md`](README.md). In short:
   stream), and so is a job's output (`ILogsBus`, read back through `ITelemetryReader`). Keep the seams (`IDataReader`,
   `IEventFeed`, `IMessageSenderFactory`, `ICommandBus`, `IReadingsBus`, `ILogsBus`, `IKeyUseBus`, `ITelemetryReader`, `IAccountStore`,
   `IMarketStore`)
-  and the wire shapes the UI reads (snake_case, best-peer's where they match, no other account's node on an order).
+  and the wire shapes the UI reads (snake_case, windlet-node's where they match, no other account's node on an order).

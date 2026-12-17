@@ -6,7 +6,7 @@ using Windlet.Contracts.Model.Platform;
 namespace Windlet.Services.Platform;
 
 /// <summary>
-/// The wire shapes the UI and the agents read (Windlet.Ui's apiTypes, best-peer's where they match): snake_case, no
+/// The wire shapes the UI and the agents read (Windlet.Ui's apiTypes, windlet-node's where they match): snake_case, no
 /// other account's node on an order, the holder of a workload opaque to another account.
 /// </summary>
 public static class Views

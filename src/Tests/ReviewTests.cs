@@ -33,7 +33,7 @@ public class ReviewTests
 
     private static object Fact(string type, string order, string node, object data, string? id = null, DateTime? time = null) => new
     {
-        specversion = "1.0", id = id ?? Guid.NewGuid().ToString(), source = $"best-peer/{node}", type, time = (time ?? DateTime.UtcNow).ToString("O"), datacontenttype = "application/json",
+        specversion = "1.0", id = id ?? Guid.NewGuid().ToString(), source = $"windlet-node/{node}", type, time = (time ?? DateTime.UtcNow).ToString("O"), datacontenttype = "application/json",
         correlationid = order, data
     };
 
@@ -287,9 +287,9 @@ public class ReviewTests
         Assert.That((await Facts(node, a, "lab-a", Fact("JobStarted", orderId, "lab-a", new { job = orderId, order = orderId, peer = "lab-a" }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
         var platformOnly = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{a}/events?source=io.windlet.platform"));
         Assert.That(platformOnly.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("source").GetString()).Distinct().Single(), Is.EqualTo("io.windlet.platform"));
-        var nodeOnly = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{a}/events?source=best-peer/lab-a"));
+        var nodeOnly = await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{a}/events?source=windlet-node/lab-a"));
         Assert.That(nodeOnly.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("type").GetString()), Is.EqualTo(new[] { "JobStarted" }));
-        var streamed = await Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{a}/events/stream?source=best-peer/lab-a", events => events.Count >= 1, TimeSpan.FromSeconds(2), lastEventId: "0");
+        var streamed = await Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{a}/events/stream?source=windlet-node/lab-a", events => events.Count >= 1, TimeSpan.FromSeconds(2), lastEventId: "0");
         Assert.That(streamed.Select(e => e.Type()), Is.EqualTo(new[] { "JobStarted" }));
 
         var bounded = await Order(agent, a, deadline: 60.0);
@@ -341,7 +341,7 @@ public class ReviewTests
         Assert.That(forged.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), await forged.Content.ReadAsStringAsync());
         Assert.That((await Testbed.Json(forged)).GetProperty("error").GetProperty("message").GetString(), Does.Contain("source"));
 
-        var noId = await Facts(node, a, "lab-a", new { specversion = "1.0", source = "best-peer/lab-a", type = "ImagePulling", correlationid = orderId, data = new { job = orderId } });
+        var noId = await Facts(node, a, "lab-a", new { specversion = "1.0", source = "windlet-node/lab-a", type = "ImagePulling", correlationid = orderId, data = new { job = orderId } });
         Assert.That(noId.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a CloudEvent carries its id: the schema says so");
 
         Assert.That((await Facts(node, a, "lab-a", Fact("ImagePulling", orderId, "lab-a", new { job = orderId, peer = "lab-a", progress_pct = 0 }))).StatusCode, Is.EqualTo(HttpStatusCode.Created));
@@ -369,7 +369,7 @@ public class ReviewTests
     public async Task A_fact_with_an_empty_id_or_source_is_refused()
     {
         var (a, agent, node, orderId) = await PlacedOnOwnNode("lab-a");
-        foreach (var (id, source) in new[] { ("", "best-peer/lab-a"), (Guid.NewGuid().ToString(), "") })
+        foreach (var (id, source) in new[] { ("", "windlet-node/lab-a"), (Guid.NewGuid().ToString(), "") })
         {
             var refused = await Facts(node, a, "lab-a", new { specversion = "1.0", id, source, type = "JobStarted", correlationid = orderId, data = new { job = orderId } });
             Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), $"id '{id}', source '{source}'");

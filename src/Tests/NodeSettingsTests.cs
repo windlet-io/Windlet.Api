@@ -68,7 +68,7 @@ public class NodeSettingsTests
         Assert.That(NodeSettings.All, Has.Count.EqualTo(18));
         Assert.That(NodeSettings.All.Select(s => s.Key), Is.Unique);
         Assert.That(NodeSettings.All.Select(s => s.EnvOf(2)), Is.EqualTo(NodeSettings.All.Select(s => "WINDLET_" + s.Key)), "Windlet.Node's names");
-        Assert.That(NodeSettings.All.Select(s => s.EnvOf(3)), Is.EqualTo(NodeSettings.All.Select(s => "BEST_PEER_MEMBER_" + s.Key)), "best-peer member's names");
+        Assert.That(NodeSettings.All.Select(s => s.EnvOf(3)), Is.EqualTo(NodeSettings.All.Select(s => "WINDLET_NODE_MEMBER_" + s.Key)), "windlet-node member's names");
         Assert.That(NodeSettings.All.Select(s => s.Group).Distinct(), Is.EquivalentTo(NodeSettings.Groups));
         Assert.That(NodeSettings.All.Select(s => s.EnvOf(2)), Has.None.AnyOf("WINDLET_URL", "WINDLET_NODE_KEY", "WINDLET_REGISTRIES", "WINDLET_CLEARTEXT", "WINDLET_RELEASES", "WINDLET_RUNTIMES", "WINDLET_DISK_HELPER", "WINDLET_DATA"), "trust and bootstrap stay on the machine");
     }
@@ -142,14 +142,14 @@ public class NodeSettingsTests
     }
 
     [Test]
-    public async Task A_best_peer_member_is_answered_and_read_by_its_own_names_and_is_wanted_best_peers_latest_build()
+    public async Task A_windlet_node_member_is_answered_and_read_by_its_own_names_and_is_wanted_windlet_nodes_latest_build()
     {
         _factory.Releases.Wanted = new string('a', 40);
         _factory.Releases.MemberWanted = new string('b', 40);
         await Set("cpus", 8);
-        var told = await Answered(Said(new { BEST_PEER_MEMBER_CPUS = 4L, WINDLET_IMAGE_BOUND = 8 * GiB }, ["BEST_PEER_MEMBER_DISK_FLOOR"], [new { Name = "BEST_PEER_MEMBER_CPUS", Why = "this host has 4 cores" }]), NodeContract.Member);
-        Assert.That(told.GetProperty("settings").EnumerateObject().Select(s => (s.Name, s.Value.GetString())), Is.EqualTo(new[] { ("BEST_PEER_MEMBER_CPUS", "8") }));
-        Assert.That(told.GetProperty("wanted_build").GetString(), Is.EqualTo(new string('b', 40)), "a member is wanted best-peer's latest release, never a Windlet.Node build");
+        var told = await Answered(Said(new { WINDLET_NODE_MEMBER_CPUS = 4L, WINDLET_IMAGE_BOUND = 8 * GiB }, ["WINDLET_NODE_MEMBER_DISK_FLOOR"], [new { Name = "WINDLET_NODE_MEMBER_CPUS", Why = "this host has 4 cores" }]), NodeContract.Member);
+        Assert.That(told.GetProperty("settings").EnumerateObject().Select(s => (s.Name, s.Value.GetString())), Is.EqualTo(new[] { ("WINDLET_NODE_MEMBER_CPUS", "8") }));
+        Assert.That(told.GetProperty("wanted_build").GetString(), Is.EqualTo(new string('b', 40)), "a member is wanted windlet-node's latest release, never a Windlet.Node build");
         Assert.That(told.GetProperty("held").ValueKind, Is.EqualTo(JsonValueKind.Null), "contract 3 is served");
 
         var answer = await Settings();
@@ -161,7 +161,7 @@ public class NodeSettingsTests
         var refused = await Set("disk_floor_bytes", GiB);
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         var why = await refused.Content.ReadAsStringAsync();
-        Assert.That(why, Does.Contain("BEST_PEER_MEMBER_DISK_FLOOR in BEST_PEER_MEMBER_PINNED").And.Not.Contain("WINDLET_"));
+        Assert.That(why, Does.Contain("WINDLET_NODE_MEMBER_DISK_FLOOR in WINDLET_NODE_MEMBER_PINNED").And.Not.Match("WINDLET_(?!NODE_MEMBER)"));
     }
 
     [Test]

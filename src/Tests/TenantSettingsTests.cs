@@ -135,7 +135,7 @@ public class TenantSettingsTests
         using var agent = await Agent();
         var before = await Named(agent, "storage.own_store");
         Assert.That((before.GetProperty("value").GetString(), before.GetProperty("is_default").GetBoolean()), Is.EqualTo(("windlet", true)));
-        Assert.That(before.GetProperty("description").GetString(), Does.Contain("BEST_PEER_MEMBER_STORE_KEY_ID").And.Contain("azure-blob:").And.Contain("never sent to the platform"));
+        Assert.That(before.GetProperty("description").GetString(), Does.Contain("WINDLET_NODE_MEMBER_STORE_KEY_ID").And.Contain("azure-blob:").And.Contain("never sent to the platform"));
 
         var set = await Set(agent, " s3:https://S3.Example.com/team-models/runs/2026?region=eu-west-1 ", "storage.own_store");
         Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.Created), await set.Content.ReadAsStringAsync());
@@ -208,7 +208,7 @@ public class TenantSettingsTests
             ("local:Cam-01:/srv/team", "node's name"), ("local::/srv/team", "node's name"), ("local:cam-01", "node's name"),
             ("local:cam-01:srv/team", "absolute"), ("local:cam-01:/", "absolute"), ("local:cam-01:/srv/team/", "absolute"), ("local:cam-01:/srv/../etc", "never . or .."),
             ("local:cam-01:/srv//team", "absolute"), ("local:cam-01:/etc/team", "/etc is the system's own"), ("local:cam-01:/home/me/runs", "/home is the system's own"),
-            ("local:cam-01:/var/lib/best-peer-member", "/var is the system's own"), ("local:cam-01\n:/srv/team", "node's name"), ("local:cam-01:/srv\n/team", "absolute"),
+            ("local:cam-01:/var/lib/windlet-node-member", "/var is the system's own"), ("local:cam-01\n:/srv/team", "node's name"), ("local:cam-01:/srv\n/team", "absolute"),
         })
         {
             var (store, refused) = Windlet.Services.Storage.OwnStore.Parse(value);

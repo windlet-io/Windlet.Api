@@ -121,7 +121,7 @@ def up(tenant, name, node_id, key, offers):
 
 
 def fact(kind, order, name, data=None):
-    return {"specversion": "1.0", "id": str(uuid.uuid4()), "source": f"best-peer/{name}", "type": kind,
+    return {"specversion": "1.0", "id": str(uuid.uuid4()), "source": f"windlet-node/{name}", "type": kind,
             "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "datacontenttype": "application/json",
             "correlationid": order, "data": {"job": order, "order": order, **(data or {})}}
 
@@ -225,7 +225,7 @@ if (data["name"], data["bytes"], data["sha256"], data["key"]) != ("clip-1.bin", 
     fail(f"ResultLanded says the wrong thing: {data}")
 signature = url.split("?")[1] if "?" in url else url
 for place, text in (("the event", json.dumps(told[0])), ("the read model", json.dumps(order_doc(owner, order)))):
-    if signature in text or "X-Amz" in text or "http" in text.replace("best-peer", ""):
+    if signature in text or "X-Amz" in text or "http" in text.replace("windlet-node", ""):
         fail(f"a signed url is on {place}: {text[:400]}")
 print("ok: ResultLanded says its name, bytes, sha256 and key, and no url is on the event or in the read model")
 

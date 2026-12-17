@@ -56,7 +56,7 @@ public class FleetTests
     }
 
     private static string TokenIn(JsonElement answer) =>
-        Regex.Match(answer.GetProperty("startup_script").GetString()!, "BEST_PEER_MEMBER_ONBOARDING_TOKEN=(\\S+)").Groups[1].Value;
+        Regex.Match(answer.GetProperty("startup_script").GetString()!, "WINDLET_NODE_MEMBER_ONBOARDING_TOKEN=(\\S+)").Groups[1].Value;
 
     private Task<HttpResponseMessage> Claim(string token, string key, string node = "verda-a100-1", string account = Fleet) =>
         _factory.CreateClient().PostAsJsonAsync(NodeOnboarding.ClaimPath, new { account, node, token, key_hash = Keys.Sha256Hex(key) });
@@ -87,8 +87,8 @@ public class FleetTests
         Assert.Multiple(() =>
         {
             Assert.That(answer.GetProperty("node").GetString(), Is.EqualTo("verda-a100-1"));
-            Assert.That(script, Does.Contain("memory=$(( machine - 8 ))").And.Contain("echo \"BEST_PEER_MEMBER_JOB_MEMORY=$memory\"G >> /etc/best-peer-member/env"), "a fleet machine's jobs share its memory less the reserve, not half");
-            Assert.That(script, Does.Contain("BEST_PEER_MEMBER_ACCOUNT=fleet-001").And.Contain("BEST_PEER_MEMBER_NODE=verda-a100-1").And.Contain("BEST_PEER_MEMBER_DOOR=http://localhost").And.Contain("/etc/best-peer-member/env").And.Contain("BEST_PEER_MEMBER_DATA=/var/lib/best-peer-member").And.Contain($"BEST_PEER_MEMBER_RELEASES={NodeOnboarding.Releases}").And.Not.Contain("WINDLET_").And.Contain($"{NodeOnboarding.Installer} -o \"$installer\"").And.Contain("sh \"$installer\""), "a download that fails ends the script, never an empty install");
+            Assert.That(script, Does.Contain("memory=$(( machine - 8 ))").And.Contain("echo \"WINDLET_NODE_MEMBER_JOB_MEMORY=$memory\"G >> /etc/windlet-node-member/env"), "a fleet machine's jobs share its memory less the reserve, not half");
+            Assert.That(script, Does.Contain("WINDLET_NODE_MEMBER_ACCOUNT=fleet-001").And.Contain("WINDLET_NODE_MEMBER_NODE=verda-a100-1").And.Contain("WINDLET_NODE_MEMBER_DOOR=http://localhost").And.Contain("/etc/windlet-node-member/env").And.Contain("WINDLET_NODE_MEMBER_DATA=/var/lib/windlet-node-member").And.Contain($"WINDLET_NODE_MEMBER_RELEASES={NodeOnboarding.Releases}").And.Not.Match("WINDLET_(?!NODE_MEMBER)").And.Contain($"{NodeOnboarding.Installer} -o \"$installer\"").And.Contain("sh \"$installer\""), "a download that fails ends the script, never an empty install");
             Assert.That(answer.GetProperty("note").GetString(), Does.Contain(NodeOnboarding.Installer).And.Contain("NVIDIA"), "the note says what the machine needs and where the node comes from");
             Assert.That(File.ReadAllText(Path.Combine(Testbed.SrcDir(), "Api", "Schemas", "onboard-node", "1.0", "schema.json")), Does.Contain(NodeOnboarding.Installer), "the schema names the same installer");
             var said = new[] { File.ReadAllText(Path.Combine(Testbed.SrcDir(), "Api", "Schemas", "onboard-node", "1.0", "schema.json")), NodeOnboarding.Needs,

@@ -2,7 +2,7 @@
 opened, closed and retired from the admin lane, over Windlet.Market, Windlet.Synchroniser and the telemetry, no account.
 
 The administrator's commands are sent with the platform's dev credential, the one thing here that stands in for them. The lane
-plays the machine: it claims the onboarding with the startup script's token and the hash of a key it made, as best-peer member
+plays the machine: it claims the onboarding with the startup script's token and the hash of a key it made, as windlet-node member
 does, reports one reading with that key (market-pm marks it up), hears its next reading on the admin lane's stream under an administrator's own key, since the dev credential opens no stream (Windlet.Ui#50), finds no get-speed-test (Windlet.Ui#234) and reports its link's
 speed and a download rate as an older build still sends it, which get-fleet-node shows with its free disk and its image bound (Windlet.Ui#84, Windlet.Ui#62: both kept by the telemetry and read back from its index), and is refused once the node is retired (market-pm marks it
 lost at once, since it holds no key). Every answer comes from the stores, never
@@ -237,9 +237,9 @@ atexit.register(cleanup)
 # 1. Onboarded: the 201 answers the machine's startup script once, the token in it alone; the store keeps the token's hash.
 answer = command("onboard-node", "OnboardNode", {"Name": NAME})
 script = ((answer or {}).get("answer") or {}).get("startup_script", "") if isinstance(answer, dict) else ""
-match = re.search(r"^BEST_PEER_MEMBER_ONBOARDING_TOKEN=(\S+)$", script, re.M)
-if not match or f"BEST_PEER_MEMBER_ACCOUNT={FLEET}" not in script or f"BEST_PEER_MEMBER_NODE={NAME}" not in script \
-        or "/etc/best-peer-member/env" not in script or not re.search(r'^curl -fsSL --retry 5 --retry-connrefused https://\S+/install-member\.sh -o "\$installer"$', script, re.M):
+match = re.search(r"^WINDLET_NODE_MEMBER_ONBOARDING_TOKEN=(\S+)$", script, re.M)
+if not match or f"WINDLET_NODE_MEMBER_ACCOUNT={FLEET}" not in script or f"WINDLET_NODE_MEMBER_NODE={NAME}" not in script \
+        or "/etc/windlet-node-member/env" not in script or not re.search(r'^curl -fsSL --retry 5 --retry-connrefused https://\S+/install-member\.sh -o "\$installer"$', script, re.M):
     fail("onboard-node did not answer a startup script with the token, the fleet's account and the node, that installs the node")
 token = match.group(1)
 nodes.update(node_id for node_id, _ in node_documents({"term": {"name.keyword": NAME}}) or [])

@@ -14,7 +14,7 @@
 ## 1. Intake — a request becomes an issue before it becomes code
 
 - Requests arrive from the owner, from a builder of another repository (what a page needs served, what a query needs
-  recorded, a change to the node's contract), from best-peer (a release of the crates the node is built on) and from
+  recorded, a change to the node's contract), from windlet-node (a release of the crates the node is built on) and from
   people and agents on windlet.io. Ambiguity is resolved by reading the live system (windlet.io, the pod logs, the
   stored event), the spec and the code, never by guessing.
 - Work is a slice of an epic, or an issue filed next to it on the same board, with the problem, the outcome from the
@@ -143,10 +143,10 @@
   api, market-pm, gateway, ui, ui-admin), then one pull request on DotQuant.Iac, on git.dotquant.io, moving
   `upcloud/windlet/<component>/base/deployment.yaml` to it (branch `update-windlet-<component>-image-<sha>`, Windlet.Ui.Admin's `update-windlet-admin-ui-image-<sha>`).
   `deploy-prod.sh` runs it for a component whose pull request is not there yet.
-  The node has no image: it is best-peer member, released by behavioralstate/best-peer (its SDLC.md, a release is a tag),
+  The node has no image: it is windlet-node member, released by windlet-io/Windlet.Node (its SDLC.md, a release is a tag),
   and `onboard-node`'s script installs it with that release's `install-member.sh`; windlet.io wants a member on the build
   the release's `latest` names. Windlet.Node is deprecated and its repository archived (Windlet.Ui#282): the hosts that
-  still run it keep their build until they move to best-peer member.
+  still run it keep their build until they move to windlet-node member.
 - **The deploy follows at once**: `bash testbed/deploy-prod.sh <component> ...`, in the §3 order, by a maintainer with
   merge rights on DotQuant.Iac, deploy-local's setup (a Forgejo token in `~/.forgejo/token`, Docker signed in to
   git.dotquant.io) and the cluster's kube context. It finds each pull request (`C:/code/deploy-local/forgejo_pr.py`), or

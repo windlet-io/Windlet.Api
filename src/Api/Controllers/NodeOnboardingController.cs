@@ -39,7 +39,7 @@ public class NodeOnboardingController(
     {
         Response.Headers.CacheControl = "no-store";
         if (claim is null || string.IsNullOrWhiteSpace(claim.Node) || string.IsNullOrWhiteSpace(claim.Token))
-            return BadRequest(BestError.From("INVALID_REQUEST", "Send account, node, token and key_hash as the startup script set them: BEST_PEER_MEMBER_ACCOUNT, BEST_PEER_MEMBER_NODE, BEST_PEER_MEMBER_ONBOARDING_TOKEN, and the SHA-256 hex of the key the node made."));
+            return BadRequest(BestError.From("INVALID_REQUEST", "Send account, node, token and key_hash as the startup script set them: WINDLET_NODE_MEMBER_ACCOUNT, WINDLET_NODE_MEMBER_NODE, WINDLET_NODE_MEMBER_ONBOARDING_TOKEN, and the SHA-256 hex of the key the node made."));
         if (claim.KeyHash is not { Length: 64 } keyHash || !keyHash.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
             return BadRequest(BestError.From("INVALID_REQUEST", "key_hash: the SHA-256 of the node's own key, 64 lowercase hex characters; never the key."));
         if (claim.Account is not { Length: > 0 and <= 64 } account) return Refused();
