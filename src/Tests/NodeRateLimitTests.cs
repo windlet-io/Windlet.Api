@@ -98,7 +98,8 @@ public class NodeRateLimitTests
     }
 
     [TestCase(AuthTypes.Session, "this person's pages")]
-    [TestCase(AuthTypes.AdminSession, "this person's pages")]
+    [TestCase(AuthTypes.AdminSession, "this administrator's credential")]
+    [TestCase(AuthTypes.AdminKey, "this administrator's credential")]
     [TestCase(AuthTypes.ApiKey, "this account's agent keys")]
     [TestCase(AuthTypes.BestToken, "this account's agent keys")]
     [TestCase(AuthTypes.NodeKey, "this node's key")]
