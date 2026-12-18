@@ -245,7 +245,7 @@ public class Program
                     ? (int)retryAfter.TotalSeconds + 1
                     : settings.RateLimit.GlobalWindowSeconds;
                 ctx.HttpContext.Response.Headers.RetryAfter = wait.ToString();
-                await ctx.HttpContext.Response.WriteAsJsonAsync(BestError.From("RATE_LIMITED", $"Too many requests. Wait {wait} seconds, then ask again, and pace what follows (a batch rather than one ask an item, where a query takes one)."), ct);
+                await ctx.HttpContext.Response.WriteAsJsonAsync(BestError.From("RATE_LIMITED", $"Too many requests from {(NodeAwareRateLimiter.CallerOf(ctx.HttpContext.User) == "pages" ? "this person's pages" : "this account's agent keys")}, which have a budget of their own. Wait {wait} seconds, then ask again, and pace what follows (a batch rather than one ask an item, where a query takes one; an order followed on the event stream filtered to its id, never read again on a timer)."), ct);
             };
         });
 

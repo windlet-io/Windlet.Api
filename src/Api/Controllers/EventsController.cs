@@ -71,8 +71,9 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, Live
         var events = subscription.Events;
         // Telemetry beside the facts, never for a node's credential: the menu; on the admin lane every node's readings and every
         // order's inputs being fetched; on an account's its own orders' inputs being fetched and their devices' readings. It has
-        // no id, so the place a reconnect resumes from stays the facts'; and no correlation, so a stream filtered to one has none.
-        using var listener = node is null && correlation is null ? live.Listen(OnAdminLane, tenantId, OnAdminLane ? null : CommandSenders.AccountOf(User)) : null;
+        // no id, so the place a reconnect resumes from stays the facts'. A stream filtered to one order carries that order's own
+        // telemetry alone (its logs, readings, inputs being fetched), so following an order is one stream and no re-read.
+        using var listener = node is null ? live.Listen(OnAdminLane, tenantId, OnAdminLane ? null : CommandSenders.AccountOf(User)) : null;
         var telemetry = listener?.Envelopes;
         var last = after?.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var due = DateTime.UtcNow + KeepAlive;
@@ -97,6 +98,7 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, Live
                     while (DateTime.UtcNow < due && telemetry!.TryRead(out var envelope))
                     {
                         if (!BestEvents.Passes(envelope, types, null)) continue;
+                        if (correlation is not null && !string.Equals(BestEvents.OrderOf(envelope), correlation, StringComparison.OrdinalIgnoreCase)) continue;
                         if (wantedSource is not null && !string.Equals(BestEvents.Text(envelope, "source"), wantedSource, StringComparison.Ordinal)) continue;
                         await Write($"data: {envelope.ToJsonString()}\n\n", ct);
                     }

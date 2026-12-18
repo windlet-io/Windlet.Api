@@ -71,5 +71,8 @@ public static class BestEvents
     /// <summary>Whether an event is kept to the addressed node's credential: a copy about another account's order, which the account's other credentials never read.</summary>
     public static bool NodeOnly(JsonObject envelope) => Text(envelope, AudienceAttribute) == NodeAudience;
 
+    /// <summary>The order a telemetry envelope is about, from its data; null for one about no order (the menu, a node's readings).</summary>
+    public static string? OrderOf(JsonObject envelope) => envelope["data"] is JsonObject data ? Text(data, "order") : null;
+
     public static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
 }

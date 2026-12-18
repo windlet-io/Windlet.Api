@@ -7,7 +7,8 @@ namespace Windlet.Api.Middleware;
 
 /// <summary>
 /// The host's global limiter, per CALLER: the platform credential its own bucket; a node by its own key, and all of its account's
-/// nodes together again; else the account when the request proves one, else the address. A node talks every few seconds (readings
+/// nodes together again; else the account when the request proves one, its person's pages apart from its agents' keys, so an agent
+/// reading too often never blanks its person's pages (Windlet.Ui#13); else the address. A node talks every few seconds (readings
 /// every 5, logs every 2 while a job writes, its facts), so it counts apart from its siblings and from its account's people and
 /// agents, and more nodes never mean an unbounded account. A node's buckets are token buckets refilled one permit each window/limit,
 /// so a refused node is told when its next permit comes (a sliding window frees a burst only a whole window later). Neither of a node's buckets spends on what the other refuses: under one lock, its own is looked
@@ -40,7 +41,7 @@ public sealed class NodeAwareRateLimiter : PartitionedRateLimiter<HttpContext>
             if (NodeOf(ctx.User) is { } node)
                 return RateLimitPartition.GetTokenBucketLimiter($"node:{node.Id}", _ => Bucket(rl.NodePermitLimit));
             var account = ctx.User.FindFirst("TenantId")?.Value;
-            return RateLimitPartition.GetSlidingWindowLimiter(account is { Length: > 0 } ? $"tenant:{account}" : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            return RateLimitPartition.GetSlidingWindowLimiter(account is { Length: > 0 } ? $"tenant:{account}/{CallerOf(ctx.User)}" : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.GlobalPermitLimit, Window = window, SegmentsPerWindow = Segments });
         });
         _accountNodes = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
@@ -54,6 +55,10 @@ public sealed class NodeAwareRateLimiter : PartitionedRateLimiter<HttpContext>
         user.HasClaim("AuthType", AuthTypes.NodeKey) && user.FindFirst("NodeId")?.Value is { Length: > 0 } id && user.FindFirst("TenantId")?.Value is { Length: > 0 } account
             ? (id, account)
             : null;
+
+    /// <summary>Whose budget an account's request spends: its person's pages (a session) or its agents' keys together.</summary>
+    public static string CallerOf(ClaimsPrincipal user) =>
+        user.HasClaim("AuthType", AuthTypes.Session) || user.HasClaim("AuthType", AuthTypes.AdminSession) ? "pages" : "agents";
 
     /// <summary>The caller's own bucket.</summary>
     public override RateLimiterStatistics? GetStatistics(HttpContext resource) => _perCaller.GetStatistics(resource);

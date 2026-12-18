@@ -165,6 +165,22 @@ public class JobLogsTests
     }
 
     [Test]
+    public async Task A_stream_filtered_to_an_order_hears_its_lines_and_one_filtered_to_another_order_none()
+    {
+        var mine = Testbed.ReadStreamAsync(_agent, $"/api/best/tenants/{_renter}/events/stream?correlationId={_order}", e => e.Any(x => x.Type() == LiveTelemetry.OrderLogsType), TimeSpan.FromSeconds(8), telemetry: true);
+        var other = Testbed.ReadStreamAsync(_agent, $"/api/best/tenants/{_renter}/events/stream?correlationId={Guid.NewGuid()}", _ => false, TimeSpan.FromSeconds(3), telemetry: true);
+        await Task.Delay(300);
+
+        Assert.That((await Report(new { Order = _order, Chunks = new[] { Chunk(0, "one\n") } })).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var told = await mine;
+        Assert.That(told.Where(e => e.Type() == LiveTelemetry.OrderLogsType).Select(e => e.Data.GetProperty("data").GetProperty("order").GetString()), Is.EqualTo(new[] { _order }),
+            "following one order is one stream: its lines come on it, no get-job-logs on a timer");
+        Assert.That(told.Select(e => e.Type()), Has.None.EqualTo(LiveTelemetry.MenuType), "nothing that is not about the order");
+        Assert.That(await other, Is.Empty, "another order's stream hears none of it");
+    }
+
+    [Test]
     public void A_report_sent_again_tells_none_of_its_lines_twice_and_a_stream_far_behind_is_told_only_the_highest_seq_it_missed()
     {
         var live = new LiveTelemetry();

@@ -81,6 +81,23 @@ public class NodeRateLimitTests
     }
 
     [Test]
+    public async Task An_agent_past_its_allowance_never_blanks_its_persons_pages_and_is_told_whose_budget_it_spent()
+    {
+        using var limited = Limited(node: 100, accountNodes: 100, global: 4, write: 100);
+        var account = Guid.NewGuid().ToString();
+        using var agent = limited.WithKey(await Testbed.KeyFor(limited, account));
+        using var person = limited.WithSession(account);
+
+        HttpResponseMessage? refused = null;
+        for (var i = 0; i < 10 && refused is null; i++)
+            if (await agent.GetAsync($"/api/best/tenants/{account}/queries/get-orders") is { StatusCode: HttpStatusCode.TooManyRequests } r) refused = r;
+        Assert.That(refused, Is.Not.Null, "the agent reads past its allowance");
+        Assert.That(await refused!.Content.ReadAsStringAsync(), Does.Contain("this account's agent keys").And.Contain("event stream"), "the refusal says whose budget it was and how to follow instead");
+        for (var i = 0; i < 3; i++)
+            Assert.That((await person.GetAsync($"/api/best/tenants/{account}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "the person's pages have their own (Windlet.Ui#13)");
+    }
+
+    [Test]
     public async Task A_node_the_accounts_node_allowance_refuses_keeps_its_own_for_when_the_account_frees()
     {
         using var limited = Limited(node: 3, accountNodes: 5);
