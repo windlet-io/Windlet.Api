@@ -214,7 +214,7 @@ credential does, the platform's own included, and every account route refuses `a
 are open per administrator, session and agent together; a session's stream closes when its sign-in ends, and an
 agent's when its key is revoked. A reading is never a fact on it: every node's readings come on the stream as telemetry,
 `NodeReadings` (as `get-fleet-node` shows them, at most once a second a node), with no id and never in `/events`, beside the
-menu (`Menu`, as on an account's stream) and the inputs being fetched (`InputsFetching`, as on the account's, naming no account),
+menu (`Menu`, as on an account's stream) and the pulls, the inputs being fetched and the orders being set up (`PullProgress`, `InputsFetching` and `JobStarting`, as on the account's, naming no account),
 and the platform's own new log lines (`PlatformLogs`, Windlet.Ui#161): what its services and nodes logged, each line as
 `list-log-lines` answers it, as the log collector sends them to the log store. The collector publishes a copy to the
 broker's direct exchange `windlet-platform-logs` (`PlatformLogsExchange`, routing key `otlp_logs`, OTLP JSON), which the API

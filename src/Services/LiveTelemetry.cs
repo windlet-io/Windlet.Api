@@ -38,7 +38,7 @@ public sealed class LiveTelemetry
     public const string StartingType = "JobStarting";
     public const string StartingDescribed = "JobStarting (telemetry, no id, told with its node's readings once an order's image is there and until its job starts, while its inputs are not being fetched: order, attempt, step (disk: its disk is being made; network: its closed network; container: its container and card) and seconds (how long that step has taken so far); at most once a second an order; its end is JobStarted or the order's JobFailed)";
     public const string WaitingType = "JobWaiting";
-    public const string WaitingDescribed = "JobWaiting (telemetry, no id, told when what a queued order waits for changes, also once a node gave it back and it is queued again: order, attempt, waits_for and gives_up_at, as get-order answers them; waits_for [] is an order a node could take now; its end is JobPlaced or the order's JobFailed)";
+    public const string WaitingDescribed = "JobWaiting (telemetry, no id, told when what a queued order waits for changes, also once a node gave it back and it is queued again: order, attempt, waits_for and gives_up_at, as get-order answers them; waits_for [] is an order a node could take now; told of the orders get-workloads lists; its end is JobPlaced or the order's JobFailed)";
     public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time it changes: the account's own cards (own_models), what each has free (devices_free, short_of, disk_most_bytes), or charged (Windlet.Ui#188, Windlet.Ui#234))";
     public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, download_bytes_per_second, download_measured_at, link_mbps, observed_at; at most once a second a node)";
     public const string OrderLogsType = "OrderLogs";
@@ -422,7 +422,7 @@ public sealed class LiveTelemetry
         lock (_gate) return _listeners.Count(l => OwnStream(l) && l.Account == account);
     }
 
-    /// <summary>The accounts whose streams listen on this host: whose queued orders' waits are read for JobWaiting.</summary>
+    /// <summary>The accounts whose streams listen on this host: whose queued orders' waits may be read for JobWaiting.</summary>
     public IReadOnlyList<string> Accounts()
     {
         lock (_gate) return _listeners.Where(OwnStream).Select(l => l.Account!).Distinct(StringComparer.Ordinal).ToList();
@@ -437,6 +437,8 @@ public sealed class LiveTelemetry
     {
         lock (_gate)
         {
+            // Its last stream may have gone while the orders were read: what nobody heard is never kept as told.
+            if (!_listeners.Any(l => OwnStream(l) && l.Account == account)) return;
             var was = _waitsTold.GetValueOrDefault(account) ?? [];
             var told = new Dictionary<(string, int), string>();
             foreach (var o in queued)

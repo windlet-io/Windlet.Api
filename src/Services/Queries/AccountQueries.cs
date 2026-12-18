@@ -147,6 +147,9 @@ public static class AccountQueries
         catch (OperationCanceledException) { return null; }
     }
 
+    /// <summary>The most live orders of an account get-workloads lists, the newest: those whose waits its stream tells too.</summary>
+    internal const int MostWorkloads = 500;
+
     /// <summary>
     /// What each queued order waits for (Windlet.Ui#153, <see cref="Placement.WaitsFor"/>), by its id; the market read only when one is queued.
     /// Null when the market could not be read.
@@ -312,7 +315,7 @@ public static class AccountQueries
                 """,
             Execute: async (tenant, _) =>
             {
-                var (read, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: true, 500);
+                var (read, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: true, MostWorkloads);
                 if (!read) return Unreadable();
                 var waits = await WaitsAsync(market, orders);
                 var keep = await KeepOf(reader, tenant);

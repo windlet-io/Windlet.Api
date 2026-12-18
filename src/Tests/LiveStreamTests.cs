@@ -554,6 +554,30 @@ public class LiveStreamTests
         live.TellWaiting(Mine, [(O, 3, ["booked"], Now)], Now);
         Assert.That(Heard(mine), Is.EqualTo(new[] { (2, "booked"), (2, ""), (3, "booked") }));
         Assert.That(Heard(other).Concat(Heard(admin)), Is.Empty, "its account's alone");
+
+        mine.Dispose();
+        live.TellWaiting(Mine, [(O, 3, ["image"], Now)], Now);
+        using var later = live.Listen(admin: false, account: Mine);
+        live.TellWaiting(Mine, [(O, 3, ["image"], Now)], Now);
+        Assert.That(Heard(later), Is.EqualTo(new[] { (3, "image") }), "what came while nobody listened is not kept as told");
+    }
+
+    [Test]
+    public async Task The_waits_of_an_account_are_read_again_for_its_own_facts_and_readings_and_never_for_anothers()
+    {
+        var (_, _, agent, account) = await UpAsync("lab-q", _ => false, TimeSpan.FromSeconds(1));
+        var live = _factory.Services.GetRequiredService<LiveTelemetry>();
+        await Testbed.Until(() => live.Listening(account) == 0);
+        await Task.Delay(LiveTelemetryFeeder.Confirm);
+        _ = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream", _ => false, Patience, telemetry: true);
+        await Testbed.Until(() => live.Listening(account) == 1);
+        int Reads() => _factory.Market.QueuedRead.Count(a => a == account);
+        var before = Reads();
+        _factory.Events.Tell(AdminFeed.Tenant, "JobQueued", new JsonObject { ["order"] = O, ["account"] = "another" }, O);
+        await Task.Delay(LiveTelemetryFeeder.Gather * 4);
+        Assert.That(Reads(), Is.EqualTo(before), "another account's fact moves nothing of this one's orders");
+        _factory.Events.Tell(AdminFeed.Tenant, "JobQueued", new JsonObject { ["order"] = O, ["account"] = account }, O);
+        await Testbed.Until(() => Reads() > before);
     }
 
     [Test]

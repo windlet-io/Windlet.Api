@@ -29,7 +29,7 @@ from e2e_support import API, ES, INDEX, LOGS_STREAM, MARKET_QUEUE, PLATFORM, PLA
 
 last_ms = 0
 NODE = "e2e-order-live"
-NODE_VIEW = {"node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "settings_said", "image_bound_bytes", "image_room_bytes", "download_bytes_per_second", "download_measured_at", "free_disk_bytes"}
+NODE_VIEW = {"node", "driver", "build", "wanted_build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "settings_said", "image_bound_bytes", "image_room_bytes", "download_bytes_per_second", "download_measured_at", "free_disk_bytes"}
 MODEL = "NVIDIA A100 80GB PCIe"
 DEVICE = "GPU-e2e-ol-0"
 POINT = {"order", "at", "utilisation_pct", "memory_used_bytes", "memory_total_bytes", "power_w", "temperature_c"}

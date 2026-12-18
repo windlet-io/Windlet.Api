@@ -45,6 +45,8 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     /// <summary>The accounts the facts since the last read concern (Windlet.Ui#242), and whether one named none, or facts may have been missed: then everyone listening is read.</summary>
     private readonly HashSet<string> _concerned = new(StringComparer.Ordinal);
     private bool _everyone;
+    /// <summary>The accounts a reading moved since their waits were last read, or whose waits could not be read: with those concerned, whose queued orders are read.</summary>
+    private readonly HashSet<string> _waited = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Offer, long? FreeDisk)> _offers = new(StringComparer.Ordinal);
     private volatile IReadOnlyDictionary<string, long> _held = new Dictionary<string, long>();
     private volatile IReadOnlyDictionary<string, IReadOnlyList<Order>> _running = new Dictionary<string, IReadOnlyList<Order>>();
@@ -85,7 +87,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                         _menu = shown;
                         live.TellMenu(answer, clock.GetUtcNow().UtcDateTime, mine);
                         ForgetNodes(clock.GetUtcNow().UtcDateTime);
-                        var waitsTold = await TellWaitsAsync();
+                        var waitsTold = await TellWaitsAsync(concerned, everyone);
                         if (!await TellWorkspacesAsync(concerned, everyone) || !waitsTold)
                         {
                             Concern(concerned, everyone);
@@ -138,8 +140,8 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 live.TellStarting(r, clock.GetUtcNow().UtcDateTime);
                 if (_running.TryGetValue(r.NodeId, out var running)) live.TellOrderReadings(r, running, clock.GetUtcNow().UtcDateTime);
                 if (!Offers(r)) continue;
-                Again(Settle, ct);
-                Again(Confirm, ct);
+                Again(Settle, ct, r.TenantId);
+                Again(Confirm, ct, r.TenantId);
             }
         });
     }
@@ -267,30 +269,40 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
     }
 
     /// <summary>
-    /// Tells each account listening on this host what its queued orders wait for (windlet-io/Windlet.Ui#38), as get-order answers it: read with the
-    /// menu, since what moves one moves the other. False when a read failed, so it is read again.
+    /// Tells the accounts listening on this host what their queued orders wait for (windlet-io/Windlet.Ui#38), as get-order answers it: those
+    /// the facts concern and those whose own node's readings moved, since an account's orders wait for its own nodes alone. False when a
+    /// read failed, so it is read again.
     /// </summary>
-    private async Task<bool> TellWaitsAsync()
+    private async Task<bool> TellWaitsAsync(IReadOnlyCollection<string> concerned, bool everyone)
     {
-        var whole = true;
-        foreach (var account in live.Accounts())
+        HashSet<string> moved;
+        lock (_waited)
         {
-            var (read, orders) = await market.TryGetOrdersAsync(account, OrderPhases.Queued, liveOnly: true, MostWaits);
+            moved = new HashSet<string>(_waited.Concat(concerned), StringComparer.Ordinal);
+            _waited.Clear();
+        }
+        var whole = true;
+        foreach (var account in live.Accounts().Where(a => everyone || moved.Contains(a)))
+        {
+            var (read, orders) = await market.TryGetOrdersAsync(account, OrderPhases.Queued, liveOnly: true, AccountQueries.MostWorkloads);
             var waits = read ? await AccountQueries.WaitsAsync(market, orders) : null;
-            if (waits is null)
+            var queued = orders.Where(Views.Waiting).ToList();
+            var bound = waits is null || queued.Count == 0 ? null : await AccountQueries.QueueWaitOf(accounts.TryGetPlatformSettingsAsync);
+            if (waits is null || (queued.Count > 0 && bound is null))
             {
+                Waited(account);
                 whole = false;
                 continue;
             }
-            var queued = orders.Where(Views.Waiting).ToList();
-            var bound = queued.Count == 0 ? null : await AccountQueries.QueueWaitOf(accounts.TryGetPlatformSettingsAsync);
             live.TellWaiting(account, [.. queued.Select(o => (o.Id, o.Attempt, waits[o.Id], Views.GivesUpAt(o, bound)))], clock.GetUtcNow().UtcDateTime);
         }
         return whole;
     }
 
-    /// <summary>The most queued orders of one account whose waits are told: its newest.</summary>
-    private const int MostWaits = 200;
+    private void Waited(string account)
+    {
+        lock (_waited) _waited.Add(account);
+    }
 
     /// <summary>Marks the menu moved; a fact asks for the platform index to be refreshed before the read, <see cref="RefreshTries"/> times at most.</summary>
     private void Moved(bool fact = false)
@@ -299,9 +311,13 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         _moved.Writer.TryWrite(true);
     }
 
-    /// <summary>Marks the menu moved once more after a while.</summary>
-    private void Again(TimeSpan after, CancellationToken ct) =>
-        _ = Task.Delay(after, clock, ct).ContinueWith(_ => Moved(), ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+    /// <summary>Marks the menu moved once more after a while, and with it the waits of the account whose node's readings moved it.</summary>
+    private void Again(TimeSpan after, CancellationToken ct, string? account = null) =>
+        _ = Task.Delay(after, clock, ct).ContinueWith(_ =>
+        {
+            if (account is not null) Waited(account);
+            Moved();
+        }, ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
 
     /// <summary>
     /// Whether a node's readings change what its account's own_models says since its last (Windlet.Ui#171): what the menu is read from, and

@@ -535,9 +535,15 @@ public sealed class FakeMarket : IMarketStore, IReadingsBus, IReadingsFeed
 
     public Task<(bool Success, Order? Order)> TryGetOrderAsync(string orderId) => Read(() => Copy(_orders.GetValueOrDefault(orderId)), null);
 
-    public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetOrdersAsync(string tenantId, string? phase, bool liveOnly, int limit) =>
-        Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.AccountId == tenantId && (phase is null || o.Phase == phase) && (!liveOnly || o.IsLive))
+    /// <summary>The accounts whose queued orders were read alone, as the streams' waits are: one entry a read.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<string> QueuedRead { get; } = new();
+
+    public Task<(bool Success, IReadOnlyList<Order> Orders)> TryGetOrdersAsync(string tenantId, string? phase, bool liveOnly, int limit)
+    {
+        if (phase == OrderPhases.Queued) QueuedRead.Enqueue(tenantId);
+        return Read<IReadOnlyList<Order>>(() => _ordersInOrder.Where(o => o.AccountId == tenantId && (phase is null || o.Phase == phase) && (!liveOnly || o.IsLive))
             .Reverse().Take(limit).Select(o => Copy(o)!).ToList(), []);
+    }
 
     public Task<(bool Success, long Live, long Queued)> TryCountLiveOrdersAsync(string tenantId)
     {
