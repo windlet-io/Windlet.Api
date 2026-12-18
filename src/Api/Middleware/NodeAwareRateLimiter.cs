@@ -42,7 +42,8 @@ public sealed class NodeAwareRateLimiter : PartitionedRateLimiter<HttpContext>
             if (NodeOf(ctx.User) is { } node)
                 return RateLimitPartition.GetTokenBucketLimiter($"node:{node.Id}", _ => Bucket(rl.NodePermitLimit));
             var account = ctx.User.FindFirst("TenantId")?.Value;
-            return RateLimitPartition.GetSlidingWindowLimiter(account is { Length: > 0 } ? $"tenant:{account}/{CallerOf(ctx.User)}" : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            var admin = AdminLane.IsAdmin(ctx.User) ? AdminLane.AdminIdOf(ctx.User) : null;
+            return RateLimitPartition.GetSlidingWindowLimiter(account is { Length: > 0 } ? $"tenant:{account}/{CallerOf(ctx.User)}" : admin is not null ? $"admin:{admin}" : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.GlobalPermitLimit, Window = window, SegmentsPerWindow = Segments });
         });
         _accountNodes = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
