@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Windlet.Services;
 
 namespace Windlet.Tests;
 
@@ -107,6 +108,50 @@ public class AccountSurfaceTests
         var unsizedTold = Windlet.Bus.RabbitMq.RabbitMqReadingsFeed.Read(new RabbitMQ.Client.Events.BasicDeliverEventArgs("c", 2, false, "", "windlet-readings", unsizedMessage.Properties, unsizedMessage.Body))!.Fetching!.Single()!.AsObject();
         Assert.That((unsizedTold["bytes"]!.GetValue<long>(), unsizedTold.ContainsKey("total_bytes"), unsizedTold["total_bytes"]), Is.EqualTo((2048L, true, (JsonNode?)null)),
             "an input in the account's own store has no size the platform knows: its total is null, never 0 (Windlet.Ui#288)");
+    }
+
+    [Test]
+    public async Task A_reading_tells_the_image_being_pulled_of_an_order_placed_on_its_node_and_leaves_out_any_other()
+    {
+        var placed = await Order();
+        var (key, node, _) = _card;
+        using var peer = _factory.WithKey(key);
+        _factory.Market.Place(placed, _account, node);
+        var sent = await peer.PostAsync($"/api/best/tenants/{_account}/commands", Testbed.Envelope("report-readings", "ReportReadings", new
+        {
+            TenantId = _account, Node = node, Devices = Array.Empty<object>(),
+            Pulling = new[]
+            {
+                new { Order = placed, Bytes = 2_100_000_000L, TotalBytes = 9_000_000_000L, BytesPerSecond = 2_000_000L },
+                new { Order = Guid.NewGuid().ToString(), Bytes = 1L, TotalBytes = 2L, BytesPerSecond = 1L }
+            }
+        }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+
+        var message = Windlet.Bus.RabbitMq.RabbitMqReadingsBus.Message(_factory.Market.Published.Last());
+        var delivered = Windlet.Bus.RabbitMq.RabbitMqReadingsFeed.Read(new RabbitMQ.Client.Events.BasicDeliverEventArgs("c", 1, false, "", "windlet-readings", message.Properties, message.Body));
+        var live = new LiveTelemetry();
+        using var mine = live.Listen(admin: false, account: _account);
+        using var other = live.Listen(admin: false, account: "another");
+        while (mine.Envelopes.TryRead(out _)) { }
+        while (other.Envelopes.TryRead(out _)) { }
+        live.TellPulling(delivered!, DateTime.UtcNow);
+
+        Assert.That(mine.Envelopes.TryRead(out var told), Is.True, "the order placed on this node, read back off the exchange");
+        var data = told!["data"]!.AsObject();
+        Assert.Multiple(() =>
+        {
+            Assert.That(told["type"]!.GetValue<string>(), Is.EqualTo(LiveTelemetry.PullProgressType));
+            Assert.That(told["id"], Is.Null, "telemetry, no id");
+            Assert.That((data["order"]!.GetValue<string>(), data["bytes"]!.GetValue<long>(), data["total_bytes"]!.GetValue<long>(), data["bytes_per_second"]!.GetValue<long>(), data["seconds_left"]!.GetValue<long>()),
+                Is.EqualTo((placed, 2_100_000_000L, 9_000_000_000L, 2_000_000L, 3450L)), "2.1 GB of 9 GB at 2 MB/s: 3450 s left");
+            Assert.That(data.ContainsKey("account"), Is.False);
+            Assert.That(mine.Envelopes.TryRead(out _), Is.False, "the order on another node is left out");
+            Assert.That(other.Envelopes.TryRead(out _), Is.False, "another account hears nothing of it");
+            Assert.That(BestEvents.Types, Does.Contain(LiveTelemetry.PullProgressType));
+            Assert.That(BestEvents.Described, Does.Contain(LiveTelemetry.PullProgressDescribed));
+            Assert.That(LiveTelemetry.SecondsLeft(10, 100, 0), Is.Null, "no rate yet, no guess");
+        });
     }
 
     /// <summary>The order placed on the account's own node, which runs it to its end and tells each step as windlet-node would.</summary>

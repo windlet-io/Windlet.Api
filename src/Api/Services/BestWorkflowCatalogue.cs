@@ -15,7 +15,7 @@ public static class BestWorkflowCatalogue
 
     /// <summary>How a workflow follows an order: one read for where it stands, then its own stream (Windlet.Ui#13).</summary>
 
-    private const string FollowOrder = "Read the order once with order = its id, the CorrelationId, for where it stands, then follow it on the account's event stream filtered to the CorrelationId (events/stream?correlationId=, or best events with --correlation-id and --follow), never by reading get-order again on a timer: its facts come as they happen (JobQueued, JobPlaced, ImagePulling, ImagePulled, JobStarted, then JobFinished, JobFailed or JobStopped) with the order's own telemetry (OrderLogs, its new lines; OrderReadings, its device), until it ends";
+    private const string FollowOrder = "Read the order once with order = its id, the CorrelationId, for where it stands, then follow it on the account's event stream filtered to the CorrelationId (events/stream?correlationId=, or best events with --correlation-id and --follow), never by reading get-order again on a timer: its facts come as they happen (JobQueued, JobPlaced, ImagePulling, ImagePulled, JobStarted, then JobFinished, JobFailed or JobStopped) with the order's own telemetry (OrderLogs, its new lines; OrderReadings, its device; PullProgress, its image's bytes, rate and seconds left while it pulls), until it ends";
 
     /// <summary>How a workflow follows an order's lines: the ones so far once, then the stream's OrderLogs.</summary>
 

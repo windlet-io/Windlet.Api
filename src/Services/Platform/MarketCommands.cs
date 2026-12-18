@@ -63,7 +63,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "Fetching", "HostMemoryBytes", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "ImageRoomBytes", "JobNetwork", "JobPort", "JobLand", "Draining", "Contract", "FailedBuild", "Settings"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "Fetching", "Pulling", "HostMemoryBytes", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "ImageRoomBytes", "JobNetwork", "JobPort", "JobLand", "Draining", "Contract", "FailedBuild", "Settings"];
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";
@@ -687,6 +687,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!read) throw new PlatformUnavailableException("The node could not be read; try again in a moment.");
         if (node is null) throw new InvalidPayloadException("Node: no node of this account with this name.", new { field = "Node" });
         var fetching = await FetchingAsync(payload, node.Id);
+        var pulling = await PullingAsync(payload, node.Id);
         var build = Text(payload, "Build");
         var contract = NodeContract.Of(payload["Contract"] is JsonValue said && said.TryGetValue<int>(out var c) ? c : null, build);
         try
@@ -698,7 +699,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 contract, NodeContract.Held(contract), Text(payload, "FailedBuild"),
                 payload["JobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork,
                 payload["JobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort,
-                payload["JobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand, fetching, Number(payload, "ImageRoomBytes"), payload["Settings"]?.DeepClone() as JsonObject));
+                payload["JobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand, fetching, Number(payload, "ImageRoomBytes"), payload["Settings"]?.DeepClone() as JsonObject, pulling));
         }
         catch (Exception ex)
         {
@@ -735,6 +736,32 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 ["objects_fetched"] = Whole(entry, "ObjectsFetched"),
                 ["bytes"] = Whole(entry, "Bytes"),
                 ["total_bytes"] = entry["TotalBytes"] is JsonValue total && total.TryGetValue<double>(out var all) ? (long)all : null
+            });
+        }
+        return told.Count == 0 ? null : told;
+    }
+
+    /// <summary>
+    /// The images a node says it is pulling, each with the order's account to tell (Windlet.Ui#36). An order that cannot be read now, or
+    /// is no longer placed on this node, is left out, as with <see cref="FetchingAsync"/>.
+    /// </summary>
+    private async Task<JsonArray?> PullingAsync(JsonObject payload, string nodeId)
+    {
+        if (payload["Pulling"] is not JsonArray said || said.Count == 0) return null;
+        var told = new JsonArray();
+        foreach (var entry in said.OfType<JsonObject>())
+        {
+            if (Text(entry, "Order") is not { } orderId) continue;
+            var (read, order) = await market.TryGetOrderAsync(orderId);
+            if (!read || order is null || !string.Equals(order.NodeId, nodeId, StringComparison.Ordinal)) continue;
+            told.Add(new JsonObject
+            {
+                ["account"] = order.AccountId,
+                ["order"] = order.Id,
+                ["attempt"] = order.Attempt,
+                ["bytes"] = Whole(entry, "Bytes"),
+                ["total_bytes"] = Whole(entry, "TotalBytes"),
+                ["bytes_per_second"] = Whole(entry, "BytesPerSecond")
             });
         }
         return told.Count == 0 ? null : told;

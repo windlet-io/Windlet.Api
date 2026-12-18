@@ -72,7 +72,8 @@ public sealed class RabbitMqReadingsFeed(AppSettings settings) : IReadingsFeed
                 m["jobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort,
                 m["jobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand,
                 m["fetching"] is JsonArray fetching ? (JsonArray)fetching.DeepClone() : null, Number("imageRoomBytes"),
-                m["settings"] is JsonObject settings ? (JsonObject)settings.DeepClone() : null);
+                m["settings"] is JsonObject settings ? (JsonObject)settings.DeepClone() : null,
+                m["pulling"] is JsonArray pulling ? (JsonArray)pulling.DeepClone() : null);
         }
         catch (System.Text.Json.JsonException)
         {

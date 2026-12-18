@@ -133,6 +133,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 _nodes[r.NodeId] = r;
                 live.TellNodeReadings(r.TenantId, r.NodeId, Views.NodeReadingsView(r), r.ReceivedAt, clock.GetUtcNow().UtcDateTime);
                 live.TellFetching(r, clock.GetUtcNow().UtcDateTime);
+                live.TellPulling(r, clock.GetUtcNow().UtcDateTime);
                 if (_running.TryGetValue(r.NodeId, out var running)) live.TellOrderReadings(r, running, clock.GetUtcNow().UtcDateTime);
                 if (!Offers(r)) continue;
                 Again(Settle, ct);

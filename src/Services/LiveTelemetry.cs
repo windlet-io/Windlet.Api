@@ -33,6 +33,8 @@ public sealed class LiveTelemetry
     public const string OrderReadingsDescribed = "OrderReadings (telemetry, no id, at most once a second an order: the device a started order of the account runs on, as get-job-stats charts it: order, at, utilisation_pct, memory_used_bytes, memory_total_bytes, power_w, temperature_c, each null where the device reads none; never the node, the host or the device; get-job-stats reads its history)";
     public const string FetchingType = "InputsFetching";
     public const string FetchingDescribed = "InputsFetching (telemetry, no id, told with its node's readings while an order's node fetches its inputs: order, attempt (what it says stops at the next one), objects, objects_fetched, bytes, total_bytes (null when an input is in the account's own store, whose size is not known); nothing of the job runs yet, and its end is InputsFetched or the order's JobFailed)";
+    public const string PullProgressType = "PullProgress";
+    public const string PullProgressDescribed = "PullProgress (telemetry, no id, told with its node's readings while an order's node pulls its image: order, attempt, bytes (downloaded so far), total_bytes (what its layers download, as far as the engine has said them: it may grow), bytes_per_second (on average since the pull began) and seconds_left (null until a rate is known); ImagePulling's progress_pct stays the fact of its steps, and its end is ImagePulled or the order's JobFailed)";
     public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time it changes: the account's own cards (own_models), what each has free (devices_free, short_of, disk_most_bytes), or charged (Windlet.Ui#188, Windlet.Ui#234))";
     public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, download_bytes_per_second, download_measured_at, link_mbps, observed_at; at most once a second a node)";
     public const string OrderLogsType = "OrderLogs";
@@ -392,6 +394,28 @@ public sealed class LiveTelemetry
             }
         }
     }
+
+    /// <summary>Tells each order's image being pulled to its account's streams and the admin lane's (Windlet.Ui#36). Never kept: a stream that opens later hears the next reading.</summary>
+    public void TellPulling(NodeReadings r, DateTime now)
+    {
+        foreach (var entry in (r.Pulling ?? []).OfType<JsonObject>())
+        {
+            var data = (JsonObject)entry.DeepClone();
+            var account = data["account"]?.GetValue<string>();
+            data.Remove("account");
+            data["seconds_left"] = SecondsLeft(Whole(data["bytes"]), Whole(data["total_bytes"]), Whole(data["bytes_per_second"]));
+            var envelope = Envelope(PullProgressType, data, now);
+            lock (_gate)
+            {
+                foreach (var l in _listeners.Where(l => l.Admin || string.Equals(l.Account, account, StringComparison.Ordinal)))
+                    l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
+            }
+        }
+    }
+
+    /// <summary>The seconds a pull has left at its rate so far; null while no rate or no size is known.</summary>
+    public static long? SecondsLeft(long? bytes, long? total, long? rate) =>
+        bytes is { } done && total is { } all && rate is > 0 ? Math.Max(0, all - done) / rate.Value : null;
 
     private static JsonObject Envelope(string type, JsonNode data, DateTime now) => new()
     {
