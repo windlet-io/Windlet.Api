@@ -34,6 +34,15 @@ public static class Placement
     /// </summary>
     public static bool HoldsImage(NodeRecord node, long? imageBytes) => imageBytes is not > 0 || node.ImageBoundBytes is not { } bound || bound >= imageBytes;
 
+    /// <summary>
+    /// What a node says when it had no room for the order's disk (Windlet.Ui#14): Windlet.Node's NO_DISK_ROOM, and the inputs' words an
+    /// earlier node said for it too.
+    /// </summary>
+    public static readonly IReadOnlySet<string> DiskRoomReasons = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "the node has no room for the order's disk", "its inputs need more disk than the node has free"
+    };
+
     /// <summary>What a node says when the order's image unpacks past its image bound (Windlet.Node's IMAGE_LARGE).</summary>
     public const string ImageLargeReason = "its image is larger than the node allows";
 
@@ -150,7 +159,8 @@ public static class Placement
         var tried = order.Attempts.Select(a => a.NodeId).OfType<string>().ToHashSet();
         var serving = keyedNodes.Where(n => (order.HeldToNode is null || string.Equals(n.Name, order.HeldToNode, StringComparison.Ordinal)) && !tried.Contains(n.Id) && Serves(n, floors)).ToList();
         var image = ImageNeedBytes(order, keyedNodes);
-        if (serving.Count == 0) return [image != order.ImageBytes ? WaitImage : WaitNotOffered];
+        if (serving.Count == 0)
+            return [image != order.ImageBytes ? WaitImage : order.Attempts.Any(a => DiskRoomReasons.Contains(a.Reason)) ? ShortDisk : WaitNotOffered];
         var missing = new List<string>();
         if (!serving.Any(n => GivesNetwork(n, order.Network))) missing.Add(WaitNetwork);
         if (!serving.Any(n => GivesPort(n, order.Port))) missing.Add(WaitPort);

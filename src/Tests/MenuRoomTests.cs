@@ -54,6 +54,17 @@ public class MenuRoomTests
         Assert.That(Placement.WaitsFor(other, [small], []), Is.EqualTo(new[] { Placement.WaitNotOffered }));
     }
 
+    [Test]
+    public void An_order_its_only_node_gave_back_for_want_of_room_for_its_disk_waits_saying_disk()
+    {
+        var order = new Order
+        {
+            Id = "o-1", AccountId = "t-1", Size = "large", DiskBytes = 50 * GiB, Phase = OrderPhases.Queued, Attempt = 2,
+            Attempts = [new OrderAttempt(1, "the node has no room for the order's disk", DateTime.UtcNow, "n-1")]
+        };
+        Assert.That(Placement.WaitsFor(order, [Node()], []), Is.EqualTo(new[] { Placement.ShortDisk }), "its node tried it and had no room for its disk: disk, never not_offered");
+    }
+
     private static Order Live(string device, long disk = 100 * GiB, long host = 28 * GiB) =>
         new() { Id = Guid.NewGuid().ToString(), AccountId = "t-2", Size = "large", NodeId = "n-1", Device = device, DiskBytes = disk, HostMemoryBytes = host };
 
