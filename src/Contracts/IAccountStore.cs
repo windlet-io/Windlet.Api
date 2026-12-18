@@ -74,8 +74,8 @@ public interface IAccountStore
     Task<(bool Success, string? WorkspaceId)> TryGetDirectoryWorkspaceAsync(string provider, string directory);
     /// <summary>The account an identity of a directory signs in to, or null.</summary>
     Task<(bool Success, string? AccountId)> TryGetIdentityAccountAsync(string provider, string directory, string subject);
-    /// <summary>Whether the owner removed this person and nobody let them back in, and the email they had there.</summary>
-    Task<(bool Success, bool Removed, string? Email)> TryGetRemovedMemberAsync(string workspaceId, string personId);
+    /// <summary>Whether the owner removed this person and nobody let them back in, with the email they had there and when; null for nobody removed.</summary>
+    Task<(bool Success, RemovedMember? Removed)> TryGetRemovedMemberAsync(string workspaceId, string personId);
 
     /// <summary>The workspace's invitations not yet answered; one past its expiry among them, for the caller to tell.</summary>
     Task<(bool Success, IReadOnlyList<Invitation> Invitations)> TryGetPendingInvitationsOfWorkspaceAsync(string workspaceId);

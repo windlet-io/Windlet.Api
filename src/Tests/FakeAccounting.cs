@@ -35,7 +35,7 @@ public sealed class FakeAccounting : IAccountStore
     private readonly Dictionary<(string Workspace, string Person), WorkspaceMember> _members = [];
     private readonly Dictionary<(string Provider, string Directory), string> _directories = [];
     private readonly Dictionary<(string Provider, string Directory, string Subject), string> _identities = [];
-    private readonly Dictionary<(string Workspace, string Person), string?> _removed = [];
+    private readonly Dictionary<(string Workspace, string Person), RemovedMember> _removed = [];
     private readonly Dictionary<string, Invitation> _invitations = new(StringComparer.Ordinal);
     private readonly List<SupportMessage> _messages = [];
 
@@ -290,7 +290,7 @@ public sealed class FakeAccounting : IAccountStore
                     break;
                 }
                 case "remove-member":
-                    _removed[(Text(data, "CorrelationId")!, Text(data, "MemberId")!)] = _members[(Text(data, "CorrelationId")!, Text(data, "MemberId")!)].Email;
+                    _removed[(Text(data, "CorrelationId")!, Text(data, "MemberId")!)] = new RemovedMember(_members[(Text(data, "CorrelationId")!, Text(data, "MemberId")!)].Email, now);
                     goto case "leave-workspace";
                 case "leave-workspace":
                     _members.Remove((Text(data, "CorrelationId")!, Text(data, "MemberId")!));
@@ -658,9 +658,9 @@ public sealed class FakeAccounting : IAccountStore
         lock (_gate) return Task.FromResult((Readable, _identities.GetValueOrDefault((provider, directory, subject))));
     }
 
-    public Task<(bool Success, bool Removed, string? Email)> TryGetRemovedMemberAsync(string workspaceId, string personId)
+    public Task<(bool Success, RemovedMember? Removed)> TryGetRemovedMemberAsync(string workspaceId, string personId)
     {
-        lock (_gate) return Task.FromResult((Readable, _removed.TryGetValue((workspaceId, personId), out var email), email));
+        lock (_gate) return Task.FromResult((Readable, _removed.GetValueOrDefault((workspaceId, personId))));
     }
 
     public Task<(bool Success, Invitation? Invitation)> TryGetInvitationAsync(string invitationId)

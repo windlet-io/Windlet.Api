@@ -221,10 +221,10 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         return (read, doc?.MemberId);
     }
 
-    public async Task<(bool Success, bool Removed, string? Email)> TryGetRemovedMemberAsync(string workspaceId, string personId)
+    public async Task<(bool Success, RemovedMember? Removed)> TryGetRemovedMemberAsync(string workspaceId, string personId)
     {
         var (read, doc) = await GetAsync($"{workspaceId}:removed-member:{personId}", DocTypes.RemovedMember, "removed member");
-        return (read, doc is not null, doc?.Email);
+        return (read, doc is null ? null : new RemovedMember(doc.Email, doc.CreatedAt ?? DateTime.MaxValue));
     }
 
     public async Task<(bool Success, Invitation? Invitation)> TryGetInvitationAsync(string invitationId)

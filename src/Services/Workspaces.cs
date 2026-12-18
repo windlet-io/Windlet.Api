@@ -228,8 +228,10 @@ public static class WorkspaceEdge
                 {
                     var (ok, member) = await reader.TryGetMemberAsync(invitation.WorkspaceId, me);
                     var (membersRead, members) = await reader.TryGetMembersAsync(invitation.WorkspaceId);
-                    if (!ok || !membersRead) return Unreadable("The workspace's people");
+                    var (removedRead, removed) = await reader.TryGetRemovedMemberAsync(invitation.WorkspaceId, me);
+                    if (!ok || !membersRead || !removedRead) return Unreadable("The workspace's people");
                     if (member is not null) return new("InvitationId: you are already in that workspace.");
+                    if (removed is not null && !(invitation.CreatedAt > removed.At)) return new("InvitationId: you were removed from that workspace after this invitation was made. Ask its owner to withdraw it and invite you again.");
                     if (members.Count >= MaxMembers) return new($"That workspace is full: it has {MaxMembers} people, the most it may hold. Ask its owner to make room.");
                     data["MemberId"] = me;
                 }

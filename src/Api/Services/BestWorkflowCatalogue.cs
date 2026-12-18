@@ -85,7 +85,6 @@ public static class BestWorkflowCatalogue
                 new("query", "list-workspace-roles", "What each role may do, before changing one.", Optional: true),
                 new("command", "set-member-role", "MemberId, RoleId = admin or member. It holds from their next request, and for their agents' keys.", Optional: true),
                 new("command", "set-setting", "As on an account: the workspace's own settings are its owner's.", Optional: true),
-                new("command", "disconnect-directory", "When list-workspace-members shows a directory and the owner no longer wants the workspace entered through it: its people sign in with their own Windlet sign-in again. Say first who only ever signed in by the directory, since they have no other way in. Connecting one is the owner's own sign-in, on the site in the workspace's settings.", Optional: true),
                 new("command", "close-workspace", "For good, for everyone in it. Refused while an order of its is running: stop-job and get-orders first. Ask the person first.", Optional: true)
             ]),
         new("io.windlet.workflows.train-on-your-data",

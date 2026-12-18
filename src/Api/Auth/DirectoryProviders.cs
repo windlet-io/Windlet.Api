@@ -95,6 +95,9 @@ public sealed class DirectoryProviders(AppSettings settings, IHttpClientFactory 
                 : "That Microsoft account is not in a company's directory. Use your work account, or sign in with your email.");
         if (attempt.Directory is { } asked && asked != directory)
             return (null, $"That {said} account is in another directory than this workspace's. Choose the account of the company the workspace belongs to.");
+        // A guest is in the directory only where the directory was asked for by name: one who names it themselves would speak for a company not theirs.
+        if (attempt.Directory is null && !google && Claim(token, "idp") is { } home && !home.Contains(directory, StringComparison.OrdinalIgnoreCase))
+            return (null, "You are a guest in that company's directory. Use the account of the company you work for, or sign in with your email.");
         var email = Emails.Normalise(Claim(token, "email"));
         var proven = email is not null && (google
             ? IsTrue(token, "email_verified") && email.EndsWith("@" + directory, StringComparison.Ordinal)

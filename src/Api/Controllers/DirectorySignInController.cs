@@ -42,11 +42,23 @@ public class DirectorySignInController(
     [HttpGet("~" + Path)]
     public IActionResult Offered() => Ok(new { providers = providers.Offered, callback_url = providers.CallbackUrl });
 
+    /// <summary>Whose session this is, once its signature holds: the site asks on each of its requests, as it asks Hanko for Hanko's, and trusts no claim it cannot check.</summary>
+    [HttpGet("~" + Path + "/session")]
+    [DisableRateLimiting]
+    public IActionResult Mine()
+    {
+        Response.Headers.CacheControl = "no-store";
+        return SignedIn is { } person && DirectorySession.Is(User)
+            ? Ok(new { account_id = person, email = User.FindFirst("email")?.Value, provider = User.FindFirst(DirectorySession.ProviderClaim)?.Value })
+            : SignInFirst();
+    }
+
     [HttpPost("~" + Path + "/start")]
     public async Task<IActionResult> Start([FromBody] DirectoryStart start)
     {
         Response.Headers.CacheControl = "no-store";
-        if (start.Provider is null || !providers.Offered.Contains(start.Provider)) return Refused("This sign-in is not available.");
+        if (start.Provider is null || !providers.Offered.Contains(start.Provider))
+            return Refused(providers.Offered.Count == 0 ? "Provider: no company sign-in is offered here. Sign in with your email." : $"Provider must be {string.Join(" or ", providers.Offered)}.");
         var intent = start.Intent ?? DirectoryAttempt.SignIn;
         if (intent is not (DirectoryAttempt.SignIn or DirectoryAttempt.Link or DirectoryAttempt.Connect)) return Refused("Intent must be sign-in, link or connect.");
         var workspace = string.IsNullOrWhiteSpace(start.Workspace) ? null : start.Workspace.Trim().ToLowerInvariant();
@@ -128,14 +140,14 @@ public class DirectorySignInController(
         return Session(account, identity, workspace);
     }
 
-    /// <summary>Someone the owner removed comes back once they are invited again, at the email they had there; and a full workspace takes nobody.</summary>
+    /// <summary>Someone the owner removed comes back while an invitation made since, to the email they had there, is waiting, as Windlet.Accounting decides; and a full workspace takes nobody.</summary>
     private async Task<IActionResult?> CannotJoinAsync(string workspace, string account)
     {
-        var (removedRead, removed, email) = await reader.TryGetRemovedMemberAsync(workspace, account);
+        var (removedRead, removed) = await reader.TryGetRemovedMemberAsync(workspace, account);
         var (peopleRead, people) = await reader.TryGetMembersAsync(workspace);
         var (invitedRead, invited) = await reader.TryGetPendingInvitationsOfWorkspaceAsync(workspace);
         if (!removedRead || !peopleRead || !invitedRead) return Unavailable();
-        if (removed && !invited.Any(i => i.IsWaiting(DateTime.UtcNow) && i.Email == Emails.Normalise(email)))
+        if (removed is not null && !invited.Any(i => i.IsWaiting(DateTime.UtcNow) && i.CreatedAt > removed.At && i.Email == Emails.Normalise(removed.Email)))
             return Refused("You were removed from your company's workspace. Ask its owner to invite you again.");
         return people.Count >= WorkspaceEdge.MaxMembers
             ? Refused($"Your company's workspace is full: it has {WorkspaceEdge.MaxMembers} people, the most it may hold. Ask its owner to make room.")

@@ -259,9 +259,9 @@ public class ElasticAccountStoreTests
         const string identity = "identity:87329db3653d12e4d093f08859251b8515233bbc6e8c201d80d82ed3ce22f7a7";
         _elastic.Docs[$"platform-001:{identity}"] = new JsonObject { ["id"] = identity, ["docType"] = "Identity", ["memberId"] = "t-1" };
         Assert.That(await _store.TryGetIdentityAccountAsync("microsoft", "tid-1", "oid-1"), Is.EqualTo((true, (string?)"t-1")));
-        _elastic.Docs["w-1:removed-member:t-2"] = new JsonObject { ["id"] = "removed-member:t-2", ["docType"] = "RemovedMember", ["email"] = "ben@example.test" };
-        Assert.That(await _store.TryGetRemovedMemberAsync("w-1", "t-2"), Is.EqualTo((true, true, (string?)"ben@example.test")));
-        Assert.That(await _store.TryGetRemovedMemberAsync("w-1", "t-1"), Is.EqualTo((true, false, (string?)null)));
+        _elastic.Docs["w-1:removed-member:t-2"] = new JsonObject { ["id"] = "removed-member:t-2", ["docType"] = "RemovedMember", ["email"] = "ben@example.test", ["createdAt"] = "2026-12-18T08:00:00Z" };
+        Assert.That(await _store.TryGetRemovedMemberAsync("w-1", "t-2"), Is.EqualTo((true, (Contracts.Model.Platform.RemovedMember?)new Contracts.Model.Platform.RemovedMember("ben@example.test", new DateTime(2026, 12, 18, 8, 0, 0, DateTimeKind.Utc)))));
+        Assert.That(await _store.TryGetRemovedMemberAsync("w-1", "t-1"), Is.EqualTo((true, (Contracts.Model.Platform.RemovedMember?)null)));
 
         _elastic.Docs["platform-001:i-1"] = Invitation("i-1", emailedAt: "2026-10-24T08:01:00Z");
         var invitation = (await _store.TryGetInvitationAsync("i-1")).Invitation!;

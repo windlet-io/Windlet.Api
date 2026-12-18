@@ -65,6 +65,9 @@ public sealed class Account
 /// <summary>A company's directory: microsoft or google, and the provider's own id of it, the Entra tenant id or the Google Workspace domain.</summary>
 public sealed record WorkspaceDirectory(string Provider, string Id, DateTime? ConnectedAt = null);
 
+/// <summary>Someone the owner removed from a workspace, at the email they had there.</summary>
+public sealed record RemovedMember(string? Email, DateTime At);
+
 /// <summary>One of an account's agent keys: its id, who it was issued to, and its SHA-256 hex, which is NEVER served.</summary>
 public sealed record AgentKey(string Id, string Label, string Hash, DateTime? CreatedAt);
 

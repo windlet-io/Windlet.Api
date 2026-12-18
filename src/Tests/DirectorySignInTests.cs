@@ -373,6 +373,25 @@ public class DirectorySignInTests
     }
 
     [Test]
+    public async Task The_site_is_told_whose_session_it_holds_only_when_Windlet_signed_it()
+    {
+        var token = await ConnectMicrosoft();
+        async Task<HttpResponseMessage> Ask(string held)
+        {
+            using var client = _factory.With(held);
+            return await client.GetAsync("/api/best/auth/directory/session");
+        }
+        var mine = await Testbed.Json(await Ask(token));
+        Assert.That((mine.GetProperty("account_id").GetString(), mine.GetProperty("email").GetString(), mine.GetProperty("provider").GetString()), Is.EqualTo((_owner, "owner@acme.example", "microsoft")));
+        var parts = token.Split('.');
+        var claims = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Base64UrlEncoder.Decode(parts[1]))!;
+        claims["sub"] = JsonSerializer.SerializeToElement(Guid.NewGuid().ToString());
+        var edited = $"{parts[0]}.{Base64UrlEncoder.Encode(JsonSerializer.Serialize(claims))}.{parts[2]}";
+        Assert.That((await Ask(edited)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "edited by hand");
+        Assert.That((await Ask(Testbed.Session(_owner))).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "Hanko's is not this one");
+    }
+
+    [Test]
     public async Task Which_company_a_workspace_is_of_is_told_to_its_people_alone()
     {
         using var owner = _factory.With(await ConnectMicrosoft());
@@ -398,6 +417,61 @@ public class DirectorySignInTests
 
         await owner.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("invite-member", "InviteMember", new { TenantId = _workspace, Email = "maria@acme.example" }));
         Assert.That((await Maria()).Account, Is.EqualTo(account));
+
+        await owner.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("remove-member", "RemoveMember", new { TenantId = _workspace, MemberId = account }));
+        _factory.Provider.Microsoft("maria-oid", email: "maria@acme.example");
+        Assert.That(await Refused(await SignIn()), Does.Contain("removed"), "the invitation that brought them back once is spent");
+    }
+
+    [Test]
+    public async Task An_invitation_from_before_a_removal_is_not_accepted_after_it()
+    {
+        using var owner = _factory.With(await ConnectMicrosoft());
+        var ben = Guid.NewGuid().ToString();
+        await Testbed.KeyFor(_factory, ben);
+        _factory.Accounting.SetEmail(ben, "ben@acme.example");
+        var invited = await owner.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("invite-member", "InviteMember", new { TenantId = _workspace, Email = "ben@acme.example" }));
+        Assert.That(invited.StatusCode, Is.EqualTo(HttpStatusCode.Created), await invited.Content.ReadAsStringAsync());
+        var people = await Testbed.Json(await owner.GetAsync($"{Route(_workspace)}/queries/list-workspace-members"));
+        var invitation = people.GetProperty("invitations").EnumerateArray().Single().GetProperty("invitation_id").GetString();
+        using var his = _factory.WithSession(ben);
+        _factory.Provider.Microsoft("ben-oid", email: "ben@acme.example");
+        await Session(await SignIn(his, intent: "link", workspace: _workspace));
+        await owner.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("remove-member", "RemoveMember", new { TenantId = _workspace, MemberId = ben }));
+        var accepted = await his.PostAsync($"{Route(ben)}/commands", Testbed.Envelope("accept-invitation", "AcceptInvitation", new { TenantId = ben, InvitationId = invitation }));
+        Assert.That(await Refused(accepted), Does.Contain("removed from that workspace"));
+    }
+
+    [Test]
+    public async Task A_new_key_is_given_only_to_someone_who_could_enter_now_and_no_key_takes_the_directory_off()
+    {
+        var key = await Testbed.KeyFor(_factory, _owner);
+        var token = await ConnectMicrosoft();
+        Task<HttpResponseMessage> Mint(HttpClient client) => client.PostAsync($"{Route(_owner)}/commands", Testbed.Envelope("generate-api-key", "GenerateApiKey", new { TenantId = _owner }));
+        using var hanko = _factory.WithSession(_owner);
+        Assert.That(await Refused(await Mint(hanko), HttpStatusCode.Forbidden), Does.Contain("sign in with Microsoft there"));
+        var approved = await hanko.PostAsync($"{Route(_owner)}/commands", Testbed.Envelope("approve-registration", "ApproveRegistration", new { TenantId = _owner, CorrelationId = Guid.NewGuid().ToString(), UserCode = "CDFG-HJKM" }));
+        Assert.That(await Refused(approved, HttpStatusCode.Forbidden), Does.Contain("sign in with Microsoft there"), "before the code is looked at");
+        using var entered = _factory.With(token);
+        Assert.That((await Mint(entered)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        using var agent = _factory.WithKey(key);
+        var ended = await agent.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("disconnect-directory", "DisconnectDirectory", new { TenantId = _workspace }));
+        Assert.That(await Refused(ended, HttpStatusCode.Forbidden), Does.Contain("by the person themselves"));
+    }
+
+    [Test]
+    public async Task A_guest_claims_no_company_and_enters_only_where_their_workspace_names_it()
+    {
+        using var owner = _factory.WithSession(_owner);
+        void Guest(string home) { _factory.Provider.Microsoft("guest-oid"); _factory.Provider.Claims["idp"] = home; }
+        Guest($"https://sts.windows.net/{OtherEntra}/");
+        Assert.That(await Refused(await SignIn(owner, intent: "connect", workspace: _workspace)), Does.Contain("guest"));
+        await ConnectMicrosoft();
+        Guest($"https://sts.windows.net/{OtherEntra}/");
+        Assert.That(await Refused(await SignIn()), Does.Contain("guest"));
+        Guest($"https://sts.windows.net/{Entra}/");
+        await Session(await SignIn());
     }
 
     [Test]
@@ -470,7 +544,7 @@ public class DirectorySignInTests
         using var bare = new WindletServerFactory();
         using var client = bare.CreateClient();
         Assert.That((await Testbed.Json(await client.GetAsync("/api/best/auth/directory"))).GetProperty("providers").GetArrayLength(), Is.Zero);
-        Assert.That(await Refused(await client.PostAsync("/api/best/auth/directory/start", Body(new { provider = "microsoft" }))), Does.Contain("not available"));
+        Assert.That(await Refused(await client.PostAsync("/api/best/auth/directory/start", Body(new { provider = "microsoft" }))), Does.Contain("no company sign-in is offered"));
         using var both = _factory.CreateClient();
         Assert.That((await Testbed.Json(await both.GetAsync("/api/best/auth/directory"))).GetProperty("providers").EnumerateArray().Select(p => p.GetString()), Is.EqualTo(new[] { "microsoft", "google" }));
     }

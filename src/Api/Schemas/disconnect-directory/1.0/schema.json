@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "DisconnectDirectory",
-  "description": "Takes the directory off THIS workspace: from then on its people sign in to it with their own Windlet sign-in again. Whoever only ever signed in by the directory has no other way in until it is connected again. Only the workspace's OWNER sends it, on the WORKSPACE's route, and only on the owner's word. Produces: DirectoryDisconnectedV1.",
+  "description": "Takes the directory off THIS workspace: from then on its people sign in to it with their own Windlet sign-in again. Whoever only ever signed in by the directory has no other way in until it is connected again. Only the workspace's OWNER sends it, themselves, signed in, on the WORKSPACE's route: never an agent, since it changes who may come in. Produces: DirectoryDisconnectedV1.",
   "type": "object",
   "properties": {
     "CorrelationId": {
@@ -32,6 +32,7 @@
   "additionalProperties": false,
   "x-source": "accounting",
   "x-scope": "tenant",
+  "x-sender": "person",
   "x-workspace": "workspace-owner",
   "impact": {
     "categories": [

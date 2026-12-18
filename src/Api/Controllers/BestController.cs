@@ -202,6 +202,7 @@ public class BestController(
         if (NodeEdge(normalized.SchemaName, ce) is { } notThisNode) return notThisNode;
         if (AdminEdge(normalized.SchemaName, ce) is { } notThisAdmin) return notThisAdmin;
         if (await AgentKeyEdgeAsync(normalized.SchemaName, ce, tenantId) is { } notItsKey) return notItsKey;
+        if (await NewKeyEdgeAsync(normalized.SchemaName, tenantId) is { } signInAgain) return signInAgain;
         if (await RegistrationDecisionEdgeAsync(normalized.SchemaName, ce, tenantId) is { } wrongCode) return wrongCode;
         if (await AdminDecisionEdgeAsync(normalized.SchemaName, ce) is { } wrongAdminCode) return wrongAdminCode;
         if (await WorkspaceEdge.EnrichAsync(normalized.SchemaName, ce, tenantId, IsPlatformCaller ? null : CallerPerson, dataReader, market, DateTime.UtcNow) is { } refusal)
@@ -299,7 +300,7 @@ public class BestController(
             {
                 logger.LogError("BEST command rejected — '{Schema}' is the person's own, sent with a key", schemaName);
                 return StatusCode(StatusCodes.Status403Forbidden, BestError.From("OPERATION_NOT_ALLOWED",
-                    $"Command '{schemaName}' is sent by the person themselves, signed in on the site: an agent does not approve an agent, mint a key or register a node. Ask the person to do it on their account page."));
+                    $"Command '{schemaName}' is sent by the person themselves, signed in on the site: an agent does not approve an agent, mint a key, register a node or disconnect a directory. Ask the person to do it there."));
             }
             if (WorkspaceRefusal(info) is { } elsewhere)
             {
@@ -330,6 +331,26 @@ public class BestController(
         data["Node"] = CallerNode;
         ce.Data = data;
         return null;
+    }
+
+    private static readonly HashSet<string> NewKeys = new(["approve-registration", "generate-api-key"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A key opens every workspace its person is in, so a new one is given only to a person who could enter there now (Windlet.Ui#41): when a
+    /// directory opens one of their workspaces, they are signed in with it. Otherwise someone a company turned off, still a member and still
+    /// holding a sign-in of their own, would give themselves another way in. One of several directories is enough: a session is of one.
+    /// </summary>
+    private async Task<IActionResult?> NewKeyEdgeAsync(string? schemaName, string tenantId)
+    {
+        if (schemaName is null || !NewKeys.Contains(schemaName) || !IsPerson || IsAdminCaller) return null;
+        var (read, theirs) = await dataReader.TryGetMembershipsAsync(tenantId);
+        var accounts = await Task.WhenAll(theirs.Select(m => dataReader.TryGetAccountAsync(m.WorkspaceId)));
+        if (!read || accounts.Any(a => !a.Success)) return StatusCode(StatusCodes.Status503ServiceUnavailable, BestError.From("UNAVAILABLE", "Your workspaces could not be read; try again in a moment."));
+        var connected = accounts.Select(a => a.Account).Where(a => a?.Directory is not null).ToList();
+        if (connected.Count == 0 || connected.Any(a => DirectorySession.Missing(a, User) is null)) return null;
+        var said = DirectoryNames.Said(connected[0]!.Directory!.Provider);
+        return StatusCode(StatusCodes.Status403Forbidden, BestError.From("FORBIDDEN",
+            $"A new agent key would open a workspace you enter with your company's {said} account. Open that workspace, sign in with {said} there, then do this again. With no {said} account at that company, ask the workspace's owner to remove you from it."));
     }
 
     private static readonly HashSet<string> RegistrationDecisions = new(["approve-registration", "deny-registration"], StringComparer.OrdinalIgnoreCase);
