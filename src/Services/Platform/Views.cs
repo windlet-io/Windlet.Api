@@ -43,7 +43,7 @@ public static class Views
         outcome = o.Outcome,
         reason = ReasonOf(o),
         waits_for = Waiting(o) ? waitsFor : null,
-        gives_up_at = Waiting(o) && queueWaitSeconds is { } wait ? (o.RequeuedAt ?? o.QueuedAt).AddSeconds(wait) : (DateTime?)null,
+        gives_up_at = GivesUpAt(o, queueWaitSeconds),
         deadline_seconds = o.DeadlineSeconds,
         network = o.Network ?? "none",
         port = o.Port,
@@ -66,6 +66,10 @@ public static class Views
 
     /// <summary>Whether an order waits for a node: queued and placed on none, since a placed order reads queued until its node pulls.</summary>
     public static bool Waiting(Order o) => o.Phase == OrderPhases.Queued && o.NodeId is null;
+
+    /// <summary>When a waiting order stops waiting and ends unplaced; null once it waits no more, or while the bound could not be read.</summary>
+    public static DateTime? GivesUpAt(Order o, long? queueWaitSeconds) =>
+        Waiting(o) && queueWaitSeconds is { } wait ? (o.RequeuedAt ?? o.QueuedAt).AddSeconds(wait) : null;
 
     /// <summary>The size an order taken before Windlet.Ui#234 by size names: none on any other, which names what it <c>asked</c> for instead.</summary>
     public static string? SizeOf(Order o) => o.Asked is null ? o.Size : null;
@@ -125,13 +129,15 @@ public static class Views
         o.LandedStore is { } own && Storage.OwnStore.Parse(own).Store is { } store ? new { url = store.Url, prefix = store.LandedPrefix(o.Id) } : null;
 
     /// <summary>A node as its own account reads it.</summary>
-    public static object Node(NodeRecord n) => new
+    public static object Node(NodeRecord n, string? wantedBuild) => new
     {
         name = n.Name,
+        correlation_id = n.Id,
         state = n.State,
         status = n.Status ?? NodeStatuses.Open,
         driver = n.Driver,
         build = n.Build,
+        wanted_build = wantedBuild,
         registered_at = n.RegisteredAt,
         observed_at = n.ObservedAt,
         idle_since = n.IdleSince,
@@ -187,6 +193,7 @@ public static class Views
             node = n.Name,
             driver = n.Driver,
             build = n.Build,
+            wanted_build = r.WantedBuild,
             observed_at = n.ObservedAt,
             devices = n.Devices,
             host_memory_bytes = n.HostMemoryBytes,

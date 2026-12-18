@@ -1,7 +1,9 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Windlet.Bus.RabbitMq;
+using Windlet.Services;
 using Windlet.Services.Platform;
 
 namespace Windlet.Tests;
@@ -82,6 +84,42 @@ public class NodeSettingsTests
     [TestCase("readings_seconds", 5L, "5")]
     public void A_value_is_written_as_the_nodes_env_file_would_hold_it(string name, long value, string text) =>
         Assert.That(NodeSettings.Find(name)!.TextOf(value), Is.EqualTo(text));
+
+    [Test]
+    public async Task A_setting_is_answered_on_its_nodes_correlation_where_the_nodes_readings_tell_it_taken_or_refused()
+    {
+        await Answered(Said(new { WINDLET_IMAGE_BOUND = 8 * GiB }));
+        var node = (await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-node?node={_nodeName}"))).GetProperty("node");
+        var correlation = node.GetProperty("correlation_id").GetString();
+        var heard = Testbed.ReadStreamAsync(_agent, $"{Surface}/events/stream?correlationId={correlation}&type={LiveTelemetry.ReadingsType}", e => e.Count == 2, TimeSpan.FromSeconds(15), telemetry: true);
+        var live = _factory.Services.GetRequiredService<LiveTelemetry>();
+        await Testbed.Until(() => live.Listening(_account) == 1);
+
+        var sent = await Testbed.Json(await Set("image_bound_bytes", 40 * GiB));
+        Assert.That(sent.GetProperty("correlationId").GetString(), Is.EqualTo(correlation));
+        await Task.Delay(LiveTelemetry.ReadingsEvery);
+        await Answered(Said(new { WINDLET_IMAGE_BOUND = 8 * GiB }, refused: [new { Name = "WINDLET_IMAGE_BOUND", Why = "the disk holds 20 GiB" }]));
+        await Task.Delay(LiveTelemetry.ReadingsEvery + TimeSpan.FromMilliseconds(100));
+        await Answered(Said(new { WINDLET_IMAGE_BOUND = 40 * GiB }));
+
+        var said = (await heard).Select(e => e.Data.GetProperty("data").GetProperty("settings_said")).ToList();
+        Assert.That(said[0].GetProperty("refused").GetProperty("image_bound_bytes").GetString(), Is.EqualTo("the disk holds 20 GiB"));
+        Assert.That(said[1].GetProperty("values").GetProperty("image_bound_bytes").GetInt64(), Is.EqualTo(40 * GiB));
+    }
+
+    [Test]
+    public async Task A_node_behind_its_released_build_reads_so_on_get_node_and_in_its_readings_on_an_account_that_upgrades_by_hand()
+    {
+        var released = new string('b', 40);
+        _factory.Releases.MemberWanted = released;
+        var live = _factory.Services.GetRequiredService<LiveTelemetry>();
+        var heard = Testbed.ReadStreamAsync(_agent, $"{Surface}/events/stream?type={LiveTelemetry.ReadingsType}", e => e.Count == 1, TimeSpan.FromSeconds(15), telemetry: true);
+        await Testbed.Until(() => live.Listening(_account) == 1);
+        await Answered(null, contract: 3);
+
+        Assert.That((await heard)[0].Data.GetProperty("data").GetProperty("wanted_build").GetString(), Is.EqualTo(released));
+        Assert.That((await Testbed.Json(await _agent.GetAsync($"{Surface}/queries/get-node?node={_nodeName}"))).GetProperty("node").GetProperty("wanted_build").GetString(), Is.EqualTo(released));
+    }
 
     [Test]
     public async Task An_agent_sets_a_setting_and_the_node_is_answered_it_with_its_readings_and_a_null_puts_it_back()

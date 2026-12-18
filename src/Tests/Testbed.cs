@@ -228,6 +228,16 @@ public static partial class Testbed
 
     public sealed record SseEvent(string? Id, JsonElement Data);
 
+    /// <summary>Waits until something holds on this host, such as a stream listening, and fails when it does not within 15 seconds.</summary>
+    public static async Task Until(Func<bool> holds)
+    {
+        for (var i = 0; !holds(); i++)
+        {
+            if (i == 600) throw new TimeoutException("What the test waits for did not come to hold within 15 seconds.");
+            await Task.Delay(25);
+        }
+    }
+
     /// <summary>
     /// Reads the account's event stream until <paramref name="until"/> is satisfied or the time runs out: the events read, in order.
     /// </summary>

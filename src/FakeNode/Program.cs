@@ -161,7 +161,7 @@ public static class Program
         {
             try
             {
-                await Facts(order, Fact("ImagePulling", order, new { job = order, peer = nodeName, image, progress_pct = 0 }));
+                await Facts(order, Fact("ImagePulling", order, new { job = order, peer = nodeName, image }));
                 await Task.Delay(500, cancel);
                 await Facts(order, Fact("ImagePulled", order, new { job = order, peer = nodeName, image }), Fact("JobStarted", order, new { job = order, order, peer = nodeName, device, image }));
                 // What the job writes, as a node follows its container: out and err apart, numbered from 0, the last marked.

@@ -24,11 +24,12 @@ public interface IReadingsBus
 /// downloaded from the platform's registry and when, which only an older build measured (each null when it said none); its free disk, and the most an
 /// order's image may take on it (Windlet.Ui#62), each null when it said none; whether it drains to upgrade itself; the node's contract it
 /// speaks, as the edge read it, whether the edge holds it from placement for it (Windlet.Ui#34: market-pm places by that, never by the
-/// contract), the last build its installer put back (null when it said none), and whether it offers an order a network and a port (Windlet.Ui#104).
+/// contract), the last build its installer put back (null when it said none), and whether it offers an order a network and a port (Windlet.Ui#104);
+/// the orders it sets up to start, and the build the platform wants it on (windlet-io/Windlet.Ui#38), null when none is known.
 /// </summary>
 public sealed record NodeReadings(string TenantId, string NodeId, string Node, string? Driver, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, string? Build = null,
     long? DownloadBytesPerSecond = null, DateTime? DownloadMeasuredAt = null, long? LinkMbps = null, long? FreeDiskBytes = null, long? ImageBoundBytes = null, bool Draining = false,
-    int? Contract = null, bool Held = false, string? FailedBuild = null, bool JobNetwork = false, bool JobPort = false, bool JobLand = false, JsonArray? Fetching = null, long? ImageRoomBytes = null, JsonObject? Settings = null, JsonArray? Pulling = null);
+    int? Contract = null, bool Held = false, string? FailedBuild = null, bool JobNetwork = false, bool JobPort = false, bool JobLand = false, JsonArray? Fetching = null, long? ImageRoomBytes = null, JsonObject? Settings = null, JsonArray? Pulling = null, JsonArray? Starting = null, string? WantedBuild = null);
 
 /// <summary>
 /// Whether Windlet.Telemetry is keeping up: when it last said so, and whether it had read every reading the exchange held

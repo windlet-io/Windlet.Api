@@ -83,10 +83,12 @@ public static class AccountQueries
           "required": ["name", "state", "status", "registered_at", "devices"],
           "properties": {
             "name": { "type": "string" },
+            "correlation_id": { "type": "string", "description": "What the event stream's facts and telemetry about this node carry: events/stream?correlationId= with it, or best events with --correlation-id and --follow, follows this one node: NodeStateChanged, NodeChanged and its NodeReadings." },
             "state": { "type": "string", "enum": ["registered", "up", "lost"] },
             "status": { "type": "string", "enum": ["onboarding", "onboarded", "open", "closed", "retired"], "description": "Where the node is on the market: open (orders are placed on it), closed (none are until it is opened again) or retired (never again, its key revoked; its state stays as it was last found). On an account the owner opens, closes and retires its own node (open-node, close-node, retire-node); on a workspace its owner, an admin or their agent's key any node, and a member or their agent's key the nodes they brought on (brought_on_by); an administrator does the fleet's." },
             "driver": { "type": ["string", "null"] },
             "build": { "type": ["string", "null"], "description": "The commit the node was built from, its full sha: which build of the node the readings came from. Null: the node did not say (one built before it did)." },
+            "wanted_build": { "type": ["string", "null"], "description": "The released build the platform wants the node on, its full sha, told live with its readings: another than build means the node is behind, and upgrades itself once idle when the account's node upgrades are automatic, or else when its owner runs the install command again. Null: none is known, or the node was never heard." },
             "registered_at": { "type": "string", "format": "date-time" },
             "brought_on_by": { "type": ["string", "null"], "description": "The account id of the person whose session or agent brought the node on with onboard-node: on a workspace, list-workspace-members' member_id. A member opens, closes and retires only the nodes they brought on; the owner and admins any. Null for a node registered by its operator, brought on by an administrator, or brought on before it was kept." },
             "observed_at": { "type": ["string", "null"], "format": "date-time" },
@@ -149,7 +151,7 @@ public static class AccountQueries
     /// What each queued order waits for (Windlet.Ui#153, <see cref="Placement.WaitsFor"/>), by its id; the market read only when one is queued.
     /// Null when the market could not be read.
     /// </summary>
-    private static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>?> WaitsAsync(IMarketStore market, IReadOnlyList<Order> orders)
+    internal static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>?> WaitsAsync(IMarketStore market, IReadOnlyList<Order> orders)
     {
         var queued = orders.Where(Views.Waiting).ToList();
         if (queued.Count == 0) return new Dictionary<string, IReadOnlyList<string>>();
@@ -163,13 +165,19 @@ public static class AccountQueries
     /// <summary>The most jobs get-usage's team view reads of one node in its window; a node that ran as many reads null, so a shorter window is asked rather than a count cut short.</summary>
     internal const int RunsPerNode = 10_000;
 
-    private static async Task<long?> QueueWaitOf(IDataReader reader) =>
-        await reader.TryGetPlatformSettingsAsync() is (true, var set) ? PlatformSettings.Value(set, PlatformSettings.MarketQueueWaitSeconds) : null;
+    /// <summary>The build the platform wants a node on, for the contract its readings spoke; none before its first.</summary>
+    private static async Task<string?> WantedBuildOf(INodeReleases releases, NodeRecord node) =>
+        node.ObservedAt is null ? null : await releases.TryGetWantedBuildAsync(NodeContract.Of(node.Contract, node.Build));
+
+    private static Task<long?> QueueWaitOf(IDataReader reader) => QueueWaitOf(reader.TryGetPlatformSettingsAsync);
+
+    internal static async Task<long?> QueueWaitOf(Func<Task<(bool Success, IReadOnlyList<PlatformSetting> Settings)>> read) =>
+        await read() is (true, var set) ? PlatformSettings.Value(set, PlatformSettings.MarketQueueWaitSeconds) : null;
 
     private static Task<StorageExpiry.Defaults?> KeepOf(IDataReader reader, string tenant) =>
         StorageExpiry.ReadAsync(reader.TryGetPlatformSettingsAsync, () => reader.TryGetTenantSettingsAsync(tenant));
 
-    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader, ITelemetryReader telemetry, AppSettings settings)
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, Menu menu, IDataReader reader, ITelemetryReader telemetry, INodeReleases releases, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-account",
@@ -402,7 +410,7 @@ public static class AccountQueries
             {
                 var (read, nodes) = await market.TryGetNodesAsync(tenant, withReadings: true);
                 if (!read) return Unreadable();
-                return QueryResult.Ok(new { nodes = nodes.Select(Views.Node).ToArray() });
+                return QueryResult.Ok(new { nodes = await Task.WhenAll(nodes.Select(async n => Views.Node(n, await WantedBuildOf(releases, n)))) });
             }));
 
         endpoint.Register(new QueryRegistration(
@@ -429,7 +437,7 @@ public static class AccountQueries
                 if (node is null) return QueryResult.Missing("NODE_NOT_FOUND", $"No node '{name}' on this account. get-nodes lists them.");
                 var (ordersRead, orders) = await market.TryGetOrdersOnNodeAsync(node.Id, 200);
                 if (!ordersRead) return Unreadable();
-                return QueryResult.Ok(new { node = Views.Node(node), workloads = orders.Select(o => Views.Workload(o, tenant)).ToArray() });
+                return QueryResult.Ok(new { node = Views.Node(node, await WantedBuildOf(releases, node)), workloads = orders.Select(o => Views.Workload(o, tenant)).ToArray() });
             }));
     }
 }

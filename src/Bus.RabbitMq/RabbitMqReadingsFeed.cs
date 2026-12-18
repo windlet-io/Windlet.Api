@@ -73,7 +73,8 @@ public sealed class RabbitMqReadingsFeed(AppSettings settings) : IReadingsFeed
                 m["jobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand,
                 m["fetching"] is JsonArray fetching ? (JsonArray)fetching.DeepClone() : null, Number("imageRoomBytes"),
                 m["settings"] is JsonObject settings ? (JsonObject)settings.DeepClone() : null,
-                m["pulling"] is JsonArray pulling ? (JsonArray)pulling.DeepClone() : null);
+                m["pulling"] is JsonArray pulling ? (JsonArray)pulling.DeepClone() : null,
+                m["starting"] is JsonArray starting ? (JsonArray)starting.DeepClone() : null, Text("wantedBuild"));
         }
         catch (System.Text.Json.JsonException)
         {

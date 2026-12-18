@@ -34,12 +34,16 @@ public sealed class LiveTelemetry
     public const string FetchingType = "InputsFetching";
     public const string FetchingDescribed = "InputsFetching (telemetry, no id, told with its node's readings while an order's node fetches its inputs: order, attempt (what it says stops at the next one), objects, objects_fetched, bytes, total_bytes (null when an input is in the account's own store, whose size is not known); nothing of the job runs yet, and its end is InputsFetched or the order's JobFailed)";
     public const string PullProgressType = "PullProgress";
-    public const string PullProgressDescribed = "PullProgress (telemetry, no id, told with its node's readings while an order's node pulls its image: order, attempt, bytes (downloaded so far), total_bytes (what its layers download, as far as the engine has said them: it may grow), bytes_per_second (on average since the pull began) and seconds_left (null until a rate is known, and once bytes reaches total_bytes, while the node unpacks the image); at most once a second an order; ImagePulling's progress_pct stays the fact of its steps, and its end is ImagePulled or the order's JobFailed)";
+    public const string PullProgressDescribed = "PullProgress (telemetry, no id, told with its node's readings while an order's node pulls its image: order, attempt, phase (downloading, or unpacking once every layer is downloaded; null from an older build), bytes (downloaded so far), total_bytes (what its layers download, as far as the engine has said them), total_final (false while a layer has not said its size, so total_bytes still grows), progress_pct (the share of the download and the unpacking done, of the layers said so far), bytes_per_second (of the download since the node's last reading; null while it unpacks) and seconds_left (null until total_final and a rate are known, and while it unpacks); at most once a second an order; its end is ImagePulled or the order's JobFailed)";
+    public const string StartingType = "JobStarting";
+    public const string StartingDescribed = "JobStarting (telemetry, no id, told with its node's readings once an order's image is there and until its job starts, while its inputs are not being fetched: order, attempt, step (disk: its disk is being made; network: its closed network; container: its container and card) and seconds (how long that step has taken so far); at most once a second an order; its end is JobStarted or the order's JobFailed)";
+    public const string WaitingType = "JobWaiting";
+    public const string WaitingDescribed = "JobWaiting (telemetry, no id, told when what a queued order waits for changes, also once a node gave it back and it is queued again: order, attempt, waits_for and gives_up_at, as get-order answers them; waits_for [] is an order a node could take now; its end is JobPlaced or the order's JobFailed)";
     public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time it changes: the account's own cards (own_models), what each has free (devices_free, short_of, disk_most_bytes), or charged (Windlet.Ui#188, Windlet.Ui#234))";
     public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, download_bytes_per_second, download_measured_at, link_mbps, observed_at; at most once a second a node)";
     public const string OrderLogsType = "OrderLogs";
     public const string OrderLogsDescribed = "OrderLogs (telemetry, no id: new lines an order of the account's job wrote, as its node sent them, told as they land, each seq once: order, lines (each seq, stream, at, text, as get-job-logs reads them), dropped_bytes, the bytes of the run its node dropped so far, and last, true with the run's last line; a stream with 8 or more of them waiting is told instead lines [] and missed_through, the highest seq it missed; a stream that was away, or told missed_through, reads what it missed with get-job-logs after the last seq it holds)";
-    public const string NodeReadingsDescribed = "NodeReadings (telemetry, no id, at most once a second a node: one of the account's own nodes' latest readings as get-node shows its node, node (its name), driver, build, observed_at, devices, host_memory_bytes, draining, job_network, job_port, job_land, contract, held, failed_build, image_bound_bytes, image_room_bytes, free_disk_bytes, download_bytes_per_second and download_measured_at (only from an older build, since nothing measures a download now) and settings_said; never its state or status, which facts move, nor another account's node)";
+    public const string NodeReadingsDescribed = "NodeReadings (telemetry, no id, at most once a second a node: one of the account's own nodes' latest readings as get-node shows its node, correlated by the node's correlation_id, node (its name), driver, build, wanted_build (the released build: another than build is a node behind), observed_at, devices, host_memory_bytes, draining, job_network, job_port, job_land, contract, held, failed_build, image_bound_bytes, image_room_bytes, free_disk_bytes, download_bytes_per_second and download_measured_at (only from an older build, since nothing measures a download now) and settings_said (what it runs on of its settings, with what it refused and why, and whether a change waits for its orders: how a set-node-setting ends); never its state or status, which facts move, nor another account's node)";
     public const string PlatformLogsType = "PlatformLogs";
     public const string PlatformLogsDescribed = "PlatformLogs (telemetry, no id: new lines the platform's services and nodes logged, as the log collector sent them to the log store, told as they come: lines, each as list-log-lines answers it; a stream with 8 or more of them waiting is told instead lines [] and missed, true, so it reads list-log-lines again; a stream that was away reads what it missed with list-log-lines)";
     public const string WorkspacesType = "Workspaces";
@@ -63,7 +67,8 @@ public sealed class LiveTelemetry
     private readonly object _gate = new();
     private readonly List<Listener> _listeners = [];
     private readonly Dictionary<string, DateTime> _toldAt = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, DateTime> _pullToldAt = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Type, string Order), DateTime> _stepToldAt = new();
+    private readonly Dictionary<string, Dictionary<(string Order, int Attempt), string>> _waitsTold = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> _orderToldAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTime At, string Text, DateTime Observed)> _nodeTold = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTime At, HashSet<long> Seqs)> _logsTold = new(StringComparer.Ordinal);
@@ -189,7 +194,7 @@ public sealed class LiveTelemetry
                 ["download_measured_at"] = r.DownloadMeasuredAt?.ToUniversalTime().ToString("O"),
                 ["link_mbps"] = r.LinkMbps,
                 ["observed_at"] = r.ReceivedAt.ToUniversalTime().ToString("O")
-            }, now);
+            }, now, r.NodeId);
             foreach (var l in _listeners.Where(l => l.Admin)) l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
             return true;
         }
@@ -223,7 +228,7 @@ public sealed class LiveTelemetry
                 if (_orderToldAt.TryGetValue(o.Id, out var at) && now - at < ReadingsEvery) continue;
                 _orderToldAt[o.Id] = now;
                 foreach (var key in _orderToldAt.Where(e => now - e.Value > Forget).Select(e => e.Key).ToList()) _orderToldAt.Remove(key);
-                var envelope = Envelope(OrderReadingsType, data, now);
+                var envelope = Envelope(OrderReadingsType, data, now, o.Id);
                 foreach (var l in _listeners.Where(l => !l.Admin && string.Equals(l.Account, o.AccountId, StringComparison.Ordinal)))
                     l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
             }
@@ -242,7 +247,7 @@ public sealed class LiveTelemetry
         {
             if (_nodeTold.TryGetValue(nodeId, out var last) && (last.Text == text || observedAt < last.Observed || now - last.At < ReadingsEvery)) return false;
             _nodeTold[nodeId] = (now, text, observedAt);
-            var envelope = Envelope(ReadingsType, view.DeepClone(), now);
+            var envelope = Envelope(ReadingsType, view.DeepClone(), now, nodeId);
             foreach (var l in _listeners.Where(l => !l.Admin && string.Equals(l.Account, account, StringComparison.Ordinal)))
                 l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
             return true;
@@ -285,7 +290,7 @@ public sealed class LiveTelemetry
                         ["lines"] = new JsonArray([.. fresh.Select(c => (JsonNode)new JsonObject { ["seq"] = c.Seq, ["stream"] = c.Stream, ["at"] = c.At.ToUniversalTime().ToString("O"), ["text"] = c.Text })]),
                         ["dropped_bytes"] = dropped,
                         ["last"] = last
-                    }, now)).DeepClone());
+                    }, now, logs.Order)).DeepClone());
                 else
                     l.Write((JsonObject)(missed ??= Envelope(OrderLogsType, new JsonObject
                     {
@@ -294,7 +299,7 @@ public sealed class LiveTelemetry
                         ["dropped_bytes"] = dropped,
                         ["last"] = last,
                         ["missed_through"] = fresh[^1].Seq
-                    }, now)).DeepClone());
+                    }, now, logs.Order)).DeepClone());
             }
         }
     }
@@ -380,41 +385,79 @@ public sealed class LiveTelemetry
         && long.TryParse(v.ToJsonString(), NumberStyles.None, CultureInfo.InvariantCulture, out var l) ? l : null;
 
     /// <summary>Tells each order's inputs being fetched to its account's streams and the admin lane's. Never kept: a stream that opens later hears the next reading.</summary>
-    public void TellFetching(NodeReadings r, DateTime now)
+    public void TellFetching(NodeReadings r, DateTime now) => TellSteps(FetchingType, r.Fetching, now);
+
+    /// <summary>Tells each order's image being pulled to its account's streams and the admin lane's (Windlet.Ui#36).</summary>
+    public void TellPulling(NodeReadings r, DateTime now) => TellSteps(PullProgressType, r.Pulling, now, data =>
+        data["seconds_left"] = data["total_final"]?.GetValue<bool>() == true ? SecondsLeft(Whole(data["bytes"]), Whole(data["total_bytes"]), Whole(data["bytes_per_second"])) : null);
+
+    /// <summary>Tells each order being set up to start to its account's streams and the admin lane's (windlet-io/Windlet.Ui#38).</summary>
+    public void TellStarting(NodeReadings r, DateTime now) => TellSteps(StartingType, r.Starting, now);
+
+    /// <summary>Tells how far each order of a reading is on its way to its start, at most once every <see cref="ReadingsEvery"/> an order and a type. Never kept.</summary>
+    private void TellSteps(string type, JsonArray? entries, DateTime now, Action<JsonObject>? complete = null)
     {
-        foreach (var entry in (r.Fetching ?? []).OfType<JsonObject>())
+        foreach (var entry in (entries ?? []).OfType<JsonObject>())
         {
             var data = (JsonObject)entry.DeepClone();
             var account = data["account"]?.GetValue<string>();
             data.Remove("account");
-            var envelope = Envelope(FetchingType, data, now);
+            complete?.Invoke(data);
+            var order = data["order"]?.GetValue<string>() ?? string.Empty;
+            var envelope = Envelope(type, data, now, order);
             lock (_gate)
             {
+                if (_stepToldAt.TryGetValue((type, order), out var at) && now - at < ReadingsEvery) continue;
+                foreach (var stale in _stepToldAt.Where(p => now - p.Value > TimeSpan.FromMinutes(1)).Select(p => p.Key).ToList()) _stepToldAt.Remove(stale);
+                _stepToldAt[(type, order)] = now;
                 foreach (var l in _listeners.Where(l => l.Admin || string.Equals(l.Account, account, StringComparison.Ordinal)))
                     l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
             }
         }
     }
 
-    /// <summary>Tells each order's image being pulled to its account's streams and the admin lane's (Windlet.Ui#36). Never kept: a stream that opens later hears the next reading.</summary>
-    public void TellPulling(NodeReadings r, DateTime now)
+    /// <summary>How many streams of an account listen on this host.</summary>
+    internal int Listening(string account)
     {
-        foreach (var entry in (r.Pulling ?? []).OfType<JsonObject>())
+        lock (_gate) return _listeners.Count(l => OwnStream(l) && l.Account == account);
+    }
+
+    /// <summary>The accounts whose streams listen on this host: whose queued orders' waits are read for JobWaiting.</summary>
+    public IReadOnlyList<string> Accounts()
+    {
+        lock (_gate) return _listeners.Where(OwnStream).Select(l => l.Account!).Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// Tells an account's streams what each of its queued orders waits for (windlet-io/Windlet.Ui#38), as get-order answers it, when it differs from
+    /// the last told of that attempt; an attempt that waits for nothing is told only once it waited. Remembered while the order is queued
+    /// and a stream of its account listens: one that opens reads the order once.
+    /// </summary>
+    public void TellWaiting(string account, IReadOnlyList<(string Order, int Attempt, IReadOnlyList<string> WaitsFor, DateTime? GivesUpAt)> queued, DateTime now)
+    {
+        lock (_gate)
         {
-            var data = (JsonObject)entry.DeepClone();
-            var account = data["account"]?.GetValue<string>();
-            data.Remove("account");
-            data["seconds_left"] = SecondsLeft(Whole(data["bytes"]), Whole(data["total_bytes"]), Whole(data["bytes_per_second"]));
-            var envelope = Envelope(PullProgressType, data, now);
-            var order = data["order"]?.GetValue<string>() ?? string.Empty;
-            lock (_gate)
+            var was = _waitsTold.GetValueOrDefault(account) ?? [];
+            var told = new Dictionary<(string, int), string>();
+            foreach (var o in queued)
             {
-                if (_pullToldAt.TryGetValue(order, out var at) && now - at < ReadingsEvery) continue;
-                foreach (var stale in _pullToldAt.Where(p => now - p.Value > TimeSpan.FromMinutes(1)).Select(p => p.Key).ToList()) _pullToldAt.Remove(stale);
-                _pullToldAt[order] = now;
-                foreach (var l in _listeners.Where(l => l.Admin || string.Equals(l.Account, account, StringComparison.Ordinal)))
-                    l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
+                var data = new JsonObject
+                {
+                    ["order"] = o.Order,
+                    ["attempt"] = o.Attempt,
+                    ["waits_for"] = new JsonArray([.. o.WaitsFor.Select(w => (JsonNode)w)]),
+                    ["gives_up_at"] = o.GivesUpAt?.ToUniversalTime().ToString("O")
+                };
+                var text = data.ToJsonString();
+                var before = was.GetValueOrDefault((o.Order, o.Attempt));
+                if (before is null && o.WaitsFor.Count == 0) continue;
+                told[(o.Order, o.Attempt)] = text;
+                if (before == text) continue;
+                var envelope = Envelope(WaitingType, data, now, o.Order);
+                foreach (var l in _listeners.Where(l => OwnStream(l) && l.Account == account)) l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
             }
+            if (told.Count == 0) _waitsTold.Remove(account);
+            else _waitsTold[account] = told;
         }
     }
 
@@ -422,21 +465,28 @@ public sealed class LiveTelemetry
     public static long? SecondsLeft(long? bytes, long? total, long? rate) =>
         bytes is { } done && total is { } all && done < all && rate is > 0 ? (all - done) / rate.Value : null;
 
-    private static JsonObject Envelope(string type, JsonNode data, DateTime now) => new()
+    /// <summary>One envelope of telemetry: no id, and the order or the node it is about as its correlationid, which a stream filtered to one carries it by.</summary>
+    private static JsonObject Envelope(string type, JsonNode data, DateTime now, string? about = null)
     {
-        ["specversion"] = "1.0",
-        ["source"] = BestEvents.Source,
-        ["type"] = type,
-        ["datacontenttype"] = "application/json",
-        ["time"] = now.ToUniversalTime().ToString("O"),
-        ["data"] = data
-    };
+        var envelope = new JsonObject
+        {
+            ["specversion"] = "1.0",
+            ["source"] = BestEvents.Source,
+            ["type"] = type,
+            ["datacontenttype"] = "application/json",
+            ["time"] = now.ToUniversalTime().ToString("O"),
+            ["data"] = data
+        };
+        if (about is not null) envelope["correlationid"] = about;
+        return envelope;
+    }
 
     private void Remove(Listener listener)
     {
         lock (_gate)
         {
             _listeners.Remove(listener);
+            if (listener.Account is { } account && !_listeners.Any(l => OwnStream(l) && l.Account == account)) _waitsTold.Remove(account);
             // What a person was last told goes with their last stream: one that opens later reads list-workspaces, and is told the next change whatever was told before.
             if (listener.Person is { } person && !_listeners.Any(l => !l.Admin && string.Equals(l.Person, person, StringComparison.Ordinal))) _workspacesTold.Remove(person);
         }

@@ -657,6 +657,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
             throw new InvalidPayloadException($"Name: the machine's owner pinned {setting.Name} ({setting.EnvOf(contract)} in {NodeSettings.Prefix(contract)}PINNED, in the node's env file), so the platform may not change it. They take it out of {NodeSettings.Prefix(contract)}PINNED and restart the node.", new { field = "Name" });
         payload["Value"] = value;
         await ForwardAsync(request, "set-node-setting", payload);
+        // What became of it is the node's to say, in its readings: they and its facts are on this correlation (windlet-io/Windlet.Ui#38).
+        if (request.Data is JsonObject data) data["CorrelationId"] = node.Id;
     }
 
     private async Task RevokeNodeKeyAsync(CloudEventRequest request, JsonObject payload)
@@ -688,8 +690,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (node is null) throw new InvalidPayloadException("Node: no node of this account with this name.", new { field = "Node" });
         var fetching = await FetchingAsync(payload, node.Id);
         var pulling = await PullingAsync(payload, node.Id);
+        var starting = await StartingAsync(payload, node.Id);
         var build = Text(payload, "Build");
         var contract = NodeContract.Of(payload["Contract"] is JsonValue said && said.TryGetValue<int>(out var c) ? c : null, build);
+        var wantedBuild = await releases.TryGetWantedBuildAsync(contract);
         try
         {
             await readings.PublishAsync(new NodeReadings(tenant, node.Id, node.Name, Text(payload, "Driver"), payload["Devices"] as JsonArray ?? [], DateTime.UtcNow,
@@ -699,7 +703,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 contract, NodeContract.Held(contract), Text(payload, "FailedBuild"),
                 payload["JobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork,
                 payload["JobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort,
-                payload["JobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand, fetching, Number(payload, "ImageRoomBytes"), payload["Settings"]?.DeepClone() as JsonObject, pulling));
+                payload["JobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand, fetching, Number(payload, "ImageRoomBytes"), payload["Settings"]?.DeepClone() as JsonObject, pulling, starting, wantedBuild));
         }
         catch (Exception ex)
         {
@@ -708,7 +712,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         }
         var answer = new JsonObject
         {
-            ["wanted_build"] = await releases.TryGetWantedBuildAsync(contract), ["upgrades"] = await upgrades.ModeAsync(node.AccountId), ["held"] = NodeContract.Why(contract), ["tunnel"] = settings.Gateway.Tunnel
+            ["wanted_build"] = wantedBuild, ["upgrades"] = await upgrades.ModeAsync(node.AccountId), ["held"] = NodeContract.Why(contract), ["tunnel"] = settings.Gateway.Tunnel
         };
         if (NodeSettings.AnswerFor(node.Settings, contract) is { } wanted) answer["settings"] = wanted;
         answers.PutPlain(request.Id, answer);
@@ -761,7 +765,35 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 ["attempt"] = order.Attempt,
                 ["bytes"] = Whole(entry, "Bytes"),
                 ["total_bytes"] = Whole(entry, "TotalBytes"),
-                ["bytes_per_second"] = Whole(entry, "BytesPerSecond")
+                ["total_final"] = entry["TotalFinal"] is JsonValue final && final.TryGetValue<bool>(out var whole) && whole,
+                ["phase"] = Text(entry, "Phase"),
+                ["progress_pct"] = Number(entry, "ProgressPct"),
+                ["bytes_per_second"] = Number(entry, "BytesPerSecond")
+            });
+        }
+        return told.Count == 0 ? null : told;
+    }
+
+    /// <summary>
+    /// The orders a node says it sets up, once their image and inputs are there, each with the step it is at (windlet-io/Windlet.Ui#38). An
+    /// order that cannot be read now, or is no longer placed on this node, is left out, as with <see cref="FetchingAsync"/>.
+    /// </summary>
+    private async Task<JsonArray?> StartingAsync(JsonObject payload, string nodeId)
+    {
+        if (payload["Starting"] is not JsonArray said || said.Count == 0) return null;
+        var told = new JsonArray();
+        foreach (var entry in said.OfType<JsonObject>())
+        {
+            if (Text(entry, "Order") is not { } orderId) continue;
+            var (read, order) = await market.TryGetOrderAsync(orderId);
+            if (!read || order is null || !string.Equals(order.NodeId, nodeId, StringComparison.Ordinal)) continue;
+            told.Add(new JsonObject
+            {
+                ["account"] = order.AccountId,
+                ["order"] = order.Id,
+                ["attempt"] = order.Attempt,
+                ["step"] = Text(entry, "Step"),
+                ["seconds"] = Whole(entry, "Seconds")
             });
         }
         return told.Count == 0 ? null : told;

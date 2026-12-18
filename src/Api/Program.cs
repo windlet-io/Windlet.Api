@@ -135,7 +135,7 @@ public class Program
             var menu = sp.GetRequiredService<Menu>();
             var market = sp.GetRequiredService<IMarketStore>();
             MenuQueries.RegisterWith(endpoint, menu, market, sp.GetRequiredService<IAccountStore>(), settings);
-            AccountQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<ITelemetryReader>(), settings);
+            AccountQueries.RegisterWith(endpoint, market, menu, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<ITelemetryReader>(), sp.GetRequiredService<INodeReleases>(), settings);
             RegistrationQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>(), settings);
             AdminQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<WrongCodes>());
             SettingsQueries.RegisterWith(endpoint, sp.GetRequiredService<IDataReader>(), settings);

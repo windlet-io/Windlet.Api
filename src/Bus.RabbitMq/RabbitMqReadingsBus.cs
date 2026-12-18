@@ -46,6 +46,8 @@ public sealed class RabbitMqReadingsBus(AppSettings settings, ILogger<RabbitMqRe
             ["jobLand"] = readings.JobLand,
             ["fetching"] = readings.Fetching?.DeepClone(),
             ["pulling"] = readings.Pulling?.DeepClone(),
+            ["starting"] = readings.Starting?.DeepClone(),
+            ["wantedBuild"] = readings.WantedBuild,
             ["contract"] = readings.Contract,
             ["held"] = readings.Held,
             ["failedBuild"] = readings.FailedBuild,

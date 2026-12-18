@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Windlet.Contracts;
 using Windlet.Services;
 
@@ -472,6 +473,110 @@ public class LiveStreamTests
         Assert.That(BestEvents.Types, Does.Contain(LiveTelemetry.ReadingsType), "an account's own nodes' readings are on its stream (Windlet.Ui#160)");
     }
 
+    private const string O = "o-1";
+    private const string N = "n-1";
+    private const string Mine = "acct";
+    private static readonly DateTime Now = new(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc);
+
+    private static NodeReadings Of(string step, JsonObject entry)
+    {
+        entry["account"] = Mine;
+        entry["order"] = O;
+        entry["attempt"] = 1;
+        JsonArray one = [entry];
+        return new NodeReadings(Mine, N, "lab-a", "580", [new JsonObject { ["id"] = "gpu-0", ["utilisation_pct"] = 5 }], Now,
+            Fetching: step == LiveTelemetry.FetchingType ? one : null, Pulling: step == LiveTelemetry.PullProgressType ? one : null, Starting: step == LiveTelemetry.StartingType ? one : null);
+    }
+
+    /// <summary>Each type of telemetry about one order or one node, told as the feeder tells it, and the one it is about.</summary>
+    private static IEnumerable<TestCaseData> AboutOne()
+    {
+        TestCaseData Case(string type, string about, Action<LiveTelemetry> tell) => new TestCaseData(type, about, tell).SetArgDisplayNames(type);
+        yield return Case(LiveTelemetry.FetchingType, O, l => l.TellFetching(Of(LiveTelemetry.FetchingType, new JsonObject { ["objects"] = 1 }), Now));
+        yield return Case(LiveTelemetry.PullProgressType, O, l => l.TellPulling(Of(LiveTelemetry.PullProgressType, new JsonObject { ["bytes"] = 1, ["total_bytes"] = 2, ["total_final"] = true }), Now));
+        yield return Case(LiveTelemetry.StartingType, O, l => l.TellStarting(Of(LiveTelemetry.StartingType, new JsonObject { ["step"] = "container", ["seconds"] = 40 }), Now));
+        yield return Case(LiveTelemetry.WaitingType, O, l => l.TellWaiting(Mine, [(O, 2, ["image"], Now)], Now));
+        yield return Case(LiveTelemetry.OrderReadingsType, O, l => l.TellOrderReadings(Of("", []), [new Windlet.Contracts.Model.Platform.Order { Id = O, AccountId = Mine, Size = "own", Image = "x", PricePerSecond = 0, QueuedAt = Now, Phase = "running", NodeId = N, Device = "gpu-0" }], Now));
+        yield return Case(LiveTelemetry.OrderLogsType, O, l => l.TellOrderLogs(new JobLogs(Mine, O, [new LogChunk(0, "out", Now, "a line", 0, false)]), Now));
+        yield return Case(LiveTelemetry.ReadingsType, N, l => l.TellNodeReadings(Mine, N, new JsonObject { ["node"] = "lab-a" }, Now, Now));
+    }
+
+    [TestCaseSource(nameof(AboutOne))]
+    public async Task Telemetry_about_one_order_or_node_reaches_the_stream_filtered_to_it_and_no_other(string type, string about, Action<LiveTelemetry> tell)
+    {
+        var account = Mine;
+        using var agent = _factory.WithKey(await Testbed.KeyFor(_factory, account));
+        var live = _factory.Services.GetRequiredService<LiveTelemetry>();
+        Task<List<Testbed.SseEvent>> Watch(string correlation, TimeSpan longest) => Testbed.ReadStreamAsync(agent,
+            $"/api/best/tenants/{account}/events/stream?correlationId={correlation}", e => e.Any(x => x.Type() == type), longest, telemetry: true);
+        var its = Watch(about, Patience);
+        var another = Watch("another", TimeSpan.FromSeconds(3));
+        await Testbed.Until(() => live.Listening(account) == 2);
+        tell(live);
+
+        var told = await its;
+        Assert.That(told.Select(e => e.Type()), Is.EqualTo(new[] { type }), "on the stream of the one it is about, and nothing beside it");
+        Assert.That((told[0].Id, told[0].Data.GetProperty("correlationid").GetString()), Is.EqualTo(((string?)null, about)), "telemetry: no id, and what it is about");
+        Assert.That(await another, Is.Empty);
+    }
+
+    [Test]
+    public void Every_type_of_telemetry_on_an_accounts_stream_is_about_one_order_or_node_or_named_here_as_about_neither()
+    {
+        string[] neither = [LiveTelemetry.MenuType, LiveTelemetry.WorkspacesType, LiveTelemetry.KeyUsedType];
+        var all = typeof(LiveTelemetry).GetFields().Where(f => f.IsLiteral && f.Name.EndsWith("Type", StringComparison.Ordinal)).Select(f => (string)f.GetRawConstantValue()!);
+        Assert.That(AboutOne().Select(c => (string)c.Arguments[0]!).Concat(neither).Append(LiveTelemetry.PlatformLogsType), Is.EquivalentTo(all),
+            "a new type is proven to reach its filtered stream, or said here to be about neither");
+    }
+
+    [Test]
+    public void An_orders_wait_is_told_when_it_changes_and_once_per_attempt_and_never_for_one_that_waits_for_nothing()
+    {
+        var live = new LiveTelemetry();
+        using var mine = live.Listen(admin: false, account: Mine);
+        using var other = live.Listen(admin: false, account: "other");
+        using var admin = live.Listen(admin: true);
+        List<(int Attempt, string Waits)> Heard(ILiveListener l)
+        {
+            var heard = new List<(int, string)>();
+            while (l.Envelopes.TryRead(out var e)) heard.Add((e["data"]!["attempt"]!.GetValue<int>(), string.Join(",", e["data"]!["waits_for"]!.AsArray().Select(w => w!.GetValue<string>()))));
+            return heard;
+        }
+
+        live.TellWaiting(Mine, [(O, 1, [], Now)], Now);
+        Assert.That(Heard(mine), Is.Empty, "a node could take it now: it is placed within moments");
+        live.TellWaiting(Mine, [(O, 2, ["image"], Now)], Now);
+        live.TellWaiting(Mine, [(O, 2, ["image"], Now)], Now);
+        Assert.That(Heard(mine), Is.EqualTo(new[] { (2, "image") }), "given back: its new wait, once");
+        live.TellWaiting(Mine, [(O, 2, ["booked"], Now)], Now);
+        live.TellWaiting(Mine, [(O, 2, [], Now)], Now);
+        live.TellWaiting(Mine, [], Now);
+        live.TellWaiting(Mine, [(O, 3, ["booked"], Now)], Now);
+        Assert.That(Heard(mine), Is.EqualTo(new[] { (2, "booked"), (2, ""), (3, "booked") }));
+        Assert.That(Heard(other).Concat(Heard(admin)), Is.Empty, "its account's alone");
+    }
+
+    [Test]
+    public async Task An_order_its_node_gave_back_is_told_queued_again_and_then_what_it_waits_for_as_get_order_says_it()
+    {
+        var (_, _, agent, account) = await UpAsync("lab-w", _ => false, TimeSpan.FromSeconds(1));
+        var id = Guid.NewGuid().ToString();
+        Assert.That((await RunJob(agent, account, id)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Market.Place(id, account, "lab-w");
+        var live = _factory.Services.GetRequiredService<LiveTelemetry>();
+        await Testbed.Until(() => live.Listening(account) == 0);
+        var watching = Testbed.ReadStreamAsync(agent, $"/api/best/tenants/{account}/events/stream?correlationId={id}", e => e.Any(x => x.Type() == LiveTelemetry.WaitingType), Patience, telemetry: true);
+        await Testbed.Until(() => live.Listening(account) == 1);
+        _factory.Market.Requeue(id, "its image is larger than the node allows");
+        _factory.Events.Tell(AdminFeed.Tenant, "JobQueued", new JsonObject { ["order"] = id, ["account"] = account }, id);
+
+        var told = (await watching).Single(e => e.Type() == LiveTelemetry.WaitingType).Data.GetProperty("data");
+        var read = (await Testbed.Json(await agent.GetAsync($"/api/best/tenants/{account}/queries/get-order?order={id}"))).GetProperty("order");
+        Assert.That(told.GetProperty("attempt").GetInt32(), Is.EqualTo(2));
+        Assert.That(told.GetProperty("waits_for").GetRawText(), Is.EqualTo(read.GetProperty("waits_for").GetRawText()).And.Not.EqualTo("[]"));
+        Assert.That(told.GetProperty("gives_up_at").GetDateTime(), Is.EqualTo(read.GetProperty("gives_up_at").GetDateTime()).Within(TimeSpan.FromMilliseconds(1)));
+    }
+
     [Test]
     public void The_menu_is_told_only_when_it_changes_and_a_nodes_readings_at_most_once_per_interval()
     {
@@ -554,18 +659,18 @@ public class LiveStreamTests
             ["compute"] = new JsonArray(new JsonObject { ["api"] = "cuda", ["version"] = "12.4" }), ["utilisation_pct"] = 40
         }];
         var r = new NodeReadings("host", "n-1", "lab-a", "580.95", devices, at, HostMemoryBytes: 64 * GiB, Build: "abc1234", FreeDiskBytes: 900 * GiB,
-            Draining: true, Contract: 1, FailedBuild: "def5678", JobNetwork: true, JobPort: true);
+            Draining: true, Contract: 1, FailedBuild: "def5678", JobNetwork: true, JobPort: true, WantedBuild: "f00d");
         var view = Windlet.Services.Platform.Views.NodeReadingsView(r);
         var record = new Windlet.Contracts.Model.Platform.NodeRecord
         {
             Id = "n-1", Name = "lab-a", AccountId = "host", State = "up", Driver = r.Driver, ObservedAt = at, Devices = (JsonArray)devices.DeepClone(),
             HostMemoryBytes = r.HostMemoryBytes, Build = r.Build, FreeDiskBytes = r.FreeDiskBytes, Draining = true, JobNetwork = true, JobPort = true, Contract = 1, FailedBuild = "def5678"
         };
-        var node = JsonSerializer.SerializeToNode(Windlet.Services.Platform.Views.Node(record))!.AsObject();
+        var node = JsonSerializer.SerializeToNode(Windlet.Services.Platform.Views.Node(record, "f00d"))!.AsObject();
         Assert.That(view["node"]!.GetValue<string>(), Is.EqualTo(node["name"]!.GetValue<string>()));
         foreach (var (key, value) in view.Where(p => p.Key != "node"))
             Assert.That(value?.ToJsonString(), Is.EqualTo(node[key]?.ToJsonString()), $"{key} as get-node shows it");
-        Assert.That(view.Select(p => p.Key), Is.EquivalentTo(new[] { "settings_said", "node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "image_bound_bytes", "image_room_bytes", "free_disk_bytes", "download_bytes_per_second", "download_measured_at" }), "no sizes or floors: every card is the account's own (Windlet.Ui#234)");
+        Assert.That(view.Select(p => p.Key), Is.EquivalentTo(new[] { "settings_said", "wanted_build", "node", "driver", "build", "observed_at", "devices", "host_memory_bytes", "draining", "job_network", "job_port", "job_land", "contract", "held", "failed_build", "image_bound_bytes", "image_room_bytes", "free_disk_bytes", "download_bytes_per_second", "download_measured_at" }), "no sizes or floors: every card is the account's own (Windlet.Ui#234)");
     }
 
     [Test]

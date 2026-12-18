@@ -122,8 +122,8 @@ public class AccountSurfaceTests
             TenantId = _account, Node = node, Devices = Array.Empty<object>(),
             Pulling = new[]
             {
-                new { Order = placed, Bytes = 2_100_000_000L, TotalBytes = 9_000_000_000L, BytesPerSecond = 2_000_000L },
-                new { Order = Guid.NewGuid().ToString(), Bytes = 1L, TotalBytes = 2L, BytesPerSecond = 1L }
+                new { Order = placed, Bytes = 2_100_000_000L, TotalBytes = 9_000_000_000L, TotalFinal = true, Phase = "downloading", ProgressPct = 11, BytesPerSecond = 2_000_000L },
+                new { Order = Guid.NewGuid().ToString(), Bytes = 1L, TotalBytes = 2L, TotalFinal = true, Phase = "downloading", ProgressPct = 25, BytesPerSecond = 1L }
             }
         }));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
@@ -145,6 +145,7 @@ public class AccountSurfaceTests
             Assert.That(told["id"], Is.Null, "telemetry, no id");
             Assert.That((data["order"]!.GetValue<string>(), data["bytes"]!.GetValue<long>(), data["total_bytes"]!.GetValue<long>(), data["bytes_per_second"]!.GetValue<long>(), data["seconds_left"]!.GetValue<long>()),
                 Is.EqualTo((placed, 2_100_000_000L, 9_000_000_000L, 2_000_000L, 3450L)), "2.1 GB of 9 GB at 2 MB/s: 3450 s left");
+            Assert.That((data["phase"]!.GetValue<string>(), data["total_final"]!.GetValue<bool>(), data["progress_pct"]!.GetValue<long>()), Is.EqualTo(("downloading", true, 11L)));
             Assert.That(data.ContainsKey("account"), Is.False);
             Assert.That(mine.Envelopes.TryRead(out _), Is.False, "the order on another node is left out");
             Assert.That(other.Envelopes.TryRead(out _), Is.False, "another account hears nothing of it");
@@ -158,6 +159,34 @@ public class AccountSurfaceTests
         Assert.That(mine.Envelopes.TryRead(out _), Is.False, "at most once a second an order");
         live.TellPulling(delivered, DateTime.UtcNow.AddSeconds(2));
         Assert.That(mine.Envelopes.TryRead(out _), Is.True, "told again a second on");
+    }
+
+    [Test]
+    public async Task A_pull_whose_total_still_grows_or_that_unpacks_says_so_and_no_time_left()
+    {
+        var placed = await Order();
+        var (key, node, _) = _card;
+        using var peer = _factory.WithKey(key);
+        _factory.Market.Place(placed, _account, node);
+        async Task<JsonObject> Told(object pulling)
+        {
+            var sent = await peer.PostAsync($"/api/best/tenants/{_account}/commands", Testbed.Envelope("report-readings", "ReportReadings",
+                new { TenantId = _account, Node = node, Devices = Array.Empty<object>(), Pulling = new[] { pulling } }));
+            Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+            var live = new LiveTelemetry();
+            using var mine = live.Listen(admin: false, account: _account);
+            live.TellPulling(_factory.Market.Published.Last(), DateTime.UtcNow);
+            Assert.That(mine.Envelopes.TryRead(out var told), Is.True);
+            return told!["data"]!.AsObject();
+        }
+
+        var growing = await Told(new { Order = placed, Bytes = 37_000_000L, TotalBytes = 37_000_000L, TotalFinal = false, Phase = "downloading", ProgressPct = 50, BytesPerSecond = 9_000_000L });
+        Assert.That((growing["total_final"]!.GetValue<bool>(), growing["seconds_left"]), Is.EqualTo((false, (JsonNode?)null)), "the first layer's size alone is no total");
+        var unpacking = await Told(new Dictionary<string, object?> { ["Order"] = placed, ["Bytes"] = 9_000_000_000L, ["TotalBytes"] = 9_000_000_000L, ["TotalFinal"] = true, ["Phase"] = "unpacking", ["ProgressPct"] = 70, ["BytesPerSecond"] = null });
+        Assert.That((unpacking["phase"]!.GetValue<string>(), unpacking["bytes_per_second"], unpacking["seconds_left"], unpacking["progress_pct"]!.GetValue<long>()),
+            Is.EqualTo(("unpacking", (JsonNode?)null, (JsonNode?)null, 70L)), "nothing downloads while it unpacks, and its share still rises");
+        var unsaid = await Told(new { Order = placed, Bytes = 1L, TotalBytes = 2L, BytesPerSecond = 1L });
+        Assert.That((unsaid["total_final"]!.GetValue<bool>(), unsaid["phase"]), Is.EqualTo((false, (JsonNode?)null)), "a build that does not say promises nothing");
     }
 
     /// <summary>The order placed on the account's own node, which runs it to its end and tells each step as windlet-node would.</summary>

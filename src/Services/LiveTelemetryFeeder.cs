@@ -20,7 +20,7 @@ namespace Windlet.Services;
 /// <see cref="Gather"/>, so a burst is one read. A fact asks for the platform index to be refreshed before the read (taken
 /// atomically, so none is lost to a read already gathering): the Synchroniser told the fact once it had written it, but its write
 /// waits for no refresh. A reading asks for a read <see cref="Settle"/> later and once more after <see cref="Confirm"/>, since
-/// the telemetry index shows a write only after its refresh. Each reading is told to its node's own account as get-node shows it (Windlet.Ui#160). Each order's logs read back off the logs exchange are told to its
+/// the telemetry index shows a write only after its refresh. Each reading is told to its node's own account as get-node shows it (Windlet.Ui#160). With the menu, what each queued order of an account listening here waits for is read and told when it changes (windlet-io/Windlet.Ui#38). Each order's logs read back off the logs exchange are told to its
 /// account as they land (Windlet.Ui#161), and each agent key's use read back off the key uses exchange to its account, the key named as
 /// get-account names it, read only when a stream of the account listens here and the key's last was told a minute ago (Windlet.Ui#164). A read the store could not answer is never told, and is tried
 /// again after <see cref="Reopen"/>; so is a refresh that failed, by the next reads and at most <see cref="RefreshTries"/> times
@@ -85,7 +85,8 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                         _menu = shown;
                         live.TellMenu(answer, clock.GetUtcNow().UtcDateTime, mine);
                         ForgetNodes(clock.GetUtcNow().UtcDateTime);
-                        if (!await TellWorkspacesAsync(concerned, everyone))
+                        var waitsTold = await TellWaitsAsync();
+                        if (!await TellWorkspacesAsync(concerned, everyone) || !waitsTold)
                         {
                             Concern(concerned, everyone);
                             again = true;
@@ -134,6 +135,7 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
                 live.TellNodeReadings(r.TenantId, r.NodeId, Views.NodeReadingsView(r), r.ReceivedAt, clock.GetUtcNow().UtcDateTime);
                 live.TellFetching(r, clock.GetUtcNow().UtcDateTime);
                 live.TellPulling(r, clock.GetUtcNow().UtcDateTime);
+                live.TellStarting(r, clock.GetUtcNow().UtcDateTime);
                 if (_running.TryGetValue(r.NodeId, out var running)) live.TellOrderReadings(r, running, clock.GetUtcNow().UtcDateTime);
                 if (!Offers(r)) continue;
                 Again(Settle, ct);
@@ -263,6 +265,32 @@ public sealed class LiveTelemetryFeeder(LiveTelemetry live, IReadingsFeed readin
         }
         return whole;
     }
+
+    /// <summary>
+    /// Tells each account listening on this host what its queued orders wait for (windlet-io/Windlet.Ui#38), as get-order answers it: read with the
+    /// menu, since what moves one moves the other. False when a read failed, so it is read again.
+    /// </summary>
+    private async Task<bool> TellWaitsAsync()
+    {
+        var whole = true;
+        foreach (var account in live.Accounts())
+        {
+            var (read, orders) = await market.TryGetOrdersAsync(account, OrderPhases.Queued, liveOnly: true, MostWaits);
+            var waits = read ? await AccountQueries.WaitsAsync(market, orders) : null;
+            if (waits is null)
+            {
+                whole = false;
+                continue;
+            }
+            var queued = orders.Where(Views.Waiting).ToList();
+            var bound = queued.Count == 0 ? null : await AccountQueries.QueueWaitOf(accounts.TryGetPlatformSettingsAsync);
+            live.TellWaiting(account, [.. queued.Select(o => (o.Id, o.Attempt, waits[o.Id], Views.GivesUpAt(o, bound)))], clock.GetUtcNow().UtcDateTime);
+        }
+        return whole;
+    }
+
+    /// <summary>The most queued orders of one account whose waits are told: its newest.</summary>
+    private const int MostWaits = 200;
 
     /// <summary>Marks the menu moved; a fact asks for the platform index to be refreshed before the read, <see cref="RefreshTries"/> times at most.</summary>
     private void Moved(bool fact = false)
