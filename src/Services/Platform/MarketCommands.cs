@@ -63,7 +63,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
 
     /// <summary>A node's readings: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportReadings = "report-readings";
-    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "Fetching", "Pulling", "HostMemoryBytes", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "ImageRoomBytes", "JobNetwork", "JobPort", "JobLand", "Draining", "Contract", "FailedBuild", "Settings"];
+    public static readonly string[] ReadingsFields = ["TenantId", "Node", "Driver", "Build", "Devices", "Fetching", "Pulling", "Starting", "HostMemoryBytes", "DownloadBytesPerSecond", "DownloadMeasuredAt", "LinkMbps", "FreeDiskBytes", "ImageBoundBytes", "ImageRoomBytes", "JobNetwork", "JobPort", "JobLand", "Draining", "Contract", "FailedBuild", "Settings"];
 
     /// <summary>What a node's jobs wrote: its own command at the edge, telemetry behind it (never the market's queue).</summary>
     public const string ReportLogs = "report-logs";

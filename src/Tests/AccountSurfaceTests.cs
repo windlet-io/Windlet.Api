@@ -189,6 +189,26 @@ public class AccountSurfaceTests
         Assert.That((unsaid["total_final"]!.GetValue<bool>(), unsaid["phase"]), Is.EqualTo((false, (JsonNode?)null)), "a build that does not say promises nothing");
     }
 
+    [Test]
+    public async Task An_order_its_node_sets_up_is_told_by_its_step_until_its_job_starts()
+    {
+        var placed = await Order();
+        var (key, node, _) = _card;
+        using var peer = _factory.WithKey(key);
+        _factory.Market.Place(placed, _account, node);
+        var sent = await peer.PostAsync($"/api/best/tenants/{_account}/commands", Testbed.Envelope("report-readings", "ReportReadings",
+            new { TenantId = _account, Node = node, Devices = Array.Empty<object>(), Starting = new[] { new { Order = placed, Step = "container", Seconds = 40 }, new { Order = "not-placed-here", Step = "disk", Seconds = 1 } } }));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        var message = Windlet.Bus.RabbitMq.RabbitMqReadingsBus.Message(_factory.Market.Published.Last());
+        var delivery = new RabbitMQ.Client.Events.BasicDeliverEventArgs("c", 1, false, "", "windlet-readings", message.Properties, message.Body);
+        var live = new LiveTelemetry();
+        using var mine = live.Listen(admin: false, account: _account);
+        live.TellStarting(Windlet.Bus.RabbitMq.RabbitMqReadingsFeed.Read(delivery)!, DateTime.UtcNow);
+        Assert.That(mine.Envelopes.TryRead(out var told), Is.True);
+        Assert.That((told!["correlationid"]!.GetValue<string>(), told["data"]!["step"]!.GetValue<string>(), told["data"]!["seconds"]!.GetValue<long>()), Is.EqualTo((placed, "container", 40L)));
+        Assert.That(mine.Envelopes.TryRead(out _), Is.False, "an order not placed on the node is left out");
+    }
+
     /// <summary>The order placed on the account's own node, which runs it to its end and tells each step as windlet-node would.</summary>
     private async Task RunOnOwnNode(string id, TimeSpan? running = null, int exitCode = 0)
     {
