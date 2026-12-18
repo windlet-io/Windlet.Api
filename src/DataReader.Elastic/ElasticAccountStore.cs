@@ -208,6 +208,25 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         return (read, read ? docs.Select(ToMember).ToList() : []);
     }
 
+    public async Task<(bool Success, string? WorkspaceId)> TryGetDirectoryWorkspaceAsync(string provider, string directory)
+    {
+        var (read, doc) = await GetAsync($"{settings.PlatformTenantId}:directory:{provider}:{directory}", DocTypes.Directory, "directory");
+        return (read, doc?.WorkspaceId);
+    }
+
+    public async Task<(bool Success, string? AccountId)> TryGetIdentityAccountAsync(string provider, string directory, string subject)
+    {
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{provider}|{directory}|{subject}")));
+        var (read, doc) = await GetAsync($"{settings.PlatformTenantId}:identity:{digest}", DocTypes.Identity, "identity");
+        return (read, doc?.MemberId);
+    }
+
+    public async Task<(bool Success, bool Removed, string? Email)> TryGetRemovedMemberAsync(string workspaceId, string personId)
+    {
+        var (read, doc) = await GetAsync($"{workspaceId}:removed-member:{personId}", DocTypes.RemovedMember, "removed member");
+        return (read, doc is not null, doc?.Email);
+    }
+
     public async Task<(bool Success, Invitation? Invitation)> TryGetInvitationAsync(string invitationId)
     {
         var (read, doc) = await GetAsync($"{settings.PlatformTenantId}:{invitationId}", DocTypes.Invitation, "invitation");
@@ -509,6 +528,7 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         Kind = d.Kind is { Length: > 0 } kind ? kind : AccountKinds.Individual,
         Name = d.Name,
         OwnerId = d.OwnerId,
+        Directory = d.DirectoryProvider is { Length: > 0 } provider && d.DirectoryId is { Length: > 0 } directory ? new WorkspaceDirectory(provider, directory, d.DirectoryConnectedAt) : null,
         Billing = d.LegalName is { Length: > 0 } legalName
             ? new BillingIdentity(legalName, d.RegistrationNumber, System.Text.Json.JsonSerializer.Deserialize<List<string>>(d.AddressLinesJson ?? "[]") ?? [], d.Country ?? string.Empty, d.BillingEmail ?? string.Empty, d.BillingSetAt is { } set ? DateTime.SpecifyKind(set, DateTimeKind.Utc) : null, d.BillingPostalCode, d.BillingState)
             : null

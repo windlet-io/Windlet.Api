@@ -156,6 +156,15 @@ public static class WorkspaceQueries
                     "properties": {
                       "workspace_id": { "type": "string" },
                       "name": { "type": ["string", "null"] },
+                      "directory": {
+                        "type": ["object", "null"],
+                        "description": "The company's directory the workspace is entered through: on its pages a person signs in with it, and anyone of it who does is a member, with no invitation. Agents' keys work as they did. Null: none. Its owner connects one on the site, in the workspace's settings, by signing in to it, which no agent can do for them; disconnect-directory ends it.",
+                        "properties": {
+                          "provider": { "type": "string", "enum": ["microsoft", "google"] },
+                          "id": { "type": "string", "description": "The provider's own id of it: the Microsoft Entra tenant id, or the Google Workspace domain." },
+                          "connected_at": { "type": ["string", "null"], "format": "date-time" }
+                        }
+                      },
                       "members": {
                         "type": "array",
                         "items": {
@@ -201,6 +210,7 @@ public static class WorkspaceQueries
                 {
                     workspace_id = tenant,
                     name = account.Name,
+                    directory = account.Directory is { } directory ? new { provider = directory.Provider, id = directory.Id, connected_at = directory.ConnectedAt } : null,
                     members = members.OrderBy(m => m.Role == WorkspaceRoles.Owner ? 0 : m.Role == WorkspaceRoles.Admin ? 1 : 2).ThenBy(m => m.JoinedAt)
                         .Select(m => new { member_id = m.MemberId, email = m.Email, role = m.Role, joined_at = m.JoinedAt }).ToArray(),
                     invitations = invitations.Where(i => i.IsWaiting(at)).OrderBy(i => i.CreatedAt)

@@ -33,6 +33,9 @@ public sealed class FakeAccounting : IAccountStore
     private readonly HashSet<string> _uploads = new(StringComparer.Ordinal);
     private readonly List<(string Account, string Order, string Reason)> _outputFailures = [];
     private readonly Dictionary<(string Workspace, string Person), WorkspaceMember> _members = [];
+    private readonly Dictionary<(string Provider, string Directory), string> _directories = [];
+    private readonly Dictionary<(string Provider, string Directory, string Subject), string> _identities = [];
+    private readonly Dictionary<(string Workspace, string Person), string?> _removed = [];
     private readonly Dictionary<string, Invitation> _invitations = new(StringComparer.Ordinal);
     private readonly List<SupportMessage> _messages = [];
 
@@ -262,7 +265,33 @@ public sealed class FakeAccounting : IAccountStore
                 case "send-invitation-email":
                     if (_invitations.TryGetValue(Text(data, "InvitationId")!, out var emailed)) emailed.EmailedAt = now;
                     break;
+                case "connect-directory":
+                {
+                    var (workspace, provider, directory) = (Text(data, "CorrelationId")!, Text(data, "Provider")!, Text(data, "Directory")!);
+                    _accounts[workspace].Directory = new WorkspaceDirectory(provider, directory, now);
+                    _directories[(provider, directory)] = workspace;
+                    _identities[(provider, directory, Text(data, "Subject")!)] = Text(data, "ConnectedBy")!;
+                    break;
+                }
+                case "admit-member":
+                {
+                    var (workspace, person) = (Text(data, "CorrelationId")!, Text(data, "MemberId")!);
+                    if (!_members.ContainsKey((workspace, person)))
+                        AddMember(workspace, person, Text(data, "MemberEmail"), WorkspaceRoles.Member, _accounts[workspace].Name, now);
+                    _identities[(Text(data, "Provider")!, Text(data, "Directory")!, Text(data, "Subject")!)] = person;
+                    _removed.Remove((workspace, person));
+                    break;
+                }
+                case "disconnect-directory":
+                {
+                    var workspace = _accounts[Text(data, "CorrelationId")!];
+                    if (workspace.Directory is { } connected) _directories.Remove((connected.Provider, connected.Id));
+                    workspace.Directory = null;
+                    break;
+                }
                 case "remove-member":
+                    _removed[(Text(data, "CorrelationId")!, Text(data, "MemberId")!)] = _members[(Text(data, "CorrelationId")!, Text(data, "MemberId")!)].Email;
+                    goto case "leave-workspace";
                 case "leave-workspace":
                     _members.Remove((Text(data, "CorrelationId")!, Text(data, "MemberId")!));
                     break;
@@ -619,6 +648,21 @@ public sealed class FakeAccounting : IAccountStore
         }
     }
 
+    public Task<(bool Success, string? WorkspaceId)> TryGetDirectoryWorkspaceAsync(string provider, string directory)
+    {
+        lock (_gate) return Task.FromResult((Readable, _directories.GetValueOrDefault((provider, directory))));
+    }
+
+    public Task<(bool Success, string? AccountId)> TryGetIdentityAccountAsync(string provider, string directory, string subject)
+    {
+        lock (_gate) return Task.FromResult((Readable, _identities.GetValueOrDefault((provider, directory, subject))));
+    }
+
+    public Task<(bool Success, bool Removed, string? Email)> TryGetRemovedMemberAsync(string workspaceId, string personId)
+    {
+        lock (_gate) return Task.FromResult((Readable, _removed.TryGetValue((workspaceId, personId), out var email), email));
+    }
+
     public Task<(bool Success, Invitation? Invitation)> TryGetInvitationAsync(string invitationId)
     {
         if (!Readable) return Task.FromResult((false, (Invitation?)null));
@@ -766,7 +810,7 @@ public sealed class FakeAccounting : IAccountStore
     private static Account Copy(Account a) => new()
     {
         Id = a.Id, Email = a.Email, CreatedAt = a.CreatedAt, ClosedAt = a.ClosedAt, KeyHash = a.KeyHash, KeyLabel = a.KeyLabel, KeyCreatedAt = a.KeyCreatedAt, ApiKeys = [.. a.ApiKeys],
-        ChangedAt = a.ChangedAt, Kind = a.Kind, Name = a.Name, OwnerId = a.OwnerId, Billing = a.Billing
+        ChangedAt = a.ChangedAt, Kind = a.Kind, Name = a.Name, OwnerId = a.OwnerId, Directory = a.Directory, Billing = a.Billing
     };
 
     private static Registration Copy(Registration r) => new()

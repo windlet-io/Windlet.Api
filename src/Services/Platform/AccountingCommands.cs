@@ -69,6 +69,11 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["hand-over-workspace"] = ["CorrelationId", "TenantId", "NewOwnerId", "HandedBy"],
         ["set-member-role"] = ["CorrelationId", "TenantId", "MemberId", "RoleId", "SetBy"],
         ["close-workspace"] = ["CorrelationId", "TenantId", "ClosedBy", "Reason"],
+        // Sent by the directory sign-in alone (Windlet.Ui#41), with what the provider's token says: no schema of the surface names them.
+        ["connect-directory"] = ["CorrelationId", "TenantId", "Provider", "Directory", "Subject", "ConnectedBy"],
+        ["admit-member"] = ["CorrelationId", "TenantId", "Provider", "Directory", "Subject", "MemberId", "MemberEmail"],
+        ["disconnect-directory"] = ["CorrelationId", "TenantId", "DisconnectedBy"],
+        ["disconnect-workspace-directory"] = ["WorkspaceId"],
         // A person closes their own account (Windlet.Ui#72): routed as it is, the aggregate decides.
         ["close-account"] = ["TenantId", "Reason"],
         ["send-invitation-email"] = ["CorrelationId", "TenantId", "InvitationId"],
@@ -130,7 +135,9 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             case "leave-workspace":
             case "hand-over-workspace":
             case "set-member-role":
+            case "disconnect-directory":
             case "close-workspace": await WorkspaceCommandAsync(request, schema, payload); break;
+            case "disconnect-workspace-directory": await DisconnectForOwnerAsync(request, payload); break;
             default: await ForwardAsync(request, schema, payload); break;
         }
     }
@@ -501,11 +508,55 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             "remove-member" or "leave-workspace" => () => Gone(member!),
             "hand-over-workspace" => async () => (await store.TryGetMemberAsync(workspace, Text(payload, "NewOwnerId")!)) is (true, { Role: Contracts.Model.Platform.WorkspaceRoles.Owner }),
             "set-member-role" => async () => (await store.TryGetMemberAsync(workspace, Text(payload, "MemberId")!)) is (true, { } set) && set.Role == Text(payload, "RoleId"),
+            "disconnect-directory" => async () => (await store.TryGetAccountAsync(workspace)) is (true, { Directory: null }),
             "close-workspace" => async () => (await store.TryGetAccountAsync(workspace)) is (true, { ClosedAt: not null }) && await AllOut(),
             _ => null
         };
         if (settled is not null && !await Settle.UntilAsync(settled, Within))
             throw new PlatformUnavailableException($"{schema} is not confirmed yet and may still land: read list-workspaces on your own account's route in a moment (list-invitations there for an invitation you answered, list-workspace-members while the workspace opens to you), and send it again only if what it asked for still does not show.");
+    }
+
+    /// <summary>An administrator's disconnect-workspace-directory: the way back in for a workspace whose directory no longer works (Windlet.Ui#41).</summary>
+    private async Task DisconnectForOwnerAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var workspace = Text(payload, "WorkspaceId")!.Trim().ToLowerInvariant();
+        var (read, account) = await store.TryGetAccountAsync(workspace);
+        if (!read) throw new PlatformUnavailableException("The workspace could not be read; try again in a moment.");
+        if (account is not { IsWorkspace: true, ClosedAt: null }) throw new InvalidPayloadException("WorkspaceId: no open workspace has this id.");
+        if (account.Directory is null) throw new InvalidPayloadException("WorkspaceId: this workspace is connected to no directory.");
+        await WorkspaceCommandAsync(request, "disconnect-directory", new JsonObject
+        {
+            ["CorrelationId"] = workspace,
+            ["TenantId"] = workspace,
+            ["DisconnectedBy"] = (request.Data as JsonObject)?[CommandSender.IdField]?.DeepClone()
+        });
+    }
+
+    /// <summary>
+    /// The workspace's owner connected their company's directory (Windlet.Ui#41), answered once the workspace reads so. Sent only by the sign-in's
+    /// own endpoint with what the provider's token says: no schema of the surface names it, so nobody sends it with a directory of their choosing.
+    /// </summary>
+    public Task ConnectDirectoryAsync(string workspace, string owner, string provider, string directory, string subject) =>
+        OfDirectoryAsync("connect-directory", "ConnectDirectory", owner,
+            new JsonObject { ["CorrelationId"] = workspace, ["TenantId"] = workspace, ["Provider"] = provider, ["Directory"] = directory, ["Subject"] = subject, ["ConnectedBy"] = owner },
+            async () => (await store.TryGetAccountAsync(workspace)) is (true, { Directory: { } held }) && held.Provider == provider && held.Id == directory
+                        && (await store.TryGetDirectoryWorkspaceAsync(provider, directory)) is (true, var opens) && opens == workspace
+                        && (await store.TryGetIdentityAccountAsync(provider, directory, subject)) is (true, var whose) && whose == owner);
+
+    /// <summary>Someone of the workspace's directory signed in, answered once they read as a member of it. Sent as <see cref="ConnectDirectoryAsync"/> is.</summary>
+    public Task AdmitMemberAsync(string workspace, string person, string provider, string directory, string subject, string? email) =>
+        OfDirectoryAsync("admit-member", "AdmitMember", person,
+            new JsonObject { ["CorrelationId"] = workspace, ["TenantId"] = workspace, ["Provider"] = provider, ["Directory"] = directory, ["Subject"] = subject, ["MemberId"] = person, ["MemberEmail"] = email },
+            async () => (await store.TryGetMemberAsync(workspace, person)) is (true, not null)
+                        && (await store.TryGetIdentityAccountAsync(provider, directory, subject)) is (true, var whose) && whose == person
+                        && (await store.TryGetMembershipsAsync(person)) is (true, var theirs) && theirs.Any(m => m.WorkspaceId == workspace));
+
+    private async Task OfDirectoryAsync(string schema, string type, string person, JsonObject payload, Func<Task<bool>> settled)
+    {
+        var sender = new JsonObject { [CommandSender.IdField] = person, [CommandSender.KindField] = CommandSender.Person };
+        await ForwardAsync(new CloudEventRequest { Id = Guid.NewGuid().ToString(), Type = type, Data = sender }, schema, payload);
+        if (!await Settle.UntilAsync(settled, Within))
+            throw new PlatformUnavailableException("The sign-in is not confirmed yet; try again in a moment.");
     }
 
     /// <summary>A person's decision on a registration: answered once the registration has left pending, so the agent's next poll reads it.</summary>

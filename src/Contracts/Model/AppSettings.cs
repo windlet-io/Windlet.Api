@@ -131,6 +131,26 @@ public class AppSettings
     public PaymentsSettings Payments { get; set; } = new();
     public SiteAnalyticsSettings SiteAnalytics { get; set; } = new();
     public ConsoleSettings Console { get; set; } = new();
+    public DirectorySignInSettings DirectorySignIn { get; set; } = new();
+}
+
+/// <summary>
+/// Windlet's own app at Microsoft and client at Google (Windlet.Ui#41), one for every company: a provider with no client id or secret is not
+/// offered. The sign-in comes back to <see cref="AppSettings.SiteUrl"/>'s <c>/signin/callback</c>, the one address registered at both.
+/// </summary>
+public class DirectorySignInSettings
+{
+    public DirectoryClientSettings Microsoft { get; set; } = new();
+    public DirectoryClientSettings Google { get; set; } = new();
+    /// <summary>How long a directory's session lasts: someone their company turned off is out of the workspace within it.</summary>
+    public int SessionHours { get; set; } = 12;
+}
+
+public class DirectoryClientSettings
+{
+    public string ClientId { get; set; } = string.Empty;
+    /// <summary>From the environment or the host's user secrets, never a file.</summary>
+    public string ClientSecret { get; set; } = string.Empty;
 }
 
 public class ConsoleSettings

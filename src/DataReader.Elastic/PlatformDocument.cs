@@ -19,6 +19,10 @@ internal sealed class PlatformDocument
     /// <summary>An account's kind, and a workspace's owner.</summary>
     public string? Kind { get; set; }
     public string? OwnerId { get; set; }
+    /// <summary>A workspace's directory (Windlet.Ui#41).</summary>
+    public string? DirectoryProvider { get; set; }
+    public string? DirectoryId { get; set; }
+    public DateTime? DirectoryConnectedAt { get; set; }
     // A Member, a Membership and an Invitation (Windlet.Ui#93); Name is the workspace's name on all three.
     public string? WorkspaceId { get; set; }
     public string? MemberId { get; set; }
@@ -248,6 +252,10 @@ internal static class DocTypes
     public const string Membership = "Membership";
     /// <summary>An invitation into a workspace, in the platform's partition.</summary>
     public const string Invitation = "Invitation";
+    /// <summary>Which workspace a directory opens, whose account an identity signs in to, and who was removed from a workspace (Windlet.Ui#41).</summary>
+    public const string Directory = "Directory";
+    public const string Identity = "Identity";
+    public const string RemovedMember = "RemovedMember";
     /// <summary>An account's cash: id = cash, in its partition.</summary>
     public const string Cash = "Cash";
     /// <summary>One fact of an account's cash: id = cash:&lt;type&gt;:&lt;what it is for&gt;, in its partition.</summary>

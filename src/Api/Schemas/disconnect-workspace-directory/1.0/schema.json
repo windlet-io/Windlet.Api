@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DisconnectWorkspaceDirectory",
+  "description": "USE THIS WHEN a workspace's owner can no longer enter it because their company's directory stopped working, and they ask support for a way back in (Windlet.Ui#41): takes the directory off that workspace, so its people sign in to it with their own Windlet sign-in again. Be sure first that it is the owner asking: whoever can sign in to a member's Windlet account is let in from then on. Produces: DirectoryDisconnectedV1 on the workspace's stream.",
+  "type": "object",
+  "properties": {
+    "WorkspaceId": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The workspace's id, as its address on the site names it."
+    }
+  },
+  "required": [
+    "WorkspaceId"
+  ],
+  "additionalProperties": false,
+  "x-source": "platform",
+  "x-scope": "admin",
+  "impact": {
+    "categories": [
+      "access"
+    ],
+    "confirmation": "required",
+    "warning": "The workspace opens to its members' own Windlet sign-in from now, not their company's."
+  }
+}

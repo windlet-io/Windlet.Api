@@ -18,12 +18,15 @@ namespace Windlet.Api.Auth;
 /// (<c>AuthType=AdminSession</c>, the <c>AdminId</c> claim, no tenant). A session of a project of their own opens nothing else,
 /// never an account; on the local testbed their project is the people's, so a session there is a person's on any other route.
 /// The route picks the lane.
+///
+/// Someone their company's directory signed in (Windlet.Ui#41) carries a session Windlet issued itself (<see cref="DirectoryKeys"/>): the same
+/// person's surface, and the one a workspace connected to that directory opens to.
 /// </summary>
 public static class SessionAuthentication
 {
     public const string SchemeName = "Session";
 
-    public static AuthenticationBuilder AddSession(this AuthenticationBuilder builder, JwtSettings jwt, JwtSettings administrators)
+    public static AuthenticationBuilder AddSession(this AuthenticationBuilder builder, JwtSettings jwt, JwtSettings administrators, DirectoryKeys directory)
     {
         builder.AddJwtBearer(SchemeName, options =>
         {
@@ -31,9 +34,9 @@ public static class SessionAuthentication
             options.TokenValidationParameters = new TokenValidationParameters
             {
                 ValidateIssuer = true,
-                ValidIssuers = new[] { jwt.Issuer, administrators.Issuer }.Where(i => !string.IsNullOrWhiteSpace(i)).Distinct(StringComparer.Ordinal).ToArray(),
+                ValidIssuers = new[] { jwt.Issuer, administrators.Issuer, directory.Enabled ? DirectorySession.Issuer : string.Empty }.Where(i => !string.IsNullOrWhiteSpace(i)).Distinct(StringComparer.Ordinal).ToArray(),
                 ValidateAudience = true,
-                ValidAudiences = Audiences(jwt).Concat(Audiences(administrators)).Distinct(StringComparer.Ordinal).ToArray(),
+                ValidAudiences = Audiences(jwt).Concat(Audiences(administrators)).Concat(directory.Enabled ? [DirectorySession.Audience] : []).Distinct(StringComparer.Ordinal).ToArray(),
                 ValidateLifetime = true,
                 ValidateIssuerSigningKey = true
             };
@@ -42,7 +45,7 @@ public static class SessionAuthentication
                 // Only a JWT is a session: the read-only bt1. token belongs to another scheme, and a host without Hanko settings has no sessions.
                 OnMessageReceived = context =>
                 {
-                    if ((string.IsNullOrWhiteSpace(jwt.Issuer) && string.IsNullOrWhiteSpace(administrators.Issuer))
+                    if ((string.IsNullOrWhiteSpace(jwt.Issuer) && string.IsNullOrWhiteSpace(administrators.Issuer) && !directory.Enabled)
                         || !context.Request.Headers.Authorization.ToString().StartsWith("Bearer eyJ", StringComparison.Ordinal))
                         context.NoResult();
                     return Task.CompletedTask;
@@ -68,7 +71,9 @@ public static class SessionAuthentication
                         if (Email(context.Principal) is { } email) identity.AddClaim(new Claim("AdminEmail", email));
                         return Task.CompletedTask;
                     }
-                    if (!From(jwt))
+                    // Windlet's own session, for someone their company's directory signed in (Windlet.Ui#41): a person's, and never an administrator's.
+                    var byDirectory = issuer == DirectorySession.Issuer && audiences.Contains(DirectorySession.Audience);
+                    if (!byDirectory && !From(jwt))
                     {
                         context.Fail("An administrator's session opens the admin lane alone, never an account.");
                         return Task.CompletedTask;
@@ -88,7 +93,7 @@ public static class SessionAuthentication
         builder.Services.AddSingleton<IHankoKeys>(sp => sp.GetRequiredService<HankoKeySets>());
         builder.Services.AddHostedService(sp => new HankoKeysAtStart(sp.GetRequiredService<HankoKeySets>()));
         builder.Services.AddOptions<JwtBearerOptions>(SchemeName).Configure<IHankoKeys>((options, keys) =>
-            options.TokenValidationParameters.IssuerSigningKeyResolver = (_, token, kid, _) => keys.Get(token.Issuer, kid));
+            options.TokenValidationParameters.IssuerSigningKeyResolver = (_, token, kid, _) => token.Issuer == DirectorySession.Issuer ? directory.SessionKeys : keys.Get(token.Issuer, kid));
         return builder;
     }
 

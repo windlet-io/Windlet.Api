@@ -64,6 +64,9 @@ public sealed class PlatformReader(IAccountStore store, IMarketStore market, App
     public Task<(bool Success, WorkspaceMember? Member)> TryGetMemberAsync(string workspaceId, string personId) => store.TryGetMemberAsync(workspaceId, personId);
     public Task<(bool Success, IReadOnlyList<WorkspaceMember> Members)> TryGetMembersAsync(string workspaceId) => store.TryGetMembersAsync(workspaceId);
     public Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)> TryGetMembershipsAsync(string personId) => store.TryGetMembershipsAsync(personId);
+    public Task<(bool Success, string? WorkspaceId)> TryGetDirectoryWorkspaceAsync(string provider, string directory) => store.TryGetDirectoryWorkspaceAsync(provider, directory);
+    public Task<(bool Success, string? AccountId)> TryGetIdentityAccountAsync(string provider, string directory, string subject) => store.TryGetIdentityAccountAsync(provider, directory, subject);
+    public Task<(bool Success, bool Removed, string? Email)> TryGetRemovedMemberAsync(string workspaceId, string personId) => store.TryGetRemovedMemberAsync(workspaceId, personId);
     public Task<(bool Success, Invitation? Invitation)> TryGetInvitationAsync(string invitationId) => store.TryGetInvitationAsync(invitationId);
     public Task<(bool Success, AccountCash? Cash)> TryGetCashAsync(string tenantId) => store.TryGetCashAsync(tenantId);
     public Task<(bool Success, IReadOnlyList<CashFact> Facts)> TryGetCashHistoryAsync(string tenantId, DateTime? from, DateTime? to, string? after, int limit) => store.TryGetCashHistoryAsync(tenantId, from, to, after, limit);

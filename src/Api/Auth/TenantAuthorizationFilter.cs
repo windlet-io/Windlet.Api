@@ -67,6 +67,17 @@ public sealed class TenantAuthorizationFilter(AppSettings settings, IDataReader 
             }
             if (role is not null)
             {
+                var (workspaceRead, workspace) = await reader.TryGetAccountAsync(routeTenantId);
+                if (!workspaceRead)
+                {
+                    context.Result = new ObjectResult(BestError.From("UNAVAILABLE", "The workspace could not be read; try again in a moment.")) { StatusCode = StatusCodes.Status503ServiceUnavailable };
+                    return;
+                }
+                if (DirectorySession.Missing(workspace, user) is { } provider)
+                {
+                    context.Result = new ObjectResult(BestError.From("FORBIDDEN", DirectorySession.Refusal(provider), new { sign_in_with = provider })) { StatusCode = StatusCodes.Status403Forbidden };
+                    return;
+                }
                 WorkspaceAccess.Grant(user, routeTenantId, role);
                 return;
             }
@@ -95,7 +106,7 @@ public sealed class PersonsDoor(IDataReader reader, ICloudEventsHandler commands
             {
                 string? email = null;
                 var authorization = context.HttpContext.Request.Headers.Authorization.ToString();
-                if (authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                if (!DirectorySession.Is(user) && authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
                     (_, email) = await people.PrimaryEmailAsync(authorization["Bearer ".Length..].Trim(), context.HttpContext.RequestAborted);
                 var data = new JsonObject { ["UserId"] = person };
                 if (email is { Length: > 0 }) data["Email"] = email;

@@ -184,6 +184,12 @@ public class Program
         builder.Services.AddHttpClient(HankoPeople.ClientName, client => client.Timeout = TimeSpan.FromSeconds(5));
         builder.Services.AddSingleton<IHankoPeople, HankoPeople>();
 
+        // Signing in by a company's directory (Windlet.Ui#41): the sessions this host issues itself.
+        var directoryKeys = new DirectoryKeys(settings.BestAuth.TokenSigningSecret);
+        builder.Services.AddSingleton(directoryKeys);
+        builder.Services.AddHttpClient(DirectoryProviders.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
+        builder.Services.AddSingleton<DirectoryProviders>();
+
         builder.Services.AddAuthentication(options =>
         {
             options.DefaultAuthenticateScheme = ApiKeyAuthenticationHandler.SchemeName;
@@ -196,7 +202,7 @@ public class Program
         .AddScheme<AuthenticationSchemeOptions, AdminKeyAuthenticationHandler>(AdminKeyAuthenticationHandler.SchemeName, null)
         // The signed-in person's own session (Hanko): the account's surface, with what only a person may do.
         .AddSession(builder.Configuration.GetSection("JwtSettings").Get<JwtSettings>() ?? new JwtSettings(),
-            builder.Configuration.GetSection("AdminJwtSettings").Get<JwtSettings>() ?? new JwtSettings());
+            builder.Configuration.GetSection("AdminJwtSettings").Get<JwtSettings>() ?? new JwtSettings(), directoryKeys);
 
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, KeyStoreUnavailableResultHandler>();

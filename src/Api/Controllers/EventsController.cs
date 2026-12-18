@@ -200,6 +200,7 @@ public sealed class EventsController(IEventFeed feed, EventStreams streams, Live
         {
             var (inRead, role) = await WorkspaceAccess.RoleAsync(reader, person, tenantId);
             if (inRead && role is null) return "you are no longer in this workspace";
+            if (read && DirectorySession.Missing(account, User) is { } provider) return DirectorySession.Refusal(provider);
             if (read) (read, account) = await reader.TryGetAccountAsync(person);
         }
         var key = Request.Headers[AuthConstants.ApiKeyHeaderName].ToString();

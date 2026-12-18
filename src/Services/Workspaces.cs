@@ -147,7 +147,7 @@ public static class WorkspaceEdge
 
     private static readonly HashSet<string> Commands = new(StringComparer.OrdinalIgnoreCase)
     {
-        "create-workspace", "invite-member", "accept-invitation", "decline-invitation", "cancel-invitation", "remove-member", "leave-workspace", "close-workspace", "hand-over-workspace", "set-member-role"
+        "create-workspace", "invite-member", "accept-invitation", "decline-invitation", "cancel-invitation", "remove-member", "leave-workspace", "close-workspace", "hand-over-workspace", "set-member-role", "disconnect-directory"
     };
 
     public static bool Handles(string? schemaName) => schemaName is not null && Commands.Contains(schemaName);
@@ -309,6 +309,15 @@ public static class WorkspaceEdge
                 data["MemberId"] = target;
                 data["CorrelationId"] = route;
                 data["SetBy"] = me;
+                break;
+            }
+            case "disconnect-directory":
+            {
+                var (ok, workspace) = await reader.TryGetAccountAsync(route);
+                if (!ok) return Unreadable("The workspace");
+                if (workspace?.Directory is null) return new("This workspace is connected to no directory.");
+                data["CorrelationId"] = route;
+                data["DisconnectedBy"] = me;
                 break;
             }
             case "close-workspace":

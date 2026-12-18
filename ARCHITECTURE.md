@@ -35,6 +35,11 @@ cannot wait for a read model. Anything else that looks like one of them follows 
   edge records where it is and what the node says it wrote (its size, SHA-256 and the output's listing), held to the order's disk,
   keeps one record per landed name (under `_landed/`) to hold the order's count and refuse a name twice without
   reading the team's store, and deletes nothing there.
+- Signing in by a company's directory (`DirectorySignInController`, Windlet.Ui#41): a browser is waiting, so the edge asks Microsoft or
+  Google who signed in, checks the signed token itself and answers a session it signed, which says which directory let the person in. It keeps
+  nothing: the browser holds the sealed attempt, and what was learnt, a workspace's directory or someone admitted by it, goes to
+  Windlet.Accounting as a command (`connect-directory`, `admit-member`) no caller can send, answered once it reads back. A workspace connected
+  to a directory opens to that directory's sessions alone; an agent's key is not a session.
 - A key shown once (`CommandAnswers`): held in memory until the 201 collects it, never read again.
 - An order token (`issue-order-token`, `OrderTokenCommands`): the edge signs a short-lived token for one order's port, answered in the 201
   and kept nowhere, so a server calling a loaded model for a signed-in person never holds the account's key. It is checked by its

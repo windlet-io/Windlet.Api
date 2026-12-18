@@ -17,6 +17,8 @@ public sealed class Account
     public string? Name { get; set; }
     /// <summary>A workspace's owner: the person who created it, or was handed it.</summary>
     public string? OwnerId { get; set; }
+    /// <summary>The company's directory a workspace is entered through (Windlet.Ui#41); null with none.</summary>
+    public WorkspaceDirectory? Directory { get; set; }
     public bool IsWorkspace => Kind == AccountKinds.Workspace;
     /// <summary>The legal entity its invoices name (Windlet.Ui#96); null until it is set.</summary>
     public BillingIdentity? Billing { get; set; }
@@ -59,6 +61,9 @@ public sealed class Account
     public NodeRecord? NodeOpenedBy(string apiKeyHash) =>
         ClosedAt is null ? Nodes.FirstOrDefault(n => n.KeyHash is { Length: > 0 } h && string.Equals(h, apiKeyHash, StringComparison.Ordinal)) : null;
 }
+
+/// <summary>A company's directory: microsoft or google, and the provider's own id of it, the Entra tenant id or the Google Workspace domain.</summary>
+public sealed record WorkspaceDirectory(string Provider, string Id, DateTime? ConnectedAt = null);
 
 /// <summary>One of an account's agent keys: its id, who it was issued to, and its SHA-256 hex, which is NEVER served.</summary>
 public sealed record AgentKey(string Id, string Label, string Hash, DateTime? CreatedAt);
