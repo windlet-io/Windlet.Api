@@ -30,6 +30,30 @@ public class MenuRoomTests
         Devices = [.. Enumerable.Range(0, devices).Select(i => (JsonNode?)Device($"gpu-{i}", busy))]
     };
 
+    [Test]
+    public void An_order_a_node_gave_back_for_its_unpacked_image_needs_a_larger_bound_and_waits_saying_image()
+    {
+        var small = Node(id: "n-small");
+        small.ImageBoundBytes = 25 * GiB;
+        var large = Node(id: "n-large");
+        large.ImageBoundBytes = 60 * GiB;
+        var order = new Order
+        {
+            Id = "o-1", AccountId = "t-1", Size = "large", ImageBytes = 18 * GiB, Phase = OrderPhases.Queued, Attempt = 2,
+            Attempts = [new OrderAttempt(1, Placement.ImageLargeReason, DateTime.UtcNow, "n-small")]
+        };
+        Assert.Multiple(() =>
+        {
+            Assert.That(Placement.ImageNeedBytes(order, [small, large]), Is.EqualTo(25 * GiB + 1), "compressed it fitted; unpacked it did not, so no node with a bound of 25 GiB or less takes it");
+            Assert.That(Placement.HoldsImage(small, Placement.ImageNeedBytes(order, [small, large])), Is.False);
+            Assert.That(Placement.HoldsImage(large, Placement.ImageNeedBytes(order, [small, large])), Is.True, "a node with a larger bound may still");
+            Assert.That(Placement.WaitsFor(order, [small], []), Is.EqualTo(new[] { Placement.WaitImage }), "the only node tried it and its image was the reason: image, never not_offered");
+        });
+        var other = new Order { Id = "o-2", AccountId = "t-1", Size = "large", ImageBytes = 18 * GiB, Attempts = [new OrderAttempt(1, "its engine stopped", DateTime.UtcNow, "n-small")] };
+        Assert.That(Placement.ImageNeedBytes(other, [small]), Is.EqualTo(18 * GiB), "a node's own failure says nothing of the image");
+        Assert.That(Placement.WaitsFor(other, [small], []), Is.EqualTo(new[] { Placement.WaitNotOffered }));
+    }
+
     private static Order Live(string device, long disk = 100 * GiB, long host = 28 * GiB) =>
         new() { Id = Guid.NewGuid().ToString(), AccountId = "t-2", Size = "large", NodeId = "n-1", Device = device, DiskBytes = disk, HostMemoryBytes = host };
 

@@ -34,6 +34,24 @@ public static class Placement
     /// </summary>
     public static bool HoldsImage(NodeRecord node, long? imageBytes) => imageBytes is not > 0 || node.ImageBoundBytes is not { } bound || bound >= imageBytes;
 
+    /// <summary>What a node says when the order's image unpacks past its image bound (Windlet.Node's IMAGE_LARGE).</summary>
+    public const string ImageLargeReason = "its image is larger than the node allows";
+
+    /// <summary>
+    /// The image an order needs a node to pull (Windlet.Ui#16): its layers as the registry holds them, compressed, or, once a node gave it back
+    /// because it unpacked past that node's image bound, more than the largest such bound, since a node with no larger bound fails it the same
+    /// way. market-pm places by it (the market board's image_bytes) and waits_for says image while no node takes that much.
+    /// </summary>
+    public static long? ImageNeedBytes(Order order, IReadOnlyList<NodeRecord> nodes)
+    {
+        var refused = order.Attempts
+            .Where(a => a.NodeId is not null && string.Equals(a.Reason, ImageLargeReason, StringComparison.Ordinal))
+            .Select(a => nodes.FirstOrDefault(n => string.Equals(n.Id, a.NodeId, StringComparison.Ordinal))?.ImageBoundBytes)
+            .OfType<long>()
+            .ToList();
+        return refused.Count == 0 ? order.ImageBytes : Math.Max(order.ImageBytes ?? 0, refused.Max() + 1);
+    }
+
     /// <summary>
     /// Whether a node gives an order the network it asked for (Windlet.Ui#104): any node for an order that asked for none; for one that did, only a
     /// node whose readings said it offers one. A node that said nothing offers nothing. The same as market-pm's Fit.
@@ -131,14 +149,15 @@ public static class Placement
             order.DiskBytes, order.Accepted.Count > 0 ? names : null);
         var tried = order.Attempts.Select(a => a.NodeId).OfType<string>().ToHashSet();
         var serving = keyedNodes.Where(n => (order.HeldToNode is null || string.Equals(n.Name, order.HeldToNode, StringComparison.Ordinal)) && !tried.Contains(n.Id) && Serves(n, floors)).ToList();
-        if (serving.Count == 0) return [WaitNotOffered];
+        var image = ImageNeedBytes(order, keyedNodes);
+        if (serving.Count == 0) return [image != order.ImageBytes ? WaitImage : WaitNotOffered];
         var missing = new List<string>();
         if (!serving.Any(n => GivesNetwork(n, order.Network))) missing.Add(WaitNetwork);
         if (!serving.Any(n => GivesPort(n, order.Port))) missing.Add(WaitPort);
         if (!serving.Any(n => GivesLand(n, order.Land))) missing.Add(WaitLand);
-        if (!serving.Any(n => HoldsImage(n, order.ImageBytes))) missing.Add(WaitImage);
+        if (!serving.Any(n => HoldsImage(n, image))) missing.Add(WaitImage);
         if (missing.Count > 0) return missing;
-        var giving = serving.Where(n => GivesNetwork(n, order.Network) && GivesPort(n, order.Port) && GivesLand(n, order.Land) && HoldsImage(n, order.ImageBytes)).ToList();
+        var giving = serving.Where(n => GivesNetwork(n, order.Network) && GivesPort(n, order.Port) && GivesLand(n, order.Land) && HoldsImage(n, image)).ToList();
         var up = giving.Where(n => n.OnMarket && n.State == NodeStates.Up).ToList();
         if (up.Count > 0 && !up.Any(n => HasDiskRoom(n, floors))) return [ShortDisk];
         return ShortOf(floors, giving, livePlaced, pendingOutputs);
