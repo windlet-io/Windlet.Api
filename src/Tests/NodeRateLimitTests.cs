@@ -97,6 +97,19 @@ public class NodeRateLimitTests
             Assert.That((await person.GetAsync($"/api/best/tenants/{account}/queries/get-orders")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "the person's pages have their own (Windlet.Ui#13)");
     }
 
+    [TestCase(AuthTypes.Session, "this person's pages")]
+    [TestCase(AuthTypes.AdminSession, "this person's pages")]
+    [TestCase(AuthTypes.ApiKey, "this account's agent keys")]
+    [TestCase(AuthTypes.BestToken, "this account's agent keys")]
+    [TestCase(AuthTypes.NodeKey, "this node's key")]
+    [TestCase(AuthTypes.PlatformApiKey, "the platform's credential")]
+    [TestCase(null, "this address")]
+    public void A_refusal_names_the_budget_its_own_credential_spent(string? authType, string budget)
+    {
+        var user = new ClaimsPrincipal(new ClaimsIdentity(authType is null ? [] : [new Claim("AuthType", authType)], "test"));
+        Assert.That(NodeAwareRateLimiter.BudgetOf(user), Is.EqualTo(budget));
+    }
+
     [Test]
     public async Task A_node_the_accounts_node_allowance_refuses_keeps_its_own_for_when_the_account_frees()
     {

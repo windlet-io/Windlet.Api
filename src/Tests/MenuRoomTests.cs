@@ -63,6 +63,8 @@ public class MenuRoomTests
             Attempts = [new OrderAttempt(1, "the node has no room for the order's disk", DateTime.UtcNow, "n-1")]
         };
         Assert.That(Placement.WaitsFor(order, [Node()], []), Is.EqualTo(new[] { Placement.ShortDisk }), "its node tried it and had no room for its disk: disk, never not_offered");
+        order.Attempts = [new OrderAttempt(1, "the node has no room for its image", DateTime.UtcNow, "n-1")];
+        Assert.That(Placement.WaitsFor(order, [Node()], []), Is.EqualTo(new[] { Placement.ShortDisk }), "no room on its engine's disk for the image is disk too");
     }
 
     private static Order Live(string device, long disk = 100 * GiB, long host = 28 * GiB) =>

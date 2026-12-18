@@ -151,7 +151,13 @@ public class AccountSurfaceTests
             Assert.That(BestEvents.Types, Does.Contain(LiveTelemetry.PullProgressType));
             Assert.That(BestEvents.Described, Does.Contain(LiveTelemetry.PullProgressDescribed));
             Assert.That(LiveTelemetry.SecondsLeft(10, 100, 0), Is.Null, "no rate yet, no guess");
+            Assert.That(LiveTelemetry.SecondsLeft(100, 100, 5), Is.Null, "downloaded, the node unpacks it: no time left to say");
         });
+
+        live.TellPulling(delivered, DateTime.UtcNow);
+        Assert.That(mine.Envelopes.TryRead(out _), Is.False, "at most once a second an order");
+        live.TellPulling(delivered, DateTime.UtcNow.AddSeconds(2));
+        Assert.That(mine.Envelopes.TryRead(out _), Is.True, "told again a second on");
     }
 
     /// <summary>The order placed on the account's own node, which runs it to its end and tells each step as windlet-node would.</summary>

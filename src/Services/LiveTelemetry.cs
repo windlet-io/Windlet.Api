@@ -34,7 +34,7 @@ public sealed class LiveTelemetry
     public const string FetchingType = "InputsFetching";
     public const string FetchingDescribed = "InputsFetching (telemetry, no id, told with its node's readings while an order's node fetches its inputs: order, attempt (what it says stops at the next one), objects, objects_fetched, bytes, total_bytes (null when an input is in the account's own store, whose size is not known); nothing of the job runs yet, and its end is InputsFetched or the order's JobFailed)";
     public const string PullProgressType = "PullProgress";
-    public const string PullProgressDescribed = "PullProgress (telemetry, no id, told with its node's readings while an order's node pulls its image: order, attempt, bytes (downloaded so far), total_bytes (what its layers download, as far as the engine has said them: it may grow), bytes_per_second (on average since the pull began) and seconds_left (null until a rate is known); ImagePulling's progress_pct stays the fact of its steps, and its end is ImagePulled or the order's JobFailed)";
+    public const string PullProgressDescribed = "PullProgress (telemetry, no id, told with its node's readings while an order's node pulls its image: order, attempt, bytes (downloaded so far), total_bytes (what its layers download, as far as the engine has said them: it may grow), bytes_per_second (on average since the pull began) and seconds_left (null until a rate is known, and once bytes reaches total_bytes, while the node unpacks the image); at most once a second an order; ImagePulling's progress_pct stays the fact of its steps, and its end is ImagePulled or the order's JobFailed)";
     public const string MenuDescribed = "Menu (telemetry, no id: the menu as get-menu answers it, when the stream opens and each time it changes: the account's own cards (own_models), what each has free (devices_free, short_of, disk_most_bytes), or charged (Windlet.Ui#188, Windlet.Ui#234))";
     public const string ReadingsDescribed = "NodeReadings (telemetry, no id: a node's latest readings as get-fleet-node shows them, node_id, node, account, driver, build, host_memory_bytes, devices, download_bytes_per_second, download_measured_at, link_mbps, observed_at; at most once a second a node)";
     public const string OrderLogsType = "OrderLogs";
@@ -63,6 +63,7 @@ public sealed class LiveTelemetry
     private readonly object _gate = new();
     private readonly List<Listener> _listeners = [];
     private readonly Dictionary<string, DateTime> _toldAt = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTime> _pullToldAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> _orderToldAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTime At, string Text, DateTime Observed)> _nodeTold = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTime At, HashSet<long> Seqs)> _logsTold = new(StringComparer.Ordinal);
@@ -405,17 +406,21 @@ public sealed class LiveTelemetry
             data.Remove("account");
             data["seconds_left"] = SecondsLeft(Whole(data["bytes"]), Whole(data["total_bytes"]), Whole(data["bytes_per_second"]));
             var envelope = Envelope(PullProgressType, data, now);
+            var order = data["order"]?.GetValue<string>() ?? string.Empty;
             lock (_gate)
             {
+                if (_pullToldAt.TryGetValue(order, out var at) && now - at < ReadingsEvery) continue;
+                foreach (var stale in _pullToldAt.Where(p => now - p.Value > TimeSpan.FromMinutes(1)).Select(p => p.Key).ToList()) _pullToldAt.Remove(stale);
+                _pullToldAt[order] = now;
                 foreach (var l in _listeners.Where(l => l.Admin || string.Equals(l.Account, account, StringComparison.Ordinal)))
                     l.Channel.Writer.TryWrite((JsonObject)envelope.DeepClone());
             }
         }
     }
 
-    /// <summary>The seconds a pull has left at its rate so far; null while no rate or no size is known.</summary>
+    /// <summary>The seconds a pull's download has left at its rate so far; null while no rate or no size is known, and once it is downloaded, while the engine unpacks it.</summary>
     public static long? SecondsLeft(long? bytes, long? total, long? rate) =>
-        bytes is { } done && total is { } all && rate is > 0 ? Math.Max(0, all - done) / rate.Value : null;
+        bytes is { } done && total is { } all && done < all && rate is > 0 ? (all - done) / rate.Value : null;
 
     private static JsonObject Envelope(string type, JsonNode data, DateTime now) => new()
     {

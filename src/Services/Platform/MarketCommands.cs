@@ -751,7 +751,7 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         var told = new JsonArray();
         foreach (var entry in said.OfType<JsonObject>())
         {
-            if (Text(entry, "Order") is not { } orderId) continue;
+            if (Text(entry, "Order") is not { } orderId || Whole(entry, "TotalBytes") is not > 0) continue;
             var (read, order) = await market.TryGetOrderAsync(orderId);
             if (!read || order is null || !string.Equals(order.NodeId, nodeId, StringComparison.Ordinal)) continue;
             told.Add(new JsonObject

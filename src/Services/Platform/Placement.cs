@@ -35,12 +35,12 @@ public static class Placement
     public static bool HoldsImage(NodeRecord node, long? imageBytes) => imageBytes is not > 0 || node.ImageBoundBytes is not { } bound || bound >= imageBytes;
 
     /// <summary>
-    /// What a node says when it had no room for the order's disk (Windlet.Ui#14): Windlet.Node's NO_DISK_ROOM, and the inputs' words an
-    /// earlier node said for it too.
+    /// What a node says when it had no room on its disk for the order (Windlet.Ui#14): Windlet.Node's NO_DISK_ROOM, the inputs' words an
+    /// earlier node said for it too, and NO_ROOM, its engine's disk short of room for the image.
     /// </summary>
     public static readonly IReadOnlySet<string> DiskRoomReasons = new HashSet<string>(StringComparer.Ordinal)
     {
-        "the node has no room for the order's disk", "its inputs need more disk than the node has free"
+        "the node has no room for the order's disk", "its inputs need more disk than the node has free", "the node has no room for its image"
     };
 
     /// <summary>What a node says when the order's image unpacks past its image bound (Windlet.Node's IMAGE_LARGE).</summary>

@@ -60,6 +60,14 @@ public sealed class NodeAwareRateLimiter : PartitionedRateLimiter<HttpContext>
     public static string CallerOf(ClaimsPrincipal user) =>
         user.HasClaim("AuthType", AuthTypes.Session) || user.HasClaim("AuthType", AuthTypes.AdminSession) ? "pages" : "agents";
 
+    /// <summary>Whose budget a refused request spent, in the words its 429 says.</summary>
+    public static string BudgetOf(ClaimsPrincipal user) =>
+        user.HasClaim("AuthType", AuthTypes.Session) || user.HasClaim("AuthType", AuthTypes.AdminSession) ? "this person's pages"
+        : user.HasClaim("AuthType", AuthTypes.NodeKey) ? "this node's key"
+        : user.HasClaim("AuthType", AuthTypes.PlatformApiKey) ? "the platform's credential"
+        : user.HasClaim("AuthType", AuthTypes.ApiKey) || user.HasClaim("AuthType", AuthTypes.BestToken) || user.HasClaim("AuthType", AuthTypes.AdminKey) ? "this account's agent keys"
+        : "this address";
+
     /// <summary>The caller's own bucket.</summary>
     public override RateLimiterStatistics? GetStatistics(HttpContext resource) => _perCaller.GetStatistics(resource);
 

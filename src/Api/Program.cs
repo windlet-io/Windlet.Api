@@ -221,7 +221,7 @@ public class Program
                         _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.PlatformWritePermitLimit, Window = TimeSpan.FromSeconds(rl.WriteWindowSeconds), SegmentsPerWindow = 6 });
                 var tenant = user.FindFirst("TenantId")?.Value;
                 var admin = AdminLane.IsAdmin(user) ? AdminLane.AdminIdOf(user) : null;
-                var key = !string.IsNullOrWhiteSpace(tenant) ? $"tenant:{tenant}" : admin is not null ? $"admin:{admin}" : $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+                var key = !string.IsNullOrWhiteSpace(tenant) ? $"tenant:{tenant}/{NodeAwareRateLimiter.CallerOf(user)}" : admin is not null ? $"admin:{admin}" : $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
                 return RateLimitPartition.GetSlidingWindowLimiter(key,
                     _ => new SlidingWindowRateLimiterOptions { PermitLimit = rl.WritePermitLimit, Window = TimeSpan.FromSeconds(rl.WriteWindowSeconds), SegmentsPerWindow = 6 });
             });
@@ -245,7 +245,7 @@ public class Program
                     ? (int)retryAfter.TotalSeconds + 1
                     : settings.RateLimit.GlobalWindowSeconds;
                 ctx.HttpContext.Response.Headers.RetryAfter = wait.ToString();
-                await ctx.HttpContext.Response.WriteAsJsonAsync(BestError.From("RATE_LIMITED", $"Too many requests from {(NodeAwareRateLimiter.CallerOf(ctx.HttpContext.User) == "pages" ? "this person's pages" : "this account's agent keys")}, which have a budget of their own. Wait {wait} seconds, then ask again, and pace what follows (a batch rather than one ask an item, where a query takes one; an order followed on the event stream filtered to its id, never read again on a timer)."), ct);
+                await ctx.HttpContext.Response.WriteAsJsonAsync(BestError.From("RATE_LIMITED", $"Too many requests from {NodeAwareRateLimiter.BudgetOf(ctx.HttpContext.User)}, which have a budget of their own. Wait {wait} seconds, then ask again, and pace what follows (a batch rather than one ask an item, where a query takes one; an order followed on the event stream filtered to its id, never read again on a timer)."), ct);
             };
         });
 
