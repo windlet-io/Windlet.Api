@@ -255,6 +255,11 @@ public class ElasticAccountStoreTests
         Assert.That((await _store.TryGetAccountAsync("w-1")).Account!.Directory is { Provider: "microsoft", Id: "tid-1" }, Is.True);
         _elastic.Docs["platform-001:directory:microsoft:tid-1"] = new JsonObject { ["id"] = "directory:microsoft:tid-1", ["docType"] = "Directory", ["workspaceId"] = "w-1" };
         Assert.That(await _store.TryGetDirectoryWorkspaceAsync("microsoft", "tid-1"), Is.EqualTo((true, (string?)"w-1")));
+        _elastic.Hits.Add(_elastic.Docs["platform-001:directory:microsoft:tid-1"]!.DeepClone().AsObject());
+        _elastic.Hits.Add(new JsonObject { ["id"] = "directory:microsoft:tid-2", ["docType"] = "Directory" });
+        Assert.That((await _store.TryGetConnectedProvidersAsync()).Providers, Is.EqualTo(new[] { "microsoft" }));
+        Assert.That(_elastic.Bodies.Last(), Does.Contain("Directory").And.Contain("platform-001"));
+        _elastic.Hits.Clear();
         // The id Windlet.Synchroniser writes: SynchroniserService.IdentityDocId.
         const string identity = "identity:87329db3653d12e4d093f08859251b8515233bbc6e8c201d80d82ed3ce22f7a7";
         _elastic.Docs[$"platform-001:{identity}"] = new JsonObject { ["id"] = identity, ["docType"] = "Identity", ["memberId"] = "t-1" };

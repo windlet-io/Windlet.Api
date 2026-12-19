@@ -72,6 +72,8 @@ public interface IAccountStore
     Task<(bool Success, Invitation? Invitation)> TryGetInvitationAsync(string invitationId);
     /// <summary>The workspace a company's directory opens (Windlet.Ui#41), or null.</summary>
     Task<(bool Success, string? WorkspaceId)> TryGetDirectoryWorkspaceAsync(string provider, string directory);
+    /// <summary>The providers at least one workspace has connected a directory of, which are the ones a sign-in form shows.</summary>
+    Task<(bool Success, IReadOnlyList<string> Providers)> TryGetConnectedProvidersAsync();
     /// <summary>The account an identity of a directory signs in to, or null.</summary>
     Task<(bool Success, string? AccountId)> TryGetIdentityAccountAsync(string provider, string directory, string subject);
     /// <summary>Whether the owner removed this person and nobody let them back in, with the email they had there and when; null for nobody removed.</summary>

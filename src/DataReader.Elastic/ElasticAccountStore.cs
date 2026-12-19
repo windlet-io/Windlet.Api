@@ -214,6 +214,12 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         return (read, doc?.WorkspaceId);
     }
 
+    public async Task<(bool Success, IReadOnlyList<string> Providers)> TryGetConnectedProvidersAsync()
+    {
+        var (read, docs) = await SearchPlatformAsync(DocTypes.Directory, "the connected directories", 200);
+        return (read, docs.Select(d => d.Id.Split(':')).Where(id => id.Length > 2).Select(id => id[1]).Distinct().ToList());
+    }
+
     public async Task<(bool Success, string? AccountId)> TryGetIdentityAccountAsync(string provider, string directory, string subject)
     {
         var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{provider}|{directory}|{subject}")));

@@ -653,6 +653,11 @@ public sealed class FakeAccounting : IAccountStore
         lock (_gate) return Task.FromResult((Readable, _directories.GetValueOrDefault((provider, directory))));
     }
 
+    public Task<(bool Success, IReadOnlyList<string> Providers)> TryGetConnectedProvidersAsync()
+    {
+        lock (_gate) return Task.FromResult((Readable, (IReadOnlyList<string>)_directories.Keys.Select(d => d.Item1).Distinct().ToList()));
+    }
+
     public Task<(bool Success, string? AccountId)> TryGetIdentityAccountAsync(string provider, string directory, string subject)
     {
         lock (_gate) return Task.FromResult((Readable, _identities.GetValueOrDefault((provider, directory, subject))));

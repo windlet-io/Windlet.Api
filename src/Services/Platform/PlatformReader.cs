@@ -65,6 +65,7 @@ public sealed class PlatformReader(IAccountStore store, IMarketStore market, App
     public Task<(bool Success, IReadOnlyList<WorkspaceMember> Members)> TryGetMembersAsync(string workspaceId) => store.TryGetMembersAsync(workspaceId);
     public Task<(bool Success, IReadOnlyList<WorkspaceMember> Memberships)> TryGetMembershipsAsync(string personId) => store.TryGetMembershipsAsync(personId);
     public Task<(bool Success, string? WorkspaceId)> TryGetDirectoryWorkspaceAsync(string provider, string directory) => store.TryGetDirectoryWorkspaceAsync(provider, directory);
+    public Task<(bool Success, IReadOnlyList<string> Providers)> TryGetConnectedProvidersAsync() => store.TryGetConnectedProvidersAsync();
     public Task<(bool Success, string? AccountId)> TryGetIdentityAccountAsync(string provider, string directory, string subject) => store.TryGetIdentityAccountAsync(provider, directory, subject);
     public Task<(bool Success, RemovedMember? Removed)> TryGetRemovedMemberAsync(string workspaceId, string personId) => store.TryGetRemovedMemberAsync(workspaceId, personId);
     public Task<(bool Success, Invitation? Invitation)> TryGetInvitationAsync(string invitationId) => store.TryGetInvitationAsync(invitationId);

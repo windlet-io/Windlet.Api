@@ -548,4 +548,19 @@ public class DirectorySignInTests
         using var both = _factory.CreateClient();
         Assert.That((await Testbed.Json(await both.GetAsync("/api/best/auth/directory"))).GetProperty("providers").EnumerateArray().Select(p => p.GetString()), Is.EqualTo(new[] { "microsoft", "google" }));
     }
+
+    [Test]
+    public async Task The_form_is_told_of_a_provider_only_while_some_workspace_is_connected_to_it()
+    {
+        using var nobody = _factory.CreateClient();
+        async Task<string?[]> Connected() => (await Testbed.Json(await nobody.GetAsync("/api/best/auth/directory"))).GetProperty("connected").EnumerateArray().Select(p => p.GetString()).ToArray();
+        Assert.That(await Connected(), Is.Empty);
+        using var owner = _factory.With(await ConnectMicrosoft());
+        Assert.That(await Connected(), Is.EqualTo(new[] { "microsoft" }));
+        var ended = await owner.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("disconnect-directory", "DisconnectDirectory", new { TenantId = _workspace }));
+        Assert.That(ended.StatusCode, Is.EqualTo(HttpStatusCode.Created), await ended.Content.ReadAsStringAsync());
+        Assert.That(await Connected(), Is.Empty);
+        _factory.Accounting.Readable = false;
+        Assert.That((await nobody.GetAsync("/api/best/auth/directory")).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), "not read is not none");
+    }
 }

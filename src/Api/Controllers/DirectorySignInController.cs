@@ -39,8 +39,13 @@ public class DirectorySignInController(
 
     private string? SignedIn => User.FindFirst("AuthType")?.Value == AuthTypes.Session ? User.FindFirst("TenantId")?.Value : null;
 
+    /// <summary>What a workspace's owner can connect, and of those what some workspace has connected: a sign-in form shows only these, since the rest let nobody in.</summary>
     [HttpGet("~" + Path)]
-    public IActionResult Offered() => Ok(new { providers = providers.Offered, callback_url = providers.CallbackUrl });
+    public async Task<IActionResult> Offered()
+    {
+        var (read, connected) = await reader.TryGetConnectedProvidersAsync();
+        return read ? Ok(new { providers = providers.Offered, connected = providers.Offered.Intersect(connected), callback_url = providers.CallbackUrl }) : Unavailable();
+    }
 
     /// <summary>Whose session this is, once its signature holds: the site asks on each of its requests, as it asks Hanko for Hanko's, and trusts no claim it cannot check.</summary>
     [HttpGet("~" + Path + "/session")]
