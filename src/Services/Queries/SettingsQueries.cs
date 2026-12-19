@@ -173,7 +173,7 @@ public static class SettingsQueries
         endpoint.Register(new QueryRegistration(
             Schema: "get-settings",
             Version: "1.0",
-            Description: "The account's own settings: how it behaves, chosen by its person (Windlet.Ui#47). Each with its name, what it governs, the values it takes, the value it holds now, its default (held until the account sets one), and who set it and when. Change one with set-setting. node.upgrades says how the nodes this account hosts move to a newer build: manual (the default) or automatic. Takes no parameters.",
+            Description: "The account's own settings: how it behaves, chosen by its person (Windlet.Ui#47). Each with its name, what it governs, the values it takes, the value it holds now, its default (held until the account sets one), and who set it and when. Change one with set-setting. node.upgrades says how the nodes this account hosts move to a newer build: manual (the default) or automatic. directory.admits, on a workspace, says whom its company sign-in lets in: everyone of the directory (the default) or only those invited. Takes no parameters.",
             ParametersSchema: """
                 {
                   "description": "The account's own settings. Takes no parameters.",
@@ -207,10 +207,11 @@ public static class SettingsQueries
             Execute: async (tenant, _) =>
             {
                 var (ok, set) = await reader.TryGetTenantSettingsAsync(tenant);
-                if (!ok) return QueryResult.Unavailable("UNAVAILABLE", "The account's settings could not be read; try again in a moment.");
+                var (accountRead, account) = await reader.TryGetAccountAsync(tenant);
+                if (!ok || !accountRead) return QueryResult.Unavailable("UNAVAILABLE", "The account's settings could not be read; try again in a moment.");
                 return QueryResult.Ok(new
                 {
-                    settings = TenantSettings.All.Select(d =>
+                    settings = TenantSettings.All.Where(d => !d.WorkspaceOnly || account?.IsWorkspace == true).Select(d =>
                     {
                         var held = set.FirstOrDefault(s => s.Name == d.Name);
                         var value = d.ValueOf(held);

@@ -138,25 +138,43 @@ public class DirectorySignInController(
         var (memberRead, member) = await reader.TryGetMemberAsync(workspace, account);
         if (!accountRead || !memberRead) return Unavailable();
         if (held?.ClosedAt is not null) return Refused("Your Windlet account is closed.");
-        if (member is null && await CannotJoinAsync(workspace, account) is { } refused) return refused;
+        var (email, invitedOnly) = (identity.Email, false);
+        if (member is null)
+        {
+            var (refused, invitedAs, only) = await MayJoinAsync(workspace, account, said, identity.Email, held?.Email);
+            if (refused is not null) return refused;
+            (email, invitedOnly) = (invitedAs ?? email, only);
+        }
         if (held is null && !await OpenAccountAsync(account, identity.ProvenEmail)) return Unavailable();
         if (member is null || whose is null)
-            await accounting.AdmitMemberAsync(workspace, account, identity.Provider, identity.Directory, identity.Subject, identity.Email);
+            await accounting.AdmitMemberAsync(workspace, account, identity.Provider, identity.Directory, identity.Subject, email, invitedOnly);
         return Session(account, identity, workspace);
     }
 
-    /// <summary>Someone the owner removed comes back while an invitation made since, to the email they had there, is waiting, as Windlet.Accounting decides; and a full workspace takes nobody.</summary>
-    private async Task<IActionResult?> CannotJoinAsync(string workspace, string account)
+    /// <summary>
+    /// Why someone new to the workspace may not join, or the email they were invited at, if any, and whether it takes in only the invited. Someone the owner removed comes back while an
+    /// invitation made since, to the email they had there, is waiting, as Windlet.Accounting decides; one that takes in only those it invited
+    /// (directory.admits) asks an invitation of everybody; and a full workspace takes nobody.
+    /// </summary>
+    private async Task<(IActionResult? Refused, string? InvitedAs, bool InvitedOnly)> MayJoinAsync(string workspace, string account, string said, string? directoryEmail, string? accountEmail)
     {
         var (removedRead, removed) = await reader.TryGetRemovedMemberAsync(workspace, account);
         var (peopleRead, people) = await reader.TryGetMembersAsync(workspace);
         var (invitedRead, invited) = await reader.TryGetPendingInvitationsOfWorkspaceAsync(workspace);
-        if (!removedRead || !peopleRead || !invitedRead) return Unavailable();
-        if (removed is not null && !invited.Any(i => i.IsWaiting(DateTime.UtcNow) && i.CreatedAt > removed.At && i.Email == Emails.Normalise(removed.Email)))
-            return Refused("You were removed from your company's workspace. Ask its owner to invite you again.");
+        var (settingsRead, set) = await reader.TryGetTenantSettingsAsync(workspace);
+        if (!removedRead || !peopleRead || !invitedRead || !settingsRead) return (Unavailable(), null, false);
+        string?[] addresses = removed is null ? [Emails.Normalise(directoryEmail), Emails.Normalise(accountEmail)] : [Emails.Normalise(removed.Email)];
+        var invitedAs = addresses.FirstOrDefault(a => a is not null && invited.Any(i => i.IsWaiting(DateTime.UtcNow) && i.Email == a && (removed is null || i.CreatedAt > removed.At)));
+        if (removed is not null && invitedAs is null)
+            return (Refused("You were removed from your company's workspace. Ask its owner to invite you again."), null, false);
+        var invitedOnly = TenantSettings.AdmitsInvitedOnly(set);
+        if (invitedAs is null && invitedOnly)
+            return (Refused(addresses[0] is { } address
+                ? $"Your company's workspace takes in only people it has invited. Ask someone in it to invite {address}, then sign in again."
+                : $"Your company's workspace takes in only people it has invited, and your {said} account gives no email address to find an invitation by. Ask your company's administrator to add one."), null, false);
         return people.Count >= WorkspaceEdge.MaxMembers
-            ? Refused($"Your company's workspace is full: it has {WorkspaceEdge.MaxMembers} people, the most it may hold. Ask its owner to make room.")
-            : null;
+            ? (Refused($"Your company's workspace is full: it has {WorkspaceEdge.MaxMembers} people, the most it may hold. Ask its owner to make room."), null, false)
+            : (null, invitedAs, invitedOnly);
     }
 
     private async Task<bool> OpenAccountAsync(string account, string? email)

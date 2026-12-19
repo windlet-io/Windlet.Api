@@ -8,10 +8,10 @@ namespace Windlet.Services.Platform;
 /// <summary>
 /// One of an account's own settings the edge knows: what it governs, the values it takes, and the one it holds until set. A setting
 /// that also takes a value of its own shape (<paramref name="Other"/>: the value written one way, or the refusal naming Value) lists
-/// its named values in Values and takes the rest by that shape.
+/// its named values in Values and takes the rest by that shape. One of <paramref name="WorkspaceOnly"/> means nothing on a person's own account, which neither lists nor takes it.
 /// </summary>
 public sealed record TenantSettingDefinition(string Name, string Label, IReadOnlyList<string> Values, string Default, string Description,
-    Func<string, (string? Value, string? Refusal)>? Other = null)
+    Func<string, (string? Value, string? Refusal)>? Other = null, bool WorkspaceOnly = false)
 {
     /// <summary>The value as text, the way Accounting records it, or the refusal naming Value and the values it takes.</summary>
     public (string? Value, string? Refusal) Canonical(JsonNode? value)
@@ -42,6 +42,9 @@ public static class TenantSettings
     public const string Manual = "manual";
     public const string Automatic = "automatic";
     public const string OwnStore = "storage.own_store";
+    public const string DirectoryAdmits = "directory.admits";
+    public const string Everyone = "everyone";
+    public const string Invited = "invited";
 
     public static readonly IReadOnlyList<TenantSettingDefinition> All =
     [
@@ -62,7 +65,13 @@ public static class TenantSettings
             + "A job also reads from it: run-job's Inputs store:<key> is <prefix>/<key> there, read at /input/<key>, and orders/<order>/ an earlier output kept there, "
             + "each read by the node with the same key; set to windlet, a store: input is refused.",
             text => OwnStoreValue(text)),
+        new(DirectoryAdmits, "Who the company sign-in lets in", [Everyone, Invited], Everyone,
+            "Whom a workspace connected to its company's Microsoft Entra or Google directory takes in when they sign in with it (Windlet.Ui#41). everyone: anyone of that directory is a member from their first sign-in, with no invitation. invited: only someone with an invitation waiting (invite-member) at the email address the directory gives them, or at that of the Windlet account they are signed in to as they do; anyone else of the company is refused. It decides who becomes a member from then on: those already in stay until remove-member. Set before a directory is connected, it holds from the moment one is.",
+            WorkspaceOnly: true),
     ];
+
+    /// <summary>Whether a workspace takes in only those it invited.</summary>
+    public static bool AdmitsInvitedOnly(IReadOnlyList<PlatformSetting> set) => Find(DirectoryAdmits)!.ValueOf(set.FirstOrDefault(s => s.Name == DirectoryAdmits)) == Invited;
 
     private static (string? Value, string? Refusal) OwnStoreValue(string text) => Storage.OwnStore.Parse(text) switch
     {

@@ -424,19 +424,87 @@ public class DirectorySignInTests
     }
 
     [Test]
+    public async Task A_workspace_that_takes_in_only_the_invited_refuses_everyone_else_of_the_company()
+    {
+        using var hanko = _factory.WithSession(_owner);
+        Task<HttpResponseMessage> Choose(HttpClient client, string value) =>
+            client.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("set-setting", "SetSetting", new { TenantId = _workspace, Name = "directory.admits", Value = value }));
+        Assert.That((await Choose(hanko, "invited")).StatusCode, Is.EqualTo(HttpStatusCode.Created), "before it is connected, so nobody slips in between");
+        using var owner = _factory.With(await ConnectMicrosoft());
+
+        _factory.Provider.Microsoft("maria-oid", email: "maria@acme.example");
+        Assert.That(await Refused(await SignIn()), Does.Contain("only people it has invited").And.Contain("maria@acme.example"));
+        _factory.Provider.Microsoft("no-mail-oid");
+        Assert.That(await Refused(await SignIn()), Does.Contain("gives no email address"));
+
+        await owner.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("invite-member", "InviteMember", new { TenantId = _workspace, Email = "maria@acme.example" }));
+        _factory.Provider.Microsoft("ben-oid", email: "ben@acme.example");
+        Assert.That(await Refused(await SignIn()), Does.Contain("ben@acme.example"), "another's invitation is not his");
+        _factory.Accounting.SettingsReadable = false;
+        Assert.That((await SignIn()).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), "unread is not everyone");
+        _factory.Accounting.SettingsReadable = true;
+        var (_, account) = await Maria();
+        var people = await Testbed.Json(await owner.GetAsync($"{Route(_workspace)}/queries/list-workspace-members"));
+        Assert.That(people.GetProperty("members").EnumerateArray().Select(m => m.GetProperty("member_id").GetString()), Does.Contain(account));
+        Assert.That(people.GetProperty("invitations").GetArrayLength(), Is.Zero, "taken up");
+        Assert.That((await Maria()).Account, Is.EqualTo(account), "in, and asked no second invitation");
+        await owner.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("remove-member", "RemoveMember", new { TenantId = _workspace, MemberId = account }));
+        _factory.Provider.Microsoft("maria-oid", email: "maria@acme.example");
+        Assert.That(await Refused(await SignIn()), Does.Contain("removed"));
+
+        Assert.That((await Choose(owner, "everyone")).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        _factory.Provider.Microsoft("ben-oid", email: "ben@acme.example");
+        await Session(await SignIn());
+    }
+
+    [Test]
+    public async Task Someone_invited_at_the_address_of_the_account_they_are_signed_in_to_is_let_in()
+    {
+        using var hanko = _factory.WithSession(_owner);
+        await hanko.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("set-setting", "SetSetting", new { TenantId = _workspace, Name = "directory.admits", Value = "invited" }));
+        using var owner = _factory.With(await ConnectMicrosoft());
+        var ben = Guid.NewGuid().ToString();
+        await Testbed.KeyFor(_factory, ben);
+        _factory.Accounting.SetEmail(ben, "ben@home.example");
+        await owner.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("invite-member", "InviteMember", new { TenantId = _workspace, Email = "ben@home.example" }));
+        _factory.Provider.Microsoft("ben-oid", email: "ben@acme.example");
+        Assert.That(await Refused(await SignIn()), Does.Contain("ben@acme.example"));
+        using var his = _factory.WithSession(ben);
+        Assert.That((await Session(await SignIn(his, intent: "link"))).Account, Is.EqualTo(ben));
+    }
+
+    [Test]
+    public async Task Who_a_directory_lets_in_is_a_workspaces_setting_and_its_owners()
+    {
+        using var hanko = _factory.WithSession(_owner);
+        async Task<string?[]> Names(string tenant) => (await Testbed.Json(await hanko.GetAsync($"{Route(tenant)}/queries/get-settings"))).GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("name").GetString()).ToArray();
+        Assert.That(await Names(_workspace), Does.Contain("directory.admits"));
+        Assert.That(await Names(_owner), Does.Not.Contain("directory.admits"));
+        var own = await hanko.PostAsync($"{Route(_owner)}/commands", Testbed.Envelope("set-setting", "SetSetting", new { TenantId = _owner, Name = "directory.admits", Value = "invited" }));
+        Assert.That(own.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await own.Content.ReadAsStringAsync(), Does.Contain("workspace's setting"));
+
+        await ConnectMicrosoft();
+        var (token, _) = await Maria();
+        using var maria = _factory.With(token);
+        var hers = await maria.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("set-setting", "SetSetting", new { TenantId = _workspace, Name = "directory.admits", Value = "invited" }));
+        Assert.That(hers.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+    }
+
+    [Test]
     public async Task An_invitation_from_before_a_removal_is_not_accepted_after_it()
     {
         using var owner = _factory.With(await ConnectMicrosoft());
         var ben = Guid.NewGuid().ToString();
         await Testbed.KeyFor(_factory, ben);
         _factory.Accounting.SetEmail(ben, "ben@acme.example");
+        using var his = _factory.WithSession(ben);
+        _factory.Provider.Microsoft("ben-oid", email: "ben.smith@acme.example");
+        await Session(await SignIn(his, intent: "link", workspace: _workspace));
         var invited = await owner.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("invite-member", "InviteMember", new { TenantId = _workspace, Email = "ben@acme.example" }));
         Assert.That(invited.StatusCode, Is.EqualTo(HttpStatusCode.Created), await invited.Content.ReadAsStringAsync());
         var people = await Testbed.Json(await owner.GetAsync($"{Route(_workspace)}/queries/list-workspace-members"));
         var invitation = people.GetProperty("invitations").EnumerateArray().Single().GetProperty("invitation_id").GetString();
-        using var his = _factory.WithSession(ben);
-        _factory.Provider.Microsoft("ben-oid", email: "ben@acme.example");
-        await Session(await SignIn(his, intent: "link", workspace: _workspace));
         await owner.PostAsync($"{Route(_workspace)}/commands", Testbed.Envelope("remove-member", "RemoveMember", new { TenantId = _workspace, MemberId = ben }));
         var accepted = await his.PostAsync($"{Route(ben)}/commands", Testbed.Envelope("accept-invitation", "AcceptInvitation", new { TenantId = ben, InvitationId = invitation }));
         Assert.That(await Refused(accepted), Does.Contain("removed from that workspace"));

@@ -39,7 +39,7 @@ cannot wait for a read model. Anything else that looks like one of them follows 
   Google who signed in, checks the signed token itself and answers a session it signed, which says which directory let the person in. It keeps
   nothing: the browser holds the sealed attempt, and what was learnt, a workspace's directory or someone admitted by it, goes to
   Windlet.Accounting as a command (`connect-directory`, `admit-member`) no caller can send, answered once it reads back. A workspace connected
-  to a directory opens to that directory's sessions alone; an agent's key is not a session.
+  to a directory opens to that directory's sessions alone, and its `directory.admits` setting says whether anyone of the directory joins by signing in or only someone invited; an agent's key is not a session.
 - A key shown once (`CommandAnswers`): held in memory until the 201 collects it, never read again.
 - An order token (`issue-order-token`, `OrderTokenCommands`): the edge signs a short-lived token for one order's port, answered in the 201
   and kept nowhere, so a server calling a loaded model for a signed-in person never holds the account's key. It is checked by its

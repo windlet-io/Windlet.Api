@@ -71,7 +71,7 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["close-workspace"] = ["CorrelationId", "TenantId", "ClosedBy", "Reason"],
         // Sent by the directory sign-in alone (Windlet.Ui#41), with what the provider's token says: no schema of the surface names them.
         ["connect-directory"] = ["CorrelationId", "TenantId", "Provider", "Directory", "Subject", "ConnectedBy"],
-        ["admit-member"] = ["CorrelationId", "TenantId", "Provider", "Directory", "Subject", "MemberId", "MemberEmail"],
+        ["admit-member"] = ["CorrelationId", "TenantId", "Provider", "Directory", "Subject", "MemberId", "MemberEmail", "InvitedOnly"],
         ["disconnect-directory"] = ["CorrelationId", "TenantId", "DisconnectedBy"],
         ["disconnect-workspace-directory"] = ["WorkspaceId"],
         // A person closes their own account (Windlet.Ui#72): routed as it is, the aggregate decides.
@@ -299,6 +299,12 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         var (value, refusal) = definition.Canonical(payload["Value"]);
         if (refusal is not null) throw new InvalidPayloadException(refusal);
         var tenant = Text(payload, "TenantId")!;
+        if (definition.WorkspaceOnly)
+        {
+            var (read, account) = await store.TryGetAccountAsync(tenant);
+            if (!read) throw new PlatformUnavailableException("The account could not be read; try again in a moment.");
+            if (account?.IsWorkspace != true) throw new InvalidPayloadException($"Name: {definition.Name} is a workspace's setting, and this is a person's own account.");
+        }
         payload["Value"] = value;
         await ForwardAsync(request, "set-setting", payload);
         if (!await Settle.UntilAsync(async () => (await store.TryGetTenantSettingsAsync(tenant)) is (true, var all) && all.Any(s => s.Name == definition.Name && s.Value == value), Within))
@@ -544,9 +550,9 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
                         && (await store.TryGetIdentityAccountAsync(provider, directory, subject)) is (true, var whose) && whose == owner);
 
     /// <summary>Someone of the workspace's directory signed in, answered once they read as a member of it. Sent as <see cref="ConnectDirectoryAsync"/> is.</summary>
-    public Task AdmitMemberAsync(string workspace, string person, string provider, string directory, string subject, string? email) =>
+    public Task AdmitMemberAsync(string workspace, string person, string provider, string directory, string subject, string? email, bool invitedOnly) =>
         OfDirectoryAsync("admit-member", "AdmitMember", person,
-            new JsonObject { ["CorrelationId"] = workspace, ["TenantId"] = workspace, ["Provider"] = provider, ["Directory"] = directory, ["Subject"] = subject, ["MemberId"] = person, ["MemberEmail"] = email },
+            new JsonObject { ["CorrelationId"] = workspace, ["TenantId"] = workspace, ["Provider"] = provider, ["Directory"] = directory, ["Subject"] = subject, ["MemberId"] = person, ["MemberEmail"] = email, ["InvitedOnly"] = invitedOnly },
             async () => (await store.TryGetMemberAsync(workspace, person)) is (true, not null)
                         && (await store.TryGetIdentityAccountAsync(provider, directory, subject)) is (true, var whose) && whose == person
                         && (await store.TryGetMembershipsAsync(person)) is (true, var theirs) && theirs.Any(m => m.WorkspaceId == workspace));

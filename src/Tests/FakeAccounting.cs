@@ -277,7 +277,10 @@ public sealed class FakeAccounting : IAccountStore
                 {
                     var (workspace, person) = (Text(data, "CorrelationId")!, Text(data, "MemberId")!);
                     if (!_members.ContainsKey((workspace, person)))
+                    {
                         AddMember(workspace, person, Text(data, "MemberEmail"), WorkspaceRoles.Member, _accounts[workspace].Name, now);
+                        if (_invitations.Values.FirstOrDefault(i => i.WorkspaceId == workspace && i.Status == "pending" && i.Email == Text(data, "MemberEmail")) is { } taken) taken.Status = "accepted";
+                    }
                     _identities[(Text(data, "Provider")!, Text(data, "Directory")!, Text(data, "Subject")!)] = person;
                     _removed.Remove((workspace, person));
                     break;

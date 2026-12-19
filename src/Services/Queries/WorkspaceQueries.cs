@@ -158,7 +158,7 @@ public static class WorkspaceQueries
                       "name": { "type": ["string", "null"] },
                       "directory": {
                         "type": ["object", "null"],
-                        "description": "The company's directory the workspace is entered through: on its pages a person signs in with it, and anyone of it who does is a member, with no invitation. Agents' keys work as they did. Null: none. Its owner connects one on the site, in the workspace's settings, by signing in to it, and ends it there too (disconnect-directory, with their own session): no agent does either for them.",
+                        "description": "The company's directory the workspace is entered through: on its pages a person signs in with it, and anyone of it who does is a member, with no invitation, unless its directory.admits setting (get-settings) is invited: then only someone it invited. Agents' keys work as they did. Null: none. Its owner connects one on the site, in the workspace's settings, by signing in to it, and ends it there too (disconnect-directory, with their own session): no agent does either for them.",
                         "properties": {
                           "provider": { "type": "string", "enum": ["microsoft", "google"] },
                           "id": { "type": "string", "description": "The provider's own id of it: the Microsoft Entra tenant id, or the Google Workspace domain." },
