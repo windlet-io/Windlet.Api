@@ -166,7 +166,7 @@ public class SavedTemplateTests
     public async Task Whole_numbers_with_a_fraction_of_zero_and_a_title_of_wide_characters_are_taken()
     {
         var template = Template();
-        template["Title"] = string.Concat(Enumerable.Repeat("\U0001F680", 60));
+        template["Title"] = string.Concat(Enumerable.Repeat("\U0001F1EE\U0001F1F9", 41));
         var sent = await _agent.PostAsync($"/api/best/tenants/{_person}/commands", new StringContent(
             Testbed.Envelope("save-template", "SaveTemplate", template).ReadAsStringAsync().Result.Replace("\"DeadlineSeconds\":28800", "\"DeadlineSeconds\":28800.0"), System.Text.Encoding.UTF8, "application/cloudevents+json"));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
@@ -180,6 +180,15 @@ public class SavedTemplateTests
         var second = Template("our-other-trainer");
         second["Image"] = $"{WindletServerFactory.RegistryHost}/{_person}/our-trainer:2";
         Assert.That(await Refused(second), Does.Contain("Image").And.Contain("our-trainer").And.Contain("argument"));
+        var lora = Template("lora");
+        lora["Image"] = "ghcr.io/acme/train:lora";
+        var dpo = Template("dpo");
+        dpo["Image"] = "ghcr.io/acme/train:dpo";
+        var again = Template("lora-again");
+        again["Image"] = "ghcr.io/acme/train:lora";
+        Assert.That((await Save(lora)).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That((await Save(dpo)).StatusCode, Is.EqualTo(HttpStatusCode.Created), "two tags of a public image are told apart exactly");
+        Assert.That(await Refused(again), Does.Contain("Image").And.Contain("lora"));
 
         var long_ = Template();
         long_["Args"] = new[] { "--epochs", "3", "--data", "/input/data/train.jsonl" }.Concat(Enumerable.Range(0, 59).Select(i => $"x{i}")).ToArray();

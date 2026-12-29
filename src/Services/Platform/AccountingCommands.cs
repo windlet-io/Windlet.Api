@@ -309,9 +309,9 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         if (!accountRead || !read || !settingsRead) throw new PlatformUnavailableException("The account's templates could not be read; try again in a moment.");
         if (account is null) throw new InvalidPayloadException("This account is not open yet: sign in on the website once, then try again.");
         if (account.ClosedAt is not null) throw new InvalidPayloadException("This account is closed, so it saves no template.");
-        // A run is matched to its template by its image, so one of the account's templates names a repository.
-        if (SavedTemplates.Of(held, stacks).FirstOrDefault(h => h.Name != template.Name && SavedTemplates.SameRepository(h.Image, template.Image)) is { } other)
-            throw new InvalidPayloadException($"Image: the account's template {other.Name} runs this image's repository already, and a run is matched to its template by its image. Save over {other.Name}, giving it an argument for what differs, or push this trainer under a repository of its own.", new { field = "Image" });
+        // A run is matched to its template by its image, so no two of the account's templates could be taken for one another.
+        if (SavedTemplates.Of(held, stacks).FirstOrDefault(h => h.Name != template.Name && SavedTemplates.Clash(h, template, tenant, settings)) is { } other)
+            throw new InvalidPayloadException($"Image: the account's template {other.Name} runs this image already, or another build of it in the account's own repository, and a run is matched to its template by its image. Give {other.Name} an argument for what differs and save over it, take it off with remove-template, or push this trainer under a repository of its own.", new { field = "Image" });
         var most = PlatformSettings.Value(set, PlatformSettings.JobsMaxTemplates);
         if (held.Count >= most && held.All(h => h.Name != template.Name))
             throw new InvalidPayloadException($"Name: the account holds {held.Count} templates of its own, the most it keeps (the platform's {PlatformSettings.JobsMaxTemplates}, {most}). Take one off with remove-template, or save over one by its name; get-templates lists them with own true.", new { field = "Name" });

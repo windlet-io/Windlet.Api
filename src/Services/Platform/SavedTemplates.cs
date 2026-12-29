@@ -16,6 +16,8 @@ public static class SavedTemplates
 
     public const int TitleMaxLength = 80;
 
+    private const int UnitsACharacter = 16;
+
     /// <summary>The most args run-job takes: what a template's args and its resume's hold together.</summary>
     public const int ArgsMax = 64;
 
@@ -29,8 +31,8 @@ public static class SavedTemplates
         foreach (var field in new[] { "DeadlineSeconds", "DiskBytes", "JobMemoryBytes" })
             if (whole[field] is JsonValue number && number.TryGetValue<double>(out var value)) whole[field] = (long)value;
         var sent = whole.Deserialize<OrderTemplate>()!;
-        // The schema bounds both in characters; a character may take two of the units Sanitise counts.
-        return sent with { Title = InputText.Sanitise(sent.Title, 2 * TitleMaxLength)!, Description = InputText.Sanitise(sent.Description, 2 * DescriptionMaxLength)! };
+        // The schema bounds both in characters as a person counts them, each of which may take several of the units Sanitise counts.
+        return sent with { Title = InputText.Sanitise(sent.Title, UnitsACharacter * TitleMaxLength)!, Description = InputText.Sanitise(sent.Description, UnitsACharacter * DescriptionMaxLength)! };
     }
 
     public static string Write(OrderTemplate template) => JsonSerializer.Serialize(template, Menu.Json);
@@ -59,8 +61,8 @@ public static class SavedTemplates
     {
         if (Catalogued(catalogue, template.Name))
             return $"Name: {template.Name} is a template of the platform's, and a template is told apart by its name. Choose another name.";
-        if (string.IsNullOrEmpty(template.Title)) return "Title: say what to call the template, in plain text.";
-        if (string.IsNullOrEmpty(template.Description)) return "Description: say what the template does, in plain text.";
+        if (string.IsNullOrEmpty(template.Title)) return $"Title: say what to call the template, in plain text of at most {TitleMaxLength} characters, none of them built from more than {UnitsACharacter} code units.";
+        if (string.IsNullOrEmpty(template.Description)) return $"Description: say what the template does, in plain text of at most {DescriptionMaxLength} characters, none of them built from more than {UnitsACharacter} code units.";
         if (!ImageRegistry.Readable(template.Image))
             return "Image: this does not read as an image reference as Docker reads one, such as ghcr.io/acme/train:1.2 or busybox@sha256:<hex>. Name the image as its registry lists it, as run-job's Image.";
         var own = settings.Registry.Enabled && ImageRegistry.IsOn(template.Image, settings.Registry.Host);
@@ -86,5 +88,12 @@ public static class SavedTemplates
     /// </summary>
     public static OrderTemplate? Ran(IReadOnlyList<OrderTemplate> own, string? image, string tenantId, AppSettings settings) =>
         own.FirstOrDefault(t => t.Image == image)
-        ?? own.FirstOrDefault(t => settings.Registry.Enabled && ImageRegistry.IsOn(t.Image, settings.Registry.Host) && ImageRegistry.IsInNamespace(t.Image, tenantId) && SameRepository(t.Image, image));
+        ?? own.FirstOrDefault(t => IsOwnRepository(t.Image, tenantId, settings) && SameRepository(t.Image, image));
+
+    /// <summary>Whether a run of one of two templates of an account could be taken for the other's (<see cref="Ran"/>): the same image, or one repository of the account's own on the platform's registry.</summary>
+    public static bool Clash(OrderTemplate held, OrderTemplate saved, string tenantId, AppSettings settings) =>
+        held.Image == saved.Image || (IsOwnRepository(held.Image, tenantId, settings) && SameRepository(held.Image, saved.Image));
+
+    private static bool IsOwnRepository(string image, string tenantId, AppSettings settings) =>
+        settings.Registry.Enabled && ImageRegistry.IsOn(image, settings.Registry.Host) && ImageRegistry.IsInNamespace(image, tenantId);
 }
