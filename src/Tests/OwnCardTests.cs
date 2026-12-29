@@ -329,6 +329,27 @@ public class OwnCardTests
     }
 
     [Test]
+    public async Task An_order_names_the_memory_its_job_holds_and_is_refused_past_what_any_node_gives()
+    {
+        await Node(_renter, "own-named-memory", Card(H100, 80 * GiB), hostMemory: 24 * GiB);
+        var order = Guid.NewGuid().ToString();
+        var placed = await RunJob(order, new { Model = H100, JobMemoryBytes = 16 * GiB });
+        Assert.That(placed.StatusCode, Is.EqualTo(HttpStatusCode.Created), await placed.Content.ReadAsStringAsync());
+        var sent = _factory.Market.SentOf("run-job").Last();
+        Assert.That(sent["HostMemoryBytes"]!.GetValue<long>(), Is.EqualTo(16 * GiB), "the order holds what it names, over market.own_job_memory_bytes' 4 GiB (windlet-io/Windlet.Ui#42)");
+        Assert.That(sent.ContainsKey("JobMemoryBytes"), Is.False, "the component is sent the order's host memory alone");
+
+        var refused = await RunJob(Guid.NewGuid().ToString(), new { Model = H100, JobMemoryBytes = 32 * GiB });
+        var said = await refused.Content.ReadAsStringAsync();
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), said);
+        Assert.That(said, Does.Contain("JobMemoryBytes").And.Contain("32 GiB").And.Contain("24 GiB").And.Contain("set-node-setting").And.Not.Contain("market.own_job_memory_bytes"),
+            "it names the field, what the job would hold, the most a node gives and the node setting, never the platform's setting it does not go by");
+
+        var small = await RunJob(Guid.NewGuid().ToString(), new { Model = H100, JobMemoryBytes = GiB - 1 });
+        Assert.That(small.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "under 1 GiB is the schema's to refuse");
+    }
+
+    [Test]
     public async Task A_model_no_node_whose_job_memory_holds_its_job_has_is_refused_naming_the_setting()
     {
         await Node(_renter, "own-small-memory", Card(H100, 80 * GiB), hostMemory: 2 * GiB);

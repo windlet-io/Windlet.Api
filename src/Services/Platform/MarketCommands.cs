@@ -178,7 +178,8 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
         if (!settingsRead) throw new PlatformUnavailableException("The platform's settings could not be read; try again in a moment.");
         var setMenu = menu.SetBy(set);
         var localStore = await LocalStoreAsync(tenantId);
-        var (size, label) = await OwnCardAsync(setMenu, Text(data, "Model")!, tenantId, localStore?.Node);
+        var jobMemory = data["JobMemoryBytes"] is JsonValue memoryAsked && memoryAsked.TryGetValue<double>(out var memoryBytes) ? (long?)memoryBytes : null;
+        var (size, label) = await OwnCardAsync(setMenu, Text(data, "Model")!, tenantId, localStore?.Node, jobMemory);
         var (read, existing) = await market.TryGetOrderAsync(id);
         if (!read) throw new PlatformUnavailableException("The orders could not be read; try again in a moment.");
         if (existing is not null) throw new InvalidPayloadException("CorrelationId: an order with this id exists; mint a fresh one for a new order.", new { field = "CorrelationId" });
@@ -266,9 +267,10 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
     /// An order by its account's own card (Windlet.Ui#171, the private fleet): Model, a device name a node of the account on the market reports, as
     /// get-menu's own_models lists them, whitespace and case aside. Its floors are that card's (<see cref="Placement.OwnCard"/>), with the disk
     /// <see cref="Placement.OwnDisk"/> says unless DiskBytes names another. Placed only on the account's own nodes, at no price. Refused, naming the account's own models, when none reports it; and, naming
-    /// market.own_job_memory_bytes and the node setting that raises it, when every node with the card gives its jobs less memory than one holds (Windlet.Ui#185).
+    /// market.own_job_memory_bytes and the node setting that raises it, when every node with the card gives its jobs less memory than one holds (Windlet.Ui#185):
+    /// what JobMemoryBytes names, or else the setting (windlet-io/Windlet.Ui#42).
     /// </summary>
-    private async Task<(Size Floors, string Label)> OwnCardAsync(Menu setMenu, string model, string tenantId, string? heldTo)
+    private async Task<(Size Floors, string Label)> OwnCardAsync(Menu setMenu, string model, string tenantId, string? heldTo, long? jobMemory)
     {
         var (read, nodes) = await market.TryGetKeyedNodesAsync();
         if (!read) throw new PlatformUnavailableException("The account's nodes could not be read; try again in a moment.");
@@ -278,10 +280,17 @@ public sealed class MarketCommands(ICommandBus bus, IReadingsBus readings, ILogs
                 ? $"Model: no node of this account reports a card, so none is named '{model}'. A node shows its card once it reports its readings (get-nodes), so a node already registered need only come up, and registering its name again replaces its key. A new machine comes on with onboard-node, which the account's owner, anyone in a workspace, or their agent sends, or with register-node, which its signed-in owner sends. Then read get-menu's own_models."
                 : $"Model: no node of this account reports a card named '{model}'. Its cards are {string.Join(", ", models.Select(m => m.Name))}: read get-menu's own_models and copy a model as it is.", new { field = "Model" });
         var pools = Placement.Own(nodes, tenantId).Where(n => n.OnMarket && n.KeyHash is not null && (heldTo is null || string.Equals(n.Name, heldTo, StringComparison.Ordinal)) && n.Devices.OfType<JsonObject>().Any(d => Placement.Named(d, [card.Name]))).Select(n => n.HostMemoryBytes).ToList();
-        if (pools.Count > 0 && pools.All(p => p is { } pool && pool < setMenu.OwnJobMemoryBytes))
-            throw new InvalidPayloadException($"Model: each job of an order by one of the account's own cards holds {Gib(setMenu.OwnJobMemoryBytes)} of its node's job memory (the platform's market.own_job_memory_bytes), and {(heldTo is null ? $"no node of this account with a card named '{card.Name}' gives" : $"node {heldTo}, where the account's store is and so every order runs, does not give")} its jobs that much: the most is {Gib(pools.Max()!.Value)}. Give a node's jobs more memory with set-node-setting's job_memory_bytes (io.windlet.workflows.change-a-node-setting), or have an administrator lower market.own_job_memory_bytes.",
-                new { field = "Model", job_memory_bytes = setMenu.OwnJobMemoryBytes, largest_job_memory_bytes = pools.Max() });
-        return (Placement.OwnCard(card, Placement.OwnDisk(setMenu), setMenu.OwnJobMemoryBytes), $"model {card.Name}");
+        var holds = jobMemory ?? setMenu.OwnJobMemoryBytes;
+        if (pools.Count > 0 && pools.All(p => p is { } pool && pool < holds))
+        {
+            var where = heldTo is null ? $"no node of this account with a card named '{card.Name}' gives" : $"node {heldTo}, where the account's store is and so every order runs, does not give";
+            throw jobMemory is null
+                ? new InvalidPayloadException($"Model: each job of an order by one of the account's own cards holds {Gib(holds)} of its node's job memory (the platform's market.own_job_memory_bytes), and {where} its jobs that much: the most is {Gib(pools.Max()!.Value)}. Give a node's jobs more memory with set-node-setting's job_memory_bytes (io.windlet.workflows.change-a-node-setting), name less with run-job's JobMemoryBytes, or have an administrator lower market.own_job_memory_bytes.",
+                    new { field = "Model", job_memory_bytes = holds, largest_job_memory_bytes = pools.Max() })
+                : new InvalidPayloadException($"JobMemoryBytes: the job would hold {Gib(holds)} of its node's job memory, and {where} its jobs that much: the most is {Gib(pools.Max()!.Value)}. Name that much or less, or give a node's jobs more memory with set-node-setting's job_memory_bytes (io.windlet.workflows.change-a-node-setting).",
+                    new { field = "JobMemoryBytes", job_memory_bytes = holds, largest_job_memory_bytes = pools.Max() });
+        }
+        return (Placement.OwnCard(card, Placement.OwnDisk(setMenu), holds), $"model {card.Name}");
     }
 
     private static string Gib(long bytes) => (bytes / (double)(1L << 30)).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " GiB";
