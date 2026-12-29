@@ -15,7 +15,7 @@ namespace Windlet.Services.Platform;
 /// Accounting answers nothing and refuses silently (a malformed message it dead-letters), so the edge has refused in words already; a key is minted here and only
 /// its hash leaves. A command a person waits on (a key, a decision) answers once its effect shows in the store.
 /// </summary>
-public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, NodeUpgradeModes upgrades, CommandAnswers answers, AppSettings settings, ILogger<AccountingCommands> logger) : IMessageSender
+public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, NodeUpgradeModes upgrades, CommandAnswers answers, AppSettings settings, StackCatalogue stacks, ILogger<AccountingCommands> logger) : IMessageSender
 {
     /// <summary>The commands Accounting takes, each with the fields its schema declares.</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Fields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -42,6 +42,9 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         ["set-setting"] = ["TenantId", "Name", "Value"],
         ["set-model-provider-key"] = ["TenantId", "Provider", "ProviderKey"],
         ["clear-model-provider-key"] = ["TenantId", "Provider"],
+        // An account's own training templates (windlet-io/Windlet.Ui#24): Template is the edge's, the template it checked written as one JSON object.
+        ["save-template"] = ["TenantId", "Name", "Template"],
+        ["remove-template"] = ["TenantId", "Name"],
         // What an account is invoiced as (Windlet.Ui#96), on its own stream: its owner or their agent.
         ["set-billing-identity"] = ["TenantId", "LegalName", "RegistrationNumber", "AddressLines", "Country", "PostalCode", "State", "BillingEmail"],
         // An administrator gives an account cash (Windlet.Ui#96): on its Funding stream, the administrator its sender.
@@ -121,6 +124,8 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
             case "set-setting": await SetSettingAsync(request, payload); break;
             case "set-model-provider-key": await SetModelProviderKeyAsync(request, payload); break;
             case "clear-model-provider-key": await ClearModelProviderKeyAsync(request, payload); break;
+            case "save-template": await SaveTemplateAsync(request, data, payload); break;
+            case "remove-template": await RemoveTemplateAsync(request, payload); break;
             case "set-billing-identity": await SetBillingIdentityAsync(request, payload); break;
             case "grant-cash": await GrantCashAsync(request, payload); break;
             case "submit-feedback": await SubmitFeedbackAsync(request, payload); break;
@@ -286,6 +291,37 @@ public sealed class AccountingCommands(ICommandBus bus, IAccountStore store, Nod
         await ForwardAsync(request, "clear-model-provider-key", payload);
         if (!await Settle.UntilAsync(async () => (await store.TryGetModelProviderKeysAsync(tenant)) is (true, var keys) && keys.All(k => k.Provider != provider), Within))
             throw new PlatformUnavailableException("The key is not confirmed gone yet: read get-model-keys in a moment, and clear it again if it still shows.");
+    }
+
+    /// <summary>
+    /// One of the account's own training templates saved (windlet-io/Windlet.Ui#24): held to the rules a catalogue template is held to,
+    /// its image one run-job would take from this account, its name none the catalogue holds and the account within what it keeps;
+    /// written as one JSON object, recorded on the account's stream, and answered once get-templates reads it.
+    /// </summary>
+    private async Task SaveTemplateAsync(CloudEventRequest request, JsonObject data, JsonObject payload)
+    {
+        var tenant = Text(payload, "TenantId")!;
+        var template = SavedTemplates.Read(data);
+        if (SavedTemplates.Refusal(template, tenant, stacks, settings) is { } refusal) throw new InvalidPayloadException(refusal);
+        var (read, held) = await store.TryGetTemplatesAsync(tenant);
+        var (settingsRead, set) = await store.TryGetPlatformSettingsAsync();
+        if (!read || !settingsRead) throw new PlatformUnavailableException("The account's templates could not be read; try again in a moment.");
+        var most = PlatformSettings.Value(set, PlatformSettings.JobsMaxTemplates);
+        if (held.Count >= most && held.All(h => h.Name != template.Name))
+            throw new InvalidPayloadException($"Name: the account holds {held.Count} templates of its own, the most it keeps (the platform's {PlatformSettings.JobsMaxTemplates}, {most}). Take one off with remove-template, or save over one by its name; get-templates lists them with own true.", new { field = "Name" });
+        var json = SavedTemplates.Write(template);
+        payload["Template"] = json;
+        await ForwardAsync(request, "save-template", payload);
+        if (!await Settle.UntilAsync(async () => (await store.TryGetTemplatesAsync(tenant)) is (true, var now) && now.Any(h => h.Name == template.Name && h.Json == json), Within))
+            throw new PlatformUnavailableException("The template is not confirmed yet: read get-templates in a moment, and save it again if it does not show.");
+    }
+
+    private async Task RemoveTemplateAsync(CloudEventRequest request, JsonObject payload)
+    {
+        var (tenant, name) = (Text(payload, "TenantId")!, Text(payload, "Name")!);
+        await ForwardAsync(request, "remove-template", payload);
+        if (!await Settle.UntilAsync(async () => (await store.TryGetTemplatesAsync(tenant)) is (true, var now) && now.All(h => h.Name != name), Within))
+            throw new PlatformUnavailableException("The template is not confirmed gone yet: read get-templates in a moment, and remove it again if it still shows.");
     }
 
     /// <summary>

@@ -44,6 +44,9 @@ public interface IDataReader
     /// <summary>The account's own keys for model providers, encrypted: one per provider it holds a key for.</summary>
     Task<(bool Success, IReadOnlyList<ModelProviderKey> Keys)> TryGetModelProviderKeysAsync(string tenantId);
 
+    /// <summary>The account's own training templates (windlet-io/Windlet.Ui#24), each as the JSON object the edge wrote; one removed is not among them.</summary>
+    Task<(bool Success, IReadOnlyList<SavedTemplate> Templates)> TryGetTemplatesAsync(string tenantId);
+
     // ── workspaces (Windlet.Ui#93): the people of one, in its partition and each person's, and the invitations, in the platform's ──
 
     /// <summary>The person's Member document in the workspace: what every gate reads, by id, so it is current at once.</summary>

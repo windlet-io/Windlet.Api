@@ -39,10 +39,15 @@ public sealed record Runtime(string Name, string Description, string From, strin
 /// A ready starting point for an order: what it runs and how long it may take, on any of the account's own cards (get-menu's own_models). <c>Contract</c> is the
 /// version of the image contract it meets (<see cref="TemplateContract"/>), and <c>Resume</c>, when it can continue from an earlier
 /// run, the args to add to its own with <c>{dir}</c> once, filled with the folder that run's output unpacks to, and <c>ResumeFile</c>
-/// the file that output must hold for it to be continued, as get-storage's files_named finds it.
+/// the file that output must hold for it to be continued, as get-storage's files_named finds it. <c>JobMemoryBytes</c> is the host
+/// memory a run of it holds, run-job's, when it names one. An account's own (<see cref="SavedTemplates"/>) has the same shape.
 /// </summary>
-public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds, TemplateArgument[]? Arguments = null, long? DiskBytes = null, string? Contract = null, string[]? Resume = null, string? ResumeFile = null, TemplateMeasure[]? Measures = null)
+public sealed record OrderTemplate(string Name, string Title, string Description, string Image, string[] Args, int DeadlineSeconds, TemplateArgument[]? Arguments = null, long? DiskBytes = null, string? Contract = null, string[]? Resume = null, string? ResumeFile = null, TemplateMeasure[]? Measures = null, long? JobMemoryBytes = null)
 {
+    public const long JobMemoryBytesMin = 1L << 30;
+
+    public const long JobMemoryBytesMax = 1L << 40;
+
     public static readonly string[] ArgumentTypes = ["integer", "number", "text", "input", "choice"];
 
     public const int ChoicesMax = 20;
@@ -69,6 +74,7 @@ public sealed record OrderTemplate(string Name, string Title, string Description
     {
         if (Args is null || Args.Length == 0) return $"{Name}: has no args";
         if (DiskBytes is < 1 or > ServerTemplate.DiskBytesMax) return $"{Name}: disk_bytes is not 1 to {ServerTemplate.DiskBytesMax}";
+        if (JobMemoryBytes is < JobMemoryBytesMin or > JobMemoryBytesMax) return $"{Name}: job_memory_bytes is not {JobMemoryBytesMin} to {JobMemoryBytesMax}, which run-job's JobMemoryBytes takes";
         var arguments = Arguments ?? [];
         foreach (var a in arguments)
         {

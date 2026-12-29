@@ -181,6 +181,15 @@ public sealed class ElasticAccountStore(AppSettings settings, ILogger<ElasticAcc
         return (read, read ? docs.Where(d => d.SettingValue is { Length: > 0 } && d.Name is { Length: > 0 }).Select(ToPlatformSetting).ToList() : []);
     }
 
+    public async Task<(bool Success, IReadOnlyList<SavedTemplate> Templates)> TryGetTemplatesAsync(string tenantId)
+    {
+        var (read, docs) = await SearchPartitionAsync(tenantId, DocTypes.Template, "the account's templates", 200);
+        return (read, read
+            ? docs.Where(d => d.Name is { Length: > 0 } && d.TemplateJson is { Length: > 0 })
+                .Select(d => new SavedTemplate { Name = d.Name!, Json = d.TemplateJson!, SavedAt = d.Applies }).ToList()
+            : []);
+    }
+
     public async Task<(bool Success, IReadOnlyList<ModelProviderKey> Keys)> TryGetModelProviderKeysAsync(string tenantId)
     {
         var (read, docs) = await SearchPartitionAsync(tenantId, DocTypes.ModelKey, "the account's model keys", 20);

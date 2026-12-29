@@ -38,6 +38,9 @@ public interface IAccountStore
     /// <summary>The account's own keys for model providers, encrypted: one per provider it holds a key for.</summary>
     Task<(bool Success, IReadOnlyList<ModelProviderKey> Keys)> TryGetModelProviderKeysAsync(string tenantId);
 
+    /// <summary>The account's own training templates (windlet-io/Windlet.Ui#24), each as the JSON object the edge wrote; one removed is not among them.</summary>
+    Task<(bool Success, IReadOnlyList<SavedTemplate> Templates)> TryGetTemplatesAsync(string tenantId);
+
     // ── the support thread (Windlet.Ui#120): one document per message and one saying where it stands, in the account's partition ──
 
     /// <summary>One message of the account's thread by its id, read at once, whoever wrote it; null when it holds none.</summary>

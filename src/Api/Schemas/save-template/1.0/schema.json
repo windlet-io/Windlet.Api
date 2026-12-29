@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SaveTemplate",
+  "description": "USE THIS WHEN THE PERSON OR THEIR TEAM WANTS their own trainer listed as a template, beside the platform's: saves a template under Name on the account, or on a workspace's route for everyone in it, so the Playground and any agent run it as they run a template of get-templates, with its settings form, its measures and, when it names Resume, Start from. A template is a starting point for run-job, not an order: it names the image, the args, how long a run may take and the disk and host memory it needs. BEFORE SAVING: the image meets the image contract (get-contract): it prints its progress as training lines, and to be continued it accepts Resume's args with {dir} filled by /input/orders/<order id> and leaves ResumeFile in its output. The image is one run-job takes: a public registry's, or one under the account's own id on the platform's registry (get-registry). Args holds every flag an entry of Arguments names, once, with its default after it; an account's template needs at least one arg, and the Playground offers it once it has at least one argument. Saving a name the account already holds replaces that template. AFTER: answered once get-templates lists it with own true; run it with run-job as its description says, sending job_memory_bytes as JobMemoryBytes. An account keeps at most the platform's jobs.max_templates templates; remove-template takes one off. Refused with a 400 that names the field and the fix.",
+  "type": "object",
+  "properties": {
+    "TenantId": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 64, "description": "The account's id. On the account's route the platform writes the route's account when it is left out." },
+    "Name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}(?!\\n)$", "description": "The template's name, what it is told apart by: lowercase letters, digits and hyphens, and no name a template of the platform's holds." },
+    "Title": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 80, "description": "What to show the person." },
+    "Description": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 1024, "description": "What it does, in a sentence or two." },
+    "Image": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 512, "description": "run-job's Image: a public registry's image, or one under the account's own id on the platform's registry. Pin it by its digest so every run is the same image." },
+    "Args": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "type": "string", "maxLength": 1024 }, "description": "run-job's Args: every flag of Arguments once, its default after it. Never the literal {dir}, which only Resume holds." },
+    "DeadlineSeconds": { "type": "integer", "minimum": 1, "maximum": 604800, "description": "run-job's DeadlineSeconds: enough for a run, and what bounds how long it holds its card." },
+    "DiskBytes": { "type": "integer", "minimum": 1, "maximum": 10995116277760, "description": "The disk a run needs for its inputs, what it writes and its scratch: run-job's DiskBytes. Left out, a run takes the platform's default." },
+    "JobMemoryBytes": { "type": "integer", "minimum": 1073741824, "maximum": 1099511627776, "description": "The host memory a run holds at most, device memory apart: run-job's JobMemoryBytes. Left out, a run takes the platform's default, which a trainer that loads a large model may not fit in." },
+    "Contract": { "type": "string", "maxLength": 16, "description": "The version of the image contract the image meets, one get-contract lists, such as 1.0." },
+    "Arguments": {
+      "type": "array",
+      "maxItems": 32,
+      "description": "The args the person may change, each a flag of Args and the value after it: the Playground builds its settings form from these.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "Flag": { "type": "string", "pattern": "^-\\S+(?!\\n)$", "maxLength": 64, "description": "The flag in Args; its default is the string after it." },
+          "Title": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 80, "description": "What to show the person." },
+          "Description": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 1024, "description": "What it changes in the run, and when to move it." },
+          "Type": { "type": "string", "enum": ["integer", "number", "text", "input", "choice"], "description": "What the value is: input is a file at /input/<key>, its key in run-job's Inputs; choice is one of Choices." },
+          "Min": { "type": "number", "description": "The smallest value: for integer and number, with Max; never for the other types." },
+          "Max": { "type": "number", "description": "The largest value: for integer and number, with Min." },
+          "Choices": { "type": "array", "minItems": 2, "maxItems": 20, "items": { "type": "string", "maxLength": 128 }, "description": "For a choice, the values it takes, the default among them." }
+        },
+        "required": ["Flag", "Title", "Description", "Type"],
+        "additionalProperties": false
+      }
+    },
+    "Measures": {
+      "type": "array",
+      "maxItems": 32,
+      "description": "What the image's training lines measure, said for a person: a run is charted and compared by these. A template with none is not listed by get-runs.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "Name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}(?!\\n)$", "description": "The member of its training lines." },
+          "Title": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 80, "description": "What to call it to the person." },
+          "Description": { "type": "string", "pattern": "\\S", "minLength": 1, "maxLength": 1024, "description": "What it measures and how to read it." },
+          "Better": { "type": "string", "enum": ["higher", "lower"], "description": "Which way is better; left out for a setting or a reading that is no score." }
+        },
+        "required": ["Name", "Title", "Description"],
+        "additionalProperties": false
+      }
+    },
+    "Resume": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "maxLength": 1024 }, "description": "How a run continues from an earlier order's output: the args added after Args, with the literal {dir} once, which the sender of run-job replaces by /input/orders/<order id>. Sent with ResumeFile; both left out, every run starts afresh." },
+    "ResumeFile": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?!\\n)$", "description": "The one file an earlier order's output must hold to be continued, such as last.pt." }
+  },
+  "required": ["Name", "Title", "Description", "Image", "Args", "DeadlineSeconds", "Contract"],
+  "additionalProperties": false,
+  "x-source": "accounting",
+  "x-scope": "tenant"
+}

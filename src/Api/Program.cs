@@ -148,10 +148,10 @@ public class Program
             FleetQueries.RegisterWith(endpoint, market, settings);
             JobQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), sp.GetRequiredService<IDataReader>(), settings);
             ScoreQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), sp.GetRequiredService<StackCatalogue>());
-            TrainingRunQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), sp.GetRequiredService<StackCatalogue>());
+            TrainingRunQueries.RegisterWith(endpoint, market, sp.GetRequiredService<ITelemetryReader>(), sp.GetRequiredService<StackCatalogue>(), sp.GetRequiredService<IDataReader>());
             RegistryQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<RegistryTokens>(), sp.GetRequiredService<StackCatalogue>());
             StorageQueries.RegisterWith(endpoint, settings, market, sp.GetRequiredService<IStorageStore>(), sp.GetRequiredService<IObjectStore>(), sp.GetRequiredService<IDataReader>(), sp.GetRequiredService<StackCatalogue>());
-            StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), settings);
+            StackQueries.RegisterWith(endpoint, sp.GetRequiredService<StackCatalogue>(), settings, sp.GetRequiredService<IDataReader>());
             ContractQueries.RegisterWith(endpoint, contracts);
             MemoryQueries.RegisterWith(endpoint, sp.GetRequiredService<IMemoryStore>(), sp.GetRequiredService<IDataReader>());
             if (!string.IsNullOrWhiteSpace(settings.LogStore_Link))

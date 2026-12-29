@@ -35,7 +35,7 @@ public static class TrainingRunQueries
 
     private static QueryResult Unreadable(string what) => QueryResult.Unavailable("UNAVAILABLE", $"The {what} could not be read; try again in a moment.");
 
-    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, ITelemetryReader telemetry, StackCatalogue catalogue)
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, ITelemetryReader telemetry, StackCatalogue catalogue, IDataReader reader)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-training-runs",
@@ -83,6 +83,9 @@ public static class TrainingRunQueries
                 """,
             Execute: async (tenant, p) =>
             {
+                var (ownRead, saved) = await reader.TryGetTemplatesAsync(tenant);
+                if (!ownRead) return Unreadable("templates");
+                var own = SavedTemplates.Of(saved, catalogue);
                 List<Order> runs;
                 if (p.ContainsKey("orders"))
                 {
@@ -100,13 +103,13 @@ public static class TrainingRunQueries
                 else
                 {
                     var template = QueryParameters.Get(p, "template");
-                    if (template is not null && !catalogue.Templates.Any(t => t.Name == template && t.Measures is { Length: > 0 }))
+                    if (template is not null && !catalogue.Templates.Concat(own).Any(t => t.Name == template && t.Measures is { Length: > 0 }))
                         return QueryResult.Error("INVALID_PARAMETER", $"template: no template {template} has measures; get-templates lists the templates and their measures.");
                     var limit = Math.Clamp(QueryParameters.GetInt(p, "limit", 10), 1, LimitMax);
                     var (read, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: false, OrdersRead);
                     if (!read) return Unreadable("orders");
                     runs = orders
-                        .Where(o => o.Outcome is OrderOutcomes.Finished or OrderOutcomes.Stopped && ModelNames.TemplateOf(catalogue, o.Image) is { Measures.Length: > 0 } t && (template is null || t.Name == template))
+                        .Where(o => o.Outcome is OrderOutcomes.Finished or OrderOutcomes.Stopped && (ModelNames.TemplateOf(catalogue, o.Image) ?? SavedTemplates.Ran(own, o.Image)) is { Measures.Length: > 0 } t && (template is null || t.Name == template))
                         .Take(limit)
                         .ToList();
                 }
@@ -116,7 +119,7 @@ public static class TrainingRunQueries
                 {
                     runs = runs.Select((o, i) =>
                     {
-                        var template = ModelNames.TemplateOf(catalogue, o.Image);
+                        var template = ModelNames.TemplateOf(catalogue, o.Image) ?? SavedTemplates.Ran(own, o.Image);
                         var (points, cut) = series[i]!.Value;
                         return new
                         {

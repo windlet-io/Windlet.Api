@@ -87,6 +87,7 @@ public static partial class PlatformSettings
     public const string JobsLandedPerOrder = "jobs.landed_per_order";
     public const string JobsOrderTokenSeconds = "jobs.order_token_seconds";
     public const string JobsTrainingDays = "jobs.training_days";
+    public const string JobsMaxTemplates = "jobs.max_templates";
     public const string MarketIdleNodeSeconds = "market.idle_node_seconds";
     public const string MarketQueueWaitSeconds = "market.queue_wait_seconds";
     public const string MarketMenuStepBytes = "market.menu_step_bytes";
@@ -142,6 +143,8 @@ public static partial class PlatformSettings
             "How much one order's port may carry through the gateway, both directions counted, read when the gateway routes a request: past it, its requests are refused in words, and one open is cut. The gateway counts afresh when it restarts, so this is a guard and not a meter. Not priced yet: the gateway's logs say what orders carry, so a price can be set from real figures.", null),
         new(JobsOrderTokenSeconds, "How long an order token lasts", "seconds", 300, 60, 3600,
             "How long a token issue-order-token answers reaches its order's port, read when it is issued: a token already issued keeps its own expiry. Nothing ends a token before then but its order ending, so this is how long a server that should no longer reach the port still can; an hour at most."),
+        new(JobsMaxTemplates, "Templates an account keeps", "templates", 50, 1, 200,
+            "The most training templates of its own an account, a person's or a workspace's, keeps (save-template, windlet-io/Windlet.Ui#24): at the limit a new name is refused, naming this setting, while saving over a name it holds and remove-template still go through. Lowering it removes nothing an account already holds. Applies to the next save."),
         new(JobsTrainingDays, "How long training lines are kept", "days", 365, 7, 3650,
             "How long a job's training lines (windlet-training/1) are kept from when they are written, long after its logs: get-job-training and the order page's Training tab read them and say until when (kept_until). kept_until reads a new value at once; the store takes it, for what it already keeps too, from the next training line or end of run any job sends. From then a smaller value lets older lines go, for good, and a larger one keeps longer what is still there: it brings nothing back."),
         new(MarketIdleNodeSeconds, "Idle node notice", "seconds", 1800, 0, 604800,

@@ -52,6 +52,8 @@ internal sealed class PlatformDocument
     /// <summary>A ModelKey's key, encrypted, and its last four characters; its provider is Name, when Applies.</summary>
     public string? ModelKeyCiphertext { get; set; }
     public string? ModelKeyHint { get; set; }
+    /// <summary>A Template's template as one JSON object, as the edge wrote it; its name is Name, when it was saved Applies.</summary>
+    public string? TemplateJson { get; set; }
     /// <summary>Who sent the command a document's fact came from (Windlet.Ui#48), where the Synchroniser keeps it.</summary>
     public string? SenderId { get; set; }
     public string? SenderKind { get; set; }
@@ -243,6 +245,8 @@ internal static class DocTypes
     public const string TenantSetting = "TenantSetting";
     /// <summary>An account's own key for a model provider: id = model-key:&lt;provider&gt;, in the account's partition.</summary>
     public const string ModelKey = "ModelKey";
+    /// <summary>One of an account's own training templates (windlet-io/Windlet.Ui#24): id = template:&lt;name&gt;, in the account's partition.</summary>
+    public const string Template = "Template";
     public const string StorageObject = "StorageObject";
     /// <summary>What an account said of one of its models (Windlet.Ui#276): id = model:&lt;SHA-256 of its prefix&gt;, the prefix in Name, in its partition.</summary>
     public const string Model = "Model";
