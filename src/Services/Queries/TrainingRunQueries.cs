@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Windlet.Contracts;
+using Windlet.Contracts.Model;
 using Windlet.Contracts.Model.Platform;
 using Windlet.Services.Platform;
 using Windlet.Services.Storage;
@@ -35,7 +36,7 @@ public static class TrainingRunQueries
 
     private static QueryResult Unreadable(string what) => QueryResult.Unavailable("UNAVAILABLE", $"The {what} could not be read; try again in a moment.");
 
-    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, ITelemetryReader telemetry, StackCatalogue catalogue, IDataReader reader)
+    public static void RegisterWith(QueryEndpoint endpoint, IMarketStore market, ITelemetryReader telemetry, StackCatalogue catalogue, IDataReader reader, AppSettings settings)
     {
         endpoint.Register(new QueryRegistration(
             Schema: "get-training-runs",
@@ -109,7 +110,7 @@ public static class TrainingRunQueries
                     var (read, orders) = await market.TryGetOrdersAsync(tenant, null, liveOnly: false, OrdersRead);
                     if (!read) return Unreadable("orders");
                     runs = orders
-                        .Where(o => o.Outcome is OrderOutcomes.Finished or OrderOutcomes.Stopped && (ModelNames.TemplateOf(catalogue, o.Image) ?? SavedTemplates.Ran(own, o.Image)) is { Measures.Length: > 0 } t && (template is null || t.Name == template))
+                        .Where(o => o.Outcome is OrderOutcomes.Finished or OrderOutcomes.Stopped && (ModelNames.TemplateOf(catalogue, o.Image) ?? SavedTemplates.Ran(own, o.Image, tenant, settings)) is { Measures.Length: > 0 } t && (template is null || t.Name == template))
                         .Take(limit)
                         .ToList();
                 }
@@ -119,13 +120,13 @@ public static class TrainingRunQueries
                 {
                     runs = runs.Select((o, i) =>
                     {
-                        var template = ModelNames.TemplateOf(catalogue, o.Image) ?? SavedTemplates.Ran(own, o.Image);
+                        var template = ModelNames.TemplateOf(catalogue, o.Image) ?? SavedTemplates.Ran(own, o.Image, tenant, settings);
                         var (points, cut) = series[i]!.Value;
                         return new
                         {
                             order = o.Id,
                             template = template?.Name,
-                            name = ModelNames.MadeOf(o.Id, o.Image, o.Args, o.Inputs, catalogue),
+                            name = ModelNames.MadeOf(o.Id, o.Image, o.Args, o.Inputs, catalogue, ran: template),
                             arguments = (template?.Arguments ?? []).Select(a => new { flag = a.Flag, title = a.Title, value = ModelNames.ValueOf(o.Args, a.Flag) ?? template!.DefaultOf(a) }).ToArray(),
                             phase = o.Phase,
                             outcome = o.Outcome,

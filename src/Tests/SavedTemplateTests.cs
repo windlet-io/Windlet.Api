@@ -36,7 +36,7 @@ public class SavedTemplateTests
         ["Name"] = name,
         ["Title"] = "Our trainer",
         ["Description"] = "Fine-tunes our model on the rows we export.",
-        ["Image"] = $"{WindletServerFactory.RegistryHost}/{_person}/trainer@sha256:{new string('a', 64)}",
+        ["Image"] = $"{WindletServerFactory.RegistryHost}/{_person}/{name}@sha256:{new string('a', 64)}",
         ["Args"] = new[] { "--epochs", "3", "--data", "/input/data/train.jsonl" },
         ["DeadlineSeconds"] = 28800,
         ["DiskBytes"] = 20 * GiB,
@@ -88,7 +88,7 @@ public class SavedTemplateTests
         {
             Assert.That(templates.Count(t => !t.GetProperty("own").GetBoolean()), Is.GreaterThan(0), "the platform's are listed still");
             Assert.That(own.GetProperty("name").GetString(), Is.EqualTo("our-trainer"));
-            Assert.That(own.GetProperty("image").GetString(), Does.StartWith($"{WindletServerFactory.RegistryHost}/{_person}/trainer@sha256:"));
+            Assert.That(own.GetProperty("image").GetString(), Does.StartWith($"{WindletServerFactory.RegistryHost}/{_person}/our-trainer@sha256:"));
             Assert.That(own.GetProperty("deadline_seconds").GetInt32(), Is.EqualTo(28800));
             Assert.That(own.GetProperty("disk_bytes").GetInt64(), Is.EqualTo(20 * GiB));
             Assert.That(own.GetProperty("job_memory_bytes").GetInt64(), Is.EqualTo(24 * GiB));
@@ -163,6 +163,30 @@ public class SavedTemplateTests
     }
 
     [Test]
+    public async Task Whole_numbers_with_a_fraction_of_zero_and_a_title_of_wide_characters_are_taken()
+    {
+        var template = Template();
+        template["Title"] = string.Concat(Enumerable.Repeat("\U0001F680", 60));
+        var sent = await _agent.PostAsync($"/api/best/tenants/{_person}/commands", new StringContent(
+            Testbed.Envelope("save-template", "SaveTemplate", template).ReadAsStringAsync().Result.Replace("\"DeadlineSeconds\":28800", "\"DeadlineSeconds\":28800.0"), System.Text.Encoding.UTF8, "application/cloudevents+json"));
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.Created), await sent.Content.ReadAsStringAsync());
+        Assert.That((await Templates()).Single(t => t.GetProperty("own").GetBoolean()).GetProperty("deadline_seconds").GetInt32(), Is.EqualTo(28800));
+    }
+
+    [Test]
+    public async Task A_second_template_on_one_repository_and_a_resume_past_what_run_job_takes_are_refused()
+    {
+        Assert.That((await Save(Template())).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        var second = Template("our-other-trainer");
+        second["Image"] = $"{WindletServerFactory.RegistryHost}/{_person}/our-trainer:2";
+        Assert.That(await Refused(second), Does.Contain("Image").And.Contain("our-trainer").And.Contain("argument"));
+
+        var long_ = Template();
+        long_["Args"] = new[] { "--epochs", "3", "--data", "/input/data/train.jsonl" }.Concat(Enumerable.Range(0, 59).Select(i => $"x{i}")).ToArray();
+        Assert.That(await Refused(long_), Does.Contain("Resume").And.Contain("64"));
+    }
+
+    [Test]
     public async Task An_account_keeps_at_most_what_the_platform_setting_says()
     {
         _factory.Accounting.HoldPlatformSetting(PlatformSettings.JobsMaxTemplates, "2");
@@ -179,10 +203,16 @@ public class SavedTemplateTests
         var template = new OrderTemplate("our-trainer", "Our trainer", "Trains.", "ghcr.io/acme/train@sha256:" + new string('a', 64), ["--epochs", "3"], 60);
         Assert.Multiple(() =>
         {
-            Assert.That(SavedTemplates.Ran([template], template.Image)?.Name, Is.EqualTo("our-trainer"));
-            Assert.That(SavedTemplates.Ran([template], "ghcr.io/acme/train:2")?.Name, Is.EqualTo("our-trainer"), "a later build of the same repository");
-            Assert.That(SavedTemplates.Ran([template], "ghcr.io/acme/other:2"), Is.Null);
-            Assert.That(SavedTemplates.Ran([template], null), Is.Null);
+            var settings = new Windlet.Contracts.Model.AppSettings();
+            settings.Registry.Host = WindletServerFactory.RegistryHost;
+            settings.Registry.SigningKeyFile = "a-key-file";
+            var mine = template with { Name = "mine", Image = $"{WindletServerFactory.RegistryHost}/{_person}/trainer@sha256:{new string('a', 64)}" };
+            OrderTemplate[] own = [template, mine];
+            Assert.That(SavedTemplates.Ran(own, template.Image, _person, settings)?.Name, Is.EqualTo("our-trainer"));
+            Assert.That(SavedTemplates.Ran(own, "ghcr.io/acme/train:2", _person, settings), Is.Null, "another tag of a public image is anyone's");
+            Assert.That(SavedTemplates.Ran(own, $"{WindletServerFactory.RegistryHost}/{_person}/trainer:2", _person, settings)?.Name, Is.EqualTo("mine"), "a later build of the account's own repository");
+            Assert.That(SavedTemplates.Ran(own, $"{WindletServerFactory.RegistryHost}/{_person}/other:2", _person, settings), Is.Null);
+            Assert.That(SavedTemplates.Ran(own, null, _person, settings), Is.Null);
         });
     }
 

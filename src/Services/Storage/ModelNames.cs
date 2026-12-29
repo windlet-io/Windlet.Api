@@ -19,11 +19,11 @@ public static class ModelNames
 
     private const string Joint = " · ";
 
-    public static string MadeOf(string order, string? image, IReadOnlyList<string> args, IReadOnlyList<string> inputs, StackCatalogue catalogue, string folder = "")
+    public static string MadeOf(string order, string? image, IReadOnlyList<string> args, IReadOnlyList<string> inputs, StackCatalogue catalogue, string folder = "", OrderTemplate? ran = null)
     {
         var at = folder.TrimEnd('/') is { Length: > 0 } f ? Joint + f : "";
         var room = Math.Max(NameMaxLength - at.Length, NameMaxLength / 2);
-        var template = TemplateOf(catalogue, image);
+        var template = TemplateOf(catalogue, image) ?? ran;
         var bare = $"Order {order[..Math.Min(6, order.Length)]}";
         if (template is null) return InputText.Sanitise(Cut((bare + at).Normalize(System.Text.NormalizationForm.FormC), NameMaxLength), NameMaxLength) ?? bare;
         var arguments = template.Arguments ?? [];

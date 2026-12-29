@@ -16,13 +16,21 @@ public static class SavedTemplates
 
     public const int TitleMaxLength = 80;
 
+    /// <summary>The most args run-job takes: what a template's args and its resume's hold together.</summary>
+    public const int ArgsMax = 64;
+
     public const int DescriptionMaxLength = 1024;
 
     /// <summary>The template a save-template command names, its title and description as plain text; a text that holds none is null.</summary>
     public static OrderTemplate Read(JsonObject data)
     {
-        var sent = data.Deserialize<OrderTemplate>()!;
-        return sent with { Title = InputText.Sanitise(sent.Title, TitleMaxLength)!, Description = InputText.Sanitise(sent.Description, DescriptionMaxLength)! };
+        var whole = (JsonObject)data.DeepClone();
+        // JSON Schema's integer is a number with no fraction: 600 and 600.0 alike, read as the integer.
+        foreach (var field in new[] { "DeadlineSeconds", "DiskBytes", "JobMemoryBytes" })
+            if (whole[field] is JsonValue number && number.TryGetValue<double>(out var value)) whole[field] = (long)value;
+        var sent = whole.Deserialize<OrderTemplate>()!;
+        // The schema bounds both in characters; a character may take two of the units Sanitise counts.
+        return sent with { Title = InputText.Sanitise(sent.Title, 2 * TitleMaxLength)!, Description = InputText.Sanitise(sent.Description, 2 * DescriptionMaxLength)! };
     }
 
     public static string Write(OrderTemplate template) => JsonSerializer.Serialize(template, Menu.Json);
@@ -60,13 +68,23 @@ public static class SavedTemplates
             return $"Image: on {settings.Registry.Host} an account's template runs only an image under its own id, {settings.Registry.Host}/{tenantId}/<repository>:<tag>. Push the image there (read get-registry) and name it; the platform's own images are the templates get-templates lists already.";
         if (!own && ImageRegistry.IsLocal(ImageRegistry.Of(template.Image)))
             return "Image: its registry is not a public one, which no node pulls from. Push the image to a public registry, or to the account's own (read get-registry), and name it there.";
+        if (template.Args.Length + (template.Resume?.Length ?? 0) > ArgsMax)
+            return $"Resume: Args and Resume hold {template.Args.Length + template.Resume!.Length} args together, and a continued run sends both: run-job takes {ArgsMax} at most. Shorten one.";
         if (template.Fault() is { } fault)
             return $"The template is not one an order could take as it is: {fault}. get-templates shows the platform's templates, held to the same rules.";
         return Write(template).Length > MaxChars ? $"The template is larger than {MaxChars} characters as JSON: shorten its args and descriptions." : null;
     }
 
-    /// <summary>The account's template an order ran: the one of its exact image, else the one of the same repository.</summary>
-    public static OrderTemplate? Ran(IReadOnlyList<OrderTemplate> own, string? image) =>
+    /// <summary>Whether two references name one repository of one registry.</summary>
+    public static bool SameRepository(string template, string? image) =>
+        image is { Length: > 0 } && ImageRegistry.Readable(image) && ImageRegistry.Of(template) == ImageRegistry.Of(image) && ImageRegistry.Repository(template) == ImageRegistry.Repository(image);
+
+    /// <summary>
+    /// The account's template an order ran: the one of its exact image, else the one of the same repository when that is the
+    /// account's own on the platform's registry, where only it pushes. A public image is matched exactly alone, as the catalogue's is:
+    /// another tag of it is anyone's.
+    /// </summary>
+    public static OrderTemplate? Ran(IReadOnlyList<OrderTemplate> own, string? image, string tenantId, AppSettings settings) =>
         own.FirstOrDefault(t => t.Image == image)
-        ?? own.FirstOrDefault(t => image is { Length: > 0 } && ImageRegistry.Readable(image) && ImageRegistry.Of(t.Image) == ImageRegistry.Of(image) && ImageRegistry.Repository(t.Image) == ImageRegistry.Repository(image));
+        ?? own.FirstOrDefault(t => settings.Registry.Enabled && ImageRegistry.IsOn(t.Image, settings.Registry.Host) && ImageRegistry.IsInNamespace(t.Image, tenantId) && SameRepository(t.Image, image));
 }
