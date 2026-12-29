@@ -1,14 +1,14 @@
 # Windlet local testbed — the runbook
 
-The whole Windlet platform runs here before a change is pushed: it is where a change is proven (the gate before the push
-is "seen working here", [`SDLC.md`](SDLC.md) section 4). One command starts it, one checks it, one stops it, one restarts what
+The whole Windlet platform on one machine, for a change that needs it while it is built. It is no gate: a change is
+proven end to end on windlet.io after its deploy ([`SDLC.md`](SDLC.md) sections 4 and 6). One command starts it, one checks it, one stops it, one restarts what
 changed. It runs side by side with Sudio's and DotQuant's testbeds on the same docker infra. Every contributor runs the
 same one: it is this repository's `testbed/`, never a file of one machine's.
 
 ## Setting up a workspace
 
 ```powershell
-git clone ssh://git@git.dotquant.io:2222/amarcode-studios/Windlet.Api.git <workspace>/Windlet.Api
+git clone git@github.com:windlet-io/Windlet.Api.git <workspace>/Windlet.Api
 pwsh <workspace>/Windlet.Api/testbed/setup-workspace.ps1      # clones the other ten beside it, writes the workspace CLAUDE.md
 ```
 
@@ -81,7 +81,7 @@ index or port.
 ## Proving a change
 
 Restart what changed first (`restart-component.ps1 <name>`: a live host holds its DLLs, so a rebuild beside it does not
-take), then the lanes the change touches, all green, before the review and the push.
+take), then the lanes the change touches.
 
 | Lane | What it proves | Run it after a change to |
 |---|---|---|
@@ -113,7 +113,7 @@ take), then the lanes the change touches, all green, before the review and the p
 | `python Windlet.Api/testbed/e2e-workspaces-cli.py` | a workspace through the API with best-cli (Windlet.Ui#93, `--tenant`, Windlet.Ui#97), as three outsiders signed in with `best login`: opened by a name alone from the person's own account; an invitation a stranger cannot answer, read and accepted by the person it was sent to, both told as `WorkspaceChanged` by name alone on their own stream and the workspace's, read with `best events` (Windlet.Ui#136); a member neither offered nor let do what is the owner's; the member's image pushed to the workspace's namespace with Docker on their own key, a stranger's key refused; their data in its storage; their job from both, placed by market-pm on the workspace's node (played here with its key), on the workspace's bill and named as who ordered it, with nothing of it on the member's own account; closing refused while it runs; a hand-over and back; the removal ending the member's stream, refusing their next call and registry login; the close. Needs a best-cli that knows `--tenant` (`WINDLET_BEST` names one). A minute or two; while the member's order runs, `list-workspaces` says it to everyone in the workspace (`orders_running` 1) and the owner's own stream, open before the order, is told it as `Workspaces`, then nothing going on once it ends (Windlet.Ui#240) | Windlet.Api, Windlet.Accounting, Windlet.Market, Windlet.Synchroniser, Windlet.ProcessManagers |
 | the browser on `http://localhost:5182` (the admin UI's dev server on `http://localhost:5184`) | a page change in every state it adds, at desktop width and at 375 px; signing in is the person's own (Hanko email or passkey), an assistant drives everything around it | Windlet.Ui, Windlet.Ui.Admin |
 | `bash Windlet.Node/scripts/gate.sh` | the node on its fakes: the card, the engine and the platform's surface faked, every order ending in a fact. Its local gate is its lane; no testbed process needed | Windlet.Node |
-| the node on a GPU host against the API on 5180 | a change to the card or the engine on a real card: the node registered on a testbed account (`WINDLET_URL=http://localhost:5180`; the API listens on loopback only, so for another GPU host this machine forwards it there, `ssh -R 5180:localhost:5180 <gpu host>`, and nothing of this machine's is left on a rented one), an order run to its fact. The proof goes in `Windlet.Node/acceptance/`, every key, UUID and address redacted. A rented card is the owner's call: say its time and cost first | Windlet.Node (card, engine) |
+| the node on a GPU host against the API on 5180 | a change to the card or the engine on a real card: the node registered on a testbed account (`WINDLET_URL=http://localhost:5180`; the API listens on loopback only, so for another GPU host this machine forwards it there, `ssh -R 5180:localhost:5180 <gpu host>`, and nothing of this machine's is left on a rented one), an order run to its fact. The proof goes on the slice's issue, every key, UUID and address redacted. A rented card is the owner's call: say its time and cost first | Windlet.Node (card, engine) |
 
 A lane prints `E2E GREEN` (the fake node `FAKE NODE: the order ran end to end`) or stops red at the first failed check.
 Set `PYTHONIOENCODING=utf-8` on Windows.
@@ -184,14 +184,11 @@ A lane that makes an account makes a real one, in the store every testbed on the
 
 ## Deploying what was pushed
 
-A maintainer with merge rights on DotQuant.Iac and the cluster's kube context deploys (`SDLC.md` section 4):
-`bash Windlet.Api/testbed/deploy-prod.sh <component> ...` (accounting, market, fleet, synchroniser, telemetry, api, market-pm, gateway, ui, ui-admin, in that order) after the push.
+A maintainer with write access to Windlet.Deploy and the cluster's kube context deploys (`SDLC.md` section 4), once CI is
+green on the pushed sha: the `image:` line of `<component>/deployment.yaml` in Windlet.Deploy (accounting, market, fleet,
+memorising, synchroniser, telemetry, api, market-pm, gateway, ui, ui-admin, in that order) moves to
+`ghcr.io/windlet-io/windlet-<component>:<full sha>` on its `main`, Argo CD rolls it out, and the change is tested end to
+end on windlet.io with best-cli.
 The node has no deployment: it is windlet-node member, released by windlet-io/Windlet.Node, and `onboard-node`'s script
-installs it with that release's `install-member.sh`. Windlet.Node is deprecated and archived (Windlet.Ui#282).
-For each it takes the sha the component's `origin/main` holds, finds the DotQuant.Iac pull request for it on git.dotquant.io,
-or, when there is none yet, runs `deploy-local.py` (from `$DEPLOY_LOCAL`, else `C:/code/deploy-local` or `~/code/deploy-local`) on the component's checkout, which must be clean and at
-`origin/main`, that sha (its tests, the image, that pull request; stopping at a red test and at a lookup on git.dotquant.io that failed), squash-merges it at the head it checked, nudges the component's Argo CD Application (`refresh=hard`), waits for the
-rollout and for the replaced pod to be gone, and prints the image the deployment runs; it ends, once windlet.io answers
-`/healthz` and `/.well-known/best`, with the site lane on windlet.io, and, when `ui-admin` was among them, once
-admin.windlet.io answers. `<component>=<full sha>`
-deploys another sha, one whose pull request exists (deploy-local.py makes one only for the clean checkout's `origin/main`).
+installs it with that release's `install-member.sh`. The node from before it is deprecated and archived (Windlet.Ui#282).
+`testbed/deploy-prod.sh` is from before the move to GitHub and deploys nothing now.

@@ -131,8 +131,8 @@ holds every change to.
   does a test whose timing is what it proves (in `LiveStreamTests`); a window every test needs short is set once in
   `WindletServerFactory`'s static constructor. A test that watches a stream reads until what it waits for is told, with a quiet
   tail after it where nothing more may come (`Testbed.ReadStreamAsync`'s `quiet`), never for a fixed window it must fall inside.
-- A behavioural change is exercised on the workspace testbed (`TESTBED.md`): the fake node's run
-  (`scripts/fake-node.ps1`), the device-flow lane and the site lane.
+- A behavioural change is proven on windlet.io after its deploy (`SDLC.md` section 6); the workspace testbed (`TESTBED.md`: the fake
+  node's run, `scripts/fake-node.ps1`, the device-flow lane and the site lane) is there while it is built, and no gate.
 - A failing count is never reported as passing.
 
 ## Logs

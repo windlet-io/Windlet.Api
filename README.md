@@ -397,8 +397,8 @@ pwsh scripts/gate.ps1        # or scripts/gate.sh
 ## How it is built and shipped
 
 [`SDLC.md`](SDLC.md) is the lifecycle of the whole Windlet workspace, the twelve repositories together: every change on
-`main`, proven on the local testbed ([`TESTBED.md`](TESTBED.md), `testbed/`, set up from a clone by
-`testbed/setup-workspace.ps1`) and reviewed (`/windlet-review`) before the push, then deployed by `testbed/deploy-prod.sh`.
+`main`, gated and reviewed (`/windlet-review`) before the push, then deployed through Windlet.Deploy and proven on windlet.io;
+the local testbed ([`TESTBED.md`](TESTBED.md), `testbed/`, set up from a clone by `testbed/setup-workspace.ps1`) is there while a change is built.
 This repository's own rules are [`.github/instructions/general.instructions.md`](.github/instructions/general.instructions.md); [`CLAUDE.md`](CLAUDE.md) is the
 assistant's reading of both.
 

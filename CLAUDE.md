@@ -8,15 +8,16 @@ anything, and keep them the current rule when a change moves the process. What t
 fakes is [`README.md`](README.md). In short:
 
 - Every change is made on `main`, one commit per piece of work, the subject one plain sentence saying what changed and
-  why, with no type prefix; the one prefix is `Review:` on a commit that answers the review. Commits end with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`. No branch,
-  no pull request. Open work is an issue in Windlet.Ui on git.dotquant.io (worked with
-  `python C:/code/deploy-local/forgejo_issue.py --repo Windlet.Ui`, Windlet.Api/SDLC.md section 1), never a plan
+  why, with no type prefix; the one prefix is `Review:` on a commit that answers the review. Commits end with the
+  `Co-Authored-By` line of the assistant that wrote them, the model it ran on. No branch,
+  no pull request. Open work is an issue in windlet-io/Windlet.Ui on GitHub, on the organisation's board (worked with
+  `gh`, Windlet.Api/SDLC.md section 1), never a plan
   file or a `TODO`.
-- Three gates before every push, in this order: the local gate, `scripts/gate.ps1` (or `scripts/gate.sh`), must
-  end in `GATE GREEN`; the testbed's lanes for this repository (`Windlet.Api/TESTBED.md`), after
-  `Windlet.Api/testbed/restart-component.ps1 api`; then the review, `/windlet-review`, every finding fixed on `main`
-  with a test or set aside with its reason. The gates run again on the head that is pushed; after the push,
-  `Windlet.Api/testbed/deploy-prod.sh api` deploys it to windlet.io.
+- Two gates before every push, in this order: the local gate, `scripts/gate.ps1` (or `scripts/gate.sh`), must
+  end in `GATE GREEN`; then the review, `/windlet-review`, every finding fixed on `main`
+  with a test or set aside with its reason. The gates run again on the head that is pushed. After the push and a green
+  CI, the `image:` line of `api/deployment.yaml` in Windlet.Deploy moves to the pushed sha, Argo CD rolls it out, and the
+  change is tested end to end on windlet.io with best-cli (SDLC.md sections 4 and 6); the testbed's lanes are no gate.
 - The surface is BEST's only: queries, commands, workflows and the event stream, by name through the catalogues, as
   Sudio's and DotQuant's `Api.Baas` expose them. Never add a resource-style route. A command is a schema under
   `src/Api/Schemas/<name>/1.0/` with `x-scope` (and `x-sender: person` when only the signed-in person sends it), an

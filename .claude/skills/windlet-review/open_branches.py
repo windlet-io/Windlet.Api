@@ -67,8 +67,8 @@ def main():
                 subjects = git(path, "log", "--format=%h %s", f"{base}..{branch}").splitlines()
                 pushed = bool(git(path, "rev-parse", "--verify", "-q", f"origin/{branch}"))
                 branches.append((branch, ahead, pushed, subjects, pr_state(path, branch, base.split("/", 1)[1])))
-        # Uncommitted changes, never an IaC's git-ignored secret twins.
-        dirty = [l for l in git(path, "status", "--porcelain").splitlines() if not l.endswith("-secret.yaml")]
+        # Uncommitted changes, never a deploy repository's git-ignored plain secrets; a sealed one is listed.
+        dirty = [l for l in git(path, "status", "--porcelain").splitlines() if not l.endswith("-secret.yaml") or l.endswith("-sealed-secret.yaml")]
         if not branches and not dirty:
             continue
         found = True
