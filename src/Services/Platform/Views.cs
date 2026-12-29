@@ -45,6 +45,7 @@ public static class Views
         waits_for = Waiting(o) ? waitsFor : null,
         gives_up_at = GivesUpAt(o, queueWaitSeconds),
         deadline_seconds = o.DeadlineSeconds,
+        host_memory_bytes = o.HostMemoryBytes,
         network = o.Network ?? "none",
         port = o.Port,
         endpoint = o.ListeningAt is not null && o.Phase != OrderPhases.Ended ? o.Endpoint : null,

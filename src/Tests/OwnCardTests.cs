@@ -338,6 +338,8 @@ public class OwnCardTests
         var sent = _factory.Market.SentOf("run-job").Last();
         Assert.That(sent["HostMemoryBytes"]!.GetValue<long>(), Is.EqualTo(16 * GiB), "the order holds what it names, over market.own_job_memory_bytes' 4 GiB (windlet-io/Windlet.Ui#42)");
         Assert.That(sent.ContainsKey("JobMemoryBytes"), Is.False, "the component is sent the order's host memory alone");
+        var read = await Testbed.Json(await _agent.GetAsync($"/api/best/tenants/{_renter}/queries/get-order?order={order}"));
+        Assert.That(read.GetProperty("order").GetProperty("host_memory_bytes").GetInt64(), Is.EqualTo(16 * GiB), "get-order says what the order holds");
 
         var refused = await RunJob(Guid.NewGuid().ToString(), new { Model = H100, JobMemoryBytes = 32 * GiB });
         var said = await refused.Content.ReadAsStringAsync();
@@ -362,7 +364,7 @@ public class OwnCardTests
         _factory.Accounting.HoldPlatformSetting(PlatformSettings.MarketOwnJobMemoryBytes, (32 * GiB).ToString());
         var onboarded = await _agent.PostAsync($"/api/best/tenants/{_renter}/commands", Testbed.Envelope("onboard-node", "OnboardNode", new { Name = "own-small-pool", JobMemoryGiB = 20 }));
         Assert.That(onboarded.StatusCode, Is.EqualTo(HttpStatusCode.Created), await onboarded.Content.ReadAsStringAsync());
-        Assert.That((await Testbed.Json(onboarded)).GetProperty("answer").GetProperty("note").GetString(), Does.Contain("With JobMemoryGiB 20, the account's own cards take no run-job Model order, each of whose jobs holds 32 GiB"),
+        Assert.That((await Testbed.Json(onboarded)).GetProperty("answer").GetProperty("note").GetString(), Does.Contain("With JobMemoryGiB 20, the account's own cards take no run-job Model order that names no JobMemoryBytes, each of whose jobs holds 32 GiB").And.Contain("only one naming 20 GiB or less"),
             "onboarding says so before the machine is set up, when the setting is past the sizes' own floor that onboard-node already refuses under");
     }
 

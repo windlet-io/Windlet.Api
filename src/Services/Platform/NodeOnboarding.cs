@@ -84,7 +84,7 @@ public static class NodeOnboarding
     private static string Short(JsonArray needs, OwnerSettings owner)
     {
         var ownJob = needs.OfType<JsonObject>().FirstOrDefault(n => (string?)n["offer"] == Placement.OwnOffer)?["job_memory_gib"] is JsonValue v ? v.GetValue<long>() : 0;
-        return owner.JobMemoryGiB is { } pool && pool < ownJob ? $" With JobMemoryGiB {pool}, the account's own cards take no run-job Model order, each of whose jobs holds {ownJob} GiB (market.own_job_memory_bytes): send onboard-node again with JobMemoryGiB of at least {ownJob}." : "";
+        return owner.JobMemoryGiB is { } pool && pool < ownJob ? $" With JobMemoryGiB {pool}, the account's own cards take no run-job Model order that names no JobMemoryBytes, each of whose jobs holds {ownJob} GiB (market.own_job_memory_bytes), only one naming {pool} GiB or less: send onboard-node again with JobMemoryGiB of at least {ownJob}." : "";
     }
 
     /// <summary>The 201's answer: the startup script with the token in it, and when the token stops working. The token is in the script alone.</summary>
